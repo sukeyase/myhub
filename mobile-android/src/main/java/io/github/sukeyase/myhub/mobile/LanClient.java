@@ -20,49 +20,58 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.HttpsURLConnection;
 
 final class LanClient {
-    private static final String OCTET = "(0|[1-9][0-9]{0,2})";
-    private static final Pattern ADDRESS = Pattern.compile(
-            "(?:http://)?" + OCTET + "\\." + OCTET + "\\." + OCTET + "\\." + OCTET
-                    + ":([1-9][0-9]{0,4})/?",
-            Pattern.CASE_INSENSITIVE);
     private static final int MAX_BODY_BYTES = 512 * 1024;
     private static final Pattern PAIRED_HANDLE = Pattern.compile("[A-Za-z0-9_-]{22}");
+    private static final String RECENT_HANDLES_CAPABILITY = "recent-handles-v1";
+    private static final long MAX_SAFE_REVISION = 9_007_199_254_740_991L;
 
-    static String normalizeAddress(String input) {
-        Matcher match = ADDRESS.matcher(input.trim());
-        if (!match.matches()) return null;
-
-        int first = Integer.parseInt(match.group(1));
-        int second = Integer.parseInt(match.group(2));
-        int third = Integer.parseInt(match.group(3));
-        int fourth = Integer.parseInt(match.group(4));
-        int port = Integer.parseInt(match.group(5));
-        if (second > 255 || third > 255 || fourth > 255 || port > 65535) return null;
-
-        boolean privateAddress = first == 10
-                || (first == 172 && second >= 16 && second <= 31)
-                || (first == 192 && second == 168);
-        if (!privateAddress) return null;
-
-        return first + "." + second + "." + third + "." + fourth + ":" + port;
+    static LanEndpoint normalizeAddress(String input) {
+        return LanEndpoint.parse(input);
     }
 
-    static Session pair(String address, String code) throws IOException, JSONException, ApiError {
+    static Session pair(LanEndpoint endpoint, String code) throws IOException, JSONException, ApiError {
+        if (endpoint == null) throw new JSONException("Invalid LAN endpoint");
         JSONObject payload = new JSONObject();
         payload.put("code", code);
-        JSONObject response = request(address, "/api/pair", "POST", null, payload);
+        JSONArray clientCapabilities = new JSONArray();
+        for (String capability : pairClientCapabilities()) clientCapabilities.put(capability);
+        payload.put("clientCapabilities", clientCapabilities);
+        JSONObject response = request(endpoint, "/api/pair", "POST", null, payload);
         String token = response.getString("token");
         if (!response.optBoolean("ok") || !token.matches("[A-Za-z0-9_-]{43}")) {
             throw new JSONException("Invalid pair response");
         }
-        return new Session(address, token);
+        List<String> serverCapabilityNames = new ArrayList<>();
+        JSONArray serverCapabilities = response.optJSONArray("serverCapabilities");
+        if (serverCapabilities != null) {
+            for (int index = 0; index < serverCapabilities.length(); index++) {
+                serverCapabilityNames.add(serverCapabilities.optString(index));
+            }
+        }
+        return new Session(endpoint, token, supportsRecentHandleAck(serverCapabilityNames));
+    }
+
+    static List<String> pairClientCapabilities() {
+        return Collections.singletonList(RECENT_HANDLES_CAPABILITY);
+    }
+
+    static boolean supportsRecentHandleAck(Iterable<String> serverCapabilities) {
+        if (serverCapabilities == null) return false;
+        for (String capability : serverCapabilities) {
+            if (RECENT_HANDLES_CAPABILITY.equals(capability)) return true;
+        }
+        return false;
     }
 
     static Page library(Session session, String query, String type, int page, boolean favorites,
@@ -74,12 +83,12 @@ final class LanClient {
         if (favorites) path += "&favorite=1";
         if (!tag.isEmpty()) path += "&tag=" + URLEncoder.encode(tag, "UTF-8");
         if (!category.isEmpty()) path += "&category=" + URLEncoder.encode(category, "UTF-8");
-        JSONObject response = request(session.address, path, "GET", session.token, null);
+        JSONObject response = request(session.endpoint, path, "GET", session.token, null);
         return Page.read(response);
     }
 
     static Home home(Session session) throws IOException, JSONException, ApiError {
-        JSONObject response = request(session.address, "/api/home", "GET", session.token, null);
+        JSONObject response = request(session.endpoint, "/api/home", "GET", session.token, null);
         JSONArray recommended = response.getJSONArray("recommendations");
         List<Resource> recommendations = new ArrayList<>(recommended.length());
         for (int index = 0; index < recommended.length(); index++) {
@@ -105,20 +114,43 @@ final class LanClient {
     }
 
     static void unpair(Session session) throws IOException, JSONException, ApiError {
-        JSONObject response = request(session.address, "/api/unpair", "POST", session.token, null);
+        JSONObject response = request(session.endpoint, "/api/unpair", "POST", session.token, null);
         if (!response.optBoolean("ok")) throw new JSONException("Invalid unpair response");
+    }
+
+    static void acknowledgeRecent(RecentHandleSnapshot snapshot)
+            throws IOException, JSONException, ApiError {
+        if (snapshot == null || snapshot.session == null || !snapshot.session.recentHandleAckEnabled ||
+                snapshot.resourceIds.size() > 6) {
+            throw new JSONException("Invalid recent handle snapshot");
+        }
+        JSONObject payload = new JSONObject();
+        payload.put("revision", snapshot.revision);
+        JSONArray resourceIds = new JSONArray();
+        for (String resourceId : snapshot.resourceIds) {
+            if (!PAIRED_HANDLE.matcher(resourceId).matches()) {
+                throw new JSONException("Invalid recent resource handle");
+            }
+            resourceIds.put(resourceId);
+        }
+        payload.put("resourceIds", resourceIds);
+        JSONObject response = request(snapshot.session.endpoint, "/api/recent", "POST",
+                snapshot.session.token, payload);
+        if (!response.optBoolean("ok") || response.optLong("revision", -1) != snapshot.revision) {
+            throw new JSONException("Invalid recent handle response");
+        }
     }
 
     static Detail detail(Session session, String resourceId)
             throws IOException, JSONException, ApiError {
-        JSONObject response = request(session.address, resourcePath(resourceId),
+        JSONObject response = request(session.endpoint, resourcePath(resourceId),
                 "GET", session.token, null);
         return Detail.read(response);
     }
 
     static List<Resource> similar(Session session, String resourceId)
             throws IOException, JSONException, ApiError {
-        JSONObject response = request(session.address, resourcePath(resourceId) + "/similar",
+        JSONObject response = request(session.endpoint, resourcePath(resourceId) + "/similar",
                 "GET", session.token, null);
         JSONArray array = response.getJSONArray("items");
         List<Resource> items = new ArrayList<>(Math.min(array.length(), 6));
@@ -133,7 +165,7 @@ final class LanClient {
             throws IOException, JSONException, ApiError {
         JSONObject payload = new JSONObject();
         payload.put("favorite", favorite);
-        JSONObject response = request(session.address, resourcePath(resourceId) + "/favorite",
+        JSONObject response = request(session.endpoint, resourcePath(resourceId) + "/favorite",
                 "PUT", session.token, payload);
         Object saved = response.opt("favorite");
         if (!(saved instanceof Boolean)) throw new JSONException("Invalid favorite response");
@@ -154,7 +186,7 @@ final class LanClient {
     static byte[] cover(Session session, String coverId) throws IOException {
         if (!PAIRED_HANDLE.matcher(coverId).matches()) return null;
         HttpURLConnection connection =
-                open(session.address, "/api/cover/" + coverId, "GET", session.token);
+                open(session.endpoint, "/api/cover/" + coverId, "GET", session.token);
         connection.setRequestProperty("Accept", "image/png");
         connection.setRequestProperty("Accept-Encoding", "identity");
         connection.setConnectTimeout(2500);
@@ -175,12 +207,23 @@ final class LanClient {
         }
     }
 
-    private static HttpURLConnection open(String address, String path, String method, String token)
+    private static HttpURLConnection open(LanEndpoint endpoint, String path, String method, String token)
             throws IOException {
-        URL url = new URL("http://" + address + path);
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+        if (endpoint == null) throw new IOException("LAN endpoint is unavailable");
+        URL url = endpoint.url(path);
+        HttpURLConnection connection;
+        if (endpoint.isPinnedHttps()) {
+            HttpsURLConnection secure = (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
+            secure.setSSLSocketFactory(endpoint.createPinnedSocketFactory());
+            connection = secure;
+        } else if (endpoint.isLegacyHttp()) {
+            connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+        } else {
+            throw new IOException("Unsupported LAN transport");
+        }
         connection.setInstanceFollowRedirects(false);
         connection.setUseCaches(false);
+        connection.setRequestProperty("Connection", "close");
         connection.setConnectTimeout(4000);
         connection.setReadTimeout(4000);
         connection.setRequestMethod(method);
@@ -189,9 +232,9 @@ final class LanClient {
     }
 
     private static JSONObject request(
-            String address, String path, String method, String token, JSONObject payload
+            LanEndpoint endpoint, String path, String method, String token, JSONObject payload
     ) throws IOException, JSONException, ApiError {
-        HttpURLConnection connection = open(address, path, method, token);
+        HttpURLConnection connection = open(endpoint, path, method, token);
         connection.setRequestProperty("Accept", "application/json");
 
         try {
@@ -254,29 +297,121 @@ final class LanClient {
 
     static final class Session {
         final String address;
+        final LanEndpoint endpoint;
         private final String token;
+        final boolean recentHandleAckEnabled;
 
-        private Session(String address, String token) {
-            this.address = address;
+        private Session(LanEndpoint endpoint, String token) {
+            this(endpoint, token, false);
+        }
+
+        Session(LanEndpoint endpoint, String token, boolean recentHandleAckEnabled) {
+            if (endpoint == null) throw new IllegalArgumentException("LAN endpoint is required");
+            this.endpoint = endpoint;
+            this.address = endpoint.origin();
             this.token = token;
+            this.recentHandleAckEnabled = recentHandleAckEnabled;
+        }
+    }
+
+    static final class RecentHandleSnapshot {
+        final Session session;
+        final long revision;
+        final List<String> resourceIds;
+
+        private RecentHandleSnapshot(Session session, long revision, List<String> resourceIds) {
+            this.session = session;
+            this.revision = revision;
+            this.resourceIds = Collections.unmodifiableList(new ArrayList<>(resourceIds));
+        }
+    }
+
+    /** Main-thread state for a latest-only acknowledgement queue. */
+    static final class RecentHandleQueue {
+        private Session session;
+        private long revision;
+        private RecentHandleSnapshot pending;
+        private boolean inFlight;
+        private boolean retryRequested;
+
+        void reset(Session activeSession) {
+            session = activeSession;
+            revision = 0;
+            pending = null;
+            inFlight = false;
+            retryRequested = false;
+        }
+
+        RecentHandleSnapshot accept(Session activeSession, List<String> resourceIds) {
+            if (activeSession == null || activeSession != session || !activeSession.recentHandleAckEnabled ||
+                    resourceIds == null || resourceIds.size() > 6 || revision >= MAX_SAFE_REVISION) {
+                return null;
+            }
+            Set<String> unique = new HashSet<>();
+            for (String resourceId : resourceIds) {
+                if (resourceId == null || !PAIRED_HANDLE.matcher(resourceId).matches() || !unique.add(resourceId)) {
+                    return null;
+                }
+            }
+            pending = new RecentHandleSnapshot(activeSession, ++revision, resourceIds);
+            return beginPending();
+        }
+
+        RecentHandleSnapshot retryOpportunity(Session activeSession) {
+            if (activeSession != session || pending == null) return null;
+            if (inFlight) {
+                retryRequested = true;
+                return null;
+            }
+            return beginPending();
+        }
+
+        RecentHandleSnapshot completed(RecentHandleSnapshot sent) {
+            return finish(sent, false);
+        }
+
+        RecentHandleSnapshot failed(RecentHandleSnapshot sent) {
+            return finish(sent, true);
+        }
+
+        private RecentHandleSnapshot finish(RecentHandleSnapshot sent, boolean failed) {
+            if (sent == null || sent.session != session) return null;
+            inFlight = false;
+            if (!failed && pending != null && pending.revision == sent.revision) pending = null;
+            boolean hasNewerSnapshot = pending != null && pending.revision > sent.revision;
+            boolean retryWasRequested = failed && retryRequested && pending != null;
+            retryRequested = false;
+            if (hasNewerSnapshot || retryWasRequested) return beginPending();
+            return null;
+        }
+
+        private RecentHandleSnapshot beginPending() {
+            if (pending == null || inFlight) return null;
+            inFlight = true;
+            retryRequested = false;
+            return pending;
         }
     }
 
     static final class MediaSource extends MediaDataSource {
         private static final int CHUNK_SIZE = 512 * 1024;
         private static final int MAX_CACHED_CHUNKS = 3;
+        private static final int MAX_READ_ATTEMPTS = 3;
         private final Session session;
         private final String path;
         private final String kind;
+        private RequestBudget coldBlockBudget;
         // Extractors can alternate between metadata and samples at different offsets.
         private final LinkedHashMap<Long, byte[]> chunks =
                 new LinkedHashMap<>(MAX_CACHED_CHUNKS, 1f, true);
         private volatile boolean closed;
         private volatile HttpURLConnection active;
         volatile int httpStatus;
+        volatile MediaFailure failure = MediaFailure.NONE;
         private long length = -1;
         private InputStream stream;
         private long streamOffset = -1;
+        private long streamEnd = -1;
 
         private MediaSource(Session session, String path, String kind) {
             this.session = session;
@@ -287,7 +422,12 @@ final class LanClient {
         @Override
         public synchronized long getSize() throws IOException {
             if (closed) throw new InterruptedIOException();
-            if (length < 0) openStream(0);
+            if (length < 0) {
+                if (coldBlockBudget == null || !coldBlockBudget.hasRemaining()) {
+                    coldBlockBudget = new RequestBudget();
+                }
+                openStreamWithRetry(0, CHUNK_SIZE, coldBlockBudget);
+            }
             return length;
         }
 
@@ -297,6 +437,11 @@ final class LanClient {
             if (size == 0) return 0;
             long total = getSize();
             if (position < 0 || position >= total) return -1;
+            long firstStart = position - position % CHUNK_SIZE;
+            if (firstStart != 0 && streamOffset == 0) {
+                disconnect();
+                coldBlockBudget = null;
+            }
             int requested = (int) Math.min(size, total - position);
             int copied = 0;
             while (copied < requested) {
@@ -307,8 +452,10 @@ final class LanClient {
                         chunks.remove(chunks.keySet().iterator().next());
                     }
                     int count = (int) Math.min(CHUNK_SIZE, total - start);
-                    chunk = readChunk(start, count);
+                    RequestBudget budget = budgetForRange(start);
+                    chunk = readChunk(start, count, budget);
                     chunks.put(start, chunk);
+                    if (start == 0) coldBlockBudget = null;
                 }
                 int index = (int) (position - start);
                 int count = Math.min(requested - copied, chunk.length - index);
@@ -319,26 +466,45 @@ final class LanClient {
             return copied;
         }
 
-        private byte[] readChunk(long start, int count) throws IOException {
-            if (streamOffset != start) openStream(start);
-            byte[] buffer = new byte[count];
-            try {
-                try {
-                    fillChunk(buffer);
-                } catch (IOException error) {
-                    if (closed) throw error;
-                    // A paused stream can outlive the server's idle timeout. Retry from
-                    // the start of this chunk so partial reads never shift the media bytes.
-                    openStream(start);
-                    fillChunk(buffer);
-                }
-            } catch (IOException error) {
-                disconnect();
-                throw error;
+        private RequestBudget budgetForRange(long start) {
+            if (start != 0) return new RequestBudget();
+            if (coldBlockBudget == null
+                    || (!coldBlockBudget.hasRemaining() && streamOffset != 0)) {
+                coldBlockBudget = new RequestBudget();
             }
-            streamOffset += count;
-            if (streamOffset == length) disconnect();
-            return buffer;
+            return coldBlockBudget;
+        }
+
+        private byte[] readChunk(long start, int count, RequestBudget budget) throws IOException {
+            byte[] buffer = new byte[count];
+            IOException lastError = null;
+            while (true) {
+                try {
+                    if (streamOffset != start || streamEnd != start + count) {
+                        if (!budget.consume()) {
+                            throw lastError == null
+                                    ? new IOException("Media read retry budget exhausted") : lastError;
+                        }
+                        openStream(start, start + count - 1L);
+                    }
+                    fillChunk(buffer);
+                    disconnect();
+                    failure = MediaFailure.NONE;
+                    return buffer;
+                } catch (IOException error) {
+                    lastError = error;
+                    disconnect();
+                    if (closed) {
+                        failure = MediaFailure.CANCELLED;
+                        throw error;
+                    }
+                    if (failure == MediaFailure.NONE) failure = MediaFailure.NETWORK;
+                    if (failure != MediaFailure.NETWORK || !budget.hasRemaining()) {
+                        throw error;
+                    }
+                    waitBeforeRetry(budget.attemptsUsed() - 1);
+                }
+            }
         }
 
         private void fillChunk(byte[] buffer) throws IOException {
@@ -351,39 +517,126 @@ final class LanClient {
             }
         }
 
-        private void openStream(long start) throws IOException {
+        private void openStreamWithRetry(long start, int count, RequestBudget budget)
+                throws IOException {
+            IOException lastError = null;
+            while (budget.consume()) {
+                try {
+                    openStream(start, start + count - 1L);
+                    return;
+                } catch (IOException error) {
+                    lastError = error;
+                    disconnect();
+                    if (closed) {
+                        failure = MediaFailure.CANCELLED;
+                        throw error;
+                    }
+                    if (failure != MediaFailure.NETWORK || !budget.hasRemaining()) {
+                        throw error;
+                    }
+                    waitBeforeRetry(budget.attemptsUsed() - 1);
+                }
+            }
+            throw lastError == null ? new IOException("Media request failed") : lastError;
+        }
+
+        private void openStream(long start, long requestedEnd) throws IOException {
             disconnect();
-            if (closed) throw new InterruptedIOException();
+            if (closed) {
+                failure = MediaFailure.CANCELLED;
+                throw new InterruptedIOException();
+            }
             httpStatus = 0;
-            HttpURLConnection connection = open(session.address, path, "GET", session.token);
-            connection.setRequestProperty("Accept", kind + "/*");
-            connection.setRequestProperty("Accept-Encoding", "identity");
-            connection.setRequestProperty("Range", "bytes=" + start + "-");
-            active = connection;
+            failure = MediaFailure.NONE;
+            HttpURLConnection connection = null;
             try {
+                connection = open(session.endpoint, path, "GET", session.token);
+                connection.setRequestProperty("Accept", kind + "/*");
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                connection.setRequestProperty("Range", "bytes=" + start + "-" + requestedEnd);
+                active = connection;
                 if (closed) throw new InterruptedIOException();
                 httpStatus = connection.getResponseCode();
+                if (httpStatus == 401 || httpStatus == 403) {
+                    throw new MediaRequestException(MediaFailure.SESSION_INVALID,
+                            "Media session is no longer valid");
+                }
+                if (httpStatus == 404 || httpStatus == 410) {
+                    throw new MediaRequestException(MediaFailure.RESOURCE_UNAVAILABLE,
+                            "Media resource is no longer available");
+                }
+                if (httpStatus == 408 || httpStatus == 429 || httpStatus >= 500) {
+                    throw new MediaRequestException(MediaFailure.NETWORK,
+                            "Media server temporarily unavailable");
+                }
+                if (httpStatus != HttpURLConnection.HTTP_PARTIAL) {
+                    throw new MediaRequestException(MediaFailure.INVALID_MEDIA,
+                            "Unexpected media response");
+                }
                 String type = connection.getContentType();
-                if (httpStatus != HttpURLConnection.HTTP_PARTIAL
-                        || type == null || !type.startsWith(kind + "/")) {
-                    throw new IOException("Unexpected media response");
+                String mediaType = type == null ? "" : type.split(";", 2)[0].trim();
+                if (!mediaType.toLowerCase(Locale.ROOT).startsWith(kind + "/")) {
+                    throw new MediaRequestException(MediaFailure.INVALID_MEDIA,
+                            "Unexpected media content type");
                 }
-                long remaining = connection.getContentLengthLong();
-                if (remaining <= 0 || remaining > Long.MAX_VALUE - start) {
-                    throw new IOException("Invalid media length");
+                Matcher rangeMatch = CONTENT_RANGE.matcher(
+                        connection.getHeaderField("Content-Range") == null ? ""
+                                : connection.getHeaderField("Content-Range").trim());
+                if (!rangeMatch.matches()) {
+                    throw new MediaRequestException(MediaFailure.INVALID_MEDIA,
+                            "Invalid media range");
                 }
-                long size = start + remaining;
-                String range = "bytes " + start + "-" + (size - 1) + "/" + size;
-                if (!range.equals(connection.getHeaderField("Content-Range"))
+                long rangeStart = parseRangeNumber(rangeMatch.group(1));
+                long rangeEnd = parseRangeNumber(rangeMatch.group(2));
+                long size = parseRangeNumber(rangeMatch.group(3));
+                long expectedEnd = Math.min(requestedEnd, size - 1);
+                long expectedBytes = expectedEnd - start + 1;
+                if (size <= 0 || rangeStart != start || rangeEnd != expectedEnd
+                        || rangeEnd < rangeStart || expectedBytes <= 0
+                        || connection.getContentLengthLong() != expectedBytes
                         || (length >= 0 && length != size)) {
-                    throw new IOException("Invalid media range");
+                    throw new MediaRequestException(MediaFailure.INVALID_MEDIA,
+                            "Invalid media range length");
                 }
                 stream = connection.getInputStream();
                 streamOffset = start;
+                streamEnd = rangeEnd + 1;
                 length = size;
             } catch (IOException error) {
-                disconnect();
+                if (error instanceof MediaRequestException) {
+                    failure = ((MediaRequestException) error).failure;
+                } else if (closed) {
+                    failure = MediaFailure.CANCELLED;
+                } else {
+                    failure = MediaFailure.NETWORK;
+                }
+                if (connection != null) disconnect();
                 throw error;
+            }
+        }
+
+        private static long parseRangeNumber(String value) throws IOException {
+            try {
+                return Long.parseLong(value);
+            } catch (NumberFormatException error) {
+                throw new MediaRequestException(MediaFailure.INVALID_MEDIA,
+                        "Invalid media range number");
+            }
+        }
+
+        private void waitBeforeRetry(int attempt) throws IOException {
+            if (closed || Thread.currentThread().isInterrupted()) {
+                failure = MediaFailure.CANCELLED;
+                throw new InterruptedIOException();
+            }
+            try {
+                Thread.sleep(attempt == 0 ? 120 : 300);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                failure = MediaFailure.CANCELLED;
+                InterruptedIOException interrupted = new InterruptedIOException();
+                interrupted.initCause(error);
+                throw interrupted;
             }
         }
 
@@ -392,16 +645,57 @@ final class LanClient {
             active = null;
             stream = null;
             streamOffset = -1;
+            streamEnd = -1;
             if (connection != null) connection.disconnect();
         }
 
         @Override
         public void close() {
             closed = true;
+            failure = MediaFailure.CANCELLED;
             HttpURLConnection connection = active;
             if (connection != null) connection.disconnect();
         }
+
+        private static final class RequestBudget {
+            private int attempts;
+
+            boolean consume() {
+                if (attempts >= MAX_READ_ATTEMPTS) return false;
+                attempts++;
+                return true;
+            }
+
+            boolean hasRemaining() {
+                return attempts < MAX_READ_ATTEMPTS;
+            }
+
+            int attemptsUsed() {
+                return attempts;
+            }
+        }
     }
+
+    enum MediaFailure {
+        NONE,
+        NETWORK,
+        SESSION_INVALID,
+        RESOURCE_UNAVAILABLE,
+        INVALID_MEDIA,
+        CANCELLED
+    }
+
+    private static final class MediaRequestException extends IOException {
+        final MediaFailure failure;
+
+        MediaRequestException(MediaFailure failure, String message) {
+            super(message);
+            this.failure = failure;
+        }
+    }
+
+    private static final Pattern CONTENT_RANGE = Pattern.compile(
+            "bytes ([0-9]+)-([0-9]+)/([0-9]+)", Pattern.CASE_INSENSITIVE);
 
     static final class ApiError extends Exception {
         final int status;

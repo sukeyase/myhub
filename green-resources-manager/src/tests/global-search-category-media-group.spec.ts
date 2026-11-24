@@ -385,6 +385,27 @@ describe('Category & Media Group', () => {
     expect(mg._tagEntries.some(e => e.tagCanonical === 'faketag')).toBe(false)
   })
 
+  it('CG-11: media group display title uses trimmed explicit name then the real main resource name', () => {
+    seedR(db, 'video', 'v-main', 'video', [], { name: ' 海岸慢镜 ' })
+    seedR(db, 'video', 'v-main-explicit', 'video', [], { name: '另一段素材' })
+    const now = new Date().toISOString()
+    db.prepare(`INSERT INTO media_groups (id,pageId,canonicalGroupKey,displayName,version,createdAt,updatedAt) VALUES (?,?,?,?,0,?,?)`).run('mg-derived', 'videos', 'videos::manual::mg_internal', '   ', now, now)
+    db.prepare(`INSERT INTO media_groups (id,pageId,canonicalGroupKey,displayName,version,createdAt,updatedAt) VALUES (?,?,?,?,0,?,?)`).run('mg-explicit', 'videos', 'videos::manual::mg_explicit', '  自定义标题  ', now, now)
+    db.prepare(`INSERT INTO media_group_members (id,groupId,resourceType,resourceId,role,sortOrder,addedAt,updatedAt) VALUES (?,?,?,?,?,?,?,?)`).run('m-derived', 'mg-derived', 'video', 'v-main', 'main', 0, now, now)
+    db.prepare(`INSERT INTO media_group_members (id,groupId,resourceType,resourceId,role,sortOrder,addedAt,updatedAt) VALUES (?,?,?,?,?,?,?,?)`).run('m-explicit', 'mg-explicit', 'video', 'v-main-explicit', 'main', 0, now, now)
+
+    const derivedResult = searchSync(db, { keyword: '海岸慢镜' })
+    const derived = derivedResult.hits.find(h => h.kind === 'mediaGroup')
+    expect(derivedResult.total).toBe(1)
+    expect(derived).toMatchObject({ id: 'mg-derived', groupId: 'mg-derived', displayName: '海岸慢镜', memberCount: 1 })
+    expect(derived.matchedMembers.map(m => m.resourceId)).toEqual(['v-main'])
+
+    const explicitResult = searchSync(db, { keyword: '另一段素材' })
+    const explicit = explicitResult.hits.find(h => h.kind === 'mediaGroup')
+    expect(explicitResult.total).toBe(1)
+    expect(explicit).toMatchObject({ id: 'mg-explicit', groupId: 'mg-explicit', displayName: '自定义标题', memberCount: 1 })
+  })
+
   it('CG-07: media group hits custom category once', () => {
     const categoryId = CUSTOM_CATEGORY_IDS.cg07
     expect(validateCategoryId(categoryId)).toBe(true)

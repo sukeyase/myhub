@@ -229,17 +229,18 @@
       <ResourceLibraryGroupSection
         v-if="viewMode === 'groups'"
         :groups="mg.groups.value"
-        :ungrouped="mg.ungrouped.value"
+        :ungrouped="mg.pageUngrouped.value"
+        :ungrouped-total="mg.pageUngroupedTotal.value"
         :resources="groupSectionResources"
         :loading="mg.loading.value"
-        :load-error="mg.loadError.value"
-        :ungrouped-has-more="mg.ungroupedHasMore.value"
-        :ungrouped-loading="mg.ungroupedLoading.value"
+        :load-error="mg.pageUngroupedError.value || mg.loadError.value"
+        :ungrouped-has-more="mg.pageUngroupedHasMore.value"
+        :ungrouped-loading="mg.pageUngroupedLoading.value"
         @select-group="handleGroupSectionSelect"
         @group-contextmenu="handleGroupSectionContextMenu"
         @member-select="handleGroupSectionMemberSelect"
         @ungrouped-select="handleGroupSectionUngroupedSelect"
-        @load-more="mg.loadMoreUngrouped(currentPageId)"
+        @load-more="mg.loadMorePageUngrouped(currentPageId)"
       />
       <div v-else-if="viewMode === 'grid' || viewMode === 'list'" class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
       <!-- Phase 16: toolbar view mode toggle button (rendered via toolbarConfig.buttons) -->
@@ -1442,7 +1443,14 @@ export default defineComponent({
     // 水合的真实资源集合（当前页已加载资源；由 useResourceCollection 写入 items）。
     // Supplemental, read-only projection. Never enters items or collection/save/filter owners.
     const groupReferencedResources = shallowRef<readonly { resource: HydratedMemberResource; pageId: string }[]>([])
-    const groupSectionResources = computed(() => [...items.value, ...groupReferencedResources.value.map(entry => entry.resource)])
+    const groupDialogCandidateResources = shallowRef<readonly { resource: HydratedMemberResource; pageId: string }[]>([])
+    const groupSectionResources = computed(() => [
+      ...items.value,
+      ...groupReferencedResources.value.map(entry => entry.resource),
+      ...(showGroupCreateDialog.value && viewMode.value === 'groups'
+        ? groupDialogCandidateResources.value.map(entry => entry.resource)
+        : []),
+    ])
 
     // Round 23D 阶段一内部第二个步骤：grid/list 切换与 groups 切换互不覆盖，且都不重新加载资源集合。
     // grid <-> list 只改变当前集合表现组件；groups 仍走原 FunGrid 与媒体组状态,仅在进入 groups 时拉取媒体组。
@@ -2054,13 +2062,13 @@ export default defineComponent({
     const items = ref<any[]>([])
     let groupReadGeneration = 0
     let groupReadDisposed = false
-    watch([currentPageId, viewMode, items, mg.groups, mg.ungrouped], async () => {
+    watch([currentPageId, viewMode, items, mg.groups, mg.pageUngrouped], async () => {
       const generation = ++groupReadGeneration
       groupReferencedResources.value = []
       if (groupReadDisposed || viewMode.value !== 'groups') return
       const current = () => !groupReadDisposed && generation === groupReadGeneration
       const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
-      const refs = [...mg.ungrouped.value, ...mg.groups.value.flatMap(group => group.members)]
+      const refs = [...mg.pageUngrouped.value, ...mg.groups.value.flatMap(group => group.members)]
         .filter(ref => !localKeys.has(mediaResourceKey(ref.resourceType, ref.resourceId)))
       const api = window.electronAPI
       const rows = await readMediaResourceRows(refs,
@@ -2080,10 +2088,128 @@ export default defineComponent({
       }
       if (current()) groupReferencedResources.value = resources
     }, { flush: 'sync' })
+
+    // Cross-type candidates are global attachment options, not group-page rows.
+    // Hydrate them only for the visible create dialog, incrementally as more candidate
+    // pages arrive, and keep successful/missing attempts cached while the options stay put.
+    let groupCandidateContext = ''
+    let groupCandidateContextGeneration = 0
+    let groupCandidateListGeneration = 0
+    let groupCandidateRequestGeneration = 0
+    let groupCandidateDialogWasVisible = false
+    let groupCandidateDisposed = false
+    const groupCandidateCache = new Map<string, { resource: HydratedMemberResource; pageId: string }>()
+    const groupCandidateAttempted = new Set<string>()
+    const groupCandidateInFlight = new Set<string>()
+    const clearGroupCandidateCache = () => {
+      groupCandidateCache.clear()
+      groupCandidateAttempted.clear()
+      groupCandidateInFlight.clear()
+      groupDialogCandidateResources.value = []
+    }
+    const publishGroupDialogCandidateResources = () => {
+      if (!showGroupCreateDialog.value || viewMode.value !== 'groups') {
+        groupDialogCandidateResources.value = []
+        return
+      }
+      const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
+      const seen = new Set<string>()
+      const entries: { resource: HydratedMemberResource; pageId: string }[] = []
+      for (const reference of mg.ungrouped.value) {
+        const key = mediaResourceKey(reference.resourceType, reference.resourceId)
+        if (!key || localKeys.has(key) || seen.has(key)) continue
+        seen.add(key)
+        const cached = groupCandidateCache.get(key)
+        if (cached) entries.push(cached)
+      }
+      groupDialogCandidateResources.value = entries
+    }
+    watch([currentPageId, viewMode, showGroupCreateDialog, mg.ungrouped, mg.activeUngroupedPageId], async () => {
+      const pageId = currentPageId.value
+      const view = viewMode.value
+      const context = pageId + '\u0000' + view
+      if (context !== groupCandidateContext) {
+        groupCandidateContext = context
+        groupCandidateContextGeneration += 1
+        groupCandidateListGeneration += 1
+        clearGroupCandidateCache()
+      }
+      const candidates = mg.activeUngroupedPageId.value === pageId ? mg.ungrouped.value : []
+      if (candidates.length === 0) {
+        groupCandidateListGeneration += 1
+        clearGroupCandidateCache()
+      }
+      if (!showGroupCreateDialog.value) {
+        if (groupCandidateDialogWasVisible) {
+          // Stop this dialog's pending page reads. Completed cache entries stay valid;
+          // uncompleted candidates were never marked attempted and will be read on reopen.
+          groupCandidateRequestGeneration += 1
+          groupCandidateInFlight.clear()
+        }
+        groupCandidateDialogWasVisible = false
+        groupDialogCandidateResources.value = []
+        return
+      }
+      groupCandidateDialogWasVisible = true
+      if (groupCandidateDisposed || view !== 'groups') {
+        groupDialogCandidateResources.value = []
+        return
+      }
+      if (candidates.length === 0) return
+      publishGroupDialogCandidateResources()
+      const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
+      const refs: { resourceType: string; resourceId: string }[] = []
+      const seen = new Set<string>()
+      for (const reference of candidates) {
+        const key = mediaResourceKey(reference.resourceType, reference.resourceId)
+        if (!key || localKeys.has(key) || seen.has(key) || groupCandidateAttempted.has(key) || groupCandidateInFlight.has(key)) continue
+        seen.add(key)
+        refs.push(reference)
+      }
+      if (!refs.length) return
+      const contextGeneration = groupCandidateContextGeneration
+      const listGeneration = groupCandidateListGeneration
+      const requestGeneration = groupCandidateRequestGeneration
+      const current = () => !groupCandidateDisposed
+        && contextGeneration === groupCandidateContextGeneration
+        && listGeneration === groupCandidateListGeneration
+        && requestGeneration === groupCandidateRequestGeneration
+        && currentPageId.value === pageId
+        && viewMode.value === 'groups'
+        && showGroupCreateDialog.value
+      for (const reference of refs) groupCandidateInFlight.add(mediaResourceKey(reference.resourceType, reference.resourceId))
+      const api = window.electronAPI
+      try {
+        const rows = await readMediaResourceRows(refs,
+          api?.sqliteGetPageData ? targetPageId => api.sqliteGetPageData(targetPageId) : undefined,
+          current,
+          pageId,
+          api?.categoriesForResource ? reference => api.categoriesForResource(reference) : undefined)
+        if (!current()) return
+        for (const reference of refs) {
+          const key = mediaResourceKey(reference.resourceType, reference.resourceId)
+          groupCandidateAttempted.add(key)
+          const resolved = rows.get(key)
+          if (!resolved) continue
+          const resource = hydrateMediaResource(resolved.row, reference)
+          if (resource) groupCandidateCache.set(key, { resource, pageId: resolved.pageId })
+        }
+        publishGroupDialogCandidateResources()
+      } finally {
+        if (listGeneration === groupCandidateListGeneration
+          && requestGeneration === groupCandidateRequestGeneration) {
+          for (const reference of refs) groupCandidateInFlight.delete(mediaResourceKey(reference.resourceType, reference.resourceId))
+        }
+      }
+    }, { flush: 'sync' })
     onBeforeUnmount(() => {
       groupReadDisposed = true
       groupReadGeneration += 1
       groupReferencedResources.value = []
+      groupCandidateDisposed = true
+      groupCandidateContextGeneration += 1
+      groupCandidateListGeneration += 1
+      clearGroupCandidateCache()
     })
 
     const isElectronEnvironment = ref(!!(typeof window !== 'undefined' && (window as any).electronAPI))
@@ -2096,6 +2222,22 @@ export default defineComponent({
     
     // 数据加载状态（Round 22C6：资源集合加载状态域唯一实现位于 useResourceCollection；
     // items 写入唯一位于新 composable，此处仅保留别名供既有深链 watcher 读取）
+    let filterFacetRevision = 0
+    let filterFacetPublishTimer: ReturnType<typeof setTimeout> | null = null
+    function rebuildFilterFacetsAfterCollectionCommit(): void {
+      const revision = ++filterFacetRevision
+      if (filterFacetPublishTimer !== null) {
+        clearTimeout(filterFacetPublishTimer)
+        filterFacetPublishTimer = null
+      }
+      if (typeof filterComposable?.extractAllFilters !== 'function') return
+      filterComposable.extractAllFilters()
+      filterFacetPublishTimer = setTimeout(() => {
+        if (revision !== filterFacetRevision) return
+        filterFacetPublishTimer = null
+        try { publishFilterData(filterComposable.getFilterData()) } catch (_) { /* Ignore a retired filter owner. */ }
+      }, 100)
+    }
     const collection = useResourceCollection<BaseResources>({
       items,
       api: window.electronAPI ?? undefined,
@@ -2121,15 +2263,11 @@ export default defineComponent({
         }
       },
       onNormalCommitted: () => {
-        if (filterComposable.extractAllFilters) {
-          filterComposable.extractAllFilters()
-          setTimeout(() => {
-            publishFilterData(filterComposable.getFilterData())
-          }, 100)
-        }
+        rebuildFilterFacetsAfterCollectionCommit()
       },
       onScopedCommitted: (committedItems: readonly BaseResources[]) => {
         scopedSaver.initSnapshots(committedItems)
+        rebuildFilterFacetsAfterCollectionCommit()
       },
     })
     const isLoadingData = collection.isLoadingData
@@ -8393,6 +8531,11 @@ export default defineComponent({
       workspaceTabDisposed = true
       // Round 22C6: 作废旧请求，防 dispose 后晚到写入 items/flags/回调（幂等）
       collection.dispose()
+      filterFacetRevision += 1
+      if (filterFacetPublishTimer !== null) {
+        clearTimeout(filterFacetPublishTimer)
+        filterFacetPublishTimer = null
+      }
       // Round 22C8: 释放详情控制器（清理 open 与 selectedItem；之后 show/close 无副作用）
       detailPanel.dispose()
       // Round 22C9: 释放详情预览 loader（作废 pending 请求并停止 watcher；
@@ -9446,6 +9589,7 @@ export default defineComponent({
           }
           mg.fetchGroups(pageId)
           mg.refreshUngrouped(pageId)
+          mg.refreshPageUngrouped(pageId)
         }
       } finally { groupMutating.value = false }
     }
@@ -9453,6 +9597,7 @@ export default defineComponent({
     function handleGroupCreated() {
       mg.fetchGroups(currentPageId.value)
       mg.refreshUngrouped(currentPageId.value)
+      mg.refreshPageUngrouped(currentPageId.value)
     }
 
     // 第21阶段 Round 3：关闭/确认已由 BatchImportCoordinator 统一处理

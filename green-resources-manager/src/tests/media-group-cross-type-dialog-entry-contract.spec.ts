@@ -215,16 +215,18 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
     }
   })
 
-  it('creates a novels-page group with only the canonical novel identity as main', async () => {
+  it('creates a novels-page group with a canonical novel main and a second member', async () => {
     const createdData = { groupId: 'dialog-novels-created' }
     const mediaGroupCreate = vi.fn(async (_input: MediaGroupCreateInput) => ({ ok: true, data: createdData }))
     const fixture = mountCreateDialog('novels', ungroupedCandidates('novels-create'), { mediaGroupCreate })
 
     try {
       const mainSelect = new DOMWrapper(document.body).find('select')
+      const coverSelect = new DOMWrapper(document.body).findAll('select')[1]
       expect(selectOptionValues(mainSelect)).toEqual(['', 'novel::novels-create-novel-main'])
 
       await mainSelect.setValue('novel::novels-create-novel-main')
+      await coverSelect.setValue('singleImage::novels-create-cover')
       await new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary').trigger('click')
       await flushPromises()
 
@@ -232,11 +234,82 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
       const submitted = mediaGroupCreate.mock.calls[0]?.[0]
       expect(submitted).toMatchObject({
         pageId: 'novels',
-        members: [{ resourceType: 'novel', resourceId: 'novels-create-novel-main', role: 'main' }],
+        members: [
+          { resourceType: 'novel', resourceId: 'novels-create-novel-main', role: 'main' },
+          { resourceType: 'singleImage', resourceId: 'novels-create-cover', role: 'cover' },
+        ],
       })
       expect(submitted?.sourceOpId.trim().length).toBeGreaterThan(0)
       expect(fixture.wrapper.emitted('created')).toEqual([[createdData]])
       expect(fixture.wrapper.emitted('close')).toHaveLength(1)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('creates a game group with a regular other resource as an attachment', async () => {
+    const mediaGroupCreate = vi.fn(async (_input: MediaGroupCreateInput) => ({
+      ok: true,
+      data: { groupId: 'dialog-games-with-guide' },
+    }))
+    const game = { resourceType: 'games', resourceId: 'games-guide-main' }
+    const guide = { resourceType: 'other', resourceId: 'games-guide-file' }
+    const fixture = mountCreateDialog('games', [game, guide], { mediaGroupCreate })
+
+    try {
+      const mainSelect = new DOMWrapper(document.body).find('select')
+      await mainSelect.setValue('games::games-guide-main')
+      const guideCheckbox = new DOMWrapper(document.body).find('.grm-additional-list input[type="checkbox"]')
+      expect((guideCheckbox.element as HTMLInputElement).value).toBe('other::games-guide-file')
+      await guideCheckbox.setValue(true)
+
+      const roleSelect = new DOMWrapper(document.body).find('.grm-additional-list select')
+      expect(selectOptionValues(roleSelect)).toEqual(['subtitle', 'attachment'])
+      expect((roleSelect.element as HTMLSelectElement).value).toBe('attachment')
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
+      await confirm.trigger('click')
+      await flushPromises()
+
+      expect(mediaGroupCreate).toHaveBeenCalledTimes(1)
+      expect(mediaGroupCreate.mock.calls[0]?.[0]).toMatchObject({
+        pageId: 'games',
+        members: [
+          { resourceType: 'games', resourceId: 'games-guide-main', role: 'main' },
+          { resourceType: 'other', resourceId: 'games-guide-file', role: 'attachment' },
+        ],
+      })
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('allows distinct same-identity attachments while deduplicating aliased candidate rows', async () => {
+    const mediaGroupCreate = vi.fn(async (_input: MediaGroupCreateInput) => ({
+      ok: true,
+      data: { groupId: 'dialog-games-same-type' },
+    }))
+    const main = { resourceType: 'games', resourceId: 'same-type-main' }
+    const companion = { resourceType: 'games', resourceId: 'same-type-attachment' }
+    const companionAlias = { resourceType: 'game', resourceId: 'same-type-attachment' }
+    const fixture = mountCreateDialog('games', [main, companion, companionAlias], { mediaGroupCreate })
+
+    try {
+      await new DOMWrapper(document.body).find('select').setValue('games::same-type-main')
+      const candidates = new DOMWrapper(document.body).findAll('.grm-additional-list input[type="checkbox"]')
+      expect(candidates.map((candidate) => (candidate.element as HTMLInputElement).value))
+        .toEqual(['games::same-type-attachment'])
+      await candidates[0]?.setValue(true)
+      const roleSelect = new DOMWrapper(document.body).find('.grm-additional-list select')
+      expect((roleSelect.element as HTMLSelectElement).value).toBe('attachment')
+      await new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary').trigger('click')
+      await flushPromises()
+
+      expect(mediaGroupCreate).toHaveBeenCalledTimes(1)
+      expect(mediaGroupCreate.mock.calls[0]?.[0].members).toEqual([
+        { resourceType: 'games', resourceId: 'same-type-main', role: 'main' },
+        { resourceType: 'games', resourceId: 'same-type-attachment', role: 'attachment' },
+      ])
     } finally {
       fixture.cleanup()
     }

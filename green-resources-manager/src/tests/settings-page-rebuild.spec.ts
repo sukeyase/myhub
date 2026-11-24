@@ -22,6 +22,7 @@ const categoryIds = [
   'websites',
   'archive',
   'pet',
+  'lanMobile',
   'updates',
 ] as const
 
@@ -38,6 +39,7 @@ const categoryComponents: Record<string, string> = {
   updates: 'UpdateSettings',
   archive: 'ArchiveSettings',
   pet: 'PetSettings',
+  lanMobile: 'LanMobileSettings',
 }
 
 const componentStubs: Record<string, any> = {
@@ -161,12 +163,12 @@ afterEach(() => {
 })
 
 describe('设置页外壳结构', () => {
-  it('保留全部 12 个分类并切换到各自的现有设置内容', async () => {
+  it('保留全部 13 个分类并切换到各自的现有设置内容', async () => {
     const wrapper = await mountSettings(1440)
     try {
       const buttons = wrapper.findAll('button[data-category]')
       expect(buttons.map((button) => button.attributes('data-category'))).toEqual(categoryIds)
-      expect(buttons).toHaveLength(12)
+      expect(buttons).toHaveLength(13)
 
       for (const categoryId of categoryIds) {
         const button = wrapper.get(`button[data-category="${categoryId}"]`)

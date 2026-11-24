@@ -1231,6 +1231,63 @@ async function saveSettingsToSqlite(settings) {
   }
 }
 
+function validateSettingsPatchOperations(operations) {
+  if (!Array.isArray(operations) || operations.length > 512) return false
+  return operations.every(operation => {
+    if (!isPlainRecord(operation) || !Array.isArray(operation.path) || operation.path.length < 1 || operation.path.length > 32) return false
+    if (!operation.path.every(segment => typeof segment === 'string' && segment.length > 0 &&
+        segment !== '__proto__' && segment !== 'prototype' && segment !== 'constructor')) return false
+    if (operation.op === 'delete') return Reflect.ownKeys(operation).every(key => ['op', 'path'].includes(key))
+    if (operation.op !== 'set' || !Object.prototype.hasOwnProperty.call(operation, 'value')) return false
+    return Reflect.ownKeys(operation).every(key => ['op', 'path', 'value'].includes(key))
+  })
+}
+
+function applySettingsPatchOperations(settings, operations) {
+  const updated = JSON.parse(JSON.stringify(settings))
+  for (const operation of operations) {
+    let cursor = updated
+    for (const segment of operation.path.slice(0, -1)) {
+      if (!isPlainRecord(cursor[segment])) cursor[segment] = {}
+      cursor = cursor[segment]
+    }
+    const leaf = operation.path[operation.path.length - 1]
+    if (operation.op === 'delete') delete cursor[leaf]
+    else cursor[leaf] = JSON.parse(JSON.stringify(operation.value))
+  }
+  return updated
+}
+
+async function patchSettingsToSqlite(operations, initialSettings) {
+  if (!validateSettingsPatchOperations(operations)) return { ok: false, code: 'INVALID_SETTINGS_PATCH' }
+  if (initialSettings !== undefined && !isPlainRecord(initialSettings)) return { ok: false, code: 'INVALID_SETTINGS_DEFAULTS' }
+  try {
+    const timestamp = new Date().toISOString()
+    const version = require('../../package.json').version
+    return withProfileTable('settings', db => {
+      const commit = db.transaction(() => {
+        const row = db.prepare('SELECT jsonData FROM "settings" WHERE id = ?').get(profileRow)
+        let current
+        if (!row) {
+          if (initialSettings === undefined) return { ok: false, code: 'SETTINGS_NOT_FOUND' }
+          current = JSON.parse(JSON.stringify(initialSettings))
+        } else {
+          try { current = JSON.parse(row.jsonData) } catch { return { ok: false, code: 'SETTINGS_INVALID' } }
+          if (!isPlainRecord(current)) return { ok: false, code: 'SETTINGS_INVALID' }
+        }
+        const priorAppearance = JSON.stringify(current.appearance)
+        const settings = applySettingsPatchOperations(current, operations)
+        const json = JSON.stringify(settings)
+        prepareJsonRowUpsert(db, 'settings').run(profileRow, json, timestamp, version)
+        return { ok: true, settings, timestamp, version, appearanceChanged: priorAppearance !== JSON.stringify(settings.appearance) }
+      })
+      return commit.immediate()
+    })
+  } catch (error) {
+    return { ok: false, code: error?.code === 'SQLITE_BUSY' ? 'DATABASE_BUSY' : 'DATABASE_ERROR' }
+  }
+}
+
 async function getUserFromSqlite() {
   try {
     const row = readProfileRow('user')
@@ -1335,4 +1392,4 @@ function getExistingDatabasePathForSnapshot() {
   })
 }
 
-module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }
+module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, patchSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }

@@ -55,15 +55,15 @@ final class HomeView extends LinearLayout {
         this.columns = Math.max(2, columns);
         this.shortFeed = shortFeed;
         setOrientation(VERTICAL);
-        addView(hero(pack, dark), new LayoutParams(MATCH, ui.dp(shortFeed ? 125 : 194)));
+        addView(hero(pack, dark), new LayoutParams(MATCH, ui.dp(shortFeed ? 96 : 194)));
 
         recent = ui.column();
         recent.setVisibility(GONE);
         ui.add(this, recent, 10);
 
-        ui.add(this, sectionTitle(ui, "为你推荐"), shortFeed ? 14 : 20);
+        ui.add(this, sectionTitle(ui, "为你推荐"), shortFeed ? 8 : 20);
         resources = ui.column();
-        ui.add(this, resources, 10);
+        ui.add(this, resources, shortFeed ? 6 : 10);
 
         feedback = ui.card(14);
         LinearLayout status = ui.row();
@@ -95,7 +95,7 @@ final class HomeView extends LinearLayout {
         hero.addView(artwork, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         LinearLayout title = ui.column();
-        TextView heading = ui.heading("推荐", shortFeed ? 28 : 38);
+        TextView heading = ui.heading("推荐", shortFeed ? 25 : 38);
         heading.setTypeface(Typeface.create("serif", Typeface.BOLD));
         heading.setSingleLine(true);
         title.addView(heading, new LayoutParams(WRAP, WRAP));
@@ -245,19 +245,19 @@ final class HomeView extends LinearLayout {
 
         FrameLayout image = new AngledCover(ui);
         image.addView(cover(item, 30, 0), new FrameLayout.LayoutParams(MATCH, MATCH));
-        row.addView(image, new LayoutParams(0, ui.dp(shortFeed ? 100 : 144), 3));
+        row.addView(image, new LayoutParams(0, ui.dp(shortFeed ? 82 : 144), 3));
 
         LinearLayout titles = ui.column();
         titles.setPaddingRelative(ui.dp(5), ui.dp(8), ui.dp(10), ui.dp(8));
         titles.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        TextView headline = ui.heading(item.name, 19);
-        headline.setMaxLines(3);
+        TextView headline = ui.heading(item.name, shortFeed ? 16 : 19);
+        headline.setMaxLines(shortFeed ? 2 : 3);
         headline.setEllipsize(TextUtils.TruncateAt.END);
         ui.add(titles, headline, 0);
         View accent = new View(ui.context);
         accent.setBackground(ui.shape(ui.colors.editorialAccent, Color.TRANSPARENT, 2));
         LayoutParams accentParams = new LayoutParams(ui.dp(19), ui.dp(2));
-        accentParams.topMargin = ui.dp(5);
+        accentParams.topMargin = ui.dp(shortFeed ? 3 : 5);
         titles.addView(accent, accentParams);
         ui.add(titles, ui.text(type + duration, 13, ui.colors.muted), 6);
         row.addView(titles, new LayoutParams(0, WRAP, 2));

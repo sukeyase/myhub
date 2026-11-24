@@ -10,6 +10,12 @@ export interface WorkspaceLayoutPreference {
 }
 export type WorkspaceLayoutPatch = Partial<WorkspaceLayoutPreference>
 export type WorkspaceLayoutSaveResult = { ok: true } | { ok: false; error?: string }
+type SettingsReadResult =
+  | { ok: true; settings: RecordData; source: 'stored' | 'missing' | 'cache' }
+  | { ok: false; settings: RecordData; code: 'SETTINGS_READ_FAILED' }
+type SettingsPatchOperation =
+  | { op: 'set'; path: string[]; value: unknown }
+  | { op: 'delete'; path: string[] }
 
 type RecordData = Record<string, any>
 const api = (): any => typeof window === 'undefined' ? undefined : window.electronAPI
@@ -23,24 +29,72 @@ const bumpRevision = (owner: object) => revisions.set(owner, revision(owner) + 1
 const emptyProfile = () => ({ name: '', joinDate: nowIso(), loginHistory: [] as string[], checkInDays: [] as string[], totalUsageTime: 0 })
 
 function queuePagePreference(owner: SaveManager, namespace: string, page: string, value: string | number): Promise<boolean> {
-  const run = async () => {
-    try {
-      const settings = owner.settingsCache !== null && !owner.settingsCacheDirty ? jsonCopy(owner.settingsCache) : await owner.loadSettings()
-      settings[namespace] = { ...settings[namespace], [page]: value }
-      const submitted = jsonCopy(settings)
-      const committed = jsonCopy(submitted)
-      if ((await api()?.sqliteSaveSettings(submitted))?.ok !== true) return false
-      owner.settingsCache = committed
-      owner.settingsCacheDirty = false
-      bumpRevision(owner)
-      return true
-    } catch { return false }
+  return owner.saveSettingsPatch({ [namespace]: { [page]: value } })
+}
+
+function isSafeSettingsPath(path: unknown): path is string[] {
+  return Array.isArray(path) && path.length > 0 && path.length <= 32 && path.every(segment =>
+    typeof segment === 'string' && segment.length > 0 && segment !== '__proto__' && segment !== 'prototype' && segment !== 'constructor')
+}
+
+function patchOperations(patch: unknown, path: string[] = []): SettingsPatchOperation[] {
+  if (!isRecord(patch)) {
+    if (!path.length) throw new TypeError('Settings patch must be a record')
+    return [{ op: 'set', path, value: patch }]
   }
-  const task = owner.settingsSaveTail.then(run, run)
-  owner.settingsSaveTail = task.then(() => undefined, () => undefined)
-  owner.pendingSettingsWrites.add(task)
-  void task.then(() => owner.pendingSettingsWrites.delete(task), () => owner.pendingSettingsWrites.delete(task))
-  return task
+  const operations: SettingsPatchOperation[] = []
+  for (const key of Object.keys(patch)) {
+    if (!isSafeSettingsPath([...path, key])) throw new TypeError('Invalid settings patch path')
+    const value = patch[key]
+    if (isRecord(value)) operations.push(...patchOperations(value, [...path, key]))
+    else operations.push({ op: 'set', path: [...path, key], value })
+  }
+  return operations
+}
+
+function settingsDiffOperations(next: unknown, previous: unknown, path: string[] = []): SettingsPatchOperation[] {
+  if (!isRecord(next)) {
+    if (!path.length) throw new TypeError('Settings snapshot must be a record')
+    return [{ op: 'set', path, value: next }]
+  }
+  const oldRecord = isRecord(previous) ? previous : {}
+  const keys = new Set([...Object.keys(oldRecord), ...Object.keys(next)])
+  const operations: SettingsPatchOperation[] = []
+  for (const key of keys) {
+    const childPath = [...path, key]
+    if (!isSafeSettingsPath(childPath)) throw new TypeError('Invalid settings snapshot path')
+    const hasNext = owns(next, key)
+    const hasPrevious = owns(oldRecord, key)
+    if (!hasNext) {
+      operations.push({ op: 'delete', path: childPath })
+      continue
+    }
+    const nextValue = next[key]
+    const previousValue = hasPrevious ? oldRecord[key] : undefined
+    if (isRecord(nextValue) && (previousValue === undefined || isRecord(previousValue))) {
+      operations.push(...settingsDiffOperations(nextValue, previousValue, childPath))
+      continue
+    }
+    let same = false
+    try { same = JSON.stringify(nextValue) === JSON.stringify(previousValue) } catch { same = false }
+    if (!hasPrevious || !same) operations.push({ op: 'set', path: childPath, value: nextValue })
+  }
+  return operations
+}
+
+function applySettingsPatchFallback(settings: RecordData, operations: SettingsPatchOperation[]): RecordData {
+  const output = jsonCopy(settings)
+  for (const operation of operations) {
+    let cursor: any = output
+    for (const segment of operation.path.slice(0, -1)) {
+      if (!isRecord(cursor[segment])) cursor[segment] = {}
+      cursor = cursor[segment]
+    }
+    const key = operation.path[operation.path.length - 1]
+    if (operation.op === 'delete') delete cursor[key]
+    else cursor[key] = jsonCopy(operation.value)
+  }
+  return output
 }
 
 function plainDataRecord(value: unknown): RecordData | null {
@@ -90,9 +144,11 @@ class SaveManager {
   }
   settingsCache: RecordData | null = null
   settingsCacheDirty = false
-  settingsReadInFlight: Promise<RecordData> | null = null
+  settingsReadInFlight: Promise<SettingsReadResult> | null = null
+  settingsReadState: 'unknown' | 'stored' | 'missing' | 'failed' = 'unknown'
   settingsSaveTail: Promise<any> = Promise.resolve()
   pendingSettingsWrites = new Set<Promise<any>>()
+  achievementSaveTail: Promise<void> = Promise.resolve()
   usageCheckpointAt: number | null = null
   usageCheckpointSession: string | null = null
   usageCheckpointInFlight: Promise<boolean> | null = null
@@ -103,6 +159,12 @@ class SaveManager {
     this.pendingSettingsWrites.add(task)
     void task.then(() => this.pendingSettingsWrites.delete(task), () => this.pendingSettingsWrites.delete(task))
     return task
+  }
+
+  private enqueueSettingsWrite<T>(run: () => Promise<T>): Promise<T> {
+    const task = this.settingsSaveTail.then(run, run)
+    this.settingsSaveTail = task.then(() => undefined, () => undefined)
+    return this.trackSettingsWrite(task)
   }
 
   async flushPendingSettings(): Promise<boolean> {
@@ -186,6 +248,11 @@ class SaveManager {
     }
     for (const [key, document] of Object.entries(documents)) {
       try {
+        if (key === 'achievements') {
+          const initialized = await native.achievementEnsureInitialized?.()
+          if (initialized?.ok !== true) return false
+          continue
+        }
         const result = await native.checkFileExists(this.filePaths[key])
         if (result?.success !== true || typeof result.exists !== 'boolean') return false
         if (!result.exists && !await this.writeJsonFile(this.filePaths[key], { ...document, timestamp: nowIso(), version: this.version })) return false
@@ -263,6 +330,7 @@ class SaveManager {
     let captured: any
     try { captured = jsonCopy(settings) } catch { return Promise.resolve({ ok: false }) }
     const run = async (): Promise<WorkspaceLayoutSaveResult> => {
+      if (this.settingsReadState === 'failed') return { ok: false, error: 'settings-read-failed' }
       let submitted: any
       try {
         submitted = jsonCopy(captured)
@@ -276,15 +344,61 @@ class SaveManager {
         if ((await api()?.sqliteSaveSettings(submitted))?.ok !== true) return { ok: false }
         this.settingsCache = cache
         this.settingsCacheDirty = false
+        this.settingsReadState = 'stored'
         bumpRevision(this)
         return { ok: true }
       } catch { return { ok: false } }
     }
-    const task = this.settingsSaveTail.then(run, run)
-    this.settingsSaveTail = task.then(() => undefined, () => undefined)
-    return this.trackSettingsWrite(task)
+    return this.enqueueSettingsWrite(run)
   }
   async saveSettings(settings: any): Promise<boolean> { return (await this.enqueueSettingsSave(settings)).ok }
+
+  private async commitSettingsPatch(operations: SettingsPatchOperation[], loaded: SettingsReadResult): Promise<boolean> {
+    if (!operations.length) return true
+    if (!loaded.ok) return false
+    try {
+      const response = await api()?.sqlitePatchSettings(
+        jsonCopy(operations),
+        this.settingsReadState === 'missing' ? jsonCopy(this.defaultData.settings) : undefined,
+      )
+      if (response?.ok !== true) return false
+      const committed = isRecord(response.settings)
+        ? jsonCopy(response.settings)
+        : applySettingsPatchFallback(loaded.settings, operations)
+      this.settingsCache = committed
+      this.settingsCacheDirty = false
+      this.settingsReadState = 'stored'
+      bumpRevision(this)
+      return true
+    } catch { return false }
+  }
+
+  saveSettingsPatch(patch: RecordData): Promise<boolean> {
+    let operations: SettingsPatchOperation[]
+    try { operations = jsonCopy(patchOperations(patch)) } catch { return Promise.resolve(false) }
+    if (!operations.length) return Promise.resolve(true)
+    return this.enqueueSettingsWrite(async () => {
+      const loaded = await this.loadSettingsResult()
+      return this.commitSettingsPatch(operations, loaded)
+    })
+  }
+
+  saveSettingsDiff(settings: RecordData, baseline?: RecordData): Promise<boolean> {
+    let captured: RecordData
+    let capturedBaseline: RecordData | undefined
+    try {
+      captured = jsonCopy(settings)
+      capturedBaseline = baseline === undefined ? undefined : jsonCopy(baseline)
+      if (!isRecord(captured) || (capturedBaseline !== undefined && !isRecord(capturedBaseline))) return Promise.resolve(false)
+    } catch { return Promise.resolve(false) }
+    return this.enqueueSettingsWrite(async () => {
+      const loaded = await this.loadSettingsResult()
+      if (!loaded.ok) return false
+      let operations: SettingsPatchOperation[]
+      try { operations = settingsDiffOperations(captured, capturedBaseline ?? loaded.settings) } catch { return false }
+      return this.commitSettingsPatch(operations, loaded)
+    })
+  }
 
   async getWorkspaceLayout(surface: string): Promise<WorkspaceLayoutPreference | null> {
     const settings = await this.loadSettings()
@@ -295,35 +409,27 @@ class SaveManager {
     try { captured = jsonCopy(patch) } catch { return Promise.resolve({ ok: false, error: 'settings-clone-failed' }) }
     if (!validWorkspacePatch(surface, captured)) return Promise.resolve({ ok: false, error: 'invalid-workspace-layout' })
     const run = async (): Promise<WorkspaceLayoutSaveResult> => {
-      let submitted: any
-      let cache: any
       try {
-        const settings = this.settingsCache !== null && !this.settingsCacheDirty ? jsonCopy(this.settingsCache) : await this.loadSettings()
-        const layouts = isRecord(settings.workspaceLayoutSettingsV1) ? settings.workspaceLayoutSettingsV1 : {}
-        settings.workspaceLayoutSettingsV1 = { ...layouts, [surface]: { ...(isRecord(layouts[surface]) ? layouts[surface] : {}), ...captured } }
-        submitted = jsonCopy(settings)
-        cache = jsonCopy(submitted)
+        const loaded = await this.loadSettingsResult()
+        if (!loaded.ok) return { ok: false, error: 'settings-read-failed' }
+        const operations = patchOperations({ workspaceLayoutSettingsV1: { [surface]: captured } })
+        return await this.commitSettingsPatch(operations, loaded)
+          ? { ok: true }
+          : { ok: false, error: 'settings-save-failed' }
       } catch { return { ok: false, error: 'settings-clone-failed' } }
-      try {
-        if ((await api()?.sqliteSaveSettings(submitted))?.ok !== true) return { ok: false, error: 'settings-save-failed' }
-        this.settingsCache = cache
-        this.settingsCacheDirty = false
-        bumpRevision(this)
-        return { ok: true }
-      } catch { return { ok: false, error: 'settings-save-failed' } }
     }
-    const task = this.settingsSaveTail.then(run, run)
-    this.settingsSaveTail = task.then(() => undefined, () => undefined)
-    return this.trackSettingsWrite(task)
+    return this.enqueueSettingsWrite(run)
   }
   async saveWorkspaceLayout(surface: string, patch: WorkspaceLayoutPatch): Promise<boolean> { return (await this.enqueueWorkspaceLayoutPatch(surface, patch)).ok }
 
   __resetSettingsSaveStateForTest(): void {
     this.settingsCache = null
     this.settingsCacheDirty = false
+    this.settingsReadState = 'unknown'
     this.settingsReadInFlight = null
     this.settingsSaveTail = Promise.resolve()
     this.pendingSettingsWrites.clear()
+    this.achievementSaveTail = Promise.resolve()
     this.usageCheckpointAt = null
     this.usageCheckpointSession = null
     this.usageCheckpointInFlight = null
@@ -351,29 +457,49 @@ class SaveManager {
     } catch { return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' } }
   }
 
-  async loadSettings(): Promise<RecordData> {
-    if (this.settingsCache !== null && !this.settingsCacheDirty) return jsonCopy(this.settingsCache)
+  async loadSettingsResult(): Promise<SettingsReadResult> {
+    if (this.settingsCache !== null && !this.settingsCacheDirty && (this.settingsReadState === 'stored' || this.settingsReadState === 'missing')) {
+      return { ok: true, settings: jsonCopy(this.settingsCache), source: 'cache' }
+    }
     if (!this.settingsReadInFlight) {
       const startedRevision = revision(this)
-      const read = this.readStoredSettings().then(stored => {
-        if (revision(this) !== startedRevision && this.settingsCache !== null) return this.settingsCache
-        if (stored !== null) {
-          this.settingsCache = { ...jsonCopy(this.defaultData.settings), ...stored }
-          this.settingsCacheDirty = false
-          return this.settingsCache
+      const read = this.readStoredSettingsResult().then(result => {
+        if (revision(this) !== startedRevision && this.settingsCache !== null && !this.settingsCacheDirty) {
+          return { ok: true as const, settings: jsonCopy(this.settingsCache), source: 'cache' as const }
         }
-        return jsonCopy(this.defaultData.settings)
+        if (result.ok) {
+          this.settingsReadState = result.source
+          this.settingsCache = result.source === 'stored'
+            ? { ...jsonCopy(this.defaultData.settings), ...jsonCopy(result.settings) }
+            : jsonCopy(this.defaultData.settings)
+          this.settingsCacheDirty = false
+          return { ok: true as const, settings: jsonCopy(this.settingsCache), source: result.source }
+        }
+        this.settingsReadState = 'failed'
+        return {
+          ok: false as const,
+          settings: this.settingsCache !== null && !this.settingsCacheDirty
+            ? jsonCopy(this.settingsCache)
+            : jsonCopy(this.defaultData.settings),
+          code: 'SETTINGS_READ_FAILED' as const,
+        }
       })
       this.settingsReadInFlight = read
       void read.then(() => { if (this.settingsReadInFlight === read) this.settingsReadInFlight = null }, () => { if (this.settingsReadInFlight === read) this.settingsReadInFlight = null })
     }
-    return jsonCopy(await this.settingsReadInFlight)
+    return this.settingsReadInFlight
   }
-  private async readStoredSettings(): Promise<RecordData | null> {
+  async loadSettings(): Promise<RecordData> {
+    const result = await this.loadSettingsResult()
+    return jsonCopy(result.settings)
+  }
+  private async readStoredSettingsResult(): Promise<{ ok: true; settings: RecordData; source: 'stored' } | { ok: true; source: 'missing' } | { ok: false }> {
     try {
       const result = await api()?.sqliteGetSettings()
-      return result?.ok === true && isRecord(result.settings) ? jsonCopy(result.settings) : null
-    } catch { return null }
+      if (result?.ok === true && isRecord(result.settings)) return { ok: true, settings: jsonCopy(result.settings), source: 'stored' }
+      if (result?.ok === false && result.code === 'SETTINGS_NOT_FOUND') return { ok: true, source: 'missing' }
+      return { ok: false }
+    } catch { return { ok: false } }
   }
 
   saveSortSetting(page: string, sort: string): Promise<boolean> { return queuePagePreference(this, 'sortSettings', page, sort) }
@@ -422,21 +548,60 @@ class SaveManager {
     return this.writeJsonFile(this.filePaths.achievements, { achievements: states, timestamp: nowIso(), version: this.version })
   }
   async loadAchievementStates(): Promise<{ unlockedAchievements: Map<string, boolean>; lastCheckTime: string }> {
-    const document = await this.readJsonFile(this.filePaths.achievements)
+    let document: any
+    const native = api()
+    if (native) {
+      let result: any
+      try { result = await native.readJsonFile(this.filePaths.achievements) } catch { throw new Error('Achievement state read failed') }
+      if (result?.success === true) document = result.data
+      else if (result?.error === '文件不存在' || result?.code === 'ENOENT') {
+        document = null
+      } else if (typeof native.checkFileExists === 'function') {
+        let presence: any
+        try { presence = await native.checkFileExists(this.filePaths.achievements) } catch { throw new Error('Achievement state read failed') }
+        if (presence?.success === true && presence.exists === false) document = null
+        else throw new Error('Achievement state read failed')
+      } else {
+        throw new Error('Achievement state read failed')
+      }
+    } else {
+      try {
+        const raw = localStorage.getItem(this.filePaths.achievements)
+        document = raw === null ? null : JSON.parse(raw)
+      } catch { throw new Error('Achievement state read failed') }
+    }
+
+    if (document === null) return { unlockedAchievements: new Map(), lastCheckTime: nowIso() }
     const states = document?.achievements
+    if (!isRecord(document) || !isRecord(states) || !isRecord(states.unlockedAchievements) ||
+        typeof states.lastCheckTime !== 'string' ||
+        !Object.values(states.unlockedAchievements).every(value => typeof value === 'boolean')) {
+      throw new Error('Achievement state document is invalid')
+    }
     return {
-      unlockedAchievements: new Map(isRecord(states?.unlockedAchievements) ? Object.entries(states.unlockedAchievements) as [string, boolean][] : []),
-      lastCheckTime: typeof states?.lastCheckTime === 'string' ? states.lastCheckTime : nowIso(),
+      unlockedAchievements: new Map(Object.entries(states.unlockedAchievements) as [string, boolean][]),
+      lastCheckTime: states.lastCheckTime,
     }
   }
   async updateAchievementState(id: string, unlocked: boolean): Promise<boolean> { return this.updateAchievementStates(new Map([[id, unlocked]])) }
   async updateAchievementStates(changes: Map<string, boolean>): Promise<boolean> {
-    try {
-      const states = await this.loadAchievementStates()
-      for (const [id, unlocked] of changes) states.unlockedAchievements.set(id, unlocked)
-      states.lastCheckTime = nowIso()
-      return this.saveAchievementStates(states)
-    } catch { return false }
+    if (!(changes instanceof Map) || [...changes].some(([id, unlocked]) => typeof id !== 'string' || !id.trim() || typeof unlocked !== 'boolean')) return false
+    const updates = Object.fromEntries([...changes].filter(([, unlocked]) => unlocked === true))
+    if (!Object.keys(updates).length) return true
+    const task = this.achievementSaveTail.then(async () => {
+      try {
+        // A trusted read is required before accepting a read-modify-write request.
+        await this.loadAchievementStates()
+        const native = api()
+        if (native) return (await native.achievementUpdateStates?.(updates))?.ok === true
+        const current = await this.loadAchievementStates()
+        for (const [id, unlocked] of Object.entries(updates)) current.unlockedAchievements.set(id, unlocked)
+        current.lastCheckTime = nowIso()
+        return this.saveAchievementStates(current)
+      } catch { return false }
+    })
+    this.achievementSaveTail = task.then(() => undefined, () => undefined)
+    return task
   }
   async isAchievementUnlocked(id: string): Promise<boolean> { return (await this.loadAchievementStates()).unlockedAchievements.get(id) === true }
   async getUnlockedAchievementIds(): Promise<string[]> { return [...(await this.loadAchievementStates()).unlockedAchievements].filter(([, unlocked]) => unlocked).map(([id]) => id) }

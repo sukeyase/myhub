@@ -11,7 +11,34 @@
       <select v-model="coverRef" class="grm-select"><option value="">{{ '--' }}</option><option v-for="r in availableCovers" :key="r.resourceType + '::' + r.resourceId" :value="r.resourceType + '::' + r.resourceId">{{ resourceLabel(r) }}</option></select>
       <label class="grm-label">{{ t('common.mediaGroups.gallery') }}</label>
       <div class="grm-gallery-list"><label v-for="r in availableGallery" :key="r.resourceType + '::' + r.resourceId" class="grm-checkbox"><input type="checkbox" :value="r.resourceType + '::' + r.resourceId" v-model="galleryRefs"><span>{{ resourceLabel(r) }}</span></label></div>
+      <template v-if="availableAdditionalMembers.length">
+        <label class="grm-label">{{ t('common.mediaGroups.additionalMembers') }}</label>
+        <div class="grm-additional-list">
+          <label v-for="r in availableAdditionalMembers" :key="r.key" class="grm-additional-option">
+            <span class="grm-checkbox">
+              <input type="checkbox" :value="r.key" v-model="additionalRefs">
+              <span>{{ resourceLabel(r) }}</span>
+            </span>
+            <select
+              v-if="additionalRefs.includes(r.key)"
+              class="grm-select grm-role-select"
+              :value="selectedAdditionalRole(r)"
+              :aria-label="t('common.mediaGroups.memberRole') + ': ' + resourceLabel(r)"
+              @change="setAdditionalRole(r.key, eventValue($event))"
+            >
+              <option v-for="role in additionalRoles(r)" :key="role" :value="role">{{ t('common.mediaGroups.' + role) }}</option>
+            </select>
+          </label>
+        </div>
+      </template>
       <div v-if="hasMore" class="grm-pagination"><button class="grm-btn" :disabled="loading" @click="loadMore">{{ t('common.mediaGroups.loadMore') }}</button></div>
+      <p
+        v-if="selectedMemberCount < 2"
+        class="grm-hint grm-member-requirement"
+        role="status"
+        aria-live="polite"
+        data-testid="media-group-minimum-members-hint"
+      >{{ additionalOptionsAvailable ? t('common.mediaGroups.minimumMembersHint') : hasMore ? t('common.mediaGroups.minimumMembersLoadMoreHint') : t('common.mediaGroups.minimumMembersAddResourceHint') }}</p>
     </div>
     <div class="grm-dialog-footer">
       <button class="grm-btn" @click="close">{{ t('common.cancel') }}</button>
@@ -25,7 +52,7 @@
 import { defineComponent, ref, computed, watch, type PropType } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
-import { normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
+import { getCompatibleRolesForAddMember, normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
 import type { useMediaGroups } from '../composables/useMediaGroups'
 export default defineComponent({
   name: 'GroupCreateDialog',
@@ -73,25 +100,83 @@ export default defineComponent({
       return (identity && resourceLabels.value.get(identity + '::' + resource.resourceId))
         || t('home.contextGroupMemberUnavailable')
     }
-    const mainRef = ref(''); const coverRef = ref(''); const galleryRefs = ref<string[]>([]); const submitting = ref(false); const error = ref('')
+    const mainRef = ref(''); const coverRef = ref(''); const galleryRefs = ref<string[]>([]); const additionalRefs = ref<string[]>([]); const additionalRoleByKey = ref<Record<string, string>>({}); const submitting = ref(false); const error = ref('')
+    type Candidate = { resourceType: string; resourceId: string; identity: string; key: string }
+    const candidates = computed<Candidate[]>(() => {
+      const unique = new Map<string, Candidate>()
+      for (const source of props.ungrouped || []) {
+        const identity = normalizeMediaResourceIdentity(source.resourceType)
+        const resourceId = typeof source.resourceId === 'string' ? source.resourceId.trim() : ''
+        if (!identity || !resourceId) continue
+        const key = identity + '::' + resourceId
+        if (!unique.has(key)) unique.set(key, { resourceType: identity, resourceId, identity, key })
+      }
+      return [...unique.values()]
+    })
     const mainResourceIdentity = computed(() => {
       if (props.pageId === 'games') return 'games'
       if (props.pageId === 'novels') return 'novel'
       return 'video'
     })
-    const availableMainResources = computed(() => (props.ungrouped || []).filter(u => u.resourceType === mainResourceIdentity.value))
-    const availableCovers = computed(() => (props.ungrouped || []).filter(u => u.resourceType === 'singleImage'))
+    const availableMainResources = computed(() => candidates.value.filter(u => u.identity === mainResourceIdentity.value))
+    const availableCovers = computed(() => candidates.value.filter(u => getCompatibleRolesForAddMember(u.identity).includes('cover')))
     /** Gallery options exclude the currently selected cover to prevent accidental duplicate role. */
     const availableGallery = computed(() => {
       const coverKey = coverRef.value
-      return (props.ungrouped || []).filter(u => {
-        if (u.resourceType !== 'singleImage') return false
-        const key = u.resourceType + '::' + u.resourceId
-        return key !== coverKey
-      })
+      return candidates.value.filter(u => getCompatibleRolesForAddMember(u.identity).includes('gallery') && u.key !== coverKey)
     })
-    const canCreate = computed(() => availableMainResources.value.some(r => r.resourceType + '::' + r.resourceId === mainRef.value) && !submitting.value && !props.loading)
-    watch(() => props.visible, (v) => { if (v) { mainRef.value = ''; coverRef.value = ''; galleryRefs.value = []; error.value = '' } })
+    const availableAdditionalMembers = computed(() => candidates.value.filter(u => {
+      return getCompatibleRolesForAddMember(u.identity).some(role => role !== 'cover' && role !== 'gallery')
+        && u.key !== mainRef.value
+    }))
+    function additionalRoles(candidate: Candidate): string[] {
+      return getCompatibleRolesForAddMember(candidate.identity).filter(role => role !== 'cover' && role !== 'gallery')
+    }
+    function defaultAdditionalRole(candidate: Candidate): string {
+      const roles = additionalRoles(candidate)
+      return roles.includes('attachment') ? 'attachment' : (roles[0] || '')
+    }
+    function selectedAdditionalRole(candidate: Candidate): string {
+      const roles = additionalRoles(candidate)
+      const selected = additionalRoleByKey.value[candidate.key]
+      return selected && roles.includes(selected) ? selected : defaultAdditionalRole(candidate)
+    }
+    function eventValue(event: Event): string {
+      return (event.target as HTMLSelectElement | null)?.value || ''
+    }
+    function setAdditionalRole(key: string, role: string) {
+      const candidate = availableAdditionalMembers.value.find(item => item.key === key)
+      if (!candidate || !additionalRoles(candidate).includes(role)) return
+      additionalRoleByKey.value = { ...additionalRoleByKey.value, [key]: role }
+    }
+    const currentValidMembers = computed(() => {
+      const candidateByKey = new Map(candidates.value.map(candidate => [candidate.key, candidate]))
+      const seen = new Set<string>()
+      const result: Array<{ resourceType: string; resourceId: string; role: string }> = []
+      const add = (key: string, role: string, allowed: (candidate: Candidate) => boolean) => {
+        const candidate = candidateByKey.get(key)
+        if (!candidate || seen.has(candidate.key) || !allowed(candidate)) return
+        seen.add(candidate.key)
+        result.push({ resourceType: candidate.identity, resourceId: candidate.resourceId, role })
+      }
+      add(mainRef.value, 'main', candidate => candidate.identity === mainResourceIdentity.value)
+      add(coverRef.value, 'cover', candidate => availableCovers.value.some(item => item.key === candidate.key))
+      for (const key of galleryRefs.value) {
+        add(key, 'gallery', candidate => availableGallery.value.some(item => item.key === candidate.key))
+      }
+      for (const key of additionalRefs.value) {
+        const candidate = candidateByKey.get(key)
+        if (!candidate || !availableAdditionalMembers.value.some(item => item.key === key)) continue
+        const role = selectedAdditionalRole(candidate)
+        if (!role || !additionalRoles(candidate).includes(role)) continue
+        add(key, role, item => additionalRoles(item).includes(role))
+      }
+      return result
+    })
+    const selectedMemberCount = computed(() => currentValidMembers.value.length)
+    const additionalOptionsAvailable = computed(() => availableCovers.value.length > 0 || availableGallery.value.length > 0 || availableAdditionalMembers.value.length > 0)
+    const canCreate = computed(() => currentValidMembers.value.some(member => member.role === 'main') && selectedMemberCount.value >= 2 && !submitting.value && !props.loading)
+    watch(() => props.visible, (v) => { if (v) { mainRef.value = ''; coverRef.value = ''; galleryRefs.value = []; additionalRefs.value = []; additionalRoleByKey.value = {}; error.value = '' } })
     // When cover changes, deselect the same image from gallery if already checked
     watch(coverRef, (newCover) => {
       if (newCover && galleryRefs.value.includes(newCover)) {
@@ -100,18 +185,9 @@ export default defineComponent({
     })
     async function doCreate() {
       if (!canCreate.value) return; submitting.value = true; error.value = ''
-      const members: Array<{ resourceType: string; resourceId: string; role: string }> = []
-      const [rt, rid] = mainRef.value.split('::'); if (rt && rid) members.push({ resourceType: rt, resourceId: rid, role: 'main' })
-      const [crt, crid] = coverRef.value.split('::'); if (crt && crid) members.push({ resourceType: crt, resourceId: crid, role: 'cover' })
-      for (const gr of galleryRefs.value) { const [grt, grid] = gr.split('::'); if (grt && grid) members.push({ resourceType: grt, resourceId: grid, role: 'gallery' }) }
-      // Fail-closed: reject duplicate (resourceType, resourceId) members
-      const seen = new Set<string>()
-      for (const m of members) {
-        const k = m.resourceType + '::' + m.resourceId
-        if (seen.has(k)) { error.value = t('common.mediaGroups.duplicate') || 'Duplicate member'; submitting.value = false; return }
-        seen.add(k)
-      }
-      if (!members.length) { error.value = '请至少选择一个主资源'; submitting.value = false; return }
+      // Use the same current-candidate projection as the availability and button guard.
+      const members = currentValidMembers.value
+      if (members.length < 2) { error.value = t('common.mediaGroups.minimumMembersHint'); submitting.value = false; return }
       try {
         const r = await props.createGroup(props.pageId, members)
         if (r && r.ok) { emit('created', r.data); emit('close') }
@@ -121,7 +197,7 @@ export default defineComponent({
     }
     function loadMore() { emit('load-more') }
     function close() { emit('close') }
-    return { t, resourceLabel, mainRef, coverRef, galleryRefs, submitting, error, availableMainResources, availableCovers, availableGallery, canCreate, doCreate, loadMore, close }
+    return { t, resourceLabel, mainRef, coverRef, galleryRefs, additionalRefs, submitting, error, availableMainResources, availableCovers, availableGallery, availableAdditionalMembers, additionalRoles, selectedAdditionalRole, setAdditionalRole, eventValue, selectedMemberCount, additionalOptionsAvailable, canCreate, doCreate, loadMore, close }
   },
 })
 </script>
@@ -141,7 +217,10 @@ export default defineComponent({
 .grm-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg); }
 .grm-btn:disabled { opacity: .5; cursor: not-allowed; }
 .grm-error { padding: 8px 12px; border-radius: 6px; background: rgba(239,68,68,.12); color: #b91c1c; font-size: 12px; }
-.grm-gallery-list { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow-y: auto; }
+.grm-member-requirement { margin: 0; font-size: 12px; line-height: 1.5; }
+.grm-gallery-list, .grm-additional-list { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow-y: auto; }
+.grm-additional-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.grm-role-select { max-width: 150px; padding: 4px 8px; }
 .grm-checkbox { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
 .grm-select:focus-visible, .grm-btn:focus-visible, .grm-dialog-close:focus-visible, .grm-checkbox input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .grm-checkbox input { accent-color: var(--color-primary); }

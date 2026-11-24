@@ -231,13 +231,31 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
         return { success: false, error: '封面路径为空' }
       }
       
-      // 如果是绝对路径，直接返回
-      if (path.isAbsolute(coverPath) || coverPath.startsWith('file://') || coverPath.startsWith('archive://') || coverPath.startsWith('http://') || coverPath.startsWith('https://')) {
+      // Existing URLs and absolute resource paths keep their original semantics.
+      const windowsAbsolute = /^[a-z]:[\\/]/i.test(coverPath) || /^\\\\[^\\]+\\[^\\]+/.test(coverPath)
+      if (path.isAbsolute(coverPath) || windowsAbsolute || /^(?:data:|file:|archive:\/\/|https?:\/\/)/i.test(coverPath)) {
         return { success: true, fullPath: coverPath }
       }
       
-      // 如果是相对路径，拼接到 SaveData 目录
-      const fullPath = path.join(require('../utils/data-root').resolveAppDataPath(saveDataDir), coverPath)
+      const dataRoot = require('../utils/data-root')
+      const requestedRoot = typeof saveDataDir === 'string' && saveDataDir.trim()
+        ? dataRoot.resolveAppDataPath(saveDataDir)
+        : null
+      // SaveManager supplies an absolute selected profile after initialization.
+      // Before that, its legacy "SaveData" value is relative; SQLite owns the
+      // authoritative default/custom profile path in that case.
+      const root = path.resolve(path.isAbsolute(requestedRoot || '')
+        ? requestedRoot
+        : require('../database/sqlite').getSaveDataDirectory())
+      let relativePath = coverPath.replace(/\\/g, '/')
+      // Older generated thumbnails persist paths relative to the app root and
+      // therefore include one leading SaveData segment. Cover-copy paths do not.
+      relativePath = relativePath.replace(/^SaveData(?:\/|$)/i, '')
+      const fullPath = path.resolve(root, relativePath)
+      const fromRoot = path.relative(root, fullPath)
+      if (fromRoot === '..' || fromRoot.startsWith('..' + path.sep) || path.isAbsolute(fromRoot)) {
+        return { success: false, error: '封面路径无效' }
+      }
       return { success: true, fullPath: fullPath }
     } catch (error) {
       console.error('获取封面完整路径失败:', error)

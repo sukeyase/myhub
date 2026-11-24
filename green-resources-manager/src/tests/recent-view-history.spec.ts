@@ -18,12 +18,13 @@ function activity(pageId = 'single-image', resourceType = 'singleImage', id = 'r
 }
 function row(id = 'resource-1', resourceType = 'singleImage') {
   return { id: { value: id }, name: { value: `Real ${id}` }, resourceType,
-    visitedSessions: { value: [occurredAt] }, resourcePath: { value: '/QA/cover #1.png' } }
+    visitedSessions: { value: [occurredAt] }, resourcePath: { value: '/QA/cover #1.png' }, coverPath: { value: '' } }
 }
 function apiFor(activities = [activity()]) {
   return {
     activityQuery: vi.fn(async (_options: unknown) => ({ ok: true, data: activities })),
     sqliteGetPageData: vi.fn(async (_page: string) => ({ ok: true, data: [row()] })),
+    getCoverFullPath: vi.fn(async (_source: string): Promise<{ success: boolean; fullPath?: string }> => ({ success: false })),
     activityAdd: vi.fn(), sqliteSavePageData: vi.fn(), openFile: vi.fn(),
   }
 }
@@ -170,6 +171,26 @@ describe('RecentView uses the Home recent owner', () => {
     await image.trigger('error')
     expect(wrapper.find('.resource-thumbnail img').exists()).toBe(false)
     expect(wrapper.find('.resource-thumbnail .app-icon').exists()).toBe(true)
+  })
+
+  it('resolves a relative SaveData cover against the selected profile before display', async () => {
+    const relative = 'SaveData/covers/novels/cover.png'
+    const api = apiFor()
+    api.getCoverFullPath = vi.fn(async (source: string) => ({
+      success: true,
+      fullPath: `D:/ActiveProfile/${source}`,
+    }))
+    api.sqliteGetPageData.mockResolvedValue({ ok: true, data: [{
+      ...row('resource-1', 'novel'),
+      coverPath: { value: relative },
+    }] })
+    const { wrapper } = await render(api)
+    await flushPromises()
+
+    expect(api.getCoverFullPath).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(api.getCoverFullPath).mock.calls[0]?.[0]).toBe(relative)
+    expect(wrapper.get('.resource-thumbnail img').attributes('src'))
+      .toBe('file:///D:/ActiveProfile/SaveData/covers/novels/cover.png')
   })
 
   it('keeps native keyboard button semantics without duplicate Enter/Space handlers', async () => {

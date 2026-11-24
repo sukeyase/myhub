@@ -112,6 +112,22 @@ interface ReadingAnchor {
 async function openSource(filePath: string, signal: AbortSignal): Promise<{ data: ArrayBuffer } | { url: string }> {
   if (!filePath) throw new Error('没有可打开的 PDF 文件')
   const bridge = window.electronAPI
+  if (bridge?.readPdfFileBytes) {
+    const bytes = await bridge.readPdfFileBytes(filePath)
+    if (signal.aborted) throw signal.reason
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength === 0) throw new Error('无法读取 PDF 文件')
+    return { data: bytes }
+  }
+
+  // Older preloads can still produce a resolved file URL; prefer it over
+  // fetch(data:) so the CSP does not need to allow data: connections.
+  if (bridge?.getFileUrl) {
+    const result = await bridge.getFileUrl(filePath)
+    if (signal.aborted) throw signal.reason
+    if (result?.success && typeof result.url === 'string' && result.url) return { url: result.url }
+  }
+
+  // Compatibility path for older and browser-only contexts.
   if (!bridge?.readFileAsDataUrl) return { url: filePath }
 
   const source = await bridge.readFileAsDataUrl(filePath)

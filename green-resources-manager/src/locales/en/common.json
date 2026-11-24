@@ -250,9 +250,16 @@
     }
   },
   "mediaGroups": {
+    "unnamed": "Unnamed media group",
     "modeGrid": "Grid",
     "modeGroups": "Groups",
     "create": "Create Media Group",
+    "minimumMembersHint": "A media group needs at least 2 members: one main resource and one compatible member, such as a cover, gallery item, audio track, or attachment.",
+    "minimumMembersLoadMoreHint": "A media group needs at least 2 members. Load more candidates, then choose a compatible cover, gallery item, or attachment.",
+    "minimumMembersAddResourceHint": "A media group needs at least 2 members. Add an available cover, gallery item, or attachment first.",
+    "additionalMembers": "Additional members",
+    "memberRole": "Member role",
+    "ungroupedCount": "Ungrouped resources ({count})",
     "edit": "Edit Media Group",
     "merge": "Merge Groups",
     "split": "Split Group",

@@ -40,6 +40,26 @@ class MemorySettingsStore {
 
 let store: MemorySettingsStore
 
+function applyMemorySettingsPatch(
+  operations: Array<{ op: 'set' | 'delete'; path: string[]; value?: unknown }>,
+  initialSettings?: Record<string, any>,
+) {
+  let next = store.load()
+  if (Object.keys(next).length === 0 && initialSettings) next = JSON.parse(JSON.stringify(initialSettings))
+  for (const operation of operations) {
+    let target = next
+    for (const key of operation.path.slice(0, -1)) {
+      if (!target[key] || typeof target[key] !== 'object' || Array.isArray(target[key])) target[key] = {}
+      target = target[key]
+    }
+    const key = operation.path[operation.path.length - 1]
+    if (operation.op === 'delete') delete target[key]
+    else target[key] = JSON.parse(JSON.stringify(operation.value))
+  }
+  store.save(next)
+  return { ok: true, settings: store.load(), appearanceChanged: operations.some(operation => operation.path[0] === 'appearance' || operation.path[0] === 'theme' || operation.path[0] === 'backgroundImagePath') }
+}
+
 beforeEach(async () => {
   setLanguage('zh-CN')
   store = new MemorySettingsStore()
@@ -55,13 +75,17 @@ beforeEach(async () => {
     recommendations: { enabled: true },
   })
 
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
+  vi.spyOn(saveManager, 'saveSettings')
+  vi.spyOn(saveManager, 'saveSettingsDiff')
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
   ;(window as any).electronAPI = {
-    sqliteSaveSettings: vi.fn().mockResolvedValue({ ok: true }),
-    sqliteGetSettings: vi.fn().mockResolvedValue({ ok: true, settings: { theme: 'auto' } }),
+    sqliteSaveSettings: vi.fn(async (settings: Record<string, any>) => {
+      store.save(settings)
+      return { ok: true }
+    }),
+    sqlitePatchSettings: vi.fn(async (operations: Array<{ op: 'set' | 'delete'; path: string[]; value?: unknown }>, initialSettings?: Record<string, any>) => applyMemorySettingsPatch(operations, initialSettings)),
+    sqliteGetSettings: vi.fn(async () => ({ ok: true, settings: store.load() })),
     sqliteGetUser: vi.fn().mockResolvedValue({ ok: true, user: { name: '' } }),
     getAppVersion: vi.fn().mockResolvedValue('0.0.0'),
     ensureDirectory: vi.fn().mockResolvedValue({ success: true }),
@@ -121,7 +145,7 @@ async function mountSettings() {
 
 describe('① 加载旧 settings 后生成 appearance', () => {
   it('settings.appearance 为完整规范对象，且迁移落盘一次', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const patchSpy = vi.mocked((window as any).electronAPI.sqlitePatchSettings)
     const w = await mountSettings()
     const vm = w.vm as any
 
@@ -139,11 +163,11 @@ describe('① 加载旧 settings 后生成 appearance', () => {
     expect(vm.settings.appearance.radius).toBe('medium')
     expect(vm.settings.appearance.shadow).toBe('normal')
     // 迁移落盘一次（经 SaveManager 队列；不覆盖其他字段）
-    const savedPayload = saveSpy.mock.calls.find(c => c[0]?.appearance)![0]
-    expect(savedPayload.appearance.themeId).toBe('dark')
-    expect(savedPayload.customAppTitle).toBe('旧标题') // 其他字段保留
-    expect(savedPayload.autoStart).toBe(true)
-    expect(savedPayload.novel).toBeDefined()
+    expect(patchSpy).toHaveBeenCalledTimes(1)
+    const savedSettings = store.load()
+    expect(savedSettings.appearance.themeId).toBe('dark')
+    expect(savedSettings.customAppTitle).toBe('旧标题') // 其他字段保留
+    expect(savedSettings.autoStart).toBe(true)
     // 旧字段投影一致
     expect(vm.settings.theme).toBe('dark')
     expect(vm.settings.backgroundImagePath).toBe('D:\\Pictures\\wallpaper.png')
@@ -188,7 +212,7 @@ describe('② 修改 theme 双写', () => {
   })
 
   it('未验证 theme 值 → 拒绝：不写入、不触发保存', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     const w = await mountSettings()
     const vm = w.vm as any
     const before = JSON.parse(JSON.stringify(vm.settings))
@@ -232,7 +256,7 @@ describe('③ 修改 appearance 后真实保存快照包含 appearance', () => {
   })
 
   it('非法 appearance 路径 → 拒绝：不修改内存、不触发保存', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     const w = await mountSettings()
     const vm = w.vm as any
     saveSpy.mockClear()
@@ -254,14 +278,18 @@ describe('③ 修改 appearance 后真实保存快照包含 appearance', () => {
 describe('④ recommendation pending 时 appearance 进入 deferred', () => {
   it('pending 中改 appearance → deferred dirty；finalize 持久化含 appearance + committed', async () => {
     let resolveToggleSave: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
 
     const w = await mountSettings()
     const vm = w.vm as any
     const oldRevision = vm.recDeferredRevision
     // 注意：挂载期已发生迁移保存；挂起 mock 必须在此之后设置
-    saveSpy.mockClear()
-    saveSpy.mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))
+    const patchSpy = vi.mocked((window as any).electronAPI.sqlitePatchSettings)
+    patchSpy.mockClear()
+    patchSpy.mockImplementationOnce((operations: any, initialSettings: any) => new Promise<any>(resolve => {
+      resolveToggleSave = value => resolve(value
+        ? applyMemorySettingsPatch(operations, initialSettings)
+        : { ok: false })
+    }))
 
     const togglePromise = vm.handleRecommendationsToggleRequest(false)
     await flushPromises()
@@ -418,6 +446,44 @@ describe('Personalization background controls use the existing appearance save p
     expect(browse).toHaveBeenCalledOnce()
     expect(JSON.stringify((w.vm as any).settings.appearance.background)).toBe(before)
     expect((w.get('[data-testid="background-source-control"] select').element as HTMLSelectElement).value).toBe('theme')
+    w.unmount()
+  })
+})
+
+describe('SettingsView persistence after an initial storage read failure', () => {
+  it('keeps edits read-only while storage is busy, then saves the title over the recovered latest settings and exits', async () => {
+    const api = (window as any).electronAPI
+    const patchSpy = vi.mocked(api.sqlitePatchSettings)
+    api.sqliteGetSettings.mockResolvedValue({ ok: false, code: 'DATABASE_BUSY' })
+
+    const w = await mountSettings()
+    const vm = w.vm as any
+    expect(vm.settingsPersistenceBaseline).toBeNull()
+    expect(vm.settingsDraftBaseline).not.toBeNull()
+
+    vm.handleSettingUpdate({ key: 'customAppTitle', value: 'Storage recovered title' })
+    expect(await vm.autoSave()).toBe(false)
+    expect(patchSpy).not.toHaveBeenCalled()
+    expect(store.data.customAppTitle).toBe('旧标题')
+
+    const failedAttempt = 'settings-busy-after-edit'
+    expect(await vm.prepareExit(failedAttempt)).toEqual({ ok: false, code: 'EXIT_SAVE_FAILED' })
+    expect(patchSpy).not.toHaveBeenCalled()
+    expect(await vm.abortExit(failedAttempt)).toEqual({ ok: true })
+
+    applyMemorySettingsPatch([
+      { op: 'set', path: ['novel', 'readerSettings', 'fontSize'], value: 27 },
+    ])
+    api.sqliteGetSettings.mockImplementation(async () => ({ ok: true, settings: store.load() }))
+
+    expect(await vm.autoSave()).toBe(true)
+    expect(store.data.customAppTitle).toBe('Storage recovered title')
+    expect(store.data.novel.readerSettings.fontSize).toBe(27)
+    expect(patchSpy).toHaveBeenCalledOnce()
+    expect(patchSpy.mock.calls[0][0]).toEqual([
+      { op: 'set', path: ['customAppTitle'], value: 'Storage recovered title' },
+    ])
+    expect(await vm.prepareExit('settings-recovered-title-exit')).toEqual({ ok: true })
     w.unmount()
   })
 })

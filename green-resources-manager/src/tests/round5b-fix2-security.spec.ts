@@ -300,11 +300,12 @@ describe('Round 5B-Fix 2 — 主窗口 / 视频窗口 / open-external 安全契�
     expect(src).not.toContain("path.join(__dirname, '../../preload.js')")
   })
 
-  it('open-external 只允许 https:/http: 白名单协议，拒绝 file/data/javascript/vbscript', () => {
+  it('open-external uses the shared HTTP(S) policy and retains a distinct local-file branch', () => {
     const src = read('electron/ipc/system-handlers.js')
-    expect(src).toContain("if (/^https?:\\/\\//i.test(input))")
+    expect(src).toContain("require('../utils/external-url-policy')")
+    expect(src).toContain('if (isAllowedExternalHttpUrl(input))')
     expect(src).toContain("return { success: false, error: '不支持的协议' }")
-    // 显式 scheme 检测：非盘符的 scheme（file:/data:/javascript: 等）一律拒绝
+    // 非盘符的 scheme 仍在系统处理程序的独立本地文件路径之外被拒绝。
     expect(src).toContain('schemeMatch')
     expect(src).toContain("!/^[a-zA-Z]:[\\\\/]/.test(input)")
   })

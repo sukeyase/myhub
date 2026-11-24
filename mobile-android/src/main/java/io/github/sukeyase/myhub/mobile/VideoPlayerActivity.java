@@ -166,14 +166,17 @@ public final class VideoPlayerActivity extends Activity {
         if (playOnStart) {
             playOnStart = false;
             playerView.autoplayVideo();
-        }
+        } else playerView.resumeIfNeeded(resource.session, resourceId);
     }
 
     @Override
     protected void onStop() {
         MainActivity.MODEL.covers.detach(onCoversChanged);
         MainActivity.MODEL.detach(onContentChanged);
-        if (playerView != null) playerView.release();
+        if (playerView != null) {
+            if (isFinishing()) playerView.release();
+            else playerView.suspend();
+        }
         super.onStop();
     }
 

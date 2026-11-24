@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { request } from 'node:http'
+import { request } from 'node:https'
+import { createHash } from 'node:crypto'
+import * as tls from 'node:tls'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +14,9 @@ const { RESOURCE_TABLES } = nodeRequire('../../electron/database/resource-table-
 const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan-server')
 const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
 const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
-const { createLanResourceReader } = nodeRequire('../../electron/lan/lan-catalog')
+const { catalogTagCanonicalIndex, createLanResourceReader, visibleCatalogFrom } =
+  nodeRequire('../../electron/lan/lan-catalog')
+const { createLanMedia } = nodeRequire('../../electron/lan/lan-media')
 const { createLanSimilarReader } = nodeRequire('../../electron/lan/lan-similar')
 const { createLanDiscoveryReader } = nodeRequire('../../electron/lan/lan-discovery')
 const samplePng = Buffer.from(
@@ -21,6 +25,51 @@ const samplePng = Buffer.from(
 )
 
 type HttpResult = { status: number, body: any, headers: Record<string, unknown> }
+const trustedCertificates = new Map<string, Promise<Buffer>>()
+
+function trustedLanCertificate(base: string): Promise<Buffer> {
+  const target = new URL(base)
+  const pin = /^#sha256=([a-f0-9]{64})$/i.exec(target.hash)?.[1]?.toLowerCase()
+  const key = target.origin + '#' + (pin ?? '')
+  const cached = trustedCertificates.get(key)
+  if (cached) return cached
+  if (target.protocol !== 'https:' || !pin) return Promise.reject(new Error('Pinned HTTPS test address required'))
+
+  const pending = new Promise<Buffer>((resolve, reject) => {
+    const socket = tls.connect({ host: target.hostname, port: Number(target.port), rejectUnauthorized: false })
+    socket.setTimeout(4000, () => socket.destroy(new Error('LAN TLS identity check timed out')))
+    socket.once('secureConnect', () => {
+      try {
+        const peer = socket.getPeerCertificate()
+        if (!peer.raw || createHash('sha256').update(peer.raw).digest('hex') !== pin) {
+          throw new Error('LAN certificate did not match the copied test pin')
+        }
+        const hostError = tls.checkServerIdentity(target.hostname, peer)
+        if (hostError) throw hostError
+        socket.end()
+        const base64 = peer.raw.toString('base64').match(/.{1,64}/g)?.join('\n')
+        if (!base64) throw new Error('LAN certificate could not be encoded for the pinned test client')
+        resolve(Buffer.from('-----BEGIN CERTIFICATE-----\n' + base64 + '\n-----END CERTIFICATE-----\n', 'ascii'))
+      } catch (error) {
+        socket.destroy()
+        reject(error)
+      }
+    })
+    socket.once('error', reject)
+  })
+  trustedCertificates.set(key, pending)
+  return pending
+}
+
+function pinnedTestRequestOptions(base: string, certificate: Buffer, headers: Record<string, string | number>) {
+  return {
+    headers,
+    ca: certificate,
+    rejectUnauthorized: true,
+    checkServerIdentity: (_servername: string, peer: tls.PeerCertificate) =>
+      tls.checkServerIdentity(new URL(base).hostname, peer),
+  }
+}
 
 function api(
   base: string,
@@ -36,9 +85,12 @@ function api(
   }
   if (options.token) headers.Authorization = 'Bearer ' + options.token
   if (options.host) headers.Host = options.host
-  if (options.origin) headers.Origin = options.origin
-  return new Promise((resolve, reject) => {
-    const outgoing = request(new URL(path, base), { method: options.method ?? (json ? 'POST' : 'GET'), headers }, incoming => {
+  if (options.origin) headers.Origin = new URL(options.origin).origin
+  return trustedLanCertificate(base).then(certificate => new Promise((resolve, reject) => {
+    const outgoing = request(new URL(path, base), {
+      ...pinnedTestRequestOptions(base, certificate, headers),
+      method: options.method ?? (json ? 'POST' : 'GET'),
+    }, incoming => {
       const chunks: Buffer[] = []
       incoming.on('data', chunk => { chunks.push(chunk) })
       incoming.on('end', () => {
@@ -53,7 +105,7 @@ function api(
     })
     outgoing.on('error', reject)
     outgoing.end(json)
-  })
+  }))
 }
 
 test('only accepts IPv4 peers belonging to the selected private subnet', () => {
@@ -499,6 +551,99 @@ test('filters tags exactly with legacy fallback and uses the indexed identities 
   }
 })
 
+test('narrows category and exact-tag candidates through their indexed member sets before catalog projection', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-indexed-scope-'))
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  const category = 'custom-1720000000000-abcdef80'
+  try {
+    database.exec(`
+      CREATE TABLE video (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL);
+      CREATE TABLE categories (id TEXT PRIMARY KEY, kind TEXT, displayName TEXT, isHidden INTEGER);
+      CREATE TABLE category_members (categoryId TEXT, resourceType TEXT, resourceId TEXT,
+        PRIMARY KEY (categoryId, resourceType, resourceId));
+      CREATE TABLE resource_tags (entityKind TEXT, resourceType TEXT, resourceId TEXT, tagDisplay TEXT, tagCanonical TEXT,
+        PRIMARY KEY (entityKind, resourceType, resourceId, tagCanonical));
+      CREATE INDEX idx_lan_category_scope ON category_members(categoryId, resourceType, resourceId);
+      CREATE INDEX idx_lan_tag_canonical ON resource_tags(tagCanonical);
+    `)
+    database.prepare('INSERT INTO categories VALUES (?, ?, ?, 0)').run(category, 'custom', 'Coast')
+    const addVideo = database.prepare('INSERT INTO video VALUES (?, ?)')
+    addVideo.run('match-b', JSON.stringify({ name: 'Coastal Beta', resourceType: 'video', tags: ['Coast'] }))
+    addVideo.run('match-a', JSON.stringify({ name: 'Coastal Alpha', resourceType: 'video', tags: ['Coast'] }))
+    addVideo.run('tag-only', JSON.stringify({ name: 'Coastal Outside Category', resourceType: 'video', tags: ['Coast'] }))
+    addVideo.run('category-only', JSON.stringify({ name: 'Category Without Tag', resourceType: 'video', tags: ['Forest'] }))
+    addVideo.run('wrong-identity', JSON.stringify({ name: 'Wrong Membership Identity', resourceType: 'video', tags: ['Coast'] }))
+    const addMember = database.prepare('INSERT INTO category_members VALUES (?, ?, ?)')
+    addMember.run(category, 'video', 'match-a')
+    addMember.run(category, 'video', 'match-b')
+    addMember.run(category, 'video', 'category-only')
+    addMember.run(category, 'videoFolder', 'wrong-identity')
+    const addTag = database.prepare('INSERT INTO resource_tags VALUES (?, ?, ?, ?, ?)')
+    for (const id of ['match-a', 'match-b', 'tag-only', 'wrong-identity']) {
+      addTag.run('resource', 'video', id, 'Coast', 'coast')
+    }
+    const read = createLanLibraryReader({ Database, resolveDatabasePath: () => databasePath })
+    expect(read({ type: 'video', query: '', page: 1, category, tag: 'Coast' })).toMatchObject({
+      total: 2,
+      items: [
+        { name: 'Coastal Alpha', type: 'video' },
+        { name: 'Coastal Beta', type: 'video' },
+      ],
+    })
+
+    const scopedSql = 'EXPLAIN QUERY PLAN SELECT id, type' +
+      visibleCatalogFrom(new Set(['video']), {
+        categoryId: category, tagCanonical: 'coast', tagCanonicalIndex: catalogTagCanonicalIndex(database),
+      }) +
+      ' AND type = @type'
+    const plan = database.prepare(scopedSql).all({ category, tag: 'coast', type: 'video' })
+      .map((row: { detail: string }) => row.detail).join('\n')
+    expect(plan).toContain('idx_lan_category_scope')
+    expect(plan).toContain('idx_lan_tag_canonical')
+  } finally {
+    database.close()
+    unlinkSync(databasePath)
+    rmdirSync(directory)
+  }
+})
+
+test('does not force a partial tag index that excludes resource rows', () => {
+  for (const scenario of [
+    { name: 'partial-only', createFullIndex: false, expectedIndex: null },
+    { name: 'full-and-partial', createFullIndex: true, expectedIndex: 'tag global' },
+  ]) {
+    const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-partial-tag-index-'))
+    const databasePath = join(directory, 'library.db')
+    const database = new Database(databasePath)
+    try {
+      database.exec(`
+        CREATE TABLE video (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL);
+        CREATE TABLE resource_tags (entityKind TEXT, resourceType TEXT, resourceId TEXT, tagDisplay TEXT, tagCanonical TEXT,
+          PRIMARY KEY (entityKind, resourceType, resourceId, tagCanonical));
+      `)
+      if (scenario.createFullIndex) database.exec('CREATE INDEX "tag global" ON resource_tags(tagCanonical)')
+      database.exec("CREATE INDEX local_folder_tags ON resource_tags(tagCanonical) WHERE entityKind = 'folder'")
+      database.prepare('INSERT INTO video VALUES (?, ?)').run('page', JSON.stringify({
+        name: 'Coastal page', resourceType: 'video', tags: ['Coast'],
+      }))
+      const addTag = database.prepare('INSERT INTO resource_tags VALUES (?, ?, ?, ?, ?)')
+      addTag.run('resource', 'video', 'page', 'Coast', 'coast')
+      addTag.run('folder', 'video', 'unrelated-folder', 'Coast', 'coast')
+
+      expect(catalogTagCanonicalIndex(database)).toBe(scenario.expectedIndex)
+      const read = createLanLibraryReader({ Database, resolveDatabasePath: () => databasePath })
+      expect(read({ type: 'video', query: '', page: 1, tag: 'Coast' })).toMatchObject({
+        total: 1, items: [{ name: 'Coastal page', type: 'video' }],
+      })
+    } finally {
+      database.close()
+      unlinkSync(databasePath)
+      rmdirSync(directory)
+    }
+  }
+})
+
 test.skipIf(!networkAddress)('publishes shared-tag recommendations with live opaque handles and respects the desktop setting', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-similar-'))
   const databasePath = join(directory, 'library.db')
@@ -649,6 +794,374 @@ test.skipIf(!networkAddress)('details require an explicit request and a live pai
   }
 })
 
+test.skipIf(!networkAddress)('keeps successful recent resource handles through listing churn within the session bound', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-recent-reference-'))
+  const databasePath = join(directory, 'library.db')
+  const nextDatabasePath = join(directory, 'next-library.db')
+  const audioPath = join(directory, 'recent.wav')
+  const coverFile = join(directory, 'Audio', 'Covers', 'preview.png')
+  mkdirSync(join(directory, 'Audio', 'Covers'), { recursive: true })
+  writeFileSync(coverFile, samplePng)
+  const wave = Buffer.alloc(60)
+  wave.write('RIFF', 0)
+  wave.writeUInt32LE(wave.length - 8, 4)
+  wave.write('WAVEfmt ', 8)
+  wave.writeUInt32LE(16, 16)
+  wave.writeUInt16LE(1, 20)
+  wave.writeUInt16LE(1, 22)
+  wave.writeUInt32LE(8000, 24)
+  wave.writeUInt32LE(8000, 28)
+  wave.writeUInt16LE(1, 32)
+  wave.writeUInt16LE(8, 34)
+  wave.write('data', 36)
+  wave.writeUInt32LE(wave.length - 44, 40)
+  wave.fill(0x80, 44)
+  writeFileSync(audioPath, wave)
+
+  const database = new Database(databasePath)
+  let activeDatabasePath = databasePath
+  const storage = { Database, resolveDatabasePath: () => activeDatabasePath }
+  const media = createLanMedia({
+    ...storage,
+    resolveMediaPath: async (_binding: unknown, source: string) => ({
+      success: true, status: 'AVAILABLE', resolvedPath: source,
+    }),
+  })
+  let pendingMediaKind: Promise<void> | null = null
+  let notifyMediaKindEntered: (() => void) | null = null
+  const readMediaKind = async (reference: { id: string }) => {
+    if (reference.id === 'opaque-raw-recent-000' && pendingMediaKind) {
+      const pending = pendingMediaKind
+      pendingMediaKind = null
+      notifyMediaKindEntered?.()
+      await pending
+    }
+    return media.readMediaKind(reference)
+  }
+  const readCover = createLanCoverReader({
+    ...storage,
+    decode: (bytes: Buffer, extension: string) => {
+      expect(bytes).toEqual(samplePng)
+      expect(extension).toBe('.png')
+      return { ok: true, size: { width: 1, height: 1 }, image: { toPNG: () => samplePng } }
+    },
+  })
+  const host = createLanMobileHost({
+    readLibrary: createLanLibraryReader({
+      ...storage, includeResourceReferences: true, includeCoverReferences: true,
+    }),
+    readResource: createLanResourceReader(storage),
+    readMediaKind,
+    readCover,
+    serveMedia: media.serveMedia,
+  })
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    const insert = database.prepare('INSERT INTO audio VALUES (?, ?)')
+    insert.run('opaque-raw-recent-000', JSON.stringify({
+      name: 'A recent resource', resourceType: 'audio', resourcePath: audioPath,
+      coverPath: 'Audio/Covers/preview.png',
+    }))
+    const rows = Array.from({ length: 216 }, (_unused, index) => {
+      const id = 'opaque-raw-page-' + String(index).padStart(3, '0')
+      return [id, JSON.stringify({ name: 'Resource ' + String(index).padStart(3, '0'), resourceType: 'audio' })]
+    })
+    const insertRows = database.transaction(() => {
+      for (const [id, jsonData] of rows) insert.run(id, jsonData)
+    })
+    insertRows()
+    database.close()
+
+    const profileDatabase = new Database(nextDatabasePath)
+    profileDatabase.exec('CREATE TABLE audio (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    profileDatabase.prepare('INSERT INTO audio VALUES (?, ?)').run('opaque-raw-recent-000', JSON.stringify({
+      name: 'Different profile row', resourceType: 'audio', resourcePath: audioPath,
+    }))
+    profileDatabase.close()
+
+    const started = await host.start({ address: networkAddress })
+    const address = started.url as string
+    const token = (await api(address, '/api/pair', { code: started.code })).body.token
+    const firstPage = (await api(address, '/api/library?page=1', { token })).body
+    const recent = firstPage.items[0]
+    expect(recent.name).toBe('A recent resource')
+    expect(recent.resourceId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(recent.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(JSON.stringify(firstPage)).not.toContain('opaque-raw-recent-000')
+    expect(JSON.stringify(firstPage)).not.toContain(databasePath)
+    expect(JSON.stringify(firstPage)).not.toContain(coverFile)
+
+    let signalEntered!: () => void
+    let releaseMediaKind!: () => void
+    const mediaKindEntered = new Promise<void>(resolve => { signalEntered = resolve })
+    pendingMediaKind = new Promise<void>(resolve => { releaseMediaKind = resolve })
+    notifyMediaKindEntered = signalEntered
+    const opening = api(address, '/api/resource/' + recent.resourceId, { token })
+    await mediaKindEntered
+
+    for (let page = 2; page <= 9; page++) {
+      const result = await api(address, '/api/library?page=' + page, { token })
+      expect(result.status).toBe(200)
+      expect(result.body.page).toBe(page)
+      expect(result.body.items).toHaveLength(24)
+    }
+    releaseMediaKind()
+    const opened = await opening
+    expect(opened.status).toBe(200)
+
+    const republished = await api(address, '/api/library?page=1', { token })
+    expect(republished.status).toBe(200)
+    expect(republished.body.items[0].resourceId).toBe(recent.resourceId)
+    expect(republished.body.items[0].coverId).toBe(recent.coverId)
+    expect((await api(address, '/api/resource/' + recent.resourceId, { token })).status).toBe(200)
+    expect((await api(address, '/api/cover/' + recent.coverId, { token })).body).toEqual(samplePng)
+    const certificate = await trustedLanCertificate(address)
+    const mediaResponse = await new Promise<{ status: number, headers: Record<string, string>, body: Buffer }>((resolve, reject) => {
+      const outgoing = request(new URL('/api/resource/' + recent.resourceId + '/media', address),
+        pinnedTestRequestOptions(address, certificate, { Authorization: 'Bearer ' + token, Range: 'bytes=0-15' }), incoming => {
+          const chunks: Buffer[] = []
+          incoming.on('data', chunk => chunks.push(Buffer.from(chunk)))
+          incoming.on('end', () => resolve({
+            status: incoming.statusCode ?? 0,
+            headers: incoming.headers as Record<string, string>,
+            body: Buffer.concat(chunks),
+          }))
+          incoming.on('error', reject)
+        })
+      outgoing.on('error', reject)
+      outgoing.end()
+    })
+    expect(mediaResponse.status).toBe(206)
+    expect(mediaResponse.headers['content-range']).toBe('bytes 0-15/60')
+    expect(mediaResponse.body).toEqual(wave.subarray(0, 16))
+
+    for (const item of republished.body.items.slice(1, 7)) {
+      const detail = await api(address, '/api/resource/' + item.resourceId, { token })
+      expect(detail.status).toBe(200)
+    }
+    expect((await api(address, '/api/resource/' + recent.resourceId, { token })).status).toBe(404)
+
+    activeDatabasePath = nextDatabasePath
+    const newestRecent = republished.body.items[6]
+    expect((await api(address, '/api/resource/' + newestRecent.resourceId, { token })).status).toBe(404)
+    expect((await api(address, '/api/cover/' + recent.coverId, { token })).status).toBe(404)
+    expect((await api(address, '/api/unpair', { token, method: 'POST' })).body).toEqual({ ok: true })
+    expect((await api(address, '/api/resource/' + newestRecent.resourceId, { token })).status).toBe(401)
+    const replacement = await api(address, '/api/pair', { code: host.renewCode().code })
+    expect(replacement.status).toBe(200)
+    expect((await api(address, '/api/resource/' + newestRecent.resourceId, { token: replacement.body.token })).status).toBe(404)
+  } finally {
+    await host.stop()
+    try { database.close() } catch { /* already closed before the read-only phase */ }
+    for (const file of [audioPath, coverFile, databasePath, nextDatabasePath]) {
+      try { unlinkSync(file) } catch { /* the current test may have failed before creating this file */ }
+    }
+    for (const folder of [join(directory, 'Audio', 'Covers'), join(directory, 'Audio')]) {
+      try { rmdirSync(folder) } catch { /* leave unrelated temporary entries untouched */ }
+    }
+    try { rmdirSync(directory) } catch { /* leave unrelated temporary entries untouched */ }
+  }
+})
+
+test.skipIf(!networkAddress)('retains only acknowledged recent handles and applies revisions idempotently', async () => {
+  const referencePath = 'synthetic-profile-one'
+  const rows = Array.from({ length: 240 }, (_unused, index) => {
+    const id = 'opaque-ack-row-' + String(index).padStart(3, '0')
+    const reference = { id, type: 'audio', databasePath: referencePath }
+    return {
+      name: 'Item ' + String(index).padStart(3, '0'), type: 'audio', tags: [],
+      resourceReference: reference, coverReference: reference,
+    }
+  })
+  const host = createLanMobileHost({
+    readLibrary: ({ page }: { page: number }) => ({
+      items: rows.slice((page - 1) * 24, page * 24), total: rows.length, page, pageSize: 24,
+    }),
+    readResource: async (reference: { id: string, type: string }) => ({
+      name: 'Detail ' + reference.id, type: reference.type, tags: [],
+    }),
+    readCover: () => samplePng,
+  })
+  try {
+    const started = await host.start({ address: networkAddress })
+    const address = started.url as string
+    const paired = await api(address, '/api/pair', {
+      json: { code: started.code, clientCapabilities: ['recent-handles-v1'] },
+    })
+    const token = paired.body.token
+    expect(paired.status).toBe(200)
+    expect(paired.body.serverCapabilities).toEqual(['recent-handles-v1'])
+    const firstPage = await api(address, '/api/library?page=1', { token })
+    const items = firstPage.body.items
+    expect(items).toHaveLength(24)
+    expect(JSON.stringify(firstPage.body)).not.toContain(referencePath)
+    expect(JSON.stringify(firstPage.body)).not.toContain('opaque-ack-row-000')
+
+    const firstSix = items.slice(0, 6)
+    for (const item of firstSix) {
+      expect((await api(address, '/api/resource/' + item.resourceId, { token })).status).toBe(200)
+    }
+    const initialSnapshot = firstSix.map((item: { resourceId: string }) => item.resourceId)
+    expect((await api(address, '/api/recent', {
+      token, method: 'POST', json: { revision: 1, resourceIds: initialSnapshot },
+    })).body).toEqual({ ok: true, revision: 1 })
+
+    const abandonedSeventh = items[6]
+    expect((await api(address, '/api/resource/' + abandonedSeventh.resourceId, { token })).status).toBe(200)
+    for (let page = 2; page <= 9; page++) {
+      expect((await api(address, '/api/library?page=' + page, { token })).status).toBe(200)
+    }
+    expect((await api(address, '/api/resource/' + firstSix[0].resourceId, { token })).status).toBe(200)
+    expect((await api(address, '/api/cover/' + firstSix[0].coverId, { token })).body).toEqual(samplePng)
+    const republished = await api(address, '/api/library?page=1', { token })
+    expect(republished.body.items.slice(0, 6).map((item: { resourceId: string }) => item.resourceId))
+      .toEqual(initialSnapshot)
+    expect(republished.body.items[0].coverId).toBe(firstSix[0].coverId)
+
+    const revisionThree = [items[6], items[0], items[1], items[2], items[3], items[4]]
+      .map((item: { resourceId: string }) => item.resourceId)
+    expect((await api(address, '/api/recent', {
+      token, method: 'POST', json: { revision: 3, resourceIds: revisionThree },
+    })).body).toEqual({ ok: true, revision: 3 })
+
+    const latestSnapshot = [items[1], items[6], items[0], items[2], items[3], items[4]]
+      .map((item: { resourceId: string }) => item.resourceId)
+    const lostResponse = await new Promise<{ status: number }>((resolve, reject) => {
+      const body = JSON.stringify({ revision: 4, resourceIds: latestSnapshot })
+      void trustedLanCertificate(address).then(certificate => {
+        const outgoing = request(new URL('/api/recent', address), {
+          ...pinnedTestRequestOptions(address, certificate, {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          }),
+          method: 'POST',
+        }, incoming => {
+          incoming.on('error', () => {})
+          incoming.destroy(new Error('simulated response stream reset'))
+          resolve({ status: incoming.statusCode ?? 0 })
+        })
+        outgoing.on('error', reject)
+        outgoing.end(body)
+      }).catch(reject)
+    })
+    expect(lostResponse.status).toBe(200)
+    expect((await api(address, '/api/recent', {
+      token, method: 'POST', json: { revision: 4, resourceIds: latestSnapshot },
+    })).body).toEqual({ ok: true, revision: 4 })
+
+    const stale = await api(address, '/api/recent', {
+      token, method: 'POST', json: { revision: 2, resourceIds: initialSnapshot },
+    })
+    expect(stale.status).toBe(409)
+    expect(stale.body).toMatchObject({ error: 'STALE_RECENT_REVISION', revision: 4 })
+    expect((await api(address, '/api/resource/' + items[6].resourceId, { token })).status).toBe(200)
+    expect((await api(address, '/api/resource/' + items[5].resourceId, { token })).status).toBe(404)
+    expect((await api(address, '/api/cover/' + firstSix[0].coverId, { token })).body).toEqual(samplePng)
+
+    const sameRevisionDifferentOrder = await api(address, '/api/recent', {
+      token, method: 'POST', json: { revision: 4, resourceIds: initialSnapshot },
+    })
+    expect(sameRevisionDifferentOrder.status).toBe(409)
+    expect((await api(address, '/api/resource/' + items[6].resourceId, { token })).status).toBe(200)
+    expect((await api(address, '/api/unpair', { token, method: 'POST' })).status).toBe(200)
+    expect((await api(address, '/api/resource/' + items[6].resourceId, { token })).status).toBe(401)
+    const replacement = await api(address, '/api/pair', {
+      json: { code: host.renewCode().code, clientCapabilities: ['recent-handles-v1'] },
+    })
+    expect(replacement.status).toBe(200)
+    expect((await api(address, '/api/resource/' + items[6].resourceId, { token: replacement.body.token })).status)
+      .toBe(404)
+  } finally {
+    await host.stop()
+  }
+})
+
+test.skipIf(!networkAddress)('reuses opaque resource and cover handles after churn while the same detail is pending', async () => {
+  const databasePath = 'synthetic-profile-r3'
+  const rows = Array.from({ length: 241 }, (_unused, index) => {
+    const id = 'private-r3-audio-' + String(index).padStart(3, '0')
+    const reference = { id, type: 'audio', databasePath }
+    return {
+      name: 'Song ' + String(index).padStart(3, '0'), type: 'audio', tags: [],
+      resourceReference: reference, coverReference: reference,
+    }
+  })
+  let signalEntered!: () => void
+  let releaseDetail!: () => void
+  const detailEntered = new Promise<void>(resolve => { signalEntered = resolve })
+  let pendingDetail: Promise<void> | null = new Promise<void>(resolve => { releaseDetail = resolve })
+  const host = createLanMobileHost({
+    readLibrary: ({ page }: { page: number }) => ({
+      items: rows.slice((page - 1) * 24, page * 24), total: rows.length, page, pageSize: 24,
+    }),
+    readResource: async (reference: { id: string, type: string }) => {
+      if (reference.id === 'private-r3-audio-000' && pendingDetail) {
+        const hold = pendingDetail
+        pendingDetail = null
+        signalEntered()
+        await hold
+      }
+      return { name: 'Opened ' + reference.id, type: reference.type, tags: [] }
+    },
+    readCover: () => samplePng,
+  })
+  try {
+    const started = await host.start({ address: networkAddress })
+    const address = started.url as string
+    const paired = await api(address, '/api/pair', {
+      json: { code: started.code, clientCapabilities: ['recent-handles-v1'] },
+    })
+    expect(paired.status).toBe(200)
+    expect(paired.body.serverCapabilities).toEqual(['recent-handles-v1'])
+    const token = paired.body.token
+    const initial = await api(address, '/api/library?type=audio&page=1', { token })
+    const first = initial.body.items[0]
+    expect(first.resourceId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(first.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(first.coverId).not.toBe(first.resourceId)
+    expect(JSON.stringify(initial.body)).not.toContain(databasePath)
+    expect(JSON.stringify(initial.body)).not.toContain('private-r3-audio-000')
+
+    const opening = api(address, '/api/resource/' + first.resourceId, { token })
+    await detailEntered
+    for (let page = 2; page <= 10; page++) {
+      const result = await api(address, '/api/library?type=audio&page=' + page, { token })
+      expect(result.status).toBe(200)
+      expect(result.body.items).toHaveLength(24)
+    }
+    expect((await api(address, '/api/resource/' + first.resourceId, { token })).status).toBe(404)
+    expect((await api(address, '/api/cover/' + first.coverId, { token })).status).toBe(404)
+
+    const republished = await api(address, '/api/library?type=audio&page=1', { token })
+    const sameResource = republished.body.items[0]
+    expect(sameResource.name).toBe(first.name)
+    expect(sameResource.resourceId).toBe(first.resourceId)
+    expect(sameResource.coverId).toBe(first.coverId)
+
+    releaseDetail()
+    expect((await opening).status).toBe(200)
+    expect((await api(address, '/api/recent', {
+      token, method: 'POST', json: { revision: 1, resourceIds: [first.resourceId] },
+    })).body).toEqual({ ok: true, revision: 1 })
+    expect((await api(address, '/api/resource/' + sameResource.resourceId, { token })).status).toBe(200)
+    expect((await api(address, '/api/cover/' + sameResource.coverId, { token })).body).toEqual(samplePng)
+
+    expect((await api(address, '/api/unpair', { token, method: 'POST' })).status).toBe(200)
+    const nextPair = await api(address, '/api/pair', { json: { code: host.renewCode().code } })
+    const nextListing = await api(address, '/api/library?type=audio&page=1', { token: nextPair.body.token })
+    expect(nextListing.status).toBe(200)
+    expect(nextListing.body.items[0].resourceId).not.toBe(first.resourceId)
+    expect(nextListing.body.items[0].coverId).not.toBe(first.coverId)
+    expect((await api(address, '/api/resource/' + first.resourceId, { token: nextPair.body.token })).status).toBe(404)
+  } finally {
+    releaseDetail()
+    await host.stop()
+  }
+})
+
 test('private IPv4 admission rejects loopback and unconfigured addresses', async () => {
   const host = createLanMobileHost({
     getInterfaces: () => ({}),
@@ -660,7 +1173,7 @@ test('private IPv4 admission rejects loopback and unconfigured addresses', async
   expect(host.renewCode()).toEqual({ ok: false, error: 'LAN_DISABLED' })
 })
 
-test.skipIf(!networkAddress)('native HTTP pairing, filters, origin gates, session expiry and revocation on the selected IPv4 listener', async () => {
+test.skipIf(!networkAddress)('pinned HTTPS pairing, filters, origin gates, session expiry and revocation on the selected IPv4 listener', async () => {
   let now = 1
   const observed: unknown[] = []
   const host = createLanMobileHost({
@@ -677,6 +1190,10 @@ test.skipIf(!networkAddress)('native HTTP pairing, filters, origin gates, sessio
     expect(initial).toMatchObject({ ok: true, enabled: true, connectedDevices: 0 })
     expect(initial.code).toMatch(/^\d{6}$/)
     expect(new URL(initial.url).hostname).toBe(networkAddress)
+    expect(new URL(initial.url).protocol).toBe('https:')
+    expect(initial.fingerprint).toMatch(/^[a-f0-9]{64}$/)
+    expect(new URL(initial.url).hash).toBe('#sha256=' + initial.fingerprint)
+    expect(JSON.stringify(initial)).not.toContain('BEGIN PRIVATE KEY')
     const address = initial.url as string
     expect((await api(address, '/')).status).toBe(404)
     expect((await api(address, '/api/library')).status).toBe(401)

@@ -102,6 +102,15 @@ function createTestGroup(db: Database.Database, vid: string, sid: string) {
 
 // ============================================================================
 describe('MediaGroup — createGroup + category policy', () => {
+  it('rejects a one-member manual group before persisting any group state', () => withTx(db => {
+    seedVideo(db, 'one-member-main', 'Main', '/m/main.mp4')
+    expect(() => repo.createGroupTx(db, { pageId: 'videos', members: [
+      { resourceType: 'video', resourceId: 'one-member-main', role: 'main' },
+    ] })).toThrow('INVALID_INPUT')
+    expect(db.prepare('SELECT COUNT(*) AS count FROM media_groups').get().count).toBe(0)
+    expect(db.prepare('SELECT COUNT(*) AS count FROM media_group_members').get().count).toBe(0)
+  }))
+
   it('MG-01: creates group with main+cover+gallery', () => withTx(db => {
     seedVideo(db, 'v1', 'M', '/m/m.mp4'); seedSingleImage(db, 's1', 'C', '/m/c.jpg'); seedSingleImage(db, 's2', 'G', '/m/g.jpg')
     const gid = repo.createGroupTx(db, { pageId: 'videos', members: [

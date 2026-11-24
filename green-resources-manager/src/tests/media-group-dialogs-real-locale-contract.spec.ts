@@ -226,7 +226,7 @@ describe('media-group dialogs and candidate panel actual locale contracts', () =
       expect(dialog.exists()).toBe(true)
       expect(dialog.find('h3').text()).toBe('创建媒体组')
       expect(dialog.findAll('label.grm-label').map((label) => normalizeText(label.text())))
-        .toEqual(['主资源 *', '封面', '图库'])
+        .toEqual(['主资源 *', '封面', '图库', '其他成员'])
       expect(dialog.find('.grm-pagination button').text()).toBe('加载更多')
 
       const footerButtons = dialog.findAll('.grm-dialog-footer button')

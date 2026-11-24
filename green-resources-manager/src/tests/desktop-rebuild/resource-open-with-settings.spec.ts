@@ -14,7 +14,14 @@ import { createLegacyResourceOpenWithSettings } from '../../utils/resourceOpenWi
 import { DEFAULT_APPEARANCE, syncLegacyProjection } from '../../models/appearance'
 
 vi.mock('../../utils/ConfirmService.ts', () => ({ default: { confirm: vi.fn() } }))
-vi.mock('../../utils/SaveManager', () => ({ default: { saveSettings: vi.fn(), loadSettings: vi.fn(), setDataDirectory: vi.fn() } }))
+vi.mock('../../utils/SaveManager', () => ({ default: {
+  saveSettings: vi.fn(),
+  saveSettingsDiff: vi.fn(),
+  saveSettingsPatch: vi.fn(),
+  loadSettings: vi.fn(),
+  loadSettingsResult: vi.fn(),
+  setDataDirectory: vi.fn(),
+} }))
 vi.mock('../../utils/NotificationService', () => ({ default: { success: vi.fn(), error: vi.fn(), autoSaveSettings: vi.fn(), warning: vi.fn(), info: vi.fn(), toast: vi.fn() } }))
 vi.mock('../../utils/AlertService.ts', () => ({ default: { error: vi.fn() } }))
 vi.mock('../../utils/AlertService.ts', () => ({ default: { error: vi.fn() } }))
@@ -193,6 +200,13 @@ beforeEach(() => {
   vi.mocked(confirmService.confirm).mockResolvedValue(true)
   vi.mocked(saveManager.saveSettings).mockResolvedValue(true)
   vi.mocked(saveManager.loadSettings).mockResolvedValue(settingsFixture() as never)
+  vi.mocked(saveManager.saveSettingsDiff).mockResolvedValue(true)
+  vi.mocked(saveManager.saveSettingsPatch).mockResolvedValue(true)
+  vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({
+    ok: true,
+    settings: settingsFixture(),
+    source: 'stored',
+  } as never)
 })
 
 afterEach(() => {
@@ -364,7 +378,7 @@ describe('shared open-with settings module', () => {
 
 describe('SettingsView open-with parent save', () => {
   it('waits for SaveManager ACK, serializes only the open-with candidate, and preserves concurrent settings on exit', async () => {
-    vi.mocked(saveManager.loadSettings).mockResolvedValue(settingsFixture() as never)
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({ ok: true, settings: settingsFixture(), source: 'stored' } as never)
     const SettingsView = await importSettingsViewComponent()
     const router = createRouter({
       history: createMemoryHistory(),
@@ -381,19 +395,19 @@ describe('SettingsView open-with parent save', () => {
     await flushPromises()
     expect(wrapper.findComponent(ImageSettings).exists()).toBe(true)
     expect(wrapper.findComponent(ResourceOpenWithSettings).props('pageKind')).toBe('image')
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear()
     vi.mocked(notify.toast).mockClear()
 
     const candidate = createLegacyResourceOpenWithSettings('external')
     candidate.defaults.singleImage = { mode: 'system' }
     const write = deferred<boolean>()
-    vi.mocked(saveManager.saveSettings).mockReturnValueOnce(write.promise).mockResolvedValue(true)
+    vi.mocked(saveManager.saveSettingsDiff).mockReturnValueOnce(write.promise).mockResolvedValue(true)
     const select = wrapper.get<HTMLSelectElement>('select[data-testid="open-with-default-singleImage"]')
     await select.setValue('system')
     await nextTick()
     await flushPromises()
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    expect((vi.mocked(saveManager.saveSettings).mock.calls[0][0] as Record<string, unknown>).resourceOpenWith)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(1)
+    expect((vi.mocked(saveManager.saveSettingsDiff).mock.calls[0][0] as Record<string, unknown>).resourceOpenWith)
       .toMatchObject({ defaults: candidate.defaults })
     expect(vm.settings.resourceOpenWith).toBeUndefined()
     expect((await vm.saveGameLaunchTools(null)).reason).toBe('BUSY')
@@ -404,7 +418,7 @@ describe('SettingsView open-with parent save', () => {
     expect(recommendations.enabled).toBe(recommendationBefore)
     expect(confirmService.confirm).not.toHaveBeenCalled()
     expect(await vm.autoSave()).toBe(false)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(1)
     expectGenericSettingsBusy(2)
 
     vm.handleSettingUpdate({ key: 'customAppTitle', value: 'Changed while saving' })
@@ -417,15 +431,15 @@ describe('SettingsView open-with parent save', () => {
 
     expect(vm.settings.resourceOpenWith).toMatchObject({ defaults: candidate.defaults })
     expect(vm.settings.customAppTitle).toBe('Changed while saving')
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
-    const finalSnapshot = vi.mocked(saveManager.saveSettings).mock.calls[1][0] as Record<string, unknown>
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(2)
+    const finalSnapshot = vi.mocked(saveManager.saveSettingsDiff).mock.calls[1][0] as Record<string, unknown>
     expect(finalSnapshot.resourceOpenWith).toMatchObject({ defaults: candidate.defaults })
     expect(finalSnapshot.customAppTitle).toBe('Changed while saving')
     await expect(vm.commitExit('open-with-parent-exit')).resolves.toEqual({ ok: true })
   })
 
   it('blocks the open-with writer while the existing game registry save is pending', async () => {
-    vi.mocked(saveManager.loadSettings).mockResolvedValue(settingsFixture() as never)
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({ ok: true, settings: settingsFixture(), source: 'stored' } as never)
     const SettingsView = await importSettingsViewComponent()
     const router = createRouter({
       history: createMemoryHistory(),
@@ -437,12 +451,20 @@ describe('SettingsView open-with parent save', () => {
     await wrapper.vm.$nextTick()
     await flushPromises()
     const vm = wrapper.vm as unknown as SettingsViewHarness
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear()
     vi.mocked(notify.toast).mockClear()
     const write = deferred<boolean>()
-    vi.mocked(saveManager.saveSettings).mockReturnValueOnce(write.promise)
+    vi.mocked(saveManager.saveSettingsDiff).mockReturnValueOnce(write.promise)
 
-    const gameSave = vm.saveGameLaunchTools(null)
+    const gameSave = vm.saveGameLaunchTools({
+      version: 1,
+      profiles: [{
+        id: 'pending-game-tool',
+        label: 'Pending game tool',
+        kind: 'krkr',
+        executablePath: 'C:\\fixture\\game.exe',
+      }],
+    })
     await nextTick()
     expect(vm.launchToolsSavePending).toBe(true)
     const openWithResult = await vm.saveResourceOpenWith(createLegacyResourceOpenWithSettings('external'))
@@ -454,7 +476,7 @@ describe('SettingsView open-with parent save', () => {
     expect(recommendations.enabled).toBe(recommendationBefore)
     expect(confirmService.confirm).not.toHaveBeenCalled()
     expectGenericSettingsBusy(2)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(1)
 
     write.resolve(true)
     await expect(gameSave).resolves.toEqual({ ok: true })
@@ -476,7 +498,7 @@ describe('SettingsView open-with parent save', () => {
     resetConfirmation.resolve(true)
     await flushPromises()
     expect(vm.isResetSettingsPending).toBe(true)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
+    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
     await vm.handleRecommendationsToggleRequest(!beforeResetRecommendation)
     await vm.resetSettings()
     const activeRecommendations = vm.settings.recommendations as { enabled?: boolean } | undefined
@@ -488,14 +510,14 @@ describe('SettingsView open-with parent save', () => {
     await resetPromise
     expect(vm.isResetConfirmationPending).toBe(false)
     expect(vm.isResetSettingsPending).toBe(false)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
+    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
   })
 
   it('preserves a damaged namespace unless the user requests its explicit repair path', async () => {
     const damaged = { version: 7, programs: [], defaults: {} }
     const loaded = settingsFixture()
     loaded.resourceOpenWith = damaged
-    vi.mocked(saveManager.loadSettings).mockResolvedValue(loaded as never)
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({ ok: true, settings: loaded, source: 'stored' } as never)
     const SettingsView = await importSettingsViewComponent()
     const router = createRouter({
       history: createMemoryHistory(),
@@ -507,7 +529,7 @@ describe('SettingsView open-with parent save', () => {
     await wrapper.vm.$nextTick()
     await flushPromises()
     const vm = wrapper.vm as unknown as SettingsViewHarness
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear()
     const candidate = createLegacyResourceOpenWithSettings('external')
 
     await expect(vm.saveResourceOpenWith(candidate)).resolves.toEqual({
@@ -515,11 +537,11 @@ describe('SettingsView open-with parent save', () => {
       reason: 'OPEN_WITH_INVALID_SETTINGS',
     })
     expect(vm.settings.resourceOpenWith).toEqual(damaged)
-    expect(saveManager.saveSettings).not.toHaveBeenCalled()
+    expect(saveManager.saveSettingsDiff).not.toHaveBeenCalled()
 
     await expect(vm.saveResourceOpenWith(candidate, { replaceInvalidRegistry: true }))
       .resolves.toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(1)
     expect(vm.settings.resourceOpenWith).toEqual(candidate)
   })
 })

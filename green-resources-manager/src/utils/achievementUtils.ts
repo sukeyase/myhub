@@ -42,10 +42,7 @@ export async function unlockAchievement(achievementId: string): Promise<{ succes
       return { success: true, alreadyUnlocked: true, achievement: definition }
     }
 
-    achievementStates.unlockedAchievements.set(achievementId, true)
-    achievementStates.lastCheckTime = new Date().toISOString()
-
-    const saveSuccess = await saveManager.saveAchievementStates(achievementStates)
+    const saveSuccess = await saveManager.updateAchievementState(achievementId, true)
     if (!saveSuccess) {
       return { success: false, reason: 'SAVE_FAILED', achievement: definition }
     }

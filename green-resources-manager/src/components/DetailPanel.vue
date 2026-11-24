@@ -3,9 +3,9 @@ import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
-import { localCoverUrl } from '../utils/localCoverUrl'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
+import { useResolvedCoverSource } from '../composables/useResolvedCoverSource'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
 
 type DetailType = 'game' | 'software' | 'image' | 'album' | 'video' | 'audio' | 'novel' | 'website' | 'file' | 'folder'
@@ -219,25 +219,27 @@ const removalActions = computed(() => props.embedded ? displayActions.value.filt
 const groupId = computed(() => getFieldValue(props.groupData?.id))
 const groupName = computed(() => text(getFieldValue(props.groupData?.displayName)) || text(groupId.value))
 
-const detailCoverSource = computed(() => {
+const detailCoverPath = computed(() => {
   for (const key of ['coverPath', 'image', 'cover', 'thumbnail', 'favicon']) {
     const candidate = fieldValue(key)
     if (typeof candidate !== 'string' || !candidate.trim()) continue
-    // Relative generated video thumbnails already belong to the renderer asset root.
-    if (key === 'thumbnail' && /^(?:video|animation|videoFolder)$/.test(rawType.value)
-      && !/^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(candidate)
-      && !/(?:^|[\\/])SaveData(?:[\\/]|$)/i.test(candidate)) return candidate
-    return localCoverUrl(candidate)
+    return candidate
   }
   if (props.type === 'image' || ['image', 'single-image', 'singleImage'].includes(rawType.value)) {
     const original = fieldValue('resourcePath')
-    if (typeof original === 'string') return localCoverUrl(original)
+    if (typeof original === 'string') return original
   }
   return ''
 })
+const resolvedDetailCover = useResolvedCoverSource(
+  () => detailCoverPath.value,
+  { ownerKey: () => JSON.stringify([fieldValue('id'), rawType.value, props.type]) },
+)
+const detailCoverSource = computed(() => resolvedDetailCover.url.value)
+const hasDetailCover = computed(() => Boolean(detailCoverPath.value.trim()))
 function getThemeCoverPath(): string { return resolveCover(rawType.value, { themeId: themePack.value }) }
 const imageSource = computed(() => detailCoverSource.value || getThemeCoverPath())
-const imageKey = computed(() => JSON.stringify([fieldValue('id'), rawType.value, props.type, detailCoverSource.value, themePack.value]))
+const imageKey = computed(() => JSON.stringify([fieldValue('id'), rawType.value, props.type, resolvedDetailCover.revision.value, imageSource.value, themePack.value]))
 function coverError(event: Event): void {
   applyCoverFallback(event.target as HTMLImageElement, { themeCoverPath: getThemeCoverPath() })
 }
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
       <div class="detail-body">
         <div class="detail-identity">
           <div class="detail-hero">
-            <div class="detail-image" :class="{ 'detail-image--placeholder': !detailCoverSource }">
+            <div class="detail-image" :class="{ 'detail-image--placeholder': !hasDetailCover }">
               <img :key="imageKey" :src="imageSource" :alt="title" @error="coverError" />
             </div>
             <div class="detail-heading">

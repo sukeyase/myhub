@@ -49,6 +49,9 @@ describe('local SVG cover data URLs', () => {
     writeFileSync(file, svg)
     const directFile = join(root, 'custom cover.PNG')
     writeFileSync(directFile, Buffer.from([0, 255, 1]))
+    const pdfFile = join(data, 'owned-fixture.pdf')
+    const pdfBytes = Buffer.from('%PDF-1.4 owned fixture')
+    writeFileSync(pdfFile, pdfBytes)
 
     const handlers = new Map<string, (event: unknown, path: string) => Promise<unknown>>()
     registerIpcHandlers({ handle: (name, handler) => handlers.set(name, handler) }, pathUtils)
@@ -61,6 +64,7 @@ describe('local SVG cover data URLs', () => {
       const event = { sender, senderFrame: { parent: null, url: 'http://localhost:5173/' } }
       const fileUrl = handlers.get('get-file-url')!
       const dataUrl = handlers.get('read-file-as-data-url')!
+      const pdfBuffer = handlers.get('read-pdf-file-bytes')!
       const stored = 'SaveData/' + name
       const missing = 'SaveData/missing.svg'
       await expect(fileUrl(event, stored)).resolves.toEqual({ success: true, url: pathToFileURL(file).href })
@@ -69,6 +73,12 @@ describe('local SVG cover data URLs', () => {
       await expect(dataUrl(event, stored)).resolves.toBe('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'))
       await expect(dataUrl(event, directFile)).resolves.toBe('data:image/png;base64,AP8B')
       await expect(dataUrl(event, missing)).resolves.toBeNull()
+      await expect(pdfBuffer(event, 'SaveData/owned-fixture.pdf')).resolves.toEqual(pdfBytes.buffer.slice(
+        pdfBytes.byteOffset,
+        pdfBytes.byteOffset + pdfBytes.byteLength,
+      ))
+      await expect(pdfBuffer(event, directFile)).resolves.toBeNull()
+      await expect(pdfBuffer(event, 'SaveData/missing.pdf')).resolves.toBeNull()
     } finally {
       unregisterTrustedWebContents(sender)
       configureSenderValidation({ isDev: wasDev })

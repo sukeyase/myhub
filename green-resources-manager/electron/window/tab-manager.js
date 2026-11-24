@@ -5,6 +5,7 @@ const path = require('path')
 const fs = require('fs')
 const { pathToFileURL } = require('url')
 const { sameLocalPath } = require('../utils/validate-sender-frame')
+const { isAllowedExternalHttpUrl } = require('../utils/external-url-policy')
 const { createWorkspaceTabState } = require('./workspace-tab-state')
 
 const ROUTE_TIMEOUT_MS = 10000
@@ -97,8 +98,9 @@ class TabManager {
   }
 
   openExternal(url) {
+    if (!isAllowedExternalHttpUrl(url)) return
     try {
-      const opened = shell.openExternal(url)
+      const opened = shell.openExternal(url.trim())
       if (opened && typeof opened.catch === 'function') opened.catch(error => console.error('打开外部链接失败:', error))
     } catch (error) { console.error('打开外部链接失败:', error) }
   }

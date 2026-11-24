@@ -883,9 +883,10 @@ describe('HomeRecentStrip — 展示契约', () => {
     w.unmount()
   })
 
-  it('每项具有小封面、名称、类型·格式、相对时间三行紧凑结构', () => {
+  it('每项具有小封面、名称、类型·格式、相对时间三行紧凑结构', async () => {
     const entry = makeEntry({ name: '游戏A', format: 'EXE', cover: 'c:/cover.png', occurredAt: '2026-08-20T10:00:00.000Z' })
     const w = mount(HomeRecentStrip, { props: { entries: [entry], selectedKey: '' }, global: { plugins: [i18n] } })
+    await flushPromises()
     expect(w.find('.home-recent-strip__cover').exists()).toBe(true)
     expect(w.find('.home-recent-strip__cover-img').exists()).toBe(true)
     expect(w.find('.home-recent-strip__name').text()).toBe('游戏A')

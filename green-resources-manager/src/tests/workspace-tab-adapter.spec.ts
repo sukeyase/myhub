@@ -13,10 +13,12 @@ class FakeWebContents extends EventEmitter {
   destroyError: Error | null = null
   destroyMarksDestroyed = true
   loadPromise: Promise<void> | null = null
+  windowOpenHandler: ((details: { url: string }) => unknown) | null = null
+  loadedUrls: string[] = []
   isDestroyed() { return this.destroyed }
   destroy() { if (this.destroyMarksDestroyed) this.destroyed = true; if (this.destroyError) throw this.destroyError }
-  loadURL() { return this.loadError ? Promise.reject(this.loadError) : (this.loadPromise || Promise.resolve()) }
-  setWindowOpenHandler() {}
+  loadURL(url: string) { this.loadedUrls.push(url); return this.loadError ? Promise.reject(this.loadError) : (this.loadPromise || Promise.resolve()) }
+  setWindowOpenHandler(handler: (details: { url: string }) => unknown) { this.windowOpenHandler = handler }
 }
 
 class FakeView {
@@ -83,6 +85,35 @@ afterEach(() => {
 })
 
 describe('workspace tab adapter real module seam', () => {
+  it('delegates only valid HTTP(S) tab targets through the shared external policy', async () => {
+    const electron = fakeElectron()
+    const manager = loadManager(electron).getTabManager(new FakeMainWindow(), true)
+    const tab = await manager.createTab('http://localhost:5173/', 'Trusted development page')
+    expect(tab.success).toBe(true)
+
+    const contents = manager.nativeContents.get(tab.tabId) as FakeWebContents
+    const popupUrl = 'https://owned.example.test/popup'
+    expect(contents.windowOpenHandler?.({ url: popupUrl })).toEqual({ action: 'deny' })
+    const navigationEvent = { preventDefault: vi.fn() }
+    contents.emit('will-navigate', navigationEvent, 'https://owned.example.test/navigation')
+    expect(navigationEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(manager.navigateTab(tab.tabId, 'https://owned.example.test/api-navigation')).toMatchObject({ success: false, error: 'TAB_URL_NOT_ALLOWED' })
+
+    const externalTab = await manager.createTab('https://owned.example.test/create', 'External HTTP(S) page')
+    expect(externalTab.success).toBe(true)
+    expect(electron.shell.openExternal.mock.calls).toEqual([
+      ['https://owned.example.test/popup'],
+      ['https://owned.example.test/navigation'],
+      ['https://owned.example.test/api-navigation'],
+      ['https://owned.example.test/create'],
+    ])
+
+    const malformed = await manager.createTab('https://', 'Malformed URL')
+    expect(malformed.success).toBe(true)
+    expect(electron.shell.openExternal).toHaveBeenCalledTimes(4)
+    expect(manager.nativeContents.get(externalTab.tabId)?.loadedUrls[0]).toContain('blank-tab.html')
+  })
+
   it('retains its WebContents owner when Electron detaches it from the disposed view', async () => {
     const manager = loadManager(fakeElectron()).getTabManager(new FakeMainWindow(), true)
     const tab = await manager.createTab('http://localhost:5173/', 'Disposed native owner')

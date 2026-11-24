@@ -40,6 +40,8 @@ interface SyntheticPdfFile {
 
 interface ReaderHarness {
   readFileAsDataUrl: ReturnType<typeof vi.fn>
+  readPdfFileBytes: ReturnType<typeof vi.fn>
+  getFileUrl: ReturnType<typeof vi.fn>
   fetchMock: ReturnType<typeof vi.fn>
   documentInputs: unknown[]
 }
@@ -127,7 +129,13 @@ function installReaderHarness(
     if (!file) throw new Error('Unexpected synthetic PDF path: ' + filePath)
     return file.dataUrl
   })
-  const api = { readFileAsDataUrl }
+  const readPdfFileBytes = vi.fn(async (filePath: string): Promise<ArrayBuffer | null> => {
+    const file = filesByPath.get(filePath)
+    if (!file) throw new Error('Unexpected synthetic PDF path: ' + filePath)
+    return file.bytes.buffer.slice(file.bytes.byteOffset, file.bytes.byteOffset + file.bytes.byteLength) as ArrayBuffer
+  })
+  const getFileUrl = vi.fn(async (filePath: string) => ({ success: true, url: `file://${filePath}` }))
+  const api = { readFileAsDataUrl, readPdfFileBytes, getFileUrl }
 
   if (previousElectronApi && !previousElectronApi.configurable) {
     if (!('value' in previousElectronApi) || !previousElectronApi.writable) {
@@ -176,7 +184,7 @@ function installReaderHarness(
     return task as unknown as ReturnType<typeof pdfjsLib.getDocument>
   })
 
-  return { readFileAsDataUrl, fetchMock, documentInputs }
+  return { readFileAsDataUrl, readPdfFileBytes, getFileUrl, fetchMock, documentInputs }
 }
 
 function installCanvasContext(): void {
@@ -273,17 +281,14 @@ it('keeps the newer file when an older PDF load resolves later', async () => {
   const wrapper = mountReader(pathA)
 
   await flushMicrotasks()
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA])
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([pathA])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
 
   await wrapper.setProps({ filePath: pathB })
   await flushMicrotasks()
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA, pathB])
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([pathA, pathB])
   expect(getDocumentMock).toHaveBeenCalledTimes(2)
-  expect(harness.fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
-    fileA.dataUrl,
-    fileB.dataUrl,
-  ])
+  expect(harness.fetchMock).not.toHaveBeenCalled()
   expect(harness.documentInputs.map(getPdfDataFromInput).map(bytesFromPdfData)).toEqual([
     Array.from(fileA.bytes),
     Array.from(fileB.bytes),
@@ -320,17 +325,14 @@ it('does not let an older PDF rejection replace the newer document state', async
   const wrapper = mountReader(pathA)
 
   await flushMicrotasks()
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA])
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([pathA])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
 
   await wrapper.setProps({ filePath: pathB })
   await flushMicrotasks()
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA, pathB])
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([pathA, pathB])
   expect(getDocumentMock).toHaveBeenCalledTimes(2)
-  expect(harness.fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
-    fileA.dataUrl,
-    fileB.dataUrl,
-  ])
+  expect(harness.fetchMock).not.toHaveBeenCalled()
   expect(harness.documentInputs.map(getPdfDataFromInput).map(bytesFromPdfData)).toEqual([
     Array.from(fileA.bytes),
     Array.from(fileB.bytes),
@@ -348,6 +350,42 @@ it('does not let an older PDF rejection replace the newer document state', async
   expect(wrapper.find('.pdf-pages').exists()).toBe(true)
 })
 
+it('uses the prior resolved file URL bridge when the byte bridge is unavailable', async () => {
+  installCanvasContext()
+
+  const filePath = '/synthetic/legacy.pdf'
+  const task = createLoadingTask(deferred<PdfDocumentDouble>())
+  const harness = installReaderHarness(new Map([[filePath, syntheticPdfFile('A')]]), [task])
+  delete (window.electronAPI as any).readPdfFileBytes
+  const wrapper = mountReader(filePath)
+
+  await flushMicrotasks()
+  expect(harness.getFileUrl).toHaveBeenCalledExactlyOnceWith(filePath)
+  expect(harness.readFileAsDataUrl).not.toHaveBeenCalled()
+  expect(harness.fetchMock).not.toHaveBeenCalled()
+  expect(harness.documentInputs[0]).toEqual({ url: `file://${filePath}`, verbosity: 0 })
+  expect(getDocumentMock).toHaveBeenCalledOnce()
+  wrapper.unmount()
+  activeWrapper = undefined
+})
+
+it('retains the browser-only URL fallback when no Electron preload is present', async () => {
+  installCanvasContext()
+
+  const filePath = '/synthetic/browser-only.pdf'
+  const task = createLoadingTask(deferred<PdfDocumentDouble>())
+  const harness = installReaderHarness(new Map([[filePath, syntheticPdfFile('B')]]), [task])
+  Object.defineProperty(window, 'electronAPI', { configurable: true, value: undefined })
+  const wrapper = mountReader(filePath)
+
+  await flushMicrotasks()
+  expect(harness.fetchMock).not.toHaveBeenCalled()
+  expect(harness.documentInputs[0]).toEqual({ url: filePath, verbosity: 0 })
+  expect(getDocumentMock).toHaveBeenCalledOnce()
+  wrapper.unmount()
+  activeWrapper = undefined
+})
+
 it('destroys the owned loading task and ignores a late completion after unmount', async () => {
   installCanvasContext()
 
@@ -361,7 +399,7 @@ it('destroys the owned loading task and ignores a late completion after unmount'
   const wrapper = mountReader(filePath)
 
   await flushMicrotasks()
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([filePath])
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([filePath])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
 
   wrapper.unmount()
@@ -395,7 +433,7 @@ it('keeps public page navigation and zoom events working for a loaded document',
   const wrapper = mountReader(filePath)
 
   await flushMicrotasks()
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([filePath])
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([filePath])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
   expect(wrapper.get('.page-info').text()).toContain('第 1 / 3 页')
 
@@ -473,8 +511,8 @@ it('renders the initially visible PDF pages into their canvases on first load', 
 
   await flushMicrotasks()
 
-  expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([filePath])
-  expect(harness.fetchMock).toHaveBeenCalledTimes(1)
+  expect(harness.readPdfFileBytes.mock.calls.map(([path]) => path)).toEqual([filePath])
+  expect(harness.fetchMock).not.toHaveBeenCalled()
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
   expect(wrapper.get('.page-info').text()).toContain('第 1 / 3 页')
   expect(wrapper.find('.loading-content').exists()).toBe(false)

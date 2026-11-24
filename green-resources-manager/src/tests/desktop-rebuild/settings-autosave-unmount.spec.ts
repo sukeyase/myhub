@@ -317,10 +317,11 @@ function installElectronApi(): void {
 }
 
 function installSaveManagerBoundaries(): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
     externalReadCalls += 1
-    return createSettingsFixture()
+    return { ok: true, settings: createSettingsFixture(), source: 'stored' }
   })
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation((settings) => recordExternalSave(settings))
   vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => recordExternalSave(settings))
   vi.spyOn(saveManager, 'setDataDirectory').mockImplementation(() => true)
 }

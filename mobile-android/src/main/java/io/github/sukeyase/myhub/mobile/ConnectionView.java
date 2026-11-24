@@ -9,6 +9,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.view.View;
 
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -59,10 +60,20 @@ final class ConnectionView extends LinearLayout {
         deviceStatus = null;
 
         LinearLayout form = ui.card(16);
-        address = ui.entry("192.168.1.20:5566",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 96);
+        address = ui.entry("https://192.168.1.20:5566#sha256=…",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 128);
         address.setText(model.addressDraft);
-        ui.observeText(address, value -> model.addressDraft = value);
+        TextView legacyWarning = ui.text(
+                "旧版 HTTP 地址未加密。同一网络中的设备可能看到配对码、会话和资料。仅在可信局域网内使用；新版电脑请重新复制带 SHA-256 指纹的 HTTPS 地址。",
+                13, ui.colors.error);
+        legacyWarning.setLineSpacing(ui.dp(3), 1);
+        legacyWarning.setVisibility(LanEndpoint.hasExplicitLegacyHttpScheme(model.addressDraft)
+                ? View.VISIBLE : View.GONE);
+        ui.observeText(address, value -> {
+            model.addressDraft = value;
+            legacyWarning.setVisibility(LanEndpoint.hasExplicitLegacyHttpScheme(value)
+                    ? View.VISIBLE : View.GONE);
+        });
         address.setImeOptions(EditorInfo.IME_ACTION_NEXT);
 
         pairCode = ui.entry("6 位数字", InputType.TYPE_CLASS_NUMBER, 6);
@@ -74,6 +85,7 @@ final class ConnectionView extends LinearLayout {
 
         ui.add(form, ui.label("电脑地址", address), 0);
         ui.add(form, address, 6);
+        ui.add(form, legacyWarning, 4);
         ui.add(form, ui.label("配对码", pairCode), 12);
         ui.add(form, pairCode, 6);
 
@@ -107,11 +119,11 @@ final class ConnectionView extends LinearLayout {
         ui.add(labels, ui.heading("在电脑上获取配对信息", 16), 0);
         ui.add(guidance, header, 0);
         TextView instructions = ui.text(
-                "在电脑端 myhub 打开「设置 → 手机连接」，开启服务后查看地址和配对码。",
+                "请同时更新电脑和手机上的 myhub。在电脑端打开「设置 → 手机连接」，将完整 HTTPS 地址和配对码复制到手机。HTTPS 地址已包含电脑证书的 SHA-256 指纹。",
                 14, ui.colors.ink);
         instructions.setLineSpacing(ui.dp(3), 1);
         ui.add(guidance, instructions, 10);
-        ui.add(guidance, ui.text("手机和电脑需连接同一局域网。", 14, ui.colors.muted), 8);
+        ui.add(guidance, ui.text("手机和电脑需连接同一可信局域网。旧版电脑仅能手动输入 http:// 地址，并会使用未加密兼容连接。", 14, ui.colors.muted), 8);
         return guidance;
     }
 

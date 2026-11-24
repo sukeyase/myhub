@@ -107,26 +107,6 @@ function makeExpectedSavedDocument(): AchievementDocument {
         nocturne: true,
         fixture_unregistered_achievement: true,
         image_collector_50: true,
-        image_collector_100: false,
-        image_collector_500: false,
-        image_collector_1000: false,
-        game_collector_50: false,
-        game_collector_100: false,
-        game_collector_500: false,
-        game_collector_1000: false,
-        video_collector_50: false,
-        video_collector_100: false,
-        video_collector_500: false,
-        video_collector_1000: false,
-        game_time_1: false,
-        game_time_10: false,
-        game_time_20: false,
-        game_time_50: false,
-        game_time_100: false,
-        game_time_500: false,
-        game_time_1000: false,
-        serect_click: false,
-        flash_game_collector: false,
       },
       lastCheckTime: FIXED_TIME,
     },
@@ -272,6 +252,31 @@ function installControlledFixture(
         throw new Error('Unexpected synthetic file read: ' + path)
       }
       return { success: true, data: copyDocument(persistedDocument) }
+    },
+    async achievementUpdateStates(updates: Record<string, boolean>): Promise<{ ok: boolean }> {
+      const next: AchievementDocument = {
+        ...copyDocument(persistedDocument),
+        achievements: {
+          ...persistedDocument.achievements,
+          unlockedAchievements: { ...persistedDocument.achievements.unlockedAchievements },
+          lastCheckTime: FIXED_TIME,
+        },
+        timestamp: FIXED_TIME,
+      }
+      for (const [id, unlocked] of Object.entries(updates)) {
+        if (unlocked === true) next.achievements.unlockedAchievements[id] = true
+      }
+      writeAttempts.push({ path: ACHIEVEMENT_FILE, payload: next })
+      ensuredDirectories.push(SETTINGS_DIRECTORY)
+      if (options.writeMode === 'pending') {
+        const result = await pendingWrite.promise
+        if (result.success) persistedDocument = copyDocument(next)
+        return { ok: result.success }
+      }
+      if (options.writeMode === 'false') return { ok: false }
+      if (options.writeMode === 'reject') throw new Error('Synthetic external write rejection')
+      persistedDocument = copyDocument(next)
+      return { ok: true }
     },
     async writeJsonFile(path: string, payload: unknown): Promise<WriteResponse> {
       writeAttempts.push({ path, payload })

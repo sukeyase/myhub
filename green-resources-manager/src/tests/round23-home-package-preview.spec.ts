@@ -321,6 +321,95 @@ describe('23A-08｜全局候选查询与稳定排序', () => {
     preview.dispose()
   })
 
+  it('9a. 未命名组使用水合后的主资源名称，且保留本地化空名称回退', async () => {
+    const pageId = 'videos'
+    const api = installApi([makeCategory({ id: pageId, kind: 'system', allowedResourceTypes: ['video'] })], { sqlite: true })
+    const group = makeGroup('g-unnamed', pageId, {
+      displayName: '  ',
+      canonicalGroupKey: 'videos::manual::mg_private',
+      members: [makeMember('video', 'v-main', 'main')],
+    })
+    api.mediaGroupList.mockImplementation(async input => (input.pageId === pageId ? okList([group]) : okList([])))
+    api.sqliteGetPageData!.mockImplementation(async () => ({ ok: true, data: [{ id: 'v-main', resourceType: 'video', name: '海岸慢镜' }] }))
+
+    const preview = useHomePackagePreview()
+    await preview.load()
+    expect(preview.packages.value[0].title).toBe('海岸慢镜')
+    expect(preview.packages.value[0].title).not.toContain('mg_private')
+    preview.dispose()
+
+    const card = mountCard(makePackagePreview({ title: '' }))
+    expect(card.find('.home-package-card__title').text()).toBe(i18n.global.t('common.mediaGroups.unnamed'))
+    expect(card.find('.home-package-card__title').attributes('title')).toBe(i18n.global.t('common.mediaGroups.unnamed'))
+    card.unmount()
+  })
+
+  it('9b. 没有 main 角色时不把其他成员名称当作组标题', async () => {
+    const pageId = 'videos'
+    const api = installApi([makeCategory({ id: pageId, kind: 'system', allowedResourceTypes: ['video'] })], { sqlite: true })
+    const group = makeGroup('g-no-main', pageId, {
+      displayName: '',
+      members: [makeMember('video', 'v-gallery', 'gallery')],
+      hasMain: false,
+    })
+    api.mediaGroupList.mockImplementation(async input => (input.pageId === pageId ? okList([group]) : okList([])))
+    api.sqliteGetPageData!.mockImplementation(async () => ({ ok: true, data: [{ id: 'v-gallery', name: '不应作为标题的成员' }] }))
+
+    const preview = useHomePackagePreview()
+    await preview.load()
+    expect(preview.packages.value[0].title).toBe('')
+    expect(preview.packages.value[0].mainPreview?.name).toBe('不应作为标题的成员')
+    preview.dispose()
+  })
+
+  it('9c. 封面优先预览时，标题仍独立取真实 main 名称；main 行缺失则回退本地化未命名', async () => {
+    const pageId = 'videos'
+    const members = [
+      makeMember('singleImage', 'cover', 'cover', 0),
+      ...Array.from({ length: 4 }, (_, index) => makeMember('singleImage', `gallery-${index}`, 'gallery', index + 1)),
+      makeMember('video', 'main-video', 'main', 5),
+    ]
+    const group = makeGroup('g-cover-main-title', pageId, { displayName: '  ', members })
+    const categories = [makeCategory({ id: pageId, kind: 'system', allowedResourceTypes: ['video'] })]
+    const imageRows = [
+      { id: 'cover', resourceType: 'singleImage', name: '审计独立封面' },
+      ...Array.from({ length: 4 }, (_, index) => ({ id: `gallery-${index}`, resourceType: 'singleImage', name: `图库 ${index}` })),
+    ]
+
+    const apiWithMain = installApi(categories, { sqlite: true })
+    apiWithMain.mediaGroupList.mockImplementation(async input => (input.pageId === pageId ? okList([group]) : okList([])))
+    apiWithMain.sqliteGetPageData!.mockImplementation(async target => ({
+      ok: true,
+      data: target === 'single-image' ? imageRows : target === 'videos' ? [{ id: 'main-video', resourceType: 'video', name: '海岸慢镜' }] : [],
+    }))
+    const withMain = useHomePackagePreview()
+    await withMain.load()
+    const currentPackage = withMain.packages.value[0]
+    expect(currentPackage.title).toBe('海岸慢镜')
+    expect(currentPackage.mainPreview?.name).toBe('审计独立封面')
+    expect(currentPackage.representativeMembers.some(member => member.resourceId === 'main-video')).toBe(false)
+    const card = mountCard(currentPackage)
+    expect(card.find('.home-package-card__title').text()).toBe('海岸慢镜')
+    card.unmount()
+    withMain.dispose()
+
+    const apiMissingMainRow = installApi(categories, { sqlite: true })
+    apiMissingMainRow.mediaGroupList.mockImplementation(async input => (input.pageId === pageId ? okList([group]) : okList([])))
+    apiMissingMainRow.sqliteGetPageData!.mockImplementation(async target => ({
+      ok: true,
+      data: target === 'single-image' ? imageRows : [],
+    }))
+    const missingMainRow = useHomePackagePreview()
+    await missingMainRow.load()
+    const missingPackage = missingMainRow.packages.value[0]
+    expect(missingPackage.title).toBe('')
+    expect(missingPackage.mainPreview?.name).toBe('审计独立封面')
+    const unnamedCard = mountCard(missingPackage)
+    expect(unnamedCard.find('.home-package-card__title').text()).toBe(i18n.global.t('common.mediaGroups.unnamed'))
+    unnamedCard.unmount()
+    missingMainRow.dispose()
+  })
+
   it('10. 候选页 7 个、并发上限 3 → 任意时刻 maxInFlight <= 3', async () => {
     const cats = Array.from({ length: 7 }, (_, i) =>
       makeCategory({ id: customId(i), allowedResourceTypes: ['video'] }),

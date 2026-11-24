@@ -127,6 +127,12 @@
         data-testid="rlg-ungrouped"
       >
         <p
+          v-if="ungroupedTotal > 0"
+          class="rlg-ungrouped__count"
+          data-testid="rlg-ungrouped-count"
+          role="status"
+        >{{ t('common.mediaGroups.ungroupedCount', { count: ungroupedTotal }) }}</p>
+        <p
           v-if="ungroupedLoading && ungroupedRows.length === 0"
           class="rlg-ungrouped__loading"
           data-testid="rlg-ungrouped-loading"
@@ -208,6 +214,8 @@ const props = withDefaults(defineProps<{
   groups: MediaGroupData[]
   /** 当前页未分组引用（媒体组 composable 唯一真相）。 */
   ungrouped: readonly UngroupedRef[]
+  /** 符合当前页面范围的未分组资源总数。 */
+  ungroupedTotal?: number
   /** 当前页真实资源集合（用于规范身份水合成员/未分组；非法项安全跳过）。 */
   resources: readonly unknown[]
   /** 媒体组列表加载中。 */
@@ -221,6 +229,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   groups: () => [],
   ungrouped: () => [],
+  ungroupedTotal: 0,
   resources: () => [],
   loading: false,
   loadError: '',
@@ -237,7 +246,7 @@ const emit = defineEmits<{
   'member-select': [resource: unknown]
   /** 未分组资源选择 → GRV 统一详情选择链（载荷为真实水合资源实例）。 */
   'ungrouped-select': [resource: unknown]
-  /** 未分组加载更多 → GRV mg.loadMoreUngrouped(currentPageId)。 */
+  /** 未分组加载更多 → GRV mg.loadMorePageUngrouped(currentPageId)。 */
   'load-more': []
 }>()
 
@@ -642,6 +651,12 @@ function onLoadMore(): void {
   margin: 0;
   font-size: 12px;
   color: var(--text-secondary, rgba(255, 255, 255, 0.6));
+}
+
+.rlg-ungrouped__count {
+  margin: 0;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.6));
+  font-size: 12px;
 }
 
 .rlg-ungrouped__items {

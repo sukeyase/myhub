@@ -309,6 +309,55 @@ describe('selected storage IPC boundaries', () => {
     expect(snapshot).toHaveBeenCalledWith(selected, 3)
     expect(fs.existsSync(path.join(cwd, 'SaveData'))).toBe(false)
   })
+
+  it('resolves copied and legacy SaveData-prefixed cover paths through the actual default and selected profiles', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/qZ8AAAAASUVORK5CYII=',
+      'base64',
+    )
+    const pathUtils = { normalizePath: (value: string) => path.normalize(value) }
+    const { handlers, callbacks } = loadHandlers('file-handlers', {
+      electron: { shell: {} }, 'adm-zip': class {}, '../utils/path-utils': pathUtils,
+      '../services/save-data-backup': { backupSaveDataDirectory: vi.fn(async () => ({ success: true })) },
+    })
+    handlers.registerIpcHandlers({}, files, pathUtils)
+
+    async function expectResolvedCover(root: string, source: string) {
+      const target = path.join(root, source.replace(/^SaveData[\\/]/i, '').replace(/\//g, path.sep))
+      expect(fs.existsSync(target)).toBe(true)
+      expect(fs.readFileSync(target).subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      const result = await callbacks['get-cover-full-path']({}, source, 'SaveData')
+      expect(result).toEqual({ success: true, fullPath: target })
+      expect(fs.existsSync(result.fullPath)).toBe(true)
+    }
+
+    const defaultRoot = path.join(userData, 'SaveData')
+    await files.writeFile('SaveData/games/covers/default-cover.png', png)
+    await files.writeFile('SaveData/covers/generated-video/default-thumbnail.png', png)
+    await expectResolvedCover(defaultRoot, 'games/covers/default-cover.png')
+    await expectResolvedCover(defaultRoot, 'SaveData/covers/generated-video/default-thumbnail.png')
+
+    const custom = path.join(base, 'selected-profile')
+    fs.mkdirSync(custom)
+    await files.writeJsonFile('SaveData/Settings/settings.json', {
+      settings: { saveDataLocation: 'custom', saveDataPath: custom },
+    })
+    const selectedRoot = path.join(custom, 'SaveData')
+    await files.writeFile('SaveData/games/covers/selected-cover.png', png)
+    await files.writeFile('SaveData/covers/generated-video/selected-thumbnail.png', png)
+    await expectResolvedCover(selectedRoot, 'games/covers/selected-cover.png')
+    await expectResolvedCover(selectedRoot, 'SaveData/covers/generated-video/selected-thumbnail.png')
+
+    const remote = 'https://example.test/cover.png?q=1#preview'
+    expect(await callbacks['get-cover-full-path']({}, remote, 'SaveData'))
+      .toEqual({ success: true, fullPath: remote })
+    const absolute = path.join(selectedRoot, 'games', 'covers', 'selected-cover.png')
+    expect(await callbacks['get-cover-full-path']({}, absolute, 'SaveData'))
+      .toEqual({ success: true, fullPath: absolute })
+    expect(await callbacks['get-cover-full-path']({}, '../outside.png', 'SaveData'))
+      .toMatchObject({ success: false })
+    expect(fs.existsSync(path.join(base, 'outside.png'))).toBe(false)
+  })
 })
 
 
@@ -335,8 +384,17 @@ describe('storage preload semantic contract', () => {
     expect(invoke).not.toHaveBeenCalled()
     await api.getSaveDataDirectory()
     await api.getSaveDataDirectory('initialization')
+    const operations = [{ op: 'set', path: ['customAppTitle'], value: 'Synthetic' }]
+    const initialSettings = { theme: 'auto' }
+    const achievementUpdates = { synthetic: true }
+    await api.sqlitePatchSettings(operations, initialSettings)
+    await api.achievementUpdateStates(achievementUpdates)
+    await api.achievementEnsureInitialized()
     expect(invoke.mock.calls).toEqual([
       ['get-save-data-directory', undefined], ['get-save-data-directory', 'initialization'],
+      ['sqlite-patch-settings', operations, initialSettings],
+      ['achievement-update-states', achievementUpdates],
+      ['achievement-ensure-initialized'],
     ])
     const original = "getSaveDataDirectory: (mode) => ipcRenderer.invoke('get-save-data-directory', mode)"
     for (const replacement of [

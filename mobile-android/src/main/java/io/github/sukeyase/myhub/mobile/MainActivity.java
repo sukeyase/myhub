@@ -135,13 +135,17 @@ public final class MainActivity extends Activity {
         started = true;
         MODEL.covers.attach(onCoversChanged);
         MODEL.attach(onStateChanged);
+        if (detailView != null) detailView.resumePlaybackIfNeeded(MODEL.session);
         invalidatePreviews();
     }
 
     @Override
     protected void onStop() {
         started = false;
-        if (detailView != null) detailView.releasePlayback();
+        if (detailView != null) {
+            if (isFinishing()) detailView.releasePlayback();
+            else detailView.suspendPlayback();
+        }
         MODEL.covers.detach(onCoversChanged);
         MODEL.detach(onStateChanged);
         super.onStop();
@@ -446,7 +450,7 @@ public final class MainActivity extends Activity {
         content = ui.column();
         int horizontal = ui.dp(feed ? feedGutter() : gutter());
         int top = feed ? 6 : wideLayout ? 12 : 16;
-        int bottom = feed ? 16 : wideLayout ? 16 : 22;
+        int bottom = feed ? shortFeed ? 8 : 16 : wideLayout ? 16 : 22;
         content.setPadding(horizontal, ui.dp(top), horizontal, ui.dp(bottom));
         content.setFocusableInTouchMode(true);
         scroll.addView(content, new ScrollView.LayoutParams(MATCH, WRAP));

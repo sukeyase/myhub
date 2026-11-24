@@ -1,13 +1,15 @@
-const http = require('node:http')
+const https = require('node:https')
 const { isIPv4 } = require('node:net')
 const { networkInterfaces } = require('node:os')
-const { randomBytes, randomInt, timingSafeEqual } = require('node:crypto')
+const { createHmac, randomBytes, randomInt, timingSafeEqual } = require('node:crypto')
+const { createLanTlsIdentity, createLanPairingAddress } = require('./lan-tls-identity')
 const { LAN_RESOURCE_TYPES, PAGE_SIZE } = require('./lan-library')
 const { MAX_THUMBNAIL_BYTES } = require('./lan-cover')
 const { canonicalizeTag } = require('../utils/tag-normalization')
 const { SIMILAR_LIMIT } = require('./lan-similar')
 const { HOME_RECOMMENDATION_LIMIT } = require('./lan-discovery')
 const { validateCategoryId } = require('../database/category-ids')
+const { canonicalResourceIdentity } = require('../database/resource-identity')
 
 const CODE_TTL = 5 * 60 * 1000
 const SESSION_TTL = 12 * 60 * 60 * 1000
@@ -15,7 +17,12 @@ const MAX_ATTEMPTS = 8
 const MAX_SESSIONS = 8
 const MAX_BODY_BYTES = 1024
 const MAX_SESSION_REFERENCES = 192
+const MAX_RETAINED_RESOURCE_REFERENCES = 6
+const MAX_RECENT_CANDIDATES = 32
+const MAX_SESSION_RESOURCE_COVER_LINKS = MAX_SESSION_REFERENCES + MAX_RECENT_CANDIDATES + MAX_RETAINED_RESOURCE_REFERENCES
+const RECENT_HANDLES_CAPABILITY = 'recent-handles-v1'
 const MAX_MEDIA_STREAMS_PER_DEVICE = 4
+const PAIRED_HANDLE = /^[A-Za-z0-9_-]{22}$/
 
 function ipNumber(address) {
   return address.split('.').reduce((total, part) => (total << 8) | Number(part), 0)
@@ -61,22 +68,102 @@ function send(response, status, data) {
   return sendBody(response, status, JSON.stringify(data), 'application/json; charset=utf-8')
 }
 
-function registerReference(references, reference) {
-  for (const [id, previous] of references) {
-    if (previous.id === reference.id && previous.type === reference.type &&
-        previous.databasePath === reference.databasePath) {
-      references.delete(id)
-      references.set(id, reference)
-      return id
-    }
-  }
-  let id
-  do {
-    id = randomBytes(16).toString('base64url')
-  } while (references.has(id))
+function sameReference(previous, reference) {
+  return previous.id === reference.id && previous.type === reference.type &&
+    previous.databasePath === reference.databasePath
+}
+
+function stableReferenceId(session, kind, reference) {
+  const type = canonicalResourceIdentity(reference?.type)
+  if (!session?.referenceSalt || !type || typeof reference?.id !== 'string' || !reference.id ||
+      typeof reference?.databasePath !== 'string' || !reference.databasePath) return null
+  // Stable names survive listing-LRU churn; route authorization still requires a live bounded reference map entry.
+  const tuple = JSON.stringify([kind, reference.databasePath, type, reference.id])
+  return createHmac('sha256', session.referenceSalt).update(tuple, 'utf8').digest().subarray(0, 16)
+    .toString('base64url')
+}
+
+function registerReference(session, kind, references, reference, retainedReferences, candidateMaps = []) {
+  const id = stableReferenceId(session, kind, reference)
+  if (!id) return null
+  if (retainedReferences?.has(id) || candidateMaps.some(map => map.has(id))) return id
+  if (references.has(id)) references.delete(id)
   references.set(id, reference)
   if (references.size > MAX_SESSION_REFERENCES) references.delete(references.keys().next().value)
   return id
+}
+
+function rebuildRetainedCovers(session) {
+  session.retainedCovers.clear()
+  for (const cover of session.retainedResourceCovers.values()) {
+    session.retainedCovers.set(cover.coverId, cover.reference)
+  }
+}
+
+function retainResourceReference(session, resourceId, reference, cover) {
+  session.resources.delete(resourceId)
+  removeRecentCandidate(session, resourceId)
+  session.retainedResources.delete(resourceId)
+  session.retainedResources.set(resourceId, reference)
+  session.retainedResourceCovers.delete(resourceId)
+  if (cover) session.retainedResourceCovers.set(resourceId, cover)
+  if (session.retainedResources.size > MAX_RETAINED_RESOURCE_REFERENCES) {
+    const oldest = session.retainedResources.keys().next().value
+    session.retainedResources.delete(oldest)
+    session.retainedResourceCovers.delete(oldest)
+  }
+  rebuildRetainedCovers(session)
+}
+
+function getResourceReference(session, resourceId) {
+  return session.retainedResources.get(resourceId) ?? session.recentCandidates.get(resourceId) ??
+    session.resources.get(resourceId)
+}
+
+function getCoverReference(session, coverId) {
+  return session.retainedCovers.get(coverId) ?? session.recentCandidateCovers.get(coverId) ??
+    session.coverCandidates.get(coverId) ?? session.covers.get(coverId)
+}
+
+function getResourceCover(session, resourceId) {
+  return session.retainedResourceCovers.get(resourceId) ?? session.recentCandidateCoversByResource.get(resourceId) ??
+    session.resourceCovers.get(resourceId)
+}
+
+function rememberResourceCover(session, resourceId, coverId, reference) {
+  if (!resourceId || !coverId || !reference) return
+  const cover = { coverId, reference }
+  session.resourceCovers.delete(resourceId)
+  session.resourceCovers.set(resourceId, cover)
+  session.coverCandidates.delete(coverId)
+  session.coverCandidates.set(coverId, reference)
+  if (session.resourceCovers.size > MAX_SESSION_RESOURCE_COVER_LINKS) {
+    session.resourceCovers.delete(session.resourceCovers.keys().next().value)
+  }
+  if (session.coverCandidates.size > MAX_SESSION_RESOURCE_COVER_LINKS) {
+    session.coverCandidates.delete(session.coverCandidates.keys().next().value)
+  }
+}
+
+function removeRecentCandidate(session, resourceId) {
+  session.recentCandidates.delete(resourceId)
+  const cover = session.recentCandidateCoversByResource.get(resourceId)
+  session.recentCandidateCoversByResource.delete(resourceId)
+  if (cover && ![...session.recentCandidateCoversByResource.values()].some(item => item.coverId === cover.coverId)) {
+    session.recentCandidateCovers.delete(cover.coverId)
+  }
+}
+
+function rememberRecentCandidate(session, resourceId, reference, cover) {
+  removeRecentCandidate(session, resourceId)
+  session.recentCandidates.set(resourceId, reference)
+  if (cover) {
+    session.recentCandidateCoversByResource.set(resourceId, cover)
+    session.recentCandidateCovers.set(cover.coverId, cover.reference)
+  }
+  if (session.recentCandidates.size > MAX_RECENT_CANDIDATES) {
+    removeRecentCandidate(session, session.recentCandidates.keys().next().value)
+  }
 }
 
 function readJsonBody(request) {
@@ -143,6 +230,7 @@ function createLanMobileHost({
   const favoritesEnabled = typeof readFavorite === 'function' && typeof setFavorite === 'function'
   const similarEnabled = typeof readSimilar === 'function' && typeof readResource === 'function'
   const homeEnabled = typeof readHome === 'function' && typeof readResource === 'function'
+  const recentAckAvailable = typeof readResource === 'function'
   const discoveryCapabilities = {
     ...(tagFilterEnabled ? { tagFilterEnabled: true } : {}),
     ...(similarEnabled ? { similarEnabled: true } : {}),
@@ -155,9 +243,94 @@ function createLanMobileHost({
   function publishCatalogItem(session, { name, type, tags, durationSeconds, coverReference, resourceReference }) {
     const item = { name, type, tags }
     if (durationSeconds) item.durationSeconds = durationSeconds
-    if (readCover && coverReference) item.coverId = registerReference(session.covers, coverReference)
-    if (readResource && resourceReference) item.resourceId = registerReference(session.resources, resourceReference)
+    let coverId
+    if (readCover && coverReference) {
+      coverId = registerReference(
+        session, 'cover', session.covers, coverReference, session.retainedCovers,
+        [session.coverCandidates, session.recentCandidateCovers],
+      )
+      if (coverId) {
+        item.coverId = coverId
+        session.coverCandidates.delete(coverId)
+        session.coverCandidates.set(coverId, coverReference)
+        if (session.coverCandidates.size > MAX_SESSION_RESOURCE_COVER_LINKS) {
+          session.coverCandidates.delete(session.coverCandidates.keys().next().value)
+        }
+      }
+    }
+    if (readResource && resourceReference) {
+      const resourceId = registerReference(
+        session, 'resource', session.resources, resourceReference, session.retainedResources,
+        [session.recentCandidates],
+      )
+      if (resourceId) {
+        item.resourceId = resourceId
+        if (coverId && coverReference && sameReference(coverReference, resourceReference)) {
+          rememberResourceCover(session, resourceId, coverId, coverReference)
+        }
+      }
+    }
     return item
+  }
+
+  async function updateRecentReferences(state, token, session, request, response) {
+    if (!session.recentAckMode) return send(response, 404, { error: 'NOT_FOUND' })
+    if ((request.headers['content-type'] ?? '').split(';')[0].trim() !== 'application/json') {
+      return send(response, 415, { error: 'INVALID_REQUEST' })
+    }
+    const body = await readJsonBody(request)
+    if (state.stopping || response.destroyed) return
+    if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+    if (body.error) return send(response, body.error === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: body.error })
+    const revision = body.data?.revision
+    const resourceIds = body.data?.resourceIds
+    if (!Number.isSafeInteger(revision) || revision < 1 || !Array.isArray(resourceIds) ||
+        resourceIds.length > MAX_RETAINED_RESOURCE_REFERENCES ||
+        resourceIds.some(id => typeof id !== 'string' || !PAIRED_HANDLE.test(id)) ||
+        new Set(resourceIds).size !== resourceIds.length) {
+      return send(response, 400, { error: 'INVALID_REQUEST' })
+    }
+
+    if (revision < session.recentRevision) {
+      return send(response, 409, { error: 'STALE_RECENT_REVISION', revision: session.recentRevision })
+    }
+    if (revision === session.recentRevision) {
+      if (resourceIds.length !== session.recentSnapshotIds.length ||
+          resourceIds.some((id, index) => id !== session.recentSnapshotIds[index])) {
+        return send(response, 409, { error: 'RECENT_REVISION_CONFLICT', revision: session.recentRevision })
+      }
+      return send(response, 200, { ok: true, revision })
+    }
+
+    const nextResources = new Map()
+    const nextCoversByResource = new Map()
+    const nextCovers = new Map()
+    for (const resourceId of resourceIds) {
+      const reference = session.recentCandidates.get(resourceId) ?? session.retainedResources.get(resourceId)
+      if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
+      const cover = session.recentCandidateCoversByResource.get(resourceId) ??
+        session.retainedResourceCovers.get(resourceId) ?? session.resourceCovers.get(resourceId)
+      nextResources.set(resourceId, reference)
+      if (cover) {
+        nextCoversByResource.set(resourceId, cover)
+        nextCovers.set(cover.coverId, cover.reference)
+      }
+    }
+
+    const selected = new Set(resourceIds)
+    for (const oldId of session.retainedResources.keys()) {
+      if (!selected.has(oldId)) removeRecentCandidate(session, oldId)
+    }
+    for (const resourceId of resourceIds) {
+      session.resources.delete(resourceId)
+      removeRecentCandidate(session, resourceId)
+    }
+    session.retainedResources = nextResources
+    session.retainedResourceCovers = nextCoversByResource
+    session.retainedCovers = nextCovers
+    session.recentSnapshotIds = [...resourceIds]
+    session.recentRevision = revision
+    return send(response, 200, { ok: true, revision })
   }
 
   function revokeSession(state, token) {
@@ -186,7 +359,10 @@ function createLanMobileHost({
     const code = state.code && state.failedAttempts < MAX_ATTEMPTS && state.codeExpiresAt > now()
       ? { code: state.code, codeExpiresAt: state.codeExpiresAt }
       : {}
-    return { ok: true, enabled: true, interfaces, url: state.url, connectedDevices: state.sessions.size, ...code }
+    return {
+      ok: true, enabled: true, interfaces, url: state.url, fingerprint: state.fingerprint,
+      connectedDevices: state.sessions.size, ...code,
+    }
   }
 
   function issueCode(state) {
@@ -229,10 +405,21 @@ function createLanMobileHost({
     if (existingToken) revokeSession(state, existingToken)
     state.code = null
     const token = randomBytes(32).toString('base64url')
+    const clientCapabilities = body.data?.clientCapabilities
+    const recentAckMode = recentAckAvailable && Array.isArray(clientCapabilities) &&
+      clientCapabilities.includes(RECENT_HANDLES_CAPABILITY)
     state.sessions.set(token, {
-      address, expiresAt: now() + SESSION_TTL, covers: new Map(), resources: new Map(), media: new Set(),
+      address, expiresAt: now() + SESSION_TTL, referenceSalt: randomBytes(32),
+      covers: new Map(), resources: new Map(),
+      coverCandidates: new Map(), resourceCovers: new Map(), retainedCovers: new Map(),
+      retainedResources: new Map(), retainedResourceCovers: new Map(),
+      recentCandidates: new Map(), recentCandidateCovers: new Map(), recentCandidateCoversByResource: new Map(),
+      recentAckMode, recentRevision: 0, recentSnapshotIds: [], media: new Set(),
     })
-    return send(response, 200, { ok: true, token })
+    return send(response, 200, {
+      ok: true, token,
+      ...(recentAckMode ? { serverCapabilities: [RECENT_HANDLES_CAPABILITY] } : {}),
+    })
   }
 
   async function handle(state, request, response) {
@@ -253,12 +440,13 @@ function createLanMobileHost({
     const resourceId = resourceRoute?.[1]
     const action = resourceRoute?.[2]
     const home = queryStart === -1 && route === '/api/home'
-    if (!home && route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
+    const recent = queryStart === -1 && route === '/api/recent'
+    if (!home && !recent && route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
     const methods = action === 'media' ? ['GET', 'HEAD']
       : action === 'favorite' ? ['PUT']
-        : route === '/api/unpair' ? ['POST'] : ['GET']
+        : route === '/api/unpair' || recent ? ['POST'] : ['GET']
     if (!methods.includes(request.method)) return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
 
     pruneSessions(state)
@@ -270,6 +458,7 @@ function createLanMobileHost({
       revokeSession(state, token)
       return send(response, 200, { ok: true })
     }
+    if (recent) return updateRecentReferences(state, token, session, request, response)
     if (home) {
       if (!homeEnabled) return send(response, 404, { error: 'NOT_FOUND' })
       const discovery = await readHome()
@@ -283,7 +472,7 @@ function createLanMobileHost({
       })
     }
     if (coverId) {
-      const reference = session.covers.get(coverId)
+      const reference = getCoverReference(session, coverId)
       if (!reference || !readCover) return send(response, 404, { error: 'NOT_FOUND' })
       const preview = await readCover(reference)
       if (state.stopping || response.destroyed) return
@@ -296,8 +485,9 @@ function createLanMobileHost({
       return sendBody(response, 200, preview, 'image/png')
     }
     if (resourceId) {
-      const reference = session.resources.get(resourceId)
+      const reference = getResourceReference(session, resourceId)
       if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
+      const cover = getResourceCover(session, resourceId)
       if (action === 'similar') {
         if (!similarEnabled) return send(response, 404, { error: 'NOT_FOUND' })
         const similar = await readSimilar(reference)
@@ -358,6 +548,8 @@ function createLanMobileHost({
       if (state.stopping || response.destroyed) return
       if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       const { name, type, tags, description, websiteUrl } = resource
+      if (session.recentAckMode) rememberRecentCandidate(session, resourceId, reference, cover)
+      else retainResourceReference(session, resourceId, reference, cover)
       return send(response, 200, {
         name, type, tags, description, websiteUrl: type === 'website' ? websiteUrl : undefined,
         ...(typeof favorite === 'boolean' ? { favorite } : {}),
@@ -395,17 +587,35 @@ function createLanMobileHost({
     const adapter = privateInterfaces(getInterfaces).find(entry => entry.address === address)
     if (!adapter) return failure('INTERFACE_UNAVAILABLE')
 
-    const state = { adapter, sessions: new Map(), failedAttempts: 0, code: null, stopping: false }
-    const server = http.createServer({
-      maxHeaderSize: 8192,
-      requestTimeout: 10000,
-      headersTimeout: 5000,
-      connectionsCheckingInterval: 1000,
-    }, (request, response) => {
-      void handle(state, request, response).catch(() => {
-        if (!response.headersSent) send(response, 503, { error: 'LAN_UNAVAILABLE' })
+    let identity
+    try {
+      identity = createLanTlsIdentity(address)
+    } catch {
+      return failure('LAN_START_FAILED')
+    }
+    const state = {
+      adapter, sessions: new Map(), failedAttempts: 0, code: null, stopping: false,
+      fingerprint: identity.fingerprint,
+    }
+    let server
+    try {
+      server = https.createServer({
+        key: identity.key,
+        cert: identity.cert,
+        maxHeaderSize: 8192,
+        requestTimeout: 10000,
+        headersTimeout: 5000,
+        connectionsCheckingInterval: 1000,
+      }, (request, response) => {
+        void handle(state, request, response).catch(() => {
+          if (!response.headersSent) send(response, 503, { error: 'LAN_UNAVAILABLE' })
+        })
       })
-    })
+    } catch {
+      identity.key.fill(0)
+      return failure('LAN_START_FAILED')
+    }
+    identity.key.fill(0)
     state.server = server
     current = state
     server.maxConnections = 32
@@ -418,7 +628,7 @@ function createLanMobileHost({
       await state.opening
       if (state.stopping) return failure('LAN_BUSY')
       state.host = address + ':' + server.address().port
-      state.url = 'http://' + state.host
+      state.url = createLanPairingAddress(address, server.address().port, state.fingerprint)
       issueCode(state)
       return status()
     } catch {

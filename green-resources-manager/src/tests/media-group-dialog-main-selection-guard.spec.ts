@@ -162,25 +162,35 @@ afterEach(() => {
 describe('media group dialog dynamic main-selection guards', () => {
   it('disables games creation when the selected candidate disappears and allows a fresh selection after it returns', async () => {
     const game = { resourceType: 'games', resourceId: 'games-create-main' }
+    const cover = { resourceType: 'singleImage', resourceId: 'games-create-cover' }
     const mediaGroupCreate = vi.fn(async (_input: MediaGroupCreateInput) => ({
       ok: true,
       data: { groupId: 'games-created' },
     }))
-    const fixture = mountCreateDialog('games', [game], { mediaGroupCreate })
+    const fixture = mountCreateDialog('games', [game, cover], { mediaGroupCreate })
 
     try {
       const mainSelect = new DOMWrapper(document.body).find('select')
+      const coverSelect = new DOMWrapper(document.body).findAll('select')[1]
       const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       await mainSelect.setValue('games::games-create-main')
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(true)
+      const minimumHint = new DOMWrapper(document.body).find('[data-testid="media-group-minimum-members-hint"]')
+      expect(minimumHint.exists()).toBe(true)
+      expect(minimumHint.text()).toContain('2')
+      await confirm.trigger('click')
+      expect(mediaGroupCreate).not.toHaveBeenCalled()
+      await coverSelect.setValue('singleImage::games-create-cover')
       expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
 
-      await fixture.wrapper.setProps({ ungrouped: [] })
+      await fixture.wrapper.setProps({ ungrouped: [cover] })
       expect((confirm.element as HTMLButtonElement).disabled).toBe(true)
       expect(mediaGroupCreate).not.toHaveBeenCalled()
       expect(fixture.wrapper.emitted('created')).toBeUndefined()
 
-      await fixture.wrapper.setProps({ ungrouped: [game] })
+      await fixture.wrapper.setProps({ ungrouped: [game, cover] })
       await mainSelect.setValue('games::games-create-main')
+      await coverSelect.setValue('singleImage::games-create-cover')
       expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
       await confirm.trigger('click')
       await flushPromises()
@@ -189,11 +199,83 @@ describe('media group dialog dynamic main-selection guards', () => {
       const submitted = mediaGroupCreate.mock.calls[0]?.[0]
       expect(submitted).toMatchObject({
         pageId: 'games',
-        members: [{ resourceType: 'games', resourceId: 'games-create-main', role: 'main' }],
+        members: [
+          { resourceType: 'games', resourceId: 'games-create-main', role: 'main' },
+          { resourceType: 'singleImage', resourceId: 'games-create-cover', role: 'cover' },
+        ],
       })
       expect(submitted?.sourceOpId.trim().length).toBeGreaterThan(0)
       expect(fixture.wrapper.emitted('created')).toHaveLength(1)
       expect(fixture.wrapper.emitted('close')).toHaveLength(1)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('invalidates a selected cover that disappears before submission', async () => {
+    const game = { resourceType: 'games', resourceId: 'cover-removal-main' }
+    const cover = { resourceType: 'singleImage', resourceId: 'cover-removal-cover' }
+    const mediaGroupCreate = vi.fn(async (_input: MediaGroupCreateInput) => ({
+      ok: true,
+      data: { groupId: 'cover-removal-created' },
+    }))
+    const fixture = mountCreateDialog('games', [game, cover], { mediaGroupCreate })
+
+    try {
+      const mainSelect = new DOMWrapper(document.body).find('select')
+      const coverSelect = new DOMWrapper(document.body).findAll('select')[1]
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
+      await mainSelect.setValue('games::cover-removal-main')
+      await coverSelect.setValue('singleImage::cover-removal-cover')
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
+
+      await fixture.wrapper.setProps({ ungrouped: [game] })
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(true)
+      await confirm.trigger('click')
+      expect(mediaGroupCreate).not.toHaveBeenCalled()
+      expect(fixture.wrapper.emitted('created')).toBeUndefined()
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('submits only current valid members when a vanished cover is replaced by a still-listed gallery item', async () => {
+    const game = { resourceType: 'games', resourceId: 'cover-replacement-main' }
+    const cover = { resourceType: 'singleImage', resourceId: 'cover-replacement-cover' }
+    const gallery = { resourceType: 'singleImage', resourceId: 'cover-replacement-gallery' }
+    const mediaGroupCreate = vi.fn(async (_input: MediaGroupCreateInput) => ({
+      ok: true,
+      data: { groupId: 'cover-replacement-created' },
+    }))
+    const fixture = mountCreateDialog('games', [game, cover, gallery], { mediaGroupCreate })
+
+    try {
+      const selects = new DOMWrapper(document.body).findAll('select')
+      const mainSelect = selects[0]
+      const coverSelect = selects[1]
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
+      await mainSelect.setValue('games::cover-replacement-main')
+      await coverSelect.setValue('singleImage::cover-replacement-cover')
+      const galleryCheckbox = new DOMWrapper(document.body).findAll('.grm-gallery-list input[type="checkbox"]')
+        .find((candidate) => (candidate.element as HTMLInputElement).value === 'singleImage::cover-replacement-gallery')
+      if (!galleryCheckbox) throw new Error('The current gallery candidate is missing')
+      await galleryCheckbox.setValue(true)
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
+
+      await fixture.wrapper.setProps({ ungrouped: [game, gallery] })
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
+      await confirm.trigger('click')
+      await flushPromises()
+
+      expect(mediaGroupCreate).toHaveBeenCalledTimes(1)
+      expect(mediaGroupCreate.mock.calls[0]?.[0]).toMatchObject({
+        pageId: 'games',
+        members: [
+          { resourceType: 'games', resourceId: 'cover-replacement-main', role: 'main' },
+          { resourceType: 'singleImage', resourceId: 'cover-replacement-gallery', role: 'gallery' },
+        ],
+      })
+      expect(mediaGroupCreate.mock.calls[0]?.[0].members).toHaveLength(2)
     } finally {
       fixture.cleanup()
     }
@@ -207,28 +289,35 @@ describe('media group dialog dynamic main-selection guards', () => {
     const fixture = mountCreateDialog('novels', [
       { resourceType: 'novel', resourceId: 'novels-create-main' },
       { resourceType: 'games', resourceId: 'games-create-main' },
+      { resourceType: 'singleImage', resourceId: 'games-create-cover' },
     ], { mediaGroupCreate })
 
     try {
       const mainSelect = new DOMWrapper(document.body).find('select')
+      const coverSelect = new DOMWrapper(document.body).findAll('select')[1]
       const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       expect(optionValues(mainSelect)).toEqual(['', 'novel::novels-create-main'])
       await mainSelect.setValue('novel::novels-create-main')
 
       await fixture.wrapper.setProps({ pageId: 'games' })
       expect(optionValues(mainSelect)).toEqual(['', 'games::games-create-main'])
+      await coverSelect.setValue('singleImage::games-create-cover')
       expect((confirm.element as HTMLButtonElement).disabled).toBe(true)
       expect(mediaGroupCreate).not.toHaveBeenCalled()
       expect(fixture.wrapper.emitted('created')).toBeUndefined()
 
       await mainSelect.setValue('games::games-create-main')
+      expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
       await confirm.trigger('click')
       await flushPromises()
 
       expect(mediaGroupCreate).toHaveBeenCalledTimes(1)
       expect(mediaGroupCreate.mock.calls[0]?.[0]).toMatchObject({
         pageId: 'games',
-        members: [{ resourceType: 'games', resourceId: 'games-create-main', role: 'main' }],
+        members: [
+          { resourceType: 'games', resourceId: 'games-create-main', role: 'main' },
+          { resourceType: 'singleImage', resourceId: 'games-create-cover', role: 'cover' },
+        ],
       })
       expect(fixture.wrapper.emitted('created')).toHaveLength(1)
       expect(fixture.wrapper.emitted('close')).toHaveLength(1)
@@ -247,11 +336,14 @@ describe('media group dialog dynamic main-selection guards', () => {
       fixture = mountCreateDialog('videos', [
         { resourceType: 'video', resourceId: 'videos-create-main' },
         { resourceType: 'video', resourceId: 'videos-create-alternate' },
+        { resourceType: 'singleImage', resourceId: 'videos-create-cover' },
       ], { mediaGroupCreate })
 
       const mainSelect = new DOMWrapper(document.body).find('select')
+      const coverSelect = new DOMWrapper(document.body).findAll('select')[1]
       const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       await mainSelect.setValue('video::videos-create-main')
+      await coverSelect.setValue('singleImage::videos-create-cover')
       await confirm.trigger('click')
 
       expect(mediaGroupCreate).toHaveBeenCalledTimes(1)

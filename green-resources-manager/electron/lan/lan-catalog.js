@@ -12,26 +12,44 @@ const MAX_WEBSITE_URL_LENGTH = 2048
 const VISIBLE_CATALOG_RESOURCE = "type IS NOT NULL AND typeof(name) = 'text' AND length(trim(name)) > 0"
 
 // Interpolated identifiers and aliases exclusively come from the resource registry.
-function selectCatalogTable(table) {
+function selectCatalogTable(table, candidateScope) {
   const cases = Object.entries(IDENTITY_ALIAS_MAP)
     .filter(([, type]) => identityToTableName(type) === table)
     .map(([alias, type]) => "WHEN '" + alias + "' THEN '" + type + "'")
     .join(' ')
   const defaultType = canonicalResourceIdentity(TABLE_LEGACY_DEFAULT_TYPE[table])
+  const tableTypes = [...new Set(Object.values(IDENTITY_ALIAS_MAP)
+    .filter(type => identityToTableName(type) === table))]
+  const candidateFilters = []
+  if (candidateScope?.categoryId) {
+    candidateFilters.push('id IN (SELECT resourceId FROM category_members WHERE categoryId = @category' +
+      ' AND resourceType IN (' + tableTypes.map(type => "'" + type + "'").join(', ') + '))')
+  }
+  if (candidateScope?.tagCanonical) {
+    const indexHint = candidateScope.tagCanonicalIndex
+      ? ' INDEXED BY "' + String(candidateScope.tagCanonicalIndex).replace(/"/g, '""') + '"'
+      : ''
+    candidateFilters.push("id IN (SELECT resourceId FROM resource_tags" + indexHint + " WHERE entityKind = 'resource'" +
+      ' AND tagCanonical = @tag AND resourceType IN (' +
+      tableTypes.map(type => "'" + type + "'").join(', ') + '))')
+  }
   const value = field => "CASE WHEN json_valid(jsonData) THEN json_extract(jsonData, '$." + field + "') END"
   const tags = "CASE WHEN json_valid(jsonData) THEN CASE WHEN json_type(jsonData, '$.tags') = 'array' " +
     "THEN json_extract(jsonData, '$.tags') END END"
+  const source = candidateFilters.length
+    ? '(SELECT id, jsonData FROM "' + table + '" WHERE ' + candidateFilters.join(' AND ') + ')'
+    : '"' + table + '"'
   return "SELECT id, " + value('name') + " AS name, " + tags + " AS tags, " +
     "CASE coalesce(" + value('resourceType') + ", '" + defaultType + "') " + cases +
-    " END AS type, jsonData FROM \"" + table + "\""
+    " END AS type, jsonData FROM " + source
 }
 
-function catalogFrom(tables) {
-  return ' FROM (' + [...tables].map(selectCatalogTable).join(' UNION ALL ') + ') AS catalog'
+function catalogFrom(tables, candidateScope) {
+  return ' FROM (' + [...tables].map(table => selectCatalogTable(table, candidateScope)).join(' UNION ALL ') + ') AS catalog'
 }
 
-function visibleCatalogFrom(tables) {
-  return catalogFrom(tables) + ' WHERE ' + VISIBLE_CATALOG_RESOURCE
+function visibleCatalogFrom(tables, candidateScope) {
+  return catalogFrom(tables, candidateScope) + ' WHERE ' + VISIBLE_CATALOG_RESOURCE
 }
 
 function readTags(tagsJson) {
@@ -52,6 +70,18 @@ function projectCatalogItem(row) {
 
 function hasCatalogTagIndex(database) {
   return !!database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'resource_tags'").get()
+}
+
+function catalogTagCanonicalIndex(database) {
+  if (!hasCatalogTagIndex(database)) return null
+  const indexes = database.prepare('PRAGMA index_list("resource_tags")').all()
+  for (const index of indexes) {
+    if (Number(index.partial) === 1) continue
+    const name = String(index.name).replace(/"/g, '""')
+    const columns = database.prepare('PRAGMA index_info("' + name + '")').all().map(row => row.name)
+    if (columns[0] === 'tagCanonical') return index.name
+  }
+  return null
 }
 
 function readCatalogTags(database, id, type, tagsJson) {
@@ -148,6 +178,6 @@ function createLanResourceReader({ Database, resolveDatabasePath }) {
 }
 
 module.exports = {
-  createLanResourceReader, LAN_RESOURCE_TYPES, hasCatalogTagIndex, projectCatalogItem,
+  createLanResourceReader, LAN_RESOURCE_TYPES, hasCatalogTagIndex, catalogTagCanonicalIndex, projectCatalogItem,
   readLanThemePack, selectCatalogTable, catalogFrom, visibleCatalogFrom, VISIBLE_CATALOG_RESOURCE,
 }

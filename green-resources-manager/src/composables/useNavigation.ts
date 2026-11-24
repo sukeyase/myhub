@@ -33,6 +33,8 @@ export interface NavigationSettings {
 export interface NavigationSaveManager {
   loadSettings(): Promise<NavigationSettings | null>
   saveSettings(settings: NavigationSettings): Promise<boolean>
+  loadSettingsResult?(): Promise<{ ok: boolean; settings?: NavigationSettings }>
+  saveSettingsPatch?(patch: Partial<NavigationSettings>): Promise<boolean>
 }
 
 /**
@@ -167,13 +169,16 @@ export function useNavigation(deps: NavigationDeps): NavigationApi {
   async function performSaveCurrentView(viewId: string): Promise<NavigationSaveWorkOutcome> {
     let phase: 'read' | 'save' = 'read'
     try {
-      const settings = await saveManager.loadSettings()
+      const readResult = await saveManager.loadSettingsResult?.()
+      if (readResult && !readResult.ok) return 'read-failed'
+      const settings = readResult?.settings ?? await saveManager.loadSettings()
       if (navigationEnded) return 'ended'
       if (settings === null) return 'read-failed'
 
-      settings.lastView = viewId
       phase = 'save'
-      const saved = await saveManager.saveSettings(settings)
+      const saved = saveManager.saveSettingsPatch
+        ? await saveManager.saveSettingsPatch({ lastView: viewId })
+        : await saveManager.saveSettings({ ...settings, lastView: viewId })
       if (navigationEnded) return 'ended'
       if (!saved) {
         console.warn('保存最后访问页面失败:', 'SaveManager.saveSettings returned false')

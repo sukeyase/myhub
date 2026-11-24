@@ -24,4 +24,22 @@ function createAppearanceSettingsCommitHandler(sqlite, getAllWindows) {
   }
 }
 
-module.exports = { createAppearanceSettingsCommitHandler }
+function createAppearanceSettingsPatchCommitHandler(sqlite, getAllWindows) {
+  return async function patchSettings(event, operations, initialSettings) {
+    const result = await sqlite.patchSettingsToSqlite(operations, initialSettings)
+    if (!result?.ok || result.appearanceChanged !== true) return result
+    try {
+      for (const window of getAllWindows()) {
+        try {
+          const target = window.webContents
+          if (window.isDestroyed() || target.isDestroyed() || target === event.sender) continue
+          if (!['main', 'folder'].includes(getTrustedRole(target))) continue
+          target.send('appearance-committed')
+        } catch (_) { /* Notification failure must not change an already committed result. */ }
+      }
+    } catch (_) {}
+    return result
+  }
+}
+
+module.exports = { createAppearanceSettingsCommitHandler, createAppearanceSettingsPatchCommitHandler }

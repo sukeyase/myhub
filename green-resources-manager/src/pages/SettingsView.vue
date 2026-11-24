@@ -196,6 +196,38 @@ const DEFAULT_MAX_BACKUP_COUNT = 5
 const DEFAULT_AUTO_BACKUP_INTERVAL = 5
 const SETTINGS_HOST_NARROW_THRESHOLD_REM = 48
 
+function cloneSettingsSnapshot(value: Record<string, any>): Record<string, any> {
+  return JSON.parse(JSON.stringify(value))
+}
+
+function settingsSnapshotsEqual(left: Record<string, any>, right: Record<string, any>): boolean {
+  try { return JSON.stringify(left) === JSON.stringify(right) } catch { return false }
+}
+
+function mergeSettingsPatchIntoSnapshot(
+  current: Record<string, any> | null,
+  patch: Record<string, any>,
+): Record<string, any> | null {
+  if (!current) return null
+  const merged = cloneSettingsSnapshot(current)
+  const merge = (target: Record<string, any>, source: Record<string, any>) => {
+    for (const [key, value] of Object.entries(source)) {
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        const existing = target[key]
+        const child = existing !== null && typeof existing === 'object' && !Array.isArray(existing)
+          ? existing
+          : {}
+        target[key] = child
+        merge(child, value as Record<string, any>)
+      } else {
+        target[key] = cloneSettingsSnapshot({ value }).value
+      }
+    }
+  }
+  merge(merged, patch)
+  return merged
+}
+
 function isValidResourceOpenWithRegistry(value: unknown): value is ResourceOpenWithSettingsV1 {
   if (!isResourceOpenWithSettingsV1(value)) return false
   const defaults: Array<[ResourceOpenWithKind, ResourceOpenWithSettingsV1['defaults'][ResourceOpenWithKind]]> = [
@@ -317,6 +349,9 @@ export default {
         { id: 'updates', name: '版本信息', icon: 'settings', description: '当前版本由本地安装包管理，尚未配置在线更新渠道' }
       ],
       settings: createSettingsFormDefaults(),
+      settingsPersistenceBaseline: null as Record<string, any> | null,
+      settingsDraftBaseline: null as Record<string, any> | null,
+      settingsPersistenceWriteTail: Promise.resolve(),
       // 推荐开关状态机（Phase 19 Round 2，设计报告 v11 §10.1）
       recToggleSequence: 0,
       recToggleGeneration: 0,
@@ -433,6 +468,65 @@ export default {
     },
   },
   methods: {
+    persistSettingsSnapshot(settings: Record<string, any>, replaceAll = false): Promise<boolean> {
+      let snapshot: Record<string, any>
+      try { snapshot = cloneSettingsSnapshot(settings) } catch { return Promise.resolve(false) }
+      const queued = this.settingsPersistenceWriteTail.then(async () => {
+        const baseline = this.settingsPersistenceBaseline as Record<string, any> | null
+        if (!replaceAll && !baseline) {
+          const draftBaseline = this.settingsDraftBaseline as Record<string, any> | null
+          if (!draftBaseline) return false
+          const read = await saveManager.loadSettingsResult()
+          if (!read.ok) return false
+          // A recovered read can confirm a no-edit exit without writing fallback form values.
+          // For edits made in read-only fallback mode, diff only against that fallback draft;
+          // SaveManager applies those changed fields to the current stored record.
+          if (settingsSnapshotsEqual(snapshot, draftBaseline)) return true
+          const saved = await saveManager.saveSettingsDiff(snapshot, draftBaseline)
+          if (saved && this.settingsViewAlive) {
+            this.settingsPersistenceBaseline = snapshot
+            this.settingsDraftBaseline = snapshot
+          }
+          return saved
+        }
+        if (!replaceAll && baseline && settingsSnapshotsEqual(snapshot, baseline)) return true
+
+        const saved = replaceAll
+          ? await saveManager.saveSettings(snapshot)
+          : await saveManager.saveSettingsDiff(snapshot, baseline as Record<string, any>)
+        if (saved && this.settingsViewAlive) {
+          this.settingsPersistenceBaseline = snapshot
+          this.settingsDraftBaseline = snapshot
+        }
+        return saved
+      })
+      this.settingsPersistenceWriteTail = queued.then(() => undefined, () => undefined)
+      return queued
+    },
+
+    persistSettingsPatch(patch: Record<string, any>): Promise<boolean> {
+      let captured: Record<string, any>
+      try { captured = cloneSettingsSnapshot(patch) } catch { return Promise.resolve(false) }
+      const queued = this.settingsPersistenceWriteTail.then(async () => {
+        const read = await saveManager.loadSettingsResult()
+        if (!read.ok) return false
+        const saved = await saveManager.saveSettingsPatch(captured)
+        if (saved && this.settingsViewAlive) {
+          this.settingsPersistenceBaseline = mergeSettingsPatchIntoSnapshot(
+            this.settingsPersistenceBaseline as Record<string, any> | null,
+            captured,
+          )
+          this.settingsDraftBaseline = mergeSettingsPatchIntoSnapshot(
+            this.settingsDraftBaseline as Record<string, any> | null,
+            captured,
+          )
+        }
+        return saved
+      })
+      this.settingsPersistenceWriteTail = queued.then(() => undefined, () => undefined)
+      return queued
+    },
+
     handleSettingsHostWidth(widthPx: number) {
       if (!this.settingsViewAlive || !Number.isFinite(widthPx) || widthPx <= 0) return
 
@@ -749,7 +843,7 @@ export default {
 
       let finalWrite: Promise<boolean>
       try {
-        finalWrite = Promise.resolve(saveManager.saveSettings(finalSnapshot))
+        finalWrite = this.persistSettingsSnapshot(finalSnapshot)
       } catch (error) {
         try { notify.autoSaveSettings(false, (error as any)?.message) } catch {}
         return this.settingsExitFailure('EXIT_SAVE_FAILED')
@@ -1062,7 +1156,7 @@ export default {
 
       let succeeded = false
       try {
-        succeeded = await saveManager.saveSettings(cleanSettings)
+        succeeded = await this.persistSettingsSnapshot(cleanSettings)
       } catch {
         succeeded = false
       }
@@ -1187,7 +1281,7 @@ export default {
 
       let succeeded = false
       try {
-        succeeded = await saveManager.saveSettings(cleanSettings)
+        succeeded = await this.persistSettingsSnapshot(cleanSettings)
       } catch {
         succeeded = false
       }
@@ -1274,7 +1368,7 @@ export default {
         const revisionAtSave = this.recDeferredRevision
         const cleanSettings = this.buildCleanSettingsSnapshot()
         console.log('[SettingsView] autoSave', { cleanSettings })
-        const success = await saveManager.saveSettings(cleanSettings)
+        const success = await this.persistSettingsSnapshot(cleanSettings, this.isResetSettingsPending)
         if (!this.settingsViewAlive) return success
 
         if (success) {
@@ -1309,7 +1403,11 @@ export default {
     // onAutoBackupEnabledChange, onAutoBackupIntervalChange, onMaxBackupCountChange 已移至 GeneralSettings 和 GameSettings 组件
 
     /** 构建完整设置快照（复用原 autoSave 的构建逻辑） */
-    buildCleanSettingsSnapshot(options?: { launchToolsOverride?: unknown; resourceOpenWithOverride?: unknown }) {
+    buildCleanSettingsSnapshot(options?: {
+      launchToolsOverride?: unknown
+      resourceOpenWithOverride?: unknown
+      allowInvalidLaunchToolsForBaseline?: boolean
+    }) {
       const s: Record<string, any> = { ...this.settings }
       const hasResourceOpenWithOverride = Boolean(
         options && Object.prototype.hasOwnProperty.call(options, 'resourceOpenWithOverride'),
@@ -1372,13 +1470,15 @@ export default {
       const launchToolsResult = validateGameLaunchTools(
         hasLaunchToolsOverride ? options?.launchToolsOverride : launchToolsInput,
       )
-      if (!launchToolsResult.ok) {
+      if (!launchToolsResult.ok && options?.allowInvalidLaunchToolsForBaseline !== true) {
         throw Object.assign(new Error(launchToolsResult.code), { code: launchToolsResult.code })
       }
       s.game = {
         listPageSize: parseInt(this.settings.game?.listPageSize) || 20,
         localeEmulatorPath: (this.settings.game?.localeEmulatorPath || '').trim(),
-        ...(launchToolsResult.value === null ? {} : { launchTools: launchToolsResult.value })
+        ...(launchToolsResult.ok
+          ? (launchToolsResult.value === null ? {} : { launchTools: launchToolsResult.value })
+          : { launchTools: launchToolsInput })
       }
       // 删除扁平字段
       delete s.novelDefaultOpenMode; delete s.novelFontSize; delete s.novelLineHeight; delete s.novelFontFamily; delete s.novelReaderColorMode; delete s.novelBackgroundColor; delete s.novelTextColor; delete s.novelWordsPerPage; delete s.novelShowProgress
@@ -1428,7 +1528,7 @@ export default {
         if (!this.settings.recommendations) this.settings.recommendations = {}
         this.settings.recommendations.enabled = newValue
 
-        const result = await saveManager.saveSettings(this.buildCleanSettingsSnapshot())
+        const result = await this.persistSettingsPatch({ recommendations: { enabled: newValue } })
         if (!this.settingsViewAlive) return
         if (result) this.recCommittedEnabled = newValue
 
@@ -1469,7 +1569,7 @@ export default {
           try { snapshot = this.buildDeferredSnapshot() } catch { this.recDeferredAttempts++; this.notifyDeferredFailureOnce(revision); break }
           this.recDeferredAttempts++
           let ok = false
-          try { ok = await saveManager.saveSettings(snapshot) } catch { ok = false }
+          try { ok = await this.persistSettingsSnapshot(snapshot) } catch { ok = false }
           if (!this.settingsViewAlive) return
 
           if (revision !== this.recDeferredRevision) return
@@ -1603,7 +1703,8 @@ export default {
       const isLoadOwnerCurrent = () => this.settingsViewAlive && !this.exitLocked
       const loadSettingsData = async () => {
         try {
-          const loadedSettings = await saveManager.loadSettings()
+          const settingsRead = await saveManager.loadSettingsResult()
+          const loadedSettings = settingsRead.settings
           if (!isLoadOwnerCurrent()) return
           console.log('加载的设置:', loadedSettings)
 
@@ -1822,6 +1923,18 @@ export default {
             if (!isLoadOwnerCurrent()) return
 
             try {
+              const canonicalBaseline = this.buildCleanSettingsSnapshot({ allowInvalidLaunchToolsForBaseline: true })
+              this.settingsDraftBaseline = cloneSettingsSnapshot(canonicalBaseline)
+              this.settingsPersistenceBaseline = settingsRead.ok
+                ? cloneSettingsSnapshot(canonicalBaseline)
+                : null
+            } catch (error) {
+              this.settingsDraftBaseline = null
+              this.settingsPersistenceBaseline = null
+              console.warn('无法建立规范设置基线:', error)
+            }
+
+            try {
               const known = await getKnownThemeIds()
               if (!isLoadOwnerCurrent()) return
               this.knownThemeIds = known
@@ -1832,8 +1945,14 @@ export default {
               if (JSON.stringify(projected) !== JSON.stringify(this.settings)) {
                 if (!isLoadOwnerCurrent()) return
                 this.settings = projected
-                const migrationWrite = saveManager.saveSettings(projected).catch(() => false)
-                this.trackAcceptedExitWork(migrationWrite)
+                const migrationSnapshot = this.buildCleanSettingsSnapshot({ allowInvalidLaunchToolsForBaseline: true })
+                if (settingsRead.ok) {
+                  const migrationWrite = this.persistSettingsSnapshot(migrationSnapshot).catch(() => false)
+                  this.trackAcceptedExitWork(migrationWrite)
+                } else {
+                  // Appearance normalization is a UI fallback until storage is readable.
+                  this.settingsDraftBaseline = cloneSettingsSnapshot(migrationSnapshot)
+                }
               }
             } catch (error) {
               if (!isLoadOwnerCurrent()) return

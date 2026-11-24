@@ -21,14 +21,49 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import saveManager from '../utils/SaveManager'
 
 let saveMock: ReturnType<typeof vi.fn>
+let patchMock: ReturnType<typeof vi.fn>
 let getSettingsMock: ReturnType<typeof vi.fn>
+let persistedSettings: Record<string, any> | null
+
+function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) }
+
+function applyPatch(settings: Record<string, any>, operations: Array<{ op: string; path: string[]; value?: unknown }>) {
+  const next = clone(settings)
+  for (const operation of operations) {
+    let cursor: any = next
+    for (const segment of operation.path.slice(0, -1)) {
+      if (!cursor[segment] || typeof cursor[segment] !== 'object' || Array.isArray(cursor[segment])) cursor[segment] = {}
+      cursor = cursor[segment]
+    }
+    const key = operation.path[operation.path.length - 1]
+    if (operation.op === 'delete') delete cursor[key]
+    else cursor[key] = clone(operation.value)
+  }
+  return next
+}
 
 beforeEach(() => {
   saveManager.__resetSettingsSaveStateForTest()
-  saveMock = vi.fn().mockResolvedValue({ ok: true })
-  getSettingsMock = vi.fn().mockResolvedValue({ ok: true, settings: { defaultTheme: 'auto' } })
+  persistedSettings = null
+  saveMock = vi.fn().mockImplementation(async (settings: Record<string, any>) => {
+    persistedSettings = clone(settings)
+    return { ok: true }
+  })
+  patchMock = vi.fn().mockImplementation(async (operations: Array<{ op: string; path: string[]; value?: unknown }>, initial?: Record<string, any>) => {
+    if (persistedSettings === null) {
+      if (!initial) return { ok: false, code: 'SETTINGS_NOT_FOUND' }
+      persistedSettings = clone(initial)
+    }
+    persistedSettings = applyPatch(persistedSettings, operations)
+    return { ok: true, settings: clone(persistedSettings) }
+  })
+  getSettingsMock = vi.fn().mockImplementation(async () => {
+    if (persistedSettings === null) persistedSettings = { defaultTheme: 'auto' }
+    return { ok: true, settings: clone(persistedSettings) }
+  })
   ;(window as any).electronAPI = {
     sqliteSaveSettings: saveMock,
+    sqlitePatchSettings: patchMock,
     sqliteGetSettings: getSettingsMock,
   }
 })
@@ -275,6 +310,7 @@ describe('WLAYOUT-01 committed layout survives a stale full settings snapshot', 
     expect(await saveManager.saveSettings(initialSettings)).toBe(true)
     const staleSnapshot = await saveManager.loadSettings()
     saveMock.mockClear()
+    patchMock.mockClear()
 
     expect(await saveManager.saveWorkspaceLayout('resource-library:aggregate', {
       rightOpen: false,
@@ -288,10 +324,15 @@ describe('WLAYOUT-01 committed layout survives a stale full settings snapshot', 
         'resource-library:aggregate': { rightOpen: false, leftWidthRem: 19.5 },
       },
     }
-    expect(saveMock.mock.calls[0][0]).toEqual(afterFirstPatch)
+    expect(patchMock).toHaveBeenCalledOnce()
+    expect(patchMock.mock.calls[0][0]).toEqual([
+      { op: 'set', path: ['workspaceLayoutSettingsV1', 'resource-library:aggregate', 'rightOpen'], value: false },
+      { op: 'set', path: ['workspaceLayoutSettingsV1', 'resource-library:aggregate', 'leftWidthRem'], value: 19.5 },
+    ])
+    expect(await saveManager.loadSettings()).toEqual(afterFirstPatch)
 
     expect(await saveManager.saveSettings(staleSnapshot)).toBe(true)
-    expect(saveMock.mock.calls[1][0]).toEqual(afterFirstPatch)
+    expect(saveMock.mock.calls[0][0]).toEqual(afterFirstPatch)
     expect(await saveManager.loadSettings()).toEqual(afterFirstPatch)
     expect(await saveManager.getWorkspaceLayout('resource-library:aggregate')).toEqual({
       rightOpen: false,
@@ -340,14 +381,19 @@ describe('WLAYOUT-02 workspace patches and full settings saves share one FIFO', 
       rightOpen: false,
     })).toBe(true)
     saveMock.mockClear()
+    patchMock.mockClear()
 
     let resolveFirst!: (value: { ok: boolean }) => void
     const firstIpc = new Promise<{ ok: boolean }>((resolve) => {
       resolveFirst = resolve
     })
-    saveMock
+    patchMock
       .mockImplementationOnce(() => firstIpc)
-      .mockResolvedValueOnce({ ok: true })
+      .mockImplementationOnce(async (operations: Array<{ op: string; path: string[]; value?: unknown }>, initial?: Record<string, any>) => {
+        if (persistedSettings === null) persistedSettings = clone(initial ?? {})
+        persistedSettings = applyPatch(persistedSettings!, operations)
+        return { ok: true, settings: clone(persistedSettings) }
+      })
 
     let layoutTask: Promise<boolean> | undefined
     let fullSaveTask: Promise<boolean> | undefined
@@ -360,14 +406,15 @@ describe('WLAYOUT-02 workspace patches and full settings saves share one FIFO', 
         ordinaryPreference: 'snapshot',
       })
 
-      await Promise.resolve()
-      expect(saveMock).toHaveBeenCalledTimes(1)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(patchMock).toHaveBeenCalledTimes(1)
+      expect(saveMock).not.toHaveBeenCalled()
 
       resolveFirst({ ok: false })
       expect(await layoutTask).toBe(false)
       expect(await fullSaveTask).toBe(true)
-      expect(saveMock).toHaveBeenCalledTimes(2)
-      expect(saveMock.mock.calls[1][0]).toEqual({
+      expect(saveMock).toHaveBeenCalledOnce()
+      expect(saveMock.mock.calls[0][0]).toEqual({
         defaultTheme: 'after',
         ordinaryPreference: 'snapshot',
         workspaceLayoutSettingsV1: {
@@ -393,8 +440,9 @@ describe('WLAYOUT-03 failed workspace patches do not replace committed cache', (
     const committedLayout = { leftOpen: true, leftWidthRem: 18 }
     expect(await saveManager.saveWorkspaceLayout('resource-library:aggregate', committedLayout)).toBe(true)
     saveMock.mockClear()
+    patchMock.mockClear()
 
-    saveMock.mockRejectedValueOnce(new Error('workspace layout save rejected'))
+    patchMock.mockRejectedValueOnce(new Error('workspace layout save rejected'))
     expect(await saveManager.saveWorkspaceLayout('resource-library:aggregate', {
       rightOpen: false,
     })).toBe(false)
@@ -411,7 +459,7 @@ describe('WLAYOUT-03 failed workspace patches do not replace committed cache', (
       stringifySpy.mockRestore()
     }
     expect(cloneResult).toBe(false)
-    expect(saveMock).toHaveBeenCalledTimes(1)
+    expect(patchMock).toHaveBeenCalledTimes(1)
     expect(await saveManager.loadSettings()).toMatchObject({
       workspaceLayoutSettingsV1: { 'resource-library:aggregate': committedLayout },
     })
@@ -419,11 +467,66 @@ describe('WLAYOUT-03 failed workspace patches do not replace committed cache', (
     expect(await saveManager.saveWorkspaceLayout('resource-library:aggregate', {
       rightWidthRem: 21,
     })).toBe(true)
-    expect(saveMock).toHaveBeenCalledTimes(2)
+    expect(patchMock).toHaveBeenCalledTimes(2)
     expect(await saveManager.getWorkspaceLayout('resource-library:aggregate')).toEqual({
       leftOpen: true,
       leftWidthRem: 18,
       rightWidthRem: 21,
+    })
+  })
+})
+
+describe('settings read trust and field-level commits', () => {
+  it('does not turn a failed SQLite read into a complete-settings write', async () => {
+    getSettingsMock.mockResolvedValue({ ok: false, code: 'DATABASE_ERROR' })
+    const fallback = await saveManager.loadSettings()
+    expect(fallback).toMatchObject({ theme: 'auto', sidebarWidth: 280 })
+    expect(saveManager.settingsReadState).toBe('failed')
+
+    expect(await saveManager.saveSettings({ theme: 'd', sortSettings: { videos: 'recent' } })).toBe(false)
+    expect(await saveManager.saveSortSetting('videos', 'recent')).toBe(false)
+    expect(saveMock).not.toHaveBeenCalled()
+    expect(patchMock).not.toHaveBeenCalled()
+  })
+
+  it('creates default settings only after an explicit missing-row response', async () => {
+    persistedSettings = null
+    getSettingsMock.mockResolvedValue({ ok: false, code: 'SETTINGS_NOT_FOUND' })
+    expect(await saveManager.saveSortSetting('videos', 'recent')).toBe(true)
+    expect(patchMock).toHaveBeenCalledOnce()
+    expect(patchMock.mock.calls[0][1]).toMatchObject({ theme: 'auto', sidebarWidth: 280 })
+    expect(persistedSettings).toMatchObject({
+      theme: 'auto', sidebarWidth: 280,
+      sortSettings: { games: 'name', videos: 'recent' },
+    })
+  })
+
+  it('diffs a settings-page draft against its own baseline and preserves concurrent unrelated values', async () => {
+    const baseline = {
+      theme: 'd',
+      lastView: 'home',
+      sortSettings: { games: 'playtime', videos: 'name' },
+      appearance: { themeId: 'd', density: 'comfortable' },
+    }
+    expect(await saveManager.saveSettings(baseline)).toBe(true)
+    expect(await saveManager.loadSettingsResult()).toMatchObject({ ok: true })
+    const draft = clone(baseline)
+    draft.lastView = 'favorites'
+    draft.appearance.density = 'compact'
+    // A different renderer commits these while this settings form remains open.
+    persistedSettings!.theme = 'a'
+    persistedSettings!.appearance.themeId = 'b'
+
+    expect(await saveManager.saveSettingsDiff(draft, baseline)).toBe(true)
+    expect(patchMock.mock.calls[0][0]).toEqual([
+      { op: 'set', path: ['lastView'], value: 'favorites' },
+      { op: 'set', path: ['appearance', 'density'], value: 'compact' },
+    ])
+    expect(persistedSettings).toMatchObject({
+      theme: 'a',
+      lastView: 'favorites',
+      sortSettings: { games: 'playtime', videos: 'name' },
+      appearance: { themeId: 'b', density: 'compact' },
     })
   })
 })

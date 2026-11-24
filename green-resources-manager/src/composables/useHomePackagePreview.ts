@@ -17,7 +17,7 @@
  * 10. RESOURCE_TYPE_MISMATCH 视为调用方筛选算法错误（正常数据必须 0 次）。
  * 11. 异步治理：独立请求代次 + 卸载门禁；每个 await 后校验代次，旧代次/卸载后晚到零写入。
  *
- * 展示模型：标题来自 displayName || canonicalGroupKey；成员数来自 members.length；
+ * 展示模型：标题来自显式 displayName 或主资源名称；成员数来自 members.length；
  * 主预览 + 2 个代表成员来自真实成员行的水合（sqliteGetPageData 按真实 id 反查）；
  * “混合包”标签只来自成员规范身份异构（至少两种不同身份），绝不写成 resourceType；
  * 本阶段**不主动探测列表成员可用性**（§10 列表级不批量探测；§5.1.14 统一可用性/缺盘
@@ -372,6 +372,11 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
         const page = resolveMediaPageId(main.resourceType)
         if (page) neededPages.add(page)
       }
+      const titleMain = members.find(member => member.role === 'main')
+      if (titleMain) {
+        const page = resolveMediaPageId(titleMain.resourceType)
+        if (page) neededPages.add(page)
+      }
       for (const rep of pickRepresentativeMembers(group)) {
         const page = resolveMediaPageId(rep.resourceType)
         if (page) neededPages.add(page)
@@ -412,6 +417,7 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
     const members = group.members
     if (members.length === 0) return null
 
+    const titleMainMember = members.find(member => member.role === 'main')
     const mainMember = pickMainPreviewMember(group)
     const repMembers = pickRepresentativeMembers(group)
 
@@ -422,6 +428,14 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
     }
 
     const mainPreview = mainMember ? await resolveMember(mainMember) : null
+    const titleMainPage = titleMainMember ? resolveMediaPageId(titleMainMember.resourceType) : null
+    const titleMainRow = titleMainMember && titleMainPage
+      ? pageIndexes.get(titleMainPage)?.get(titleMainMember.resourceId)
+      : undefined
+    const titleMainName = titleMainMember && titleMainRow
+      && normalizeMediaResourceIdentity(readString(titleMainRow, 'resourceType')) === normalizeMediaResourceIdentity(titleMainMember.resourceType)
+      ? readString(titleMainRow, 'name').trim()
+      : ''
     const representativeMembers: HomePackageMember[] = []
     for (const rep of repMembers) {
       if (!isCurrent(gen)) return null
@@ -434,7 +448,9 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
       key: group.id,
       groupId: group.id,
       pageId: group.pageId,
-      title: group.displayName || group.canonicalGroupKey,
+      title: (typeof group.displayName === 'string' ? group.displayName.trim() : '')
+        || titleMainName
+        || '',
       memberCount: members.length,
       isMixed,
       mainPreview,

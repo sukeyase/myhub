@@ -250,9 +250,16 @@
     }
   },
   "mediaGroups": {
+    "unnamed": "名前のないメディアグループ",
     "modeGrid": "グリッド",
     "modeGroups": "グループ",
     "create": "メディアグループを作成",
+    "minimumMembersHint": "メディアグループには、主リソースと互換性のあるメンバー（カバー、ギャラリー、音声トラック、添付ファイルなど）が合わせて 2 件以上必要です。",
+    "minimumMembersLoadMoreHint": "メディアグループには 2 件以上必要です。候補をさらに読み込み、互換性のあるカバー、ギャラリー、添付ファイルを選択してください。",
+    "minimumMembersAddResourceHint": "メディアグループには 2 件以上必要です。先に利用可能なカバー、ギャラリー、添付ファイルを追加してください。",
+    "additionalMembers": "追加メンバー",
+    "memberRole": "メンバーの役割",
+    "ungroupedCount": "未グループのリソース（{count}）",
     "edit": "メディアグループを編集",
     "merge": "グループを統合",
     "split": "グループを分割",

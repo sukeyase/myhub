@@ -4,6 +4,7 @@ import type { App, ComponentPublicInstance } from 'vue'
 const FIXED_TIME = '2026-10-11T12:34:56.000Z'
 const ACHIEVEMENT_FILE = 'SaveData/Settings/achievements.json'
 const SETTINGS_DIRECTORY = 'SaveData/Settings'
+const { createAchievementStateUpdater } = require('../../../electron/ipc/achievement-state-handlers')
 
 interface ExitResult {
   ok: boolean
@@ -122,7 +123,7 @@ function makeInitialDocument(): AchievementDocument {
       lastCheckTime: '2026-10-10T00:00:00.000Z',
     },
     timestamp: '2026-10-10T00:00:00.000Z',
-    version: '0.0.0',
+    version: '0.1.0',
   }
 }
 
@@ -134,31 +135,11 @@ function makeExpectedSavedDocument(): AchievementDocument {
         nocturne: true,
         fixture_unregistered_achievement: true,
         image_collector_50: true,
-        image_collector_100: false,
-        image_collector_500: false,
-        image_collector_1000: false,
-        game_collector_50: false,
-        game_collector_100: false,
-        game_collector_500: false,
-        game_collector_1000: false,
-        video_collector_50: false,
-        video_collector_100: false,
-        video_collector_500: false,
-        video_collector_1000: false,
-        game_time_1: false,
-        game_time_10: false,
-        game_time_20: false,
-        game_time_50: false,
-        game_time_100: false,
-        game_time_500: false,
-        game_time_1000: false,
-        serect_click: false,
-        flash_game_collector: false,
       },
       lastCheckTime: FIXED_TIME,
     },
     timestamp: FIXED_TIME,
-    version: '0.0.0',
+    version: '0.1.0',
   }
 }
 
@@ -425,6 +406,10 @@ async function mountAchievement(scope: AchievementScope, options: AchievementOpt
       return { success: true }
     },
   }
+  const updateAchievementStates = createAchievementStateUpdater(api, () => ACHIEVEMENT_FILE)
+  Object.assign(api, {
+    achievementUpdateStates: (updates: Record<string, boolean>) => updateAchievementStates(updates),
+  })
   const strictApi = new Proxy(api, {
     get(target, property, receiver) {
       if (typeof property === 'string' && !Reflect.has(target, property)) {

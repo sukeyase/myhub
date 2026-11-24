@@ -2,12 +2,15 @@
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTempDir, type TempDir } from './helpers/temp-dir'
 
 const filename = path.join(process.cwd(), 'electron/ipc/system-handlers.js')
 const source = fs.readFileSync(filename, 'utf8')
+const realRequire = createRequire(import.meta.url)
+const externalUrlPolicy = realRequire('../../electron/utils/external-url-policy.js')
 let temp: TempDir
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value))
 const normalize = (value: unknown) => path.win32.normalize(String(value)).toLowerCase()
@@ -86,6 +89,7 @@ function fixture(options: Record<string, any> = {}) {
         },
       }
       if (name === '../services/resource-open-with') return { createResourceOpenWithService: () => ({}) }
+      if (name === '../utils/external-url-policy') return externalUrlPolicy
       if (name === '../utils/round23-smoke-external-adapter') return { createRound23SmokeExternalAdapter: () => ({}) }
       if (name === '../utils/data-root') return roots
       if (name === '../database/sqlite') return { getSaveDataDirectory: () => selectedDirectory }
@@ -94,7 +98,7 @@ function fixture(options: Record<string, any> = {}) {
   }, { filename })
   loaded.exports.registerIpcHandlers({}, app, {
     getDiskType: options.getDiskType || (async (filePath: string) => ({ success: true, filePath })),
-  }, {}, () => currentWindow)
+  }, options.shell || {}, () => currentWindow)
   return {
     handlers, metadata, calls, notifications, app,
     invoke: (channel: string, ...args: any[]) => handlers.get(channel)!(null, ...args),
@@ -119,6 +123,27 @@ describe('registered system capabilities', () => {
     expect(plain(f.metadata.get('open-resource-with'))).toEqual({ allowedRoles: ['main', 'folder'] })
     expect(plain(f.metadata.get('get-resource-open-with-options'))).toEqual({ allowedRoles: ['main', 'folder'] })
     expect(plain(f.metadata.get('open-external'))).toEqual({ allowedRoles: ['main', 'folder', 'video'] })
+  })
+
+  it('uses the shared parsed HTTP(S) policy and retains the separate owned local-file path', async () => {
+    const openExternal = vi.fn(async () => undefined)
+    const openPath = vi.fn(async () => '')
+    const f = fixture({ shell: { openExternal, openPath } })
+
+    for (const url of ['https://owned.example.test/cover', 'http://owned.example.test/bookmark']) {
+      expect(plain(await f.invoke('open-external', url))).toEqual({ success: true })
+    }
+    expect(openExternal.mock.calls).toEqual([
+      ['https://owned.example.test/cover'],
+      ['http://owned.example.test/bookmark'],
+    ])
+
+    expect(plain(await f.invoke('open-external', 'https://'))).toEqual({ success: false, error: '不支持的协议' })
+    expect(openExternal).toHaveBeenCalledTimes(2)
+
+    const ownedPath = temp.writeFile('owned-external-open.fixture', 'owned fixture')
+    expect(plain(await f.invoke('open-external', ownedPath))).toEqual({ success: true })
+    expect(openPath).toHaveBeenCalledExactlyOnceWith(ownedPath)
   })
 
   it('accepts scalar and array drive output and retains physical defaults and DeviceID zero', async () => {

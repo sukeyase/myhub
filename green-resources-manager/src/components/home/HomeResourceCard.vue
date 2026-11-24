@@ -30,20 +30,11 @@
       @click="handleSelect"
     >
       <span class="home-resource-card__cover">
-        <img
-          v-if="coverOf()"
-          :src="coverOf()"
-          alt=""
-          class="home-resource-card__cover-img"
-          @error="markCoverBroken"
-        />
-        <AppIcon
-          v-else
-          :name="entry.iconKey"
-          decorative
-          size="40"
-          class="home-resource-card__cover-fallback"
-        />
+        <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" image-class="home-resource-card__cover-img">
+          <template #fallback>
+            <AppIcon :name="entry.iconKey" decorative size="40" class="home-resource-card__cover-fallback" />
+          </template>
+        </ResolvedCoverImage>
       </span>
       <span class="home-resource-card__info">
         <span class="home-resource-card__name" :title="entry.name">{{ entry.name }}</span>
@@ -82,6 +73,7 @@
 import { ref, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
+import ResolvedCoverImage from '../common/ResolvedCoverImage.vue'
 import { isResourceFavorited } from '../../utils/favoriteStatus'
 import { toggleFavorite } from '../../services/favoriteService'
 import type { HomeFavoriteEntry } from '../../types/homeFavoriteEntry'
@@ -98,10 +90,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-/** 封面加载失败项：切换为受信类型占位图标（不伪造图片）。 */
-const brokenCover = ref(false)
-
 /** 当前显示的收藏状态（只读资源真实值；仅在服务确认后更新，不提前伪造）。 */
 const favState = ref(isResourceFavorited(props.entry.resource))
 
@@ -122,20 +110,7 @@ watch(
   () => syncFavStateFromCurrent(),
 )
 
-watch(
-  () => props.entry.key,
-  () => {
-    brokenCover.value = false
-    syncFavStateFromCurrent()
-  },
-)
-
-watch(
-  () => props.entry.cover,
-  () => {
-    brokenCover.value = false
-  },
-)
+watch(() => props.entry.key, syncFavStateFromCurrent)
 
 const favoriteIcon = computed<'star-filled' | 'star-outline'>(() =>
   favState.value ? 'star-filled' : 'star-outline',
@@ -162,15 +137,6 @@ const selectLabel = computed<string>(() => {
   const meta = props.entry.format ? label + ' · ' + props.entry.format : label
   return props.entry.name + '，' + meta
 })
-
-function coverOf(): string {
-  if (brokenCover.value) return ''
-  return props.entry.cover || ''
-}
-
-function markCoverBroken(): void {
-  brokenCover.value = true
-}
 
 function handleSelect(): void {
   emit('select', props.entry)

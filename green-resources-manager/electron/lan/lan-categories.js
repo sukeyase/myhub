@@ -10,6 +10,16 @@ function hasTable(database, name) {
   return !!database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name)
 }
 
+function hasIndexedCategoryMembers(database) {
+  if (!hasTable(database, 'category_members')) return false
+  const indexes = database.prepare('PRAGMA index_list("category_members")').all()
+  return indexes.some(index => {
+    const name = String(index.name).replace(/"/g, '""')
+    const columns = database.prepare('PRAGMA index_info("' + name + '")').all().map(row => row.name)
+    return columns[0] === 'categoryId'
+  })
+}
+
 function categoryKindMatches(row) {
   return row && validateCategoryId(row.id) &&
     row.kind === (systemCategories.has(row.id) ? 'system' : 'custom')
@@ -72,4 +82,4 @@ function readLanCategories(database) {
   })
 }
 
-module.exports = { readLanCategory, categoryScope, readLanCategories }
+module.exports = { readLanCategory, categoryScope, readLanCategories, hasIndexedCategoryMembers }

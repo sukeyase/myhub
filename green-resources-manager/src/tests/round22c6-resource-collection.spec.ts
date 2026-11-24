@@ -19,13 +19,14 @@
  * 全部使用 typed mock / 内存状态；不访问真实 SaveData；不创建 pet-data.json。
  * 新代码无 any / as any / unknown as X / @ts-ignore / @ts-nocheck / 虚假 interface / 宽泛索引签名。
  */
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref, type Component, type ComponentPublicInstance, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { PageConfig } from '../configs/pages/PageConfigLoader'
 import {
   useResourceCollection,
   type ResourceCollectionApi,
@@ -428,10 +429,16 @@ interface GrvApiMock {
   onFoldersChanged: Mock<(callback: (payload: unknown) => void) => () => void>
 }
 
+/** PageConfig also accepts the renderer's legacy string fieldAccessor fixture. */
+type RuntimeFilterConfigFixture = Partial<PageConfig['filterConfig'][number]>
+  & Pick<PageConfig['filterConfig'][number], 'key' | 'title'>
+  & { fieldAccessor?: string }
+
 interface GrvMountOptions {
   resourceType?: string
   folderWindowScope?: { folderId: string; pageId: string } | null
   pageData?: unknown[]
+  filterConfig?: RuntimeFilterConfigFixture[]
   folderChildrenImpl?: FolderChildrenFn
   folderListImpl?: FolderListFn
 }
@@ -457,17 +464,20 @@ const GAME_PAGE_CONFIG = {
   filterConfig: [],
 }
 
-function gameRow(id: string, name: string): unknown {
-  return { id, name, resourceType: 'game', resourcePath: 'D:\\g\\' + id + '.exe', tags: [], isFavorite: false }
+function gameRow(id: string, name: string, tags: string[] = []): unknown {
+  return { id, name, resourceType: 'game', resourcePath: 'D:\\g\\' + id + '.exe', tags, isFavorite: false }
 }
 
-function makeReadJsonFile(extra?: (filePath: string) => { success: boolean; data?: unknown; error?: string } | null): ReadJsonFileFn {
+function makeReadJsonFile(
+  extra?: (filePath: string) => { success: boolean; data?: unknown; error?: string } | null,
+  filterConfig: RuntimeFilterConfigFixture[] = GAME_PAGE_CONFIG.filterConfig,
+): ReadJsonFileFn {
   return async (filePath: string) => {
     if (filePath === 'configs/pages/pageOrder.json') {
       return { success: true, data: [{ fileName: 'GamePage.json', order: 1, isDefault: true, isHidden: false }] }
     }
     if (filePath === 'configs/pages/GamePage.json') {
-      return { success: true, data: GAME_PAGE_CONFIG }
+      return { success: true, data: { ...GAME_PAGE_CONFIG, filterConfig } }
     }
     if (extra) {
       const hit = extra(filePath)
@@ -479,7 +489,7 @@ function makeReadJsonFile(extra?: (filePath: string) => { success: boolean; data
 
 async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   const api: GrvApiMock = {
-    readJsonFile: vi.fn<ReadJsonFileFn>(makeReadJsonFile()),
+    readJsonFile: vi.fn<ReadJsonFileFn>(makeReadJsonFile(undefined, opts.filterConfig)),
     writeJsonFile: vi.fn<(filePath: string, data: unknown) => Promise<{ success: boolean }>>(async () => ({ success: true })),
     folderList: vi.fn<FolderListFn>(opts.folderListImpl ?? (async () => ({ ok: true, data: [] }))),
     folderChildren: vi.fn<FolderChildrenFn>(opts.folderChildrenImpl ?? (async () => ({ ok: true, data: [] }))),
@@ -517,15 +527,20 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
     global: { plugins: [pinia, i18nTest], stubs: GRV_STUBS },
     attachTo: document.body,
   })
-  await vi.waitFor(() => {
-    if (opts.folderWindowScope) expect(api.folderChildren).toHaveBeenCalled()
-    else expect(api.sqliteGetPageData).toHaveBeenCalled()
-  }, { timeout: 5000, interval: 20 })
-  await flushPromises()
-  await new Promise((r) => setTimeout(r, 20))
-  await flushPromises()
-  const co = cm.useBatchImportCoordinator()
-  return { w, api, getRegisteredContext: (pageId) => co.getRegisteredContext(pageId) }
+  try {
+    await vi.waitFor(() => {
+      if (opts.folderWindowScope) expect(api.folderChildren).toHaveBeenCalled()
+      else expect(api.sqliteGetPageData).toHaveBeenCalled()
+    }, { timeout: 5000, interval: 20 })
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 20))
+    await flushPromises()
+    const co = cm.useBatchImportCoordinator()
+    return { w, api, getRegisteredContext: (pageId) => co.getRegisteredContext(pageId) }
+  } catch (error) {
+    w.unmount()
+    throw error
+  }
 }
 
 interface HydratedItemView {
@@ -560,6 +575,20 @@ type GrvVm = ComponentPublicInstance & {
 }
 
 describe('真实 GRV 集成：资源集合加载走新入口（要求 16~19）', () => {
+  beforeAll(async () => {
+    // Warm the real GRV module graph outside the 5s per-test budget. Its first transform
+    // includes the large view and resource classes; each test still resets modules and
+    // installs its own isolated API/config before mounting.
+    Object.assign(window, { electronAPI: { readJsonFile: vi.fn<ReadJsonFileFn>(makeReadJsonFile()) } })
+    vi.resetModules()
+    const { pageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+    await pageConfigLoader.ready()
+    await import('../components/GenericResourceView.vue')
+    await pageConfigLoader.ready()
+    delete window.electronAPI
+    vi.resetModules()
+  })
+
   beforeEach(() => {
     document.body.innerHTML = ''
   })
@@ -665,6 +694,51 @@ describe('真实 GRV 集成：资源集合加载走新入口（要求 16~19）',
     expect(api.folderList).not.toHaveBeenCalled()
     const vm = w.vm as GrvVm
     expect(vm.items.map((it) => primitiveId(it))).toEqual(['r1', 'r2'])
+    w.unmount()
+  })
+
+  it('20: 文件夹窗口在每次作用域提交后刷新 Tag facets', async () => {
+    const folderChildren = vi.fn<FolderChildrenFn>()
+      .mockResolvedValueOnce({ ok: true, data: [
+        gameRow('old-1', 'Old 1', ['Old Tag', 'Shared']),
+        gameRow('old-2', 'Old 2', ['Shared']),
+      ] })
+      .mockResolvedValueOnce({ ok: true, data: [
+        gameRow('new-1', 'New 1', ['Fresh Tag', 'Shared']),
+      ] })
+    const { w, api, getRegisteredContext } = await mountGrv({
+      resourceType: 'Game',
+      folderWindowScope: { folderId: 'fw-tags', pageId: 'games' },
+      folderChildrenImpl: folderChildren,
+      filterConfig: [{ key: 'tags', title: 'Tags', fieldAccessor: 'tags', isArray: true }],
+    })
+    const tagItemsFromLatestEvent = () => {
+      const events = w.emitted('filter-data-updated') ?? []
+      const latest = events[events.length - 1]?.[0] as {
+        filters?: Array<{ key: string; items: Array<{ name: string; count: number }> }>
+      } | undefined
+      return latest?.filters?.find(filter => filter.key === 'tags')?.items ?? []
+    }
+
+    await vi.waitFor(() => {
+      expect(tagItemsFromLatestEvent()).toEqual([
+        { name: 'Old Tag', count: 1 },
+        { name: 'Shared', count: 2 },
+      ])
+    }, { timeout: 3000, interval: 30 })
+    expect(api.sqliteGetPageData).not.toHaveBeenCalled()
+    const ctx = getRegisteredContext('games')
+    expect(ctx).toBeDefined()
+    await ctx!.onImported!(dummyImportSummary())
+
+    await vi.waitFor(() => {
+      expect(tagItemsFromLatestEvent()).toEqual([
+        { name: 'Fresh Tag', count: 1 },
+        { name: 'Shared', count: 1 },
+      ])
+    }, { timeout: 3000, interval: 30 })
+    expect(folderChildren).toHaveBeenCalledTimes(2)
+    expect(api.sqliteGetPageData).not.toHaveBeenCalled()
     w.unmount()
   })
 })

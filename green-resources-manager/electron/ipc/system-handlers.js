@@ -29,6 +29,7 @@ const { createResourceOpenWithService } = require('../services/resource-open-wit
 const { Notification } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const { isAllowedExternalHttpUrl } = require('../utils/external-url-policy')
 const { createRound23SmokeExternalAdapter } = require('../utils/round23-smoke-external-adapter')
 
 const round23SmokeAdapter = createRound23SmokeExternalAdapter()
@@ -1094,8 +1095,8 @@ function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow, o
       }
       const input = urlOrPath.trim()
 
-      // 白名单协议：https: / http: 外部链接
-      if (/^https?:\/\//i.test(input)) {
+      // 外部 URL 使用与标签页一致的 HTTP(S) 策略；本地文件仍走下方独立路径。
+      if (isAllowedExternalHttpUrl(input)) {
         await externalShell.openExternal(input)
         return { success: true }
       }

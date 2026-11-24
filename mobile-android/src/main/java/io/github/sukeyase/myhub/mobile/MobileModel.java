@@ -38,6 +38,7 @@ final class MobileModel {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final ExecutorService recommendations = Executors.newSingleThreadExecutor();
+    private final LanClient.RecentHandleQueue recentHandleQueue = new LanClient.RecentHandleQueue();
     final CoverLoader covers = new CoverLoader();
     private Runnable observer;
 
@@ -175,9 +176,9 @@ final class MobileModel {
     void pair(String rawAddress, String rawCode) {
         if (session != null || pairing || disconnecting) return;
         addressDraft = rawAddress;
-        String address = LanClient.normalizeAddress(rawAddress);
-        if (address == null) {
-            pairFailure("请输入带端口的局域网 IPv4 地址，例如 192.168.1.20:5566。");
+        LanEndpoint endpoint = LanClient.normalizeAddress(rawAddress);
+        if (endpoint == null) {
+            pairFailure("请粘贴电脑端的完整 HTTPS 地址（含 SHA-256 指纹）。旧版电脑才使用 http:// 地址。");
             return;
         }
 
@@ -194,18 +195,22 @@ final class MobileModel {
 
         network.execute(() -> {
             try {
-                LanClient.Session paired = LanClient.pair(address, code);
+                LanClient.Session paired = LanClient.pair(endpoint, code);
                 main.post(() -> {
                     pairing = false;
                     pairMessage = "";
                     session = paired;
+                    recentHandleQueue.reset(paired);
                     covers.setSession(paired);
                     load(library, 1);
                 });
             } catch (LanClient.ApiError error) {
                 main.post(() -> pairFailure(pairError(error)));
             } catch (IOException error) {
-                main.post(() -> pairFailure(NETWORK_ERROR));
+                String message = LanEndpoint.isSecureVerificationFailure(error)
+                        ? "无法验证电脑身份。请同时更新两端，并从电脑重新复制完整 HTTPS 地址；不要删除指纹或改用 HTTP。"
+                        : NETWORK_ERROR;
+                main.post(() -> pairFailure(message));
             } catch (JSONException error) {
                 main.post(() -> pairFailure(RESPONSE_ERROR));
             }
@@ -307,6 +312,7 @@ final class MobileModel {
                     listing.loading = false;
                     listing.page = result;
                     changed();
+                    retryRecentSnapshot();
                     if (loadHome) refreshHome();
                 });
             } catch (LanClient.ApiError error) {
@@ -349,6 +355,7 @@ final class MobileModel {
                     homeCategories = home.categories;
                     applyDesktopTheme(home.themePack);
                     changed();
+                    retryRecentSnapshot();
                 });
             } catch (LanClient.ApiError error) {
                 main.post(() -> {
@@ -442,6 +449,7 @@ final class MobileModel {
                     detailFavorite = result.favorite;
                     connectionUnavailable = false;
                     rememberResource(resource);
+                    acceptRecentSnapshot(requestedSession);
                     if (similarEnabled) loadSimilar(requestedSession, request, resource.resourceId);
                     changed();
                 });
@@ -472,6 +480,45 @@ final class MobileModel {
             if (!previous.resourceId.equals(resource.resourceId)) items.add(previous);
         }
         recentItems = Collections.unmodifiableList(items);
+    }
+
+    private void acceptRecentSnapshot(LanClient.Session activeSession) {
+        List<String> resourceIds = new ArrayList<>(recentItems.size());
+        for (LanClient.Resource item : recentItems) resourceIds.add(item.resourceId);
+        dispatchRecentSnapshot(recentHandleQueue.accept(activeSession, resourceIds));
+    }
+
+    private void retryRecentSnapshot() {
+        dispatchRecentSnapshot(recentHandleQueue.retryOpportunity(session));
+    }
+
+    private void dispatchRecentSnapshot(LanClient.RecentHandleSnapshot snapshot) {
+        if (snapshot == null) return;
+        network.execute(() -> {
+            LanClient.ApiError apiError = null;
+            boolean succeeded = false;
+            try {
+                LanClient.acknowledgeRecent(snapshot);
+                succeeded = true;
+            } catch (LanClient.ApiError error) {
+                apiError = error;
+            } catch (IOException | JSONException ignored) {
+                // Keep the latest snapshot for the next successful LAN request opportunity.
+            }
+            LanClient.ApiError resultError = apiError;
+            boolean resultSucceeded = succeeded;
+            main.post(() -> {
+                if (session != snapshot.session) return;
+                if (resultError != null && resultError.status == 401) {
+                    expireSession();
+                    return;
+                }
+                LanClient.RecentHandleSnapshot next = resultSucceeded
+                        ? recentHandleQueue.completed(snapshot)
+                        : recentHandleQueue.failed(snapshot);
+                dispatchRecentSnapshot(next);
+            });
+        });
     }
 
     void retryDetail() {
@@ -620,6 +667,7 @@ final class MobileModel {
     }
 
     private void clearLibrary() {
+        recentHandleQueue.reset(null);
         session = null;
         covers.setSession(null);
         connectionUnavailable = false;

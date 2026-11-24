@@ -33,6 +33,7 @@ type SettingsVm = {
 type MemoryElectronApi = {
   sqliteSaveSettings: ReturnType<typeof vi.fn>
   sqliteGetSettings: ReturnType<typeof vi.fn>
+  sqlitePatchSettings: ReturnType<typeof vi.fn>
   themePackagesList: ReturnType<typeof vi.fn>
   getAppVersion: ReturnType<typeof vi.fn>
   selectExecutableFile: ReturnType<typeof vi.fn>
@@ -162,11 +163,32 @@ function makeMemoryElectronApi(): MemoryElectronApi {
     return { ok: true }
   })
   const sqliteGetSettings = vi.fn(async () => ({ ok: true, settings: clone(storedSettings) }))
+  const sqlitePatchSettings = vi.fn(async (
+    operations: Array<{ op: 'set' | 'delete'; path: string[]; value?: unknown }>,
+    initialSettings?: Record<string, unknown>,
+  ) => {
+    const previousAppearance = clone((storedSettings.appearance ?? null) as unknown)
+    const next = clone(Object.keys(storedSettings).length ? storedSettings : (initialSettings ?? {})) as Record<string, any>
+    for (const operation of operations) {
+      let target = next
+      for (const segment of operation.path.slice(0, -1)) {
+        if (!target[segment] || typeof target[segment] !== 'object' || Array.isArray(target[segment])) target[segment] = {}
+        target = target[segment]
+      }
+      const key = operation.path[operation.path.length - 1]
+      if (operation.op === 'delete') delete target[key]
+      else target[key] = clone(operation.value)
+    }
+    const result = await sqliteSaveSettings(next)
+    return result.ok
+      ? { ...result, settings: clone(storedSettings), appearanceChanged: JSON.stringify(previousAppearance) !== JSON.stringify(storedSettings.appearance ?? null) }
+      : result
+  })
   const themePackagesList = vi.fn().mockResolvedValue({ ok: true, themes: [] })
   const getAppVersion = vi.fn().mockResolvedValue('fixture-version')
   const selectExecutableFile = vi.fn().mockResolvedValue(null)
   const readJsonFile = vi.fn(async (filePath: string) => readProjectPageConfig(filePath))
-  return { sqliteSaveSettings, sqliteGetSettings, themePackagesList, getAppVersion, selectExecutableFile, readJsonFile }
+  return { sqliteSaveSettings, sqliteGetSettings, sqlitePatchSettings, themePackagesList, getAppVersion, selectExecutableFile, readJsonFile }
 }
 
 async function loadSettingsView() {
@@ -332,7 +354,7 @@ afterEach(async () => {
 })
 
 describe('SettingsView shared launch-tools UI persistence', () => {
-  it('persists through SettingsView and SaveManager with a complete snapshot, then reloads the exact registry', async () => {
+  it('persists through the field-patch bridge while retaining untouched stored settings', async () => {
     const { wrapper, vm } = await mountSettings()
     expect(wrapper.findComponent(GameSettings).exists()).toBe(true)
     const originalTools = gameSettings(wrapper).launchTools as GameLaunchToolsV1
@@ -377,7 +399,7 @@ describe('SettingsView shared launch-tools UI persistence', () => {
     expect(tools.profiles[0]).not.toHaveProperty('customLaunch')
     expect(originalTools).toEqual(toolRegistry())
     expect(persisted.customAppTitle).toBe('保留的设置标题')
-    expect(persisted.image).toMatchObject({ listPageSize: 32, jpegQuality: 87, detailPageSize: 64 })
+    expect(persisted.image).toMatchObject({ listPageSize: '32', jpegQuality: 87, detailPageSize: '64' })
     expect(persisted.novel.readerSettings).toMatchObject({
       fontSize: 19,
       lineHeight: 1.8,
@@ -386,8 +408,8 @@ describe('SettingsView shared launch-tools UI persistence', () => {
       showProgress: false,
     })
     expect(persisted.game).toMatchObject({
-      listPageSize: 34,
-      localeEmulatorPath: 'C:\\本地工具\\LEProc.exe',
+      listPageSize: '34',
+      localeEmulatorPath: ' C:\\本地工具\\LEProc.exe ',
     })
     expect(persisted.recommendations).toEqual({ enabled: false })
     expect(persisted.workspaceLayoutSettingsV1).toEqual({

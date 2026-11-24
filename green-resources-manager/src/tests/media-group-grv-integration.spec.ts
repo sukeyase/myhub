@@ -14,6 +14,7 @@ import { setLanguage } from '../locales'
 
 const I18N_MSGS: Record<string, any> = {
   'zh-CN': {
+    common: { mediaGroups: { ungroupedCount: '未分组资源（{count}）' } },
     mediaGroups: {
       noCandidates: '暂无候选资源', addMember: '添加成员', cover: '封面', gallery: '图库',
       create: '创建媒体组', mainResource: '主资源', loadMore: '加载更多',
@@ -53,6 +54,7 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 
 import GenericResourceView from '../components/GenericResourceView.vue'
+import ResourceLibraryGroupSection from '../components/resource-library/ResourceLibraryGroupSection.vue'
 
 const STUBS: Record<string, any> = {
   BaseView: { template: '<div class="base-view-stub"><slot /></div>', props: ['items', 'filteredItems', 'folders', 'emptyStateConfig', 'toolbarConfig', 'contextMenuItems', 'paginationConfig', 'sortBy', 'searchQuery', 'scale', 'showLayoutControl', 'isMultiSelectMode', 'hasVisibleContent'], emits: ['update:scale', 'empty-state-action', 'add-item', 'add-folder', 'button-click', 'sort-changed', 'search-query-changed', 'sort-by-changed', 'context-menu-click', 'page-change', 'toggle-multi-select'] },
@@ -192,6 +194,44 @@ describe('GRV media-group DOM event integration', () => {
     cleanupGrv(w)
   })
 
+  it('keeps the visible ungrouped section page-scoped while attachment candidates remain cross-type', async () => {
+    const allCandidates = [
+      { resourceType: 'video', resourceId: 'visible-video' },
+      { resourceType: 'novel', resourceId: 'attachment-novel' },
+      { resourceType: 'singleImage', resourceId: 'attachment-image' },
+    ]
+    const pageCandidates = [{ resourceType: 'video', resourceId: 'visible-video' }]
+    const listUngrouped = vi.fn(async (input: { scope?: string }) => input.scope === 'page'
+      ? { ok: true, data: pageCandidates, total: 27 }
+      : { ok: true, data: allCandidates })
+    const { w, api } = await mountGrv({ mediaGroupListUngrouped: listUngrouped })
+    const vm = w.vm as any
+    try {
+      vm.toggleViewMode()
+      await flushPromises()
+
+      expect(listUngrouped).toHaveBeenCalledWith({ pageId: 'videos', limit: 100, offset: 0 })
+      expect(listUngrouped).toHaveBeenCalledWith({ pageId: 'videos', limit: 100, offset: 0, scope: 'page' })
+      expect(vm.mg.ungrouped.value).toEqual(allCandidates)
+      expect(vm.mg.pageUngrouped.value).toEqual(pageCandidates)
+      expect(vm.mg.pageUngroupedTotal.value).toBe(27)
+
+      const section = w.findComponent(ResourceLibraryGroupSection)
+      expect(section.exists()).toBe(true)
+      expect(section.props('ungrouped')).toEqual(pageCandidates)
+      expect(section.props('ungroupedTotal')).toBe(27)
+      expect(section.find('[data-testid="rlg-ungrouped-count"]').text()).toContain('27')
+
+      await vm.handleButtonClick({ action: 'showGroupCreateDialog' })
+      await flushPromises()
+      const dialog = w.findComponent({ name: 'GroupCreateDialog' })
+      expect(dialog.props('ungrouped')).toEqual(allCandidates)
+      expect(api.mediaGroupListUngrouped).toHaveBeenCalledWith({ pageId: 'videos', limit: 100, offset: 0 })
+    } finally {
+      cleanupGrv(w)
+    }
+  })
+
   it('GRV-02: toolbar button opens real GroupCreateDialog in DOM', async () => {
     const { w } = await mountGrv()
     const vm = w.vm as any
@@ -291,6 +331,158 @@ describe('GRV media-group DOM event integration', () => {
     expect(mainSelect).toBeTruthy()
     const option = mainSelect.querySelector('option[value="video::page2-video"]')
     expect(option).toBeTruthy()
+    cleanupGrv(w)
+  })
+
+  it('GRV-05a: visible create dialog hydrates global PNG, novel, and other attachment names', async () => {
+    const candidates = [
+      { resourceType: 'video', resourceId: 'candidate-main' },
+      { resourceType: 'singleImage', resourceId: 'png-cover' },
+      { resourceType: 'novel', resourceId: 'novel-attachment' },
+      { resourceType: 'other', resourceId: 'other-attachment' },
+    ]
+    const { w, api } = await mountGrv({
+      mediaGroupListUngrouped: vi.fn(async () => ({ ok: true, data: candidates })),
+      sqliteGetPageData: vi.fn(async (pageId: string) => ({
+        ok: true,
+        data: ({
+          videos: [{ id: 'candidate-main', resourceType: 'video', name: '主视频' }],
+          'single-image': [{ id: 'png-cover', resourceType: 'singleImage', name: '独立封面 PNG' }],
+          novels: [{ id: 'novel-attachment', resourceType: 'novel', name: '小说附件' }],
+          other: [{ id: 'other-attachment', resourceType: 'other', name: '说明附件' }],
+        } as Record<string, unknown[]>)[pageId] || [],
+      })),
+    })
+    const vm = w.vm as any
+    vm.viewMode = 'groups'
+    await vm.mg.refreshUngrouped('videos')
+    await vm.handleButtonClick({ action: 'showGroupCreateDialog' })
+    await flushPromises()
+    await w.vm.$nextTick()
+
+    const root = createDialogOverlay()
+    const selects = root.querySelectorAll('select')
+    expect(selects[0].querySelector('option[value="video::candidate-main"]')?.textContent).toContain('主视频')
+    expect(selects[1].querySelector('option[value="singleImage::png-cover"]')?.textContent).toContain('独立封面 PNG')
+    expect(root.textContent).toContain('小说附件')
+    expect(root.textContent).toContain('说明附件')
+    const sqlitePages = (api.sqliteGetPageData.mock.calls as unknown as Array<[string]>).map(([pageId]) => pageId)
+    expect(sqlitePages).toEqual(expect.arrayContaining(['single-image', 'novels', 'other']))
+
+    const readsAfterHydration = api.sqliteGetPageData.mock.calls.length
+    await flushPromises()
+    await w.vm.$nextTick()
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(readsAfterHydration)
+    cleanupGrv(w)
+  })
+
+  it('GRV-05b: candidate load-more hydrates the appended page without rereading unchanged options', async () => {
+    const firstPage = [
+      { resourceType: 'video', resourceId: 'page-main' },
+      ...Array.from({ length: 99 }, (_, index) => ({ resourceType: 'singleImage', resourceId: `page-image-${index}` })),
+    ]
+    const listCandidates = vi.fn()
+      .mockResolvedValueOnce({ ok: true, data: firstPage })
+      .mockResolvedValueOnce({ ok: true, data: [{ resourceType: 'novel', resourceId: 'page-two-novel' }] })
+    const { w, api } = await mountGrv({
+      mediaGroupListUngrouped: listCandidates,
+      sqliteGetPageData: vi.fn(async (pageId: string) => ({
+        ok: true,
+        data: pageId === 'videos'
+          ? [{ id: 'page-main', resourceType: 'video', name: '首屏视频' }]
+          : pageId === 'single-image'
+            ? Array.from({ length: 99 }, (_, index) => ({ id: `page-image-${index}`, resourceType: 'singleImage', name: `图片 ${index}` }))
+            : pageId === 'novels'
+              ? [{ id: 'page-two-novel', resourceType: 'novel', name: '第二页小说附件' }]
+              : [],
+      })),
+    })
+    const vm = w.vm as any
+    vm.viewMode = 'groups'
+    await vm.mg.refreshUngrouped('videos')
+    await vm.handleButtonClick({ action: 'showGroupCreateDialog' })
+    await flushPromises()
+    await w.vm.$nextTick()
+    expect(vm.mg.ungroupedHasMore.value).toBe(true)
+    let sqliteCalls = api.sqliteGetPageData.mock.calls as unknown as Array<[string]>
+    const readsBeforeStableTurn = sqliteCalls.length
+    const imagePageReadsBeforeMore = sqliteCalls.filter(([pageId]) => pageId === 'single-image').length
+    await flushPromises()
+    await w.vm.$nextTick()
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(readsBeforeStableTurn)
+
+    const loadMore = createDialogOverlay().querySelector('.grm-pagination button') as HTMLElement
+    click(loadMore)
+    await flushPromises()
+    await w.vm.$nextTick()
+    expect(vm.mg.ungrouped.value).toHaveLength(101)
+    expect(createDialogOverlay().textContent).toContain('第二页小说附件')
+    sqliteCalls = api.sqliteGetPageData.mock.calls as unknown as Array<[string]>
+    expect(sqliteCalls.map(([pageId]) => pageId)).toContain('novels')
+    expect(sqliteCalls.filter(([pageId]) => pageId === 'single-image')).toHaveLength(imagePageReadsBeforeMore)
+    cleanupGrv(w)
+  })
+
+  it('GRV-05c: closing during candidate hydration cancels later page reads and retries incomplete names on reopen', async () => {
+    let resolveOldImage!: (value: { ok: true; data: unknown[] }) => void
+    const oldImageRead = new Promise<{ ok: true; data: unknown[] }>(resolve => { resolveOldImage = resolve })
+    let imageReads = 0
+    let novelReads = 0
+    const readPage = vi.fn((pageId: string): Promise<{ ok: true; data: unknown[] }> => {
+      if (pageId === 'single-image') {
+        imageReads += 1
+        if (imageReads === 1) return oldImageRead
+        return Promise.resolve({ ok: true, data: [{ id: 'shared-id', resourceType: 'singleImage', name: '当前封面标题' }] })
+      }
+      if (pageId === 'novels') {
+        novelReads += 1
+        return Promise.resolve({ ok: true, data: [{ id: 'shared-id', resourceType: 'novel', name: 'TXT 独立小说' }] })
+      }
+      return Promise.resolve({ ok: true, data: pageId === 'videos' ? [{ id: 'film', resourceType: 'video', name: '片库主片' }] : [] })
+    })
+    const { w } = await mountGrv({
+      sqliteGetPageData: readPage,
+      mediaGroupListUngrouped: vi.fn(async (input: { scope?: string }) => input.scope === 'page'
+        ? { ok: true, data: [{ resourceType: 'video', resourceId: 'film' }], total: 1 }
+        : { ok: true, data: [
+          { resourceType: 'video', resourceId: 'film' },
+          { resourceType: 'singleImage', resourceId: 'shared-id' },
+          { resourceType: 'novel', resourceId: 'shared-id' },
+        ] }),
+    })
+    const vm = w.vm as any
+    vm.toggleViewMode()
+    await flushPromises()
+    const section = w.findComponent(ResourceLibraryGroupSection)
+    expect(section.props('ungrouped')).toEqual([{ resourceType: 'video', resourceId: 'film' }])
+    expect(readPage.mock.calls.map(([pageId]) => pageId)).not.toContain('single-image')
+    expect(readPage.mock.calls.map(([pageId]) => pageId)).not.toContain('novels')
+
+    await vm.handleButtonClick({ action: 'showGroupCreateDialog' })
+    await flushPromises()
+    expect(imageReads).toBe(1)
+    expect(novelReads).toBe(0)
+    const cancel = createDialogOverlay().querySelector('.grm-dialog-footer button') as HTMLElement
+    click(cancel)
+    await w.vm.$nextTick()
+    expect(document.body.querySelector(':scope > .grm-dialog-overlay')).toBeNull()
+
+    resolveOldImage({ ok: true, data: [{ id: 'shared-id', resourceType: 'singleImage', name: '已过期旧封面标题' }] })
+    await flushPromises()
+    expect(novelReads).toBe(0)
+    expect(readPage.mock.calls.map(([pageId]) => pageId)).not.toContain('novels')
+    expect(section.text()).not.toContain('已过期旧封面标题')
+
+    await vm.handleButtonClick({ action: 'showGroupCreateDialog' })
+    await flushPromises()
+    const root = createDialogOverlay()
+    const coverOption = root.querySelector('option[value="singleImage::shared-id"]')
+    expect(coverOption?.textContent).toContain('当前封面标题')
+    expect(coverOption?.textContent).not.toContain('已过期旧封面标题')
+    expect(root.textContent).toContain('TXT 独立小说')
+    expect(imageReads).toBe(2)
+    expect(novelReads).toBe(1)
+    expect(section.props('ungrouped')).toEqual([{ resourceType: 'video', resourceId: 'film' }])
     cleanupGrv(w)
   })
 

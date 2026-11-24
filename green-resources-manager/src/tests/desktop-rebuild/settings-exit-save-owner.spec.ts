@@ -361,10 +361,11 @@ function installElectronApi(): void {
 }
 
 function installSaveManagerBoundaries(): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
     externalReadCalls += 1
-    return createSettingsFixture()
+    return { ok: true, settings: createSettingsFixture(), source: 'stored' }
   })
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation((settings) => recordExternalSave(settings))
   vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => recordExternalSave(settings))
   vi.spyOn(saveManager, 'setDataDirectory').mockImplementation((path) => {
     setDataDirectoryCalls.push(path)
@@ -905,7 +906,7 @@ describe('SettingsView 公共退出所有者的最终保存确认', () => {
     expectNoUnhandledRejections()
   })
 
-  it('waits for the accepted native change and old autosave before one final snapshot save and commit', async () => {
+  it('waits for the accepted native change and old autosave without a redundant final snapshot save', async () => {
     const mounted = await mountSettingsView('native-and-old-save')
     const autoStart = requireSettingsToggle(mounted.host, 'settings.autoStart.title')
     const nativeResult = createDeferred<NativeResult>(
@@ -913,9 +914,8 @@ describe('SettingsView 公共退出所有者的最终保存确认', () => {
       () => ({ success: false, enabled: false }),
     )
     const oldAutoSave = createDeferred<boolean>('held accepted autosave', () => false)
-    const finalSave = createDeferred<boolean>('held final snapshot save', () => false)
     queuedNativeResponses.push(nativeResult)
-    queuedSaveResponses.push(oldAutoSave, finalSave)
+    queuedSaveResponses.push(oldAutoSave)
 
     autoStart.click()
     await nextTick()
@@ -962,20 +962,15 @@ describe('SettingsView 公共退出所有者的最终保存确认', () => {
 
     oldAutoSave.resolve(true)
     await flushBoundedUiWork()
-    expect(saveCallsFor(mounted)).toHaveLength(2)
-    const finalSnapshot = saveCallsFor(mounted)[1]
-    expectSaveSnapshot(finalSnapshot, {
+    expect(saveCallsFor(mounted)).toHaveLength(1)
+    expectSaveSnapshot(saveCallsFor(mounted)[0], {
       autoStart: true,
       autoBackupEnabled: false,
       recommendations: { enabled: false },
     })
-    expectObservedPending(prepareProbe)
-    expect(autoSaveFeedback.slice(mounted.autoSaveStart)).toEqual([{ success: true }])
-    expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toHaveLength(1)
-
-    finalSave.resolve(true)
-    await flushBoundedUiWork()
     expectObservedExit(prepareProbe, { ok: true })
+    expect(autoSaveFeedback.slice(mounted.autoSaveStart)).toEqual([{ success: true }, { success: true }])
+    expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toHaveLength(2)
 
     const commitProbe = observePromise(
       callPublicPromise(mounted, 'commitExit', [attemptId]),
@@ -983,7 +978,7 @@ describe('SettingsView 公共退出所有者的最终保存确认', () => {
     )
     await flushBoundedUiWork()
     expectObservedExit(commitProbe, { ok: true })
-    expect(saveCallsFor(mounted)).toHaveLength(2)
+    expect(saveCallsFor(mounted)).toHaveLength(1)
     expect(nativeOperations.slice(mounted.nativeStart)).toEqual([
       { method: 'setAutoStart', enabled: true },
     ])

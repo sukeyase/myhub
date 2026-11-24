@@ -42,6 +42,24 @@ const adapterOptions = computed(() => (status.value?.interfaces ?? []).map(({ na
   value: address,
   label: t('settings.lanMobile.adapterOption', { name, address }),
 })))
+const securePairingAddress = computed(() => {
+  const address = status.value?.url
+  const fingerprint = status.value?.fingerprint
+  if (!address || !fingerprint || !/^[a-f0-9]{64}$/i.test(fingerprint)) return undefined
+  try {
+    const parsed = new URL(address)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.pathname !== '/' ||
+        parsed.search || parsed.hash !== `#sha256=${fingerprint.toLowerCase()}`) return undefined
+    return address
+  } catch {
+    return undefined
+  }
+})
+const readableFingerprint = computed(() => {
+  const fingerprint = status.value?.fingerprint
+  if (!fingerprint || !/^[a-f0-9]{64}$/i.test(fingerprint)) return undefined
+  return fingerprint.toUpperCase().match(/.{2}/g)?.join(':')
+})
 const stateLabel = computed(() => {
   if (!supported) return 'unavailable'
   if (status.value) return status.value.enabled ? 'enabled' : 'disabled'
@@ -160,7 +178,7 @@ function renewCode(event: MouseEvent) {
 }
 
 async function copyAddress() {
-  const address = status.value?.url
+  const address = securePairingAddress.value
   if (!address || !acceptsServiceInput()) return
   feedback.value = ''
   error.value = ''
@@ -193,9 +211,18 @@ onMounted(() => { void readStatus() })
       <div class="lan-mobile__credentials">
         <div class="lan-mobile__credential" role="group" aria-labelledby="lan-mobile-address-label">
           <h4 id="lan-mobile-address-label">{{ t('settings.lanMobile.address') }}</h4>
-          <code v-if="status.url" class="lan-mobile__address" data-testid="lan-mobile-address">{{ status.url }}</code>
+          <div v-if="securePairingAddress" class="lan-mobile__address-details">
+            <code class="lan-mobile__address" data-testid="lan-mobile-address">{{ securePairingAddress }}</code>
+            <div v-if="readableFingerprint" class="lan-mobile__fingerprint" data-testid="lan-mobile-fingerprint">
+              <span>{{ t('settings.lanMobile.fingerprint') }}</span>
+              <code>{{ readableFingerprint }}</code>
+            </div>
+          </div>
+          <p v-else class="lan-mobile__error" data-testid="lan-mobile-address-unavailable">
+            {{ t('settings.lanMobile.secureAddressUnavailable') }}
+          </p>
           <AppButton
-            type="secondary" icon="clipboard" :disabled="exitLocked || !status.url"
+            type="secondary" icon="clipboard" :disabled="exitLocked || !securePairingAddress"
             @click="copyAddress"
           >{{ t('settings.lanMobile.copyAddress') }}</AppButton>
         </div>
@@ -367,7 +394,10 @@ onMounted(() => { void readStatus() })
   font-weight: 600;
 }
 
+.lan-mobile__address-details { display: grid; gap: .65rem; min-width: 0; }
 .lan-mobile__address { max-width: 100%; font-size: clamp(.9rem, 2.5cqi, 1.12rem); }
+.lan-mobile__fingerprint { display: grid; gap: .3rem; min-width: 0; color: var(--text-secondary); font-size: .78rem; }
+.lan-mobile__fingerprint code { overflow-wrap: anywhere; color: var(--text-primary); font: 600 .78rem/1.55 ui-monospace, Consolas, monospace; }
 .lan-mobile__code { font-size: clamp(1.55rem, 4.3cqi, 2.1rem); line-height: 1.05; letter-spacing: .08em; }
 .lan-mobile__code-details { display: grid; gap: .42rem; }
 

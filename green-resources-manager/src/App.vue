@@ -1388,10 +1388,9 @@ export default {
     async onVersionModalClose(): Promise<boolean> {
       this.showVersionModal = false
       try {
-        const settings = await saveManager.loadSettings()
-        if (settings === null || settings === undefined) return false
-        settings.hasShowUpdateDialog = true
-        return (await saveManager.saveSettings(settings)) === true
+        const loaded = await saveManager.loadSettingsResult()
+        if (!loaded.ok) return false
+        return (await saveManager.saveSettingsPatch({ hasShowUpdateDialog: true })) === true
       } catch (error) {
         console.warn('保存 hasShowUpdateDialog 失败:', error)
         return false

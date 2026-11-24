@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const { mockSaveManager, mockNotify } = vi.hoisted(() => ({
   mockSaveManager: {
     loadAchievementStates: vi.fn(),
-    saveAchievementStates: vi.fn(),
+    updateAchievementState: vi.fn(),
   },
   mockNotify: {
     achievement: vi.fn(),
@@ -26,7 +26,7 @@ describe('achievementUtils', () => {
     mockSaveManager.loadAchievementStates.mockResolvedValue({
       unlockedAchievements: new Map(), lastCheckTime: '',
     })
-    mockSaveManager.saveAchievementStates.mockResolvedValue(true)
+    mockSaveManager.updateAchievementState.mockResolvedValue(true)
   })
 
   it('1: definitions not registered → DEFINITIONS_NOT_READY', async () => {
@@ -52,7 +52,7 @@ describe('achievementUtils', () => {
     const r = await unlockAchievement('n')
     expect(r.success).toBe(true)
     expect(r.alreadyUnlocked).toBe(true)
-    expect(mockSaveManager.saveAchievementStates).not.toHaveBeenCalled()
+    expect(mockSaveManager.updateAchievementState).not.toHaveBeenCalled()
   })
 
   it('4: save failed → SAVE_FAILED', async () => {
@@ -61,7 +61,7 @@ describe('achievementUtils', () => {
     mockSaveManager.loadAchievementStates.mockResolvedValue({
       unlockedAchievements: new Map(), lastCheckTime: '',
     })
-    mockSaveManager.saveAchievementStates.mockResolvedValue(false)
+    mockSaveManager.updateAchievementState.mockResolvedValue(false)
     const r = await unlockAchievement('n')
     expect(r.success).toBe(false)
     expect(r.reason).toBe('SAVE_FAILED')
@@ -73,7 +73,7 @@ describe('achievementUtils', () => {
     mockSaveManager.loadAchievementStates.mockResolvedValue({
       unlockedAchievements: new Map(), lastCheckTime: '',
     })
-    mockSaveManager.saveAchievementStates.mockResolvedValue(true)
+    mockSaveManager.updateAchievementState.mockResolvedValue(true)
     const r = await unlockAchievement('n')
     expect(r.success).toBe(true)
     expect(r.alreadyUnlocked).toBe(false)

@@ -33,6 +33,11 @@ const VALID_ROLES = new Set(PERSISTED_ROLES)
 const MANUAL_MAIN_IDENTITIES = Object.freeze(['video', 'games', 'novel'])
 const PREPARED_IMPORT_MAIN_IDENTITIES = Object.freeze(['video'])
 const GROUP_MEMBER_IDENTITIES = Object.freeze(['video', 'games', 'novel', 'singleImage', 'manga', 'audio', 'other'])
+const MANUAL_MAIN_TYPE_ALIASES = Object.freeze({
+  video: Object.freeze(['video', 'videos', 'movie']),
+  games: Object.freeze(['games', 'game']),
+  novel: Object.freeze(['novel', 'novels']),
+})
 
 // Scanner and prepared-import contract; IPC draft preparation consumes this export.
 const ROLE_IDENTITY_COMPAT = Object.freeze({
@@ -428,6 +433,90 @@ function listUngroupedResourcesTx(db, pageId, { limit = 24, offset = 0 } = {}) {
   return allResults.slice(offset, offset + limit).map(r => ({
     resourceType: r.resourceType, resourceId: r.resourceId,
   }))
+}
+
+/**
+ * Page-only projection for the visible ungrouped section. Attachment selectors keep
+ * using listUngroupedResourcesTx, whose cross-type result is part of their contract.
+ */
+function listPageUngroupedResourcesTx(db, pageId, { limit = 24, offset = 0 } = {}) {
+  const pagePolicy = resolveGroupPagePolicyTx(db, pageId)
+  const identities = [...new Set(pagePolicy.allowedResourceTypes.filter(identity => MANUAL_MAIN_IDENTITIES.includes(identity)))]
+  if (identities.length === 0) return { data: [], total: 0 }
+
+  const isSystemPage = SYSTEM_CATEGORY_SEED.some(category => category.id === pageId)
+  let membershipTable
+  if (isSystemPage) {
+    membershipTable = legacyPageIdToPageTableName(pageId)
+    if (!membershipTable) throw bizError('INVALID_INPUT')
+    const exists = db.prepare('SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?')
+      .get('table', membershipTable)
+    if (!exists) return { data: [], total: 0 }
+  } else {
+    membershipTable = 'category_members'
+    const exists = db.prepare('SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?')
+      .get('table', membershipTable)
+    if (!exists) throw bizError('DATABASE_ERROR')
+  }
+
+  const sources = []
+  const params = []
+  for (const resourceType of identities) {
+    const tableName = identityToTableName(resourceType)
+    const aliases = MANUAL_MAIN_TYPE_ALIASES[resourceType]
+    if (!tableName || !RESOURCE_TABLES.has(tableName) || !aliases) continue
+    const aliasParams = aliases.map(() => '?').join(', ')
+    const updatedAt = `CASE json_type(resource.jsonData, '$.updatedAt')
+      WHEN 'text' THEN json_extract(resource.jsonData, '$.updatedAt')
+      WHEN 'true' THEN 'true'
+      WHEN 'integer' THEN CASE WHEN json_extract(resource.jsonData, '$.updatedAt') = 0 THEN '' ELSE CAST(json_extract(resource.jsonData, '$.updatedAt') AS TEXT) END
+      WHEN 'real' THEN CASE WHEN json_extract(resource.jsonData, '$.updatedAt') = 0 THEN '' ELSE CAST(json_extract(resource.jsonData, '$.updatedAt') AS TEXT) END
+      WHEN 'object' THEN '[object Object]'
+      ELSE '' END`
+    const addedDate = `CASE json_type(resource.jsonData, '$.addedDate')
+      WHEN 'text' THEN json_extract(resource.jsonData, '$.addedDate')
+      WHEN 'true' THEN 'true'
+      WHEN 'integer' THEN CASE WHEN json_extract(resource.jsonData, '$.addedDate') = 0 THEN '' ELSE CAST(json_extract(resource.jsonData, '$.addedDate') AS TEXT) END
+      WHEN 'real' THEN CASE WHEN json_extract(resource.jsonData, '$.addedDate') = 0 THEN '' ELSE CAST(json_extract(resource.jsonData, '$.addedDate') AS TEXT) END
+      WHEN 'object' THEN '[object Object]'
+      ELSE '' END`
+    const orderDate = `COALESCE(NULLIF(${updatedAt}, ''), NULLIF(${addedDate}, ''), '')`
+    sources.push(`
+      SELECT DISTINCT ? AS resourceType, resource.id AS resourceId, ${orderDate} AS orderDate
+      FROM "${membershipTable}" AS membership
+      JOIN "${tableName}" AS resource ON resource.id = membership.resourceId
+      WHERE ${isSystemPage ? '' : 'membership.categoryId = ? AND'}
+        membership.resourceType IN (${aliasParams})
+        AND json_valid(resource.jsonData) = 1
+        AND json_extract(resource.jsonData, '$.resourceType') IN (${aliasParams})
+        AND NOT EXISTS (
+          SELECT 1 FROM media_group_members AS member
+          WHERE member.resourceType = ? AND member.resourceId = resource.id
+        )
+    `)
+    params.push(resourceType, ...(isSystemPage ? [] : [pageId]), ...aliases, ...aliases, resourceType)
+  }
+  if (sources.length === 0) return { data: [], total: 0 }
+
+  const safeLimit = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 500) : 24
+  const safeOffset = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0
+  const cte = `WITH ungrouped AS (${sources.join(' UNION ALL ')})`
+  const rows = db.prepare(`${cte}, summary AS (
+      SELECT COUNT(*) AS total FROM ungrouped
+    ), page AS (
+      SELECT resourceType, resourceId, orderDate FROM ungrouped
+      ORDER BY orderDate DESC, resourceType COLLATE BINARY ASC, resourceId COLLATE BINARY ASC
+      LIMIT ? OFFSET ?
+    )
+    SELECT summary.total AS total, page.resourceType AS resourceType, page.resourceId AS resourceId, page.orderDate AS orderDate
+    FROM summary LEFT JOIN page ON 1 = 1
+    ORDER BY page.orderDate DESC, page.resourceType COLLATE BINARY ASC, page.resourceId COLLATE BINARY ASC
+  `).all(...params, safeLimit, safeOffset)
+
+  const total = rows.length > 0 ? rows[0].total : 0
+  const data = rows.filter(row => typeof row.resourceType === 'string' && typeof row.resourceId === 'string')
+    .map(row => ({ resourceType: row.resourceType, resourceId: row.resourceId }))
+  return { data, total }
 }
 // addMemberTx
 // ============================================================================
@@ -1223,7 +1312,7 @@ module.exports = {
   addMember, removeMember, changeMemberRole, changeMainResource,
   mergeGroups, splitGroup, dissolveGroup,
   // Tx helpers
-  createGroupTx, getGroupByIdTx, listGroupsTx, listUngroupedResourcesTx,
+  createGroupTx, getGroupByIdTx, listGroupsTx, listUngroupedResourcesTx, listPageUngroupedResourcesTx,
   addMemberTx, removeMemberTx, changeMemberRoleTx, changeMainResourceTx,
   mergeGroupsTx, splitGroupTx, dissolveGroupTx,
   repairGroupAfterResourceDeletionTx,

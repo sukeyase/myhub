@@ -45,6 +45,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private final MobileUi ui;
     private final LanClient.Session session;
     private final String resourceId;
+    private final PlaybackResumeState resumeState;
     private final String kind;
     private final Runnable onSessionExpired;
     private final AudioManager audioManager;
@@ -59,7 +60,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private final LinearLayout audioTimes;
     private final VideoChrome videoChrome;
     private final TextureView video;
-    private final Runnable prepareTimeout = () -> fail("加载超时，请检查电脑连接后重试。");
+    private final Runnable prepareTimeout = () -> failRecoverable("加载超时。");
     private final Runnable tick = this::updateProgress;
 
     private MediaPlayer player;
@@ -73,6 +74,9 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private boolean scrubbing;
     private boolean finished;
     private boolean focused;
+    private boolean retryableFailure;
+    private boolean terminalFailure;
+    private int checkpointPositionMs;
     private Rate selectedSpeed = Rate.NORMAL;
     private Rate appliedSpeed = Rate.NORMAL;
 
@@ -87,6 +91,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         this.ui = ui;
         this.session = session;
         this.resourceId = resourceId;
+        resumeState = new PlaybackResumeState(session, resourceId);
         boolean isVideo = title != null;
         kind = isVideo ? "video" : "audio";
         this.onSessionExpired = onSessionExpired;
@@ -213,13 +218,42 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     void play() {
-        if (preparing || playing) return;
+        if (preparing || playing || terminalFailure) return;
         if (player != null) {
+            if (finished) {
+                preparing = true;
+                checkpointPositionMs = 0;
+                finished = false;
+                rememberCheckpoint();
+                showStatus("正在从头播放…", false);
+                renderControls();
+                postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
+                try {
+                    player.setOnSeekCompleteListener(seeker -> {
+                        if (seeker != player) return;
+                        seeker.setOnSeekCompleteListener(null);
+                        removeCallbacks(prepareTimeout);
+                        preparing = false;
+                        start();
+                    });
+                    player.seekTo(0, MediaPlayer.SEEK_CLOSEST);
+                } catch (IllegalStateException error) {
+                    failRecoverable("无法从头重新播放。");
+                }
+                return;
+            }
             start();
             return;
         }
+        if (finished) {
+            checkpointPositionMs = 0;
+            finished = false;
+            rememberCheckpoint();
+        }
+        resumeState.setResumeOnForeground(false);
         preparing = true;
-        showStatus("正在加载…", false);
+        showStatus(checkpointPositionMs > 0
+                ? "正在恢复到 " + formatTime(checkpointPositionMs) + "…" : "正在加载…", false);
         renderControls();
         postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
         if (video == null) {
@@ -236,17 +270,38 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             source = LanClient.media(session, resourceId, kind);
             MediaPlayer next = new MediaPlayer();
             player = next;
+            appliedSpeed = Rate.NORMAL;
             next.setAudioAttributes(audioAttributes);
             if (texture != null) attachSurface(texture);
             next.setOnPreparedListener(ready -> {
                 if (ready != player) return;
-                removeCallbacks(prepareTimeout);
-                preparing = false;
                 duration = Math.max(0, ready.getDuration());
                 progress.setMax(Math.max(1, duration));
-                progress.setProgress(0);
-                showTime(0);
-                start();
+                int resumeAt = duration <= 0 ? 0
+                        : Math.max(0, Math.min(checkpointPositionMs, duration - 1));
+                checkpointPositionMs = resumeAt;
+                rememberCheckpoint();
+                progress.setProgress(resumeAt);
+                showTime(resumeAt);
+                if (resumeAt > 0) {
+                    showStatus("正在恢复到 " + formatTime(resumeAt) + "…", false);
+                    ready.setOnSeekCompleteListener(seeker -> {
+                        if (seeker != player) return;
+                        seeker.setOnSeekCompleteListener(null);
+                        removeCallbacks(prepareTimeout);
+                        preparing = false;
+                        start();
+                    });
+                    try {
+                        ready.seekTo(resumeAt, MediaPlayer.SEEK_CLOSEST);
+                    } catch (IllegalStateException error) {
+                        failRecoverable("无法恢复播放位置。");
+                    }
+                } else {
+                    removeCallbacks(prepareTimeout);
+                    preparing = false;
+                    start();
+                }
             });
             next.setOnVideoSizeChangedListener((ready, width, height) -> {
                 if (ready != player) return;
@@ -258,6 +313,11 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 if (completed != player) return;
                 playing = false;
                 finished = true;
+                retryableFailure = false;
+                terminalFailure = false;
+                checkpointPositionMs = duration;
+                resumeState.setResumeOnForeground(false);
+                rememberCheckpoint();
                 abandonFocus();
                 removeCallbacks(tick);
                 progress.setProgress(duration);
@@ -268,13 +328,18 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             });
             next.setOnErrorListener((failed, what, extra) -> {
                 if (failed != player) return true;
-                int httpStatus = source.httpStatus;
-                if (httpStatus == 401) {
+                captureCurrentPosition();
+                LanClient.MediaFailure failure = source == null
+                        ? LanClient.MediaFailure.INVALID_MEDIA : source.failure;
+                if (failure == LanClient.MediaFailure.SESSION_INVALID) {
                     release();
                     onSessionExpired.run();
+                } else if (failure == LanClient.MediaFailure.NETWORK) {
+                    failRecoverable("网络中断。");
+                } else if (failure == LanClient.MediaFailure.RESOURCE_UNAVAILABLE) {
+                    failTerminal("电脑上的媒体文件暂不可用，请返回详情刷新后再试。");
                 } else {
-                    fail(httpStatus == 404 ? "电脑上的媒体文件暂不可用。"
-                            : "无法播放，请检查连接和手机支持的媒体格式。");
+                    failTerminal("无法解码此媒体格式或文件已损坏，不能继续播放。");
                 }
                 return true;
             });
@@ -293,7 +358,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             next.setDataSource(source);
             next.prepareAsync();
         } catch (JSONException | RuntimeException error) {
-            fail("无法加载媒体，请检查电脑连接后重试。");
+            failTerminal("无法加载此媒体，请返回详情刷新后再试。");
         }
     }
 
@@ -308,26 +373,33 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             player.start();
             playing = true;
             finished = false;
+            retryableFailure = false;
+            terminalFailure = false;
+            resumeState.setResumeOnForeground(false);
+            rememberCheckpoint();
             showStatus("", false);
             renderControls();
+            applySelectedSpeed();
             if (videoChrome != null) videoChrome.scheduleHide();
             updateProgress();
         } catch (IllegalStateException error) {
-            fail("播放已中断，请重试。");
+            failRecoverable("播放已中断。");
         }
     }
 
     private void pause() {
         try {
             player.pause();
+            captureCurrentPosition();
             playing = false;
+            resumeState.setResumeOnForeground(false);
             abandonFocus();
             removeCallbacks(tick);
             showStatus("", false);
             renderControls();
             if (videoChrome != null) videoChrome.setControlsVisible(true);
         } catch (IllegalStateException error) {
-            fail("播放已中断，请重试。");
+            failRecoverable("播放已中断。");
         }
     }
 
@@ -335,12 +407,15 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         if (player == null || preparing || duration <= 0) return;
         try {
             player.seekTo(Math.min(position, duration - 1), MediaPlayer.SEEK_CLOSEST);
+            checkpointPositionMs = Math.max(0, Math.min(position, duration - 1));
+            rememberCheckpoint();
             if (finished) {
                 finished = false;
+                resumeState.setResumeOnForeground(false);
                 renderControls();
             }
         } catch (IllegalStateException error) {
-            fail("无法调整播放进度，请重试。");
+            failRecoverable("无法调整播放进度。");
         }
     }
 
@@ -352,15 +427,18 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 int position = player.getCurrentPosition();
                 progress.setProgress(position);
                 showTime(position);
+                checkpointPositionMs = Math.max(0, Math.min(position, duration));
+                rememberCheckpoint();
             }
             postDelayed(tick, 350);
         } catch (IllegalStateException error) {
-            fail("播放已中断，请重试。");
+            failRecoverable("播放已中断。");
         }
     }
 
     private void selectSpeed(Rate speed) {
         selectedSpeed = speed;
+        rememberCheckpoint();
         videoChrome.renderSpeed(speed, true);
         applySelectedSpeed();
         videoChrome.dismissSpeedOverlay();
@@ -386,16 +464,19 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private void renderControls() {
         String label = video == null ? "播放音频" : "播放视频";
         if (playing) label = "暂停";
+        else if (terminalFailure) label = "无法播放";
+        else if (retryableFailure) label = checkpointPositionMs > 0 ? "继续播放" : "重试播放";
         else if (finished) label = "重新播放";
         else if (duration > 0) label = "继续播放";
         playback.setImageResource(playing ? R.drawable.myhub_pause : R.drawable.myhub_play);
         playback.setContentDescription(label);
-        playback.setEnabled(!preparing);
+        playback.setEnabled(!preparing && !terminalFailure);
         int timelineVisibility = duration > 0 ? VISIBLE : GONE;
         progress.setVisibility(timelineVisibility);
         if (videoChrome == null) {
-            audioState.setText(playing ? "播放中"
-                    : finished ? "播放完毕" : duration > 0 ? "已暂停" : "未播放");
+            audioState.setText(playing ? "播放中" : terminalFailure ? "无法播放"
+                    : retryableFailure ? "播放中断，可继续" : finished ? "播放完毕"
+                    : duration > 0 ? "已暂停" : "未播放");
             audioTimes.setVisibility(timelineVisibility);
         } else {
             times.setVisibility(timelineVisibility);
@@ -438,9 +519,55 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         if (error && videoChrome != null) videoChrome.setControlsVisible(true);
     }
 
-    private void fail(String message) {
-        release();
+    private void captureCurrentPosition() {
+        MediaPlayer current = player;
+        if (current == null || preparing || finished) {
+            rememberCheckpoint();
+            return;
+        }
+        try {
+            int currentPosition = current.getCurrentPosition();
+            if (currentPosition > 0 || checkpointPositionMs == 0) {
+                checkpointPositionMs = Math.max(0, Math.min(currentPosition, duration));
+            }
+        } catch (IllegalStateException ignored) {
+            // Keep the last position confirmed by the progress ticker or a user seek.
+        }
+        rememberCheckpoint();
+    }
+
+    private void rememberCheckpoint() {
+        resumeState.rememberPosition(checkpointPositionMs, duration);
+        resumeState.rememberRate(selectedSpeed.value);
+    }
+
+    private void failRecoverable(String reason) {
+        captureCurrentPosition();
+        disposePlayer();
+        retryableFailure = true;
+        terminalFailure = false;
+        resumeState.setResumeOnForeground(false);
+        rememberCheckpoint();
+        progress.setProgress(checkpointPositionMs);
+        showTime(checkpointPositionMs);
+        String message = checkpointPositionMs > 0
+                ? reason + " 已保留到 " + formatTime(checkpointPositionMs) + "，联网后点继续播放可从这里恢复。"
+                : reason + " 联网后点重试播放。";
         showStatus(message, true);
+        renderControls();
+    }
+
+    private void failTerminal(String message) {
+        captureCurrentPosition();
+        disposePlayer();
+        retryableFailure = false;
+        terminalFailure = true;
+        resumeState.markTerminal();
+        rememberCheckpoint();
+        progress.setProgress(checkpointPositionMs);
+        showTime(checkpointPositionMs);
+        showStatus(message, true);
+        renderControls();
     }
 
     private void abandonFocus() {
@@ -449,7 +576,52 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         audioManager.abandonAudioFocusRequest(focus);
     }
 
+    void suspend() {
+        captureCurrentPosition();
+        resumeState.markSuspended(playing || preparing);
+        disposePlayer();
+        progress.setProgress(checkpointPositionMs);
+        if (duration > 0) showTime(checkpointPositionMs);
+        renderControls();
+    }
+
+    void resumeIfNeeded(LanClient.Session currentSession, String currentResourceId) {
+        if (terminalFailure || !resumeState.takeResumeOnForeground(currentSession, currentResourceId)) return;
+        checkpointPositionMs = resumeState.positionFor(currentSession, currentResourceId, duration);
+        selectedSpeed = rateFor(resumeState.rateFor(currentSession, currentResourceId));
+        progress.setProgress(checkpointPositionMs);
+        if (duration > 0) showTime(checkpointPositionMs);
+        if (videoChrome != null) videoChrome.setControlsVisible(true);
+        play();
+    }
+
+    private static Rate rateFor(float value) {
+        for (Rate rate : Rate.values()) {
+            if (Math.abs(rate.value - value) < 0.001f) return rate;
+        }
+        return Rate.NORMAL;
+    }
+
     void release() {
+        resumeState.clear();
+        retryableFailure = false;
+        terminalFailure = false;
+        checkpointPositionMs = 0;
+        finished = false;
+        duration = 0;
+        selectedSpeed = Rate.NORMAL;
+        appliedSpeed = Rate.NORMAL;
+        disposePlayer();
+        if (video != null) {
+            video.setVisibility(INVISIBLE);
+            videoChrome.dismissSpeedOverlay();
+            videoChrome.setControlsVisible(true);
+        }
+        showStatus("", false);
+        renderControls();
+    }
+
+    private void disposePlayer() {
         removeCallbacks(tick);
         removeCallbacks(prepareTimeout);
         MediaPlayer previous = player;
@@ -464,24 +636,13 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         preparing = false;
         playing = false;
         scrubbing = false;
-        finished = false;
-        duration = 0;
         videoWidth = 0;
         videoHeight = 0;
-        if (video != null) {
-            selectedSpeed = Rate.NORMAL;
-            appliedSpeed = Rate.NORMAL;
-            videoChrome.dismissSpeedOverlay();
-            video.setVisibility(INVISIBLE);
-            videoChrome.setControlsVisible(true);
-        }
-        showStatus("", false);
-        renderControls();
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        release();
+        suspend();
         super.onDetachedFromWindow();
     }
 
@@ -503,7 +664,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 attachSurface(texture);
                 fitVideo();
             } catch (IllegalStateException error) {
-                fail("播放画面已中断，请重试。");
+                failRecoverable("播放画面已中断。");
             }
         }
     }
@@ -519,7 +680,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             try {
                 player.setSurface(null);
             } catch (IllegalStateException error) {
-                fail("播放画面已中断，请重试。");
+                failRecoverable("播放画面已中断。");
             }
         }
         releaseSurface();

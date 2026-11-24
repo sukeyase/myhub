@@ -16,9 +16,9 @@
             :data-entry-key="entry.key" @click="handleResourceClick(entry)"
             @contextmenu.prevent.stop="showReferenceMenu($event, entry)">
             <span class="resource-thumbnail">
-              <img v-if="coverOf(entry)" :key="entry.cover" :src="coverOf(entry)" alt=""
-                @error="markCoverBroken(entry, $event)" />
-              <AppIcon v-else :name="entry.iconKey" decorative size="24" />
+              <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" image-class="resource-thumbnail__image">
+                <template #fallback><AppIcon :name="entry.iconKey" decorative size="24" /></template>
+              </ResolvedCoverImage>
             </span>
             <span class="resource-info">
               <span class="resource-title">{{ entry.name }}</span>
@@ -40,14 +40,14 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../components/common/AppIcon.vue'
+import ResolvedCoverImage from '../components/common/ResolvedCoverImage.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import { useHomeRecentEntries, formatHomeRecentRelativeTime, type HomeRecentEntry } from '../composables/useHomeRecentEntries'
-import { localCoverUrl } from '../utils/localCoverUrl'
 import { createResourceReference } from '../utils/resourceReference'
 import { isKnownCategoryIdShape } from '../utils/categoryRoute'
 import { buildResourceDeepLink } from '../utils/searchResultActions'
@@ -62,12 +62,7 @@ const { t } = useI18n()
 const router = useRouter()
 // Share Home's authoritative activity hydration, ten-page fallback and disposal guards.
 const { entries, loading, error, load, retry } = useHomeRecentEntries({ limit: 50 })
-const brokenCovers = ref(new Map<string, string>())
 const referenceMenu = useResourceReferenceMenu<HomeRecentEntry>()
-watch(() => entries.value.map(entry => [entry.key, entry.cover]), () => {
-  const sources = new Map(entries.value.map(entry => [entry.key, entry.cover]))
-  brokenCovers.value = new Map([...brokenCovers.value].filter(([key, source]) => sources.get(key) === source))
-}, { flush: 'sync' })
 watch(entries, () => referenceMenu.invalidate(), { flush: 'sync' })
 
 function validRecentReference(entry: HomeRecentEntry) {
@@ -109,16 +104,6 @@ function handleReferenceMenuItemClick(item: ResourceReferenceMenuItem): void {
   if (consumed?.key === 'openDetail') handleResourceClick(consumed.target)
 }
 
-function coverOf(entry: HomeRecentEntry): string {
-  return brokenCovers.value.get(entry.key) === entry.cover ? '' : localCoverUrl(entry.cover)
-}
-function markCoverBroken(entry: HomeRecentEntry, event: Event): void {
-  const current = entries.value.find(item => item.key === entry.key)
-  const image = event.currentTarget
-  if (!current || !(image instanceof HTMLImageElement)) return
-  if (image.getAttribute('src') !== localCoverUrl(current.cover)) return
-  brokenCovers.value = new Map(brokenCovers.value).set(current.key, current.cover)
-}
 function typeFormatLabel(entry: HomeRecentEntry): string {
   const label = t(entry.typeLabelKey || 'home.typeOther')
   return entry.format ? `${label} · ${entry.format}` : label

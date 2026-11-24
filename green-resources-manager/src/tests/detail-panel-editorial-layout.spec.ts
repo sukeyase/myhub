@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { nextTick, toRaw } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { transpileModule } from 'typescript'
 import { readFileSync } from 'node:fs'
 import DetailPanel from '../components/DetailPanel.vue'
@@ -8,6 +8,16 @@ import { SingleImage } from '../configs/resources/singleImage'
 import { Video } from '../configs/resources/video'
 import { Website } from '../configs/resources/website'
 import i18n from '../locales'
+const originalElectronApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+
+function installElectronApi(value: unknown) {
+  Object.defineProperty(window, 'electronAPI', { configurable: true, writable: true, value })
+}
+
+function restoreElectronApi() {
+  if (originalElectronApi) Object.defineProperty(window, 'electronAPI', originalElectronApi)
+  else Reflect.deleteProperty(window, 'electronAPI')
+}
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 const stubs = { 'fun-rate': { template: '<div class="rate-stub"/>', props: ['commentRows'] }, 'fun-tag': true }
 function panel(item: any, type = 'image', attachTo?: HTMLElement) {
@@ -98,6 +108,55 @@ describe('resource detail editorial hierarchy', () => {
     await w.setProps({ item: { id: 'qa', name: 'B', resourceType: 'single-image', resourcePath: '/tmp/b.png' } })
     expect(w.find('.detail-image img').element).not.toBe(old)
     expect(w.find('.detail-image img').attributes('src')).toBe('file:///tmp/b.png')
+  })
+  it('retains the failed image fallback when the same resource is refreshed with a new object', async () => {
+    const initial = {
+      id: 'same-resource', name: 'Before', resourceType: 'single-image',
+      coverPath: 'https://example.test/failed-cover.png',
+    }
+    const w = panel(initial)
+    try {
+      const failedImage = w.get('.detail-image img').element
+      await w.get('.detail-image img').trigger('error')
+      const fallbackSource = w.get('.detail-image img').attributes('src')
+      expect(fallbackSource).toContain('themes/a/covers/image.svg')
+
+      await w.setProps({ item: { ...initial, name: 'After' } })
+      await nextTick()
+
+      expect(w.get('.detail-image img').element).toBe(failedImage)
+      expect(w.get('.detail-image img').attributes('src')).toBe(fallbackSource)
+    } finally {
+      w.unmount()
+    }
+  })
+  it('does not duplicate a relative cover lookup during a same-resource refresh', async () => {
+    let finishLookup!: (value: { success: boolean; fullPath: string }) => void
+    const getCoverFullPath = vi.fn(() => new Promise<{ success: boolean; fullPath: string }>(resolve => {
+      finishLookup = resolve
+    }))
+    installElectronApi({ getCoverFullPath })
+    const initial = {
+      id: 'relative-resource', name: 'Before', resourceType: 'single-image',
+      coverPath: 'SaveData/covers/image.png',
+    }
+    const w = panel(initial)
+    try {
+      await flushPromises()
+      expect(getCoverFullPath).toHaveBeenCalledTimes(1)
+
+      await w.setProps({ item: { ...initial, name: 'After' } })
+      await flushPromises()
+      expect(getCoverFullPath).toHaveBeenCalledTimes(1)
+
+      finishLookup({ success: true, fullPath: 'C:/Profile/SaveData/covers/image.png' })
+      await flushPromises()
+      expect(w.get('.detail-image img').attributes('src'))
+        .toBe('file:///C:/Profile/SaveData/covers/image.png')
+    } finally {
+      w.unmount()
+      restoreElectronApi()
+    }
   })
   it('offers disclosure only for clipped URLs and resets it when selection changes', async () => {
     let notifyResize: () => void = () => { throw new Error('Metadata is not being observed') }

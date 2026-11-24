@@ -85,12 +85,14 @@ beforeEach(() => {
   const v6 = require('../../electron/database/migrations/migrations/006-media-groups')
   for (const t of ['games','manga','audio','novel','video','software','website','singleImage','other','videoFolder'])
     db.exec(`CREATE TABLE IF NOT EXISTS "${t}" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
+  db.exec('CREATE TABLE IF NOT EXISTS videos_page (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)')
   db.exec(`CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, kind TEXT, displayName TEXT, nameKey TEXT, icon TEXT, color TEXT, description TEXT, allowedResourceTypes TEXT, sortOrder INTEGER, isHidden INTEGER, version INTEGER, createdAt TEXT, updatedAt TEXT)`)
   db.exec(`CREATE TABLE IF NOT EXISTS category_members (categoryId TEXT, resourceType TEXT, resourceId TEXT, addedAt TEXT, PRIMARY KEY (categoryId, resourceType, resourceId))`)
   v6.up(db)
   seedCategories(db)
   const now = new Date().toISOString()
   db.prepare(`INSERT INTO video (id, jsonData, timestamp) VALUES (?,?,?)`).run('v1', JSON.stringify({ id:'v1',resourceType:'video',name:'M',description:'',series:'',tags:[],actors:[],resourcePath:'/m/v1.mp4',thumbnail:'',duration:0,visitedSessions:[],addedDate:now,rating:0,comment:'',isFavorite:false,storageBinding:null,parentFolderId:null }), now)
+  db.prepare('INSERT INTO videos_page (id, resourceType, resourceId) VALUES (?,?,?)').run('videos::v1', 'video', 'v1')
   db.prepare(`INSERT INTO singleImage (id, jsonData, timestamp) VALUES (?,?,?)`).run('s1', JSON.stringify({ id:'s1',resourceType:'singleImage',name:'C',description:'',author:'',tags:[],resourcePath:'/m/s1.jpg',visitedSessions:[],addedDate:now,rating:0,comment:'',isFavorite:false,storageBinding:null,parentFolderId:null }), now)
   db.close()
   repo.__setDbFactory(() => new Database(dbPath))
@@ -600,6 +602,20 @@ describe('MediaGroup IPC — CRUD', () => {
     const r = await ipc.getHandlers()['media-group-create'](mockEvent(), { pageId:'videos',members:[{resourceType:'video',resourceId:'v1',role:'main'},{resourceType:'singleImage',resourceId:'s1',role:'cover'}],sourceOpId:SOURCE_OP_ID })
     expect(r.ok).toBe(true); expect(r.data.groupId).toMatch(/^mg_/)
   })
+  it('IPC-80A: rejects a one-member group without persisting a group', async () => {
+    const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {})
+    const r = await ipc.getHandlers()['media-group-create'](mockEvent(), {
+      pageId: 'videos',
+      members: [{ resourceType: 'video', resourceId: 'v1', role: 'main' }],
+      sourceOpId: SOURCE_OP_ID,
+    })
+    expect(r).toMatchObject({ ok: false, code: 'INVALID_INPUT' })
+    const db = openDb()
+    try {
+      expect(db.prepare('SELECT COUNT(*) AS count FROM media_groups').get().count).toBe(0)
+      expect(db.prepare('SELECT COUNT(*) AS count FROM media_group_members').get().count).toBe(0)
+    } finally { if (db.open) db.close() }
+  })
   it('IPC-81: get group by id', async () => {
     const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {})
     const cr = await ipc.getHandlers()['media-group-create'](mockEvent(), { pageId:'videos',members:[{resourceType:'video',resourceId:'v1',role:'main'},{resourceType:'singleImage',resourceId:'s1',role:'cover'}],sourceOpId:SOURCE_OP_ID })
@@ -776,6 +792,32 @@ describe('MediaGroup IPC — limit/offset validation', () => {
     const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {})
     const r = await ipc.getHandlers()['media-group-list-ungrouped'](mockEvent(), { pageId: 'videos', limit: 200, offset: 0 })
     expect(r.ok).toBe(true)
+  })
+
+  it('IPC-UG-PAGE: page scope returns the scoped count while the default keeps cross-type attachments', async () => {
+    const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {})
+    const page = await ipc.getHandlers()['media-group-list-ungrouped'](mockEvent(), {
+      pageId: 'videos', scope: 'page', limit: 24, offset: 0,
+    })
+    expect(page).toEqual({ ok: true, data: [{ resourceType: 'video', resourceId: 'v1' }], total: 1 })
+
+    const attachments = await ipc.getHandlers()['media-group-list-ungrouped'](mockEvent(), {
+      pageId: 'videos', limit: 24, offset: 0,
+    })
+    expect(attachments.ok).toBe(true)
+    expect(attachments.data).toEqual(expect.arrayContaining([
+      { resourceType: 'video', resourceId: 'v1' },
+      { resourceType: 'singleImage', resourceId: 's1' },
+    ]))
+    expect(attachments).not.toHaveProperty('total')
+  })
+
+  it('IPC-UG-SCOPE: rejects unknown ungrouped projection scopes', async () => {
+    const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {})
+    const result = await ipc.getHandlers()['media-group-list-ungrouped'](mockEvent(), {
+      pageId: 'videos', scope: 'unexpected',
+    })
+    expect(result.code).toBe('INVALID_INPUT')
   })
 
   it('IPC-NO-DB: illegal limit does not open DB', async () => {

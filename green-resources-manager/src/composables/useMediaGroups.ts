@@ -83,7 +83,12 @@ export function useMediaGroups() {
 
   // ---- state ----
   const groups = ref<MediaGroupData[]>([])
+  // Cross-type candidates remain the source for attachment and picker workflows.
   const ungrouped = ref<{ resourceType: string; resourceId: string }[]>([])
+  // Visible group-section rows use a separately paged, page-scoped projection.
+  const pageUngrouped = ref<{ resourceType: string; resourceId: string }[]>([])
+  const pageUngroupedTotal = ref(0)
+  const pageUngroupedError = ref('')
   const currentGroup = ref<MediaGroupData | null>(null)
   const loading = ref(false)
   const loadError = ref('')
@@ -99,6 +104,11 @@ export function useMediaGroups() {
   const ungroupedHasMore = ref(false)
   const ungroupedLoading = ref(false)
   let ungroupedOpId = 0
+  const activePageUngroupedPageId = ref('')
+  const pageUngroupedOffset = ref(0)
+  const pageUngroupedHasMore = ref(false)
+  const pageUngroupedLoading = ref(false)
+  let pageUngroupedOpId = 0
   let groupListRequestId = 0
   let groupDetailRequestId = 0
 
@@ -407,8 +417,74 @@ export function useMediaGroups() {
     }
   }
 
+  /** Page projection for visible rows; the default ungrouped endpoint remains cross-type. */
+  async function refreshPageUngrouped(pageId: string) {
+    if (!alive) return
+    const opId = ++pageUngroupedOpId
+    activePageUngroupedPageId.value = pageId
+    pageUngrouped.value = []
+    pageUngroupedOffset.value = 0
+    pageUngroupedTotal.value = 0
+    pageUngroupedHasMore.value = false
+    pageUngroupedLoading.value = true
+    pageUngroupedError.value = ''
+    try {
+      if (!api()) return
+      const request = { pageId, limit: UNGROUPED_LIMIT, offset: 0, scope: 'page' as const }
+      const r = await api().mediaGroupListUngrouped(request)
+      if (!alive || opId !== pageUngroupedOpId) return
+      if (r && r.ok) {
+        const data = (r.data || []) as { resourceType: string; resourceId: string }[]
+        const total = Number(r.total)
+        const hasTotal = Number.isSafeInteger(total) && total >= 0
+        pageUngrouped.value = data
+        pageUngroupedTotal.value = hasTotal ? total : data.length
+        pageUngroupedOffset.value = data.length
+        pageUngroupedHasMore.value = hasTotal ? data.length < total : data.length >= UNGROUPED_LIMIT
+      } else {
+        pageUngroupedError.value = publicMessage(r)
+      }
+    } catch (e: any) {
+      if (alive && opId === pageUngroupedOpId) pageUngroupedError.value = e?.message || '加载失败'
+    } finally {
+      if (alive && opId === pageUngroupedOpId) pageUngroupedLoading.value = false
+    }
+  }
+
+  async function loadMorePageUngrouped(pageId: string) {
+    if (!alive || !api() || pageUngroupedLoading.value) return
+    if (pageId !== activePageUngroupedPageId.value || !pageUngroupedHasMore.value) return
+    const opId = pageUngroupedOpId
+    const offset = pageUngroupedOffset.value
+    pageUngroupedLoading.value = true
+    try {
+      const request = { pageId, limit: UNGROUPED_LIMIT, offset, scope: 'page' as const }
+      const r = await api().mediaGroupListUngrouped(request)
+      if (!alive || opId !== pageUngroupedOpId) return
+      if (r && r.ok) {
+        const newItems = (r.data || []) as { resourceType: string; resourceId: string }[]
+        const existing = new Set(pageUngrouped.value.map(u => u.resourceType + '::' + u.resourceId))
+        const appended = newItems.filter(u => !existing.has(u.resourceType + '::' + u.resourceId))
+        pageUngrouped.value = [...pageUngrouped.value, ...appended]
+        const total = Number(r.total)
+        if (Number.isSafeInteger(total) && total >= 0) pageUngroupedTotal.value = total
+        pageUngroupedOffset.value += newItems.length
+        pageUngroupedHasMore.value = pageUngroupedOffset.value < pageUngroupedTotal.value
+        pageUngroupedError.value = ''
+      } else {
+        if (opId === pageUngroupedOpId) pageUngroupedError.value = publicMessage(r)
+      }
+    } catch (e: any) {
+      if (alive && opId === pageUngroupedOpId) pageUngroupedError.value = e?.message || '加载失败'
+    } finally {
+      if (alive && opId === pageUngroupedOpId) pageUngroupedLoading.value = false
+    }
+  }
+
   // Legacy alias — now calls refresh
-  async function fetchUngrouped(pageId: string) { return refreshUngrouped(pageId) }
+  async function fetchUngrouped(pageId: string) {
+    await Promise.all([refreshUngrouped(pageId), refreshPageUngrouped(pageId)])
+  }
 
   async function fetchGroup(groupId: string) {
     if (!alive || !api()) return null
@@ -604,6 +680,7 @@ export function useMediaGroups() {
     groupListRequestId += 1
     groupDetailRequestId += 1
     ungroupedOpId += 1
+    pageUngroupedOpId += 1
     unsubscribe()
   })
 
@@ -615,12 +692,14 @@ export function useMediaGroups() {
 
   return {
     // state
-    groups, ungrouped, currentGroup, loading, loadError,
+    groups, ungrouped, pageUngrouped, pageUngroupedTotal, pageUngroupedError,
+    currentGroup, loading, loadError,
     groupLimit, groupOffset, hasMore,
     ungroupedOffset, ungroupedHasMore, ungroupedLoading, activeUngroupedPageId,
+    pageUngroupedOffset, pageUngroupedHasMore, pageUngroupedLoading, activePageUngroupedPageId,
     // fetchers
     fetchGroups, fetchUngrouped, fetchGroup, fetchGroupByResource,
-    refreshUngrouped, loadMoreUngrouped,
+    refreshUngrouped, loadMoreUngrouped, refreshPageUngrouped, loadMorePageUngrouped,
     scanRootToken, scanRootDisplay, scanSessionId, candidateGroups, scanLoading, scanError,
     // mutations
     createGroup, addMember, removeMember, changeRole, changeMain,

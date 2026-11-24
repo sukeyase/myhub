@@ -28,7 +28,7 @@
     >
       <header class="home-package-card__header">
         <div class="home-package-card__title-row">
-          <h3 class="home-package-card__title" :title="packageData.title">{{ packageData.title }}</h3>
+          <h3 class="home-package-card__title" :title="displayTitle">{{ displayTitle }}</h3>
           <span
             v-if="packageData.isMixed"
             class="home-package-card__mixed"
@@ -120,6 +120,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+const displayTitle = computed(() => props.packageData.title.trim() || t('common.mediaGroups.unnamed'))
+
 /** 主预览封面加载失败项：切回受信类型占位图标（不伪造图片）。 */
 const mainBroken = ref(false)
 
@@ -176,7 +178,7 @@ const viewAllLabel = computed<string>(() =>
 )
 
 const bodyLabel = computed<string>(() => {
-  const title = props.packageData.title
+  const title = displayTitle.value
   const count = memberCountLabel.value
   return props.packageData.isMixed
     ? title + '，' + count + '，' + t('home.packageMixed')

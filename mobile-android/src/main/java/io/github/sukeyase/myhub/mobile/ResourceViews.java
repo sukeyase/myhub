@@ -286,6 +286,14 @@ final class ResourceViews {
             if (playback != null) playback.release();
         }
 
+        void suspendPlayback() {
+            if (playback != null) playback.suspend();
+        }
+
+        void resumePlaybackIfNeeded(LanClient.Session session) {
+            if (playback != null) playback.resumeIfNeeded(session, resource.resourceId);
+        }
+
         private Button action(String label, Icon icon, Runnable onClick) {
             Button button = ui.button(label, true, view -> onClick.run());
             button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);

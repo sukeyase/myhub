@@ -3,10 +3,11 @@ const { RESOURCE_TABLES } = require('../database/resource-table-map')
 const { COVER_FIELDS } = require('../utils/folder-cover-cache')
 const { canonicalizeTag } = require('../utils/tag-normalization')
 const {
-  LAN_RESOURCE_TYPES, hasCatalogTagIndex, projectCatalogItem, readLanThemePack, selectCatalogTable,
+  LAN_RESOURCE_TYPES, hasCatalogTagIndex, catalogTagCanonicalIndex,
+  projectCatalogItem, readLanThemePack, selectCatalogTable,
   visibleCatalogFrom, VISIBLE_CATALOG_RESOURCE,
 } = require('./lan-catalog')
-const { readLanCategory, categoryScope } = require('./lan-categories')
+const { readLanCategory, categoryScope, hasIndexedCategoryMembers } = require('./lan-categories')
 const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
 const { FAVORITE_FILTER_SQL } = require('./lan-favorites')
 const path = require('node:path')
@@ -94,7 +95,14 @@ function createLanLibraryReader({
       return database.transaction(() => {
         const scopedCategory = category === undefined ? null : readLanCategory(database, category)
         if (category !== undefined && !scopedCategory) return null
-        const from = visibleCatalogFrom(tables) +
+        const tagIndex = normalizedTag ? catalogTagCanonicalIndex(database) : null
+        const candidateScope = {
+          ...(normalizedTag && tagIndex
+            ? { tagCanonical: normalizedTag.tagCanonical, tagCanonicalIndex: tagIndex } : {}),
+          ...(scopedCategory?.kind === 'custom' && hasIndexedCategoryMembers(database)
+            ? { categoryId: category } : {}),
+        }
+        const from = visibleCatalogFrom(tables, candidateScope) +
           " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)" +
           (favoriteOnly ? FAVORITE_FILTER_SQL : '') + (normalizedTag ? tagFilter(database) : '') +
           (scopedCategory ? categoryScope(database, scopedCategory) : '')

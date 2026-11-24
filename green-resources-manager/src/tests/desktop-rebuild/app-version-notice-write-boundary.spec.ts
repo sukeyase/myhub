@@ -16,8 +16,8 @@ interface VersionSettings {
 }
 
 interface SettingsPersistenceBoundary {
-  loadSettings(): Promise<VersionSettings | null | undefined>
-  saveSettings(settings: VersionSettings): Promise<boolean>
+  loadSettingsResult(): Promise<{ ok: boolean; settings?: VersionSettings }>
+  saveSettingsPatch(patch: Partial<VersionSettings>): Promise<boolean>
 }
 
 interface VersionModalContext {
@@ -263,18 +263,18 @@ describe('source-derived App.vue version notice save boundary', () => {
         hasShowUpdateDialog: false,
         profileLabel: 'controlled settings',
       }
-      const loadGate = scope.defer<VersionSettings | null | undefined>(null)
+      const loadGate = scope.defer<{ ok: boolean; settings?: VersionSettings }>({ ok: false })
       const saveGate = scope.defer<boolean>(false)
       const warnings: WarningRecord[] = []
       const loadCalls: number[] = []
-      const saveCalls: VersionSettings[] = []
+      const saveCalls: Array<Partial<VersionSettings>> = []
       const saveManager: SettingsPersistenceBoundary = {
-        loadSettings() {
+        loadSettingsResult() {
           loadCalls.push(1)
           return scope.track(loadGate.promise)
         },
-        saveSettings(value) {
-          saveCalls.push(value)
+        saveSettingsPatch(patch) {
+          saveCalls.push(patch)
           return scope.track(saveGate.promise)
         },
       }
@@ -289,15 +289,11 @@ describe('source-derived App.vue version notice save boundary', () => {
       expect(saveCalls).toHaveLength(0)
       expect(hasSettled()).toBe(false)
 
-      loadGate.resolve(settings)
+      loadGate.resolve({ ok: true, settings })
       await flushPromiseContinuations()
-      expect(settings.hasShowUpdateDialog).toBe(true)
+      expect(settings.hasShowUpdateDialog).toBe(false)
       expect(saveCalls).toHaveLength(1)
-      expect(saveCalls[0]).toBe(settings)
-      expect(saveCalls[0]).toEqual({
-        hasShowUpdateDialog: true,
-        profileLabel: 'controlled settings',
-      })
+      expect(saveCalls[0]).toEqual({ hasShowUpdateDialog: true })
       expect(hasSettled()).toBe(false)
 
       saveGate.resolve(true)
@@ -316,13 +312,13 @@ describe('source-derived App.vue version notice save boundary', () => {
         const settings: VersionSettings = { profileLabel: `controlled ${outcome}` }
         const saveGate = scope.defer<boolean>(false)
         const warnings: WarningRecord[] = []
-        const saveCalls: VersionSettings[] = []
+        const saveCalls: Array<Partial<VersionSettings>> = []
         const saveManager: SettingsPersistenceBoundary = {
-          loadSettings() {
-            return scope.track(Promise.resolve(settings))
+          loadSettingsResult() {
+            return scope.track(Promise.resolve({ ok: true, settings }))
           },
-          saveSettings(value) {
-            saveCalls.push(value)
+          saveSettingsPatch(patch) {
+            saveCalls.push(patch)
             return scope.track(saveGate.promise)
           },
         }
@@ -335,8 +331,8 @@ describe('source-derived App.vue version notice save boundary', () => {
         await flushPromiseContinuations()
         expect(context.showVersionModal).toBe(false)
         expect(saveCalls).toHaveLength(1)
-        expect(saveCalls[0]).toBe(settings)
-        expect(settings.hasShowUpdateDialog).toBe(true)
+        expect(saveCalls[0]).toEqual({ hasShowUpdateDialog: true })
+        expect(settings.hasShowUpdateDialog).toBeUndefined()
         expect(hasSettled()).toBe(false)
 
         const failure = new Error(`controlled ${outcome} save failure`)
@@ -359,14 +355,12 @@ describe('source-derived App.vue version notice save boundary', () => {
     }
   }, REAL_DEADLINE_MS)
 
-  it('does not save after null, undefined, or rejected settings loads', async () => {
+  it('does not save after failed or rejected settings reads', async () => {
     const loadCases: Array<
-      | { kind: 'null'; value: null }
-      | { kind: 'undefined'; value: undefined }
+      | { kind: 'failed'; value: { ok: false; settings: VersionSettings } }
       | { kind: 'reject'; error: Error }
     > = [
-      { kind: 'null', value: null },
-      { kind: 'undefined', value: undefined },
+      { kind: 'failed', value: { ok: false, settings: { profileLabel: 'fallback' } } },
       { kind: 'reject', error: new Error('controlled load failure') },
     ]
 
@@ -375,18 +369,18 @@ describe('source-derived App.vue version notice save boundary', () => {
       try {
         const warnings: WarningRecord[] = []
         const loadCalls: number[] = []
-        const saveCalls: VersionSettings[] = []
-        const loadPromise: Promise<VersionSettings | null | undefined> =
+        const saveCalls: Array<Partial<VersionSettings>> = []
+        const loadPromise: Promise<{ ok: boolean; settings?: VersionSettings }> =
           loadCase.kind === 'reject'
             ? Promise.reject(loadCase.error)
             : Promise.resolve(loadCase.value)
         const saveManager: SettingsPersistenceBoundary = {
-          loadSettings() {
+          loadSettingsResult() {
             loadCalls.push(1)
             return scope.track(loadPromise)
           },
-          saveSettings(value) {
-            saveCalls.push(value)
+          saveSettingsPatch(patch) {
+            saveCalls.push(patch)
             return scope.track(Promise.resolve(true))
           },
         }

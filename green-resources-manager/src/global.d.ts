@@ -341,6 +341,7 @@ declare global {
       // 文件URL处理
       getFileUrl: (filePath: string) => Promise<{ success: boolean; url?: string; error?: string }>
       readFileAsDataUrl: (filePath: string) => Promise<string | null>
+      readPdfFileBytes: (filePath: string) => Promise<ArrayBuffer | null>
 
       // 文本文件操作
       readTextFile: (filePath: string) => Promise<{ success: boolean; content?: string; fileSize?: number; wordCount?: number; encoding?: string; error?: string }>
@@ -674,7 +675,7 @@ declare global {
 
       mediaGroupList: (input: { pageId: string; limit?: number; offset?: number }) => Promise<{ ok: true; data: MediaGroupData[] } | { ok: false; code: string; message: string }>
 
-      mediaGroupListUngrouped: (input: { pageId: string; limit?: number; offset?: number }) => Promise<{ ok: true; data: Array<{ resourceType: string; resourceId: string }> } | { ok: false; code: string; message: string }>
+      mediaGroupListUngrouped: (input: { pageId: string; limit?: number; offset?: number; scope?: 'page' }) => Promise<{ ok: true; data: Array<{ resourceType: string; resourceId: string }>; total?: number } | { ok: false; code: string; message: string }>
 
       mediaGroupAddMember: (input: { groupId: string; resourceType: string; resourceId: string; role: string; sortOrder?: number; expectedVersion: number; sourceOpId: string }) => Promise<{ ok: true; data: string } | { ok: false; code: string; message: string }>
 

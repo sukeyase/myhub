@@ -105,6 +105,7 @@ const electronApi = {
   getFileUrl: (filePath) => ipcRenderer.invoke('get-file-url', filePath),
   // Convert local file to data:URL to avoid CORS issues
   readFileAsDataUrl: (filePath) => ipcRenderer.invoke('read-file-as-data-url', filePath),
+  readPdfFileBytes: (filePath) => ipcRenderer.invoke('read-pdf-file-bytes', filePath),
   openExternal: (filePath) => ipcRenderer.invoke('open-external', filePath),
   getResourceOpenWithOptions: (request) => ipcRenderer.invoke('get-resource-open-with-options', request),
   openResourceWith: (request) => ipcRenderer.invoke('open-resource-with', request),
@@ -150,6 +151,10 @@ const electronApi = {
   sqliteGetSettings: () => ipcRenderer.invoke('sqlite-get-settings'),
   // Save settings to SQLite
   sqliteSaveSettings: (settings) => ipcRenderer.invoke('sqlite-save-settings', settings),
+  // Apply independent settings fields to the latest SQLite record in one transaction
+  sqlitePatchSettings: (operations, initialSettings) => ipcRenderer.invoke('sqlite-patch-settings', operations, initialSettings),
+  achievementUpdateStates: (updates) => ipcRenderer.invoke('achievement-update-states', updates),
+  achievementEnsureInitialized: () => ipcRenderer.invoke('achievement-ensure-initialized'),
   // Read user from SQLite
   sqliteGetUser: () => ipcRenderer.invoke('sqlite-get-user'),
   // Save user to SQLite

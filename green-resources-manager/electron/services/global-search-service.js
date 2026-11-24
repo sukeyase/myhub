@@ -640,7 +640,10 @@ function collectMediaGroups(db,q,scopedCandidates=null){
 
     // 折叠：返回媒体组时，组内全部有效成员不得再作为独立结果重复出现
     for(const vm of allValidMembers){groupedResIds.add(eKey('resource',vm.ident,vm.mem.resourceId))}
-    mgs.push({kind:'mediaGroup',id:mg.id,groupId:mg.id,pageId:mg.pageId,displayName:mg.displayName||'',memberCount:allValidMembers.length,matchedMemberCount:matchedMembers.length,matchedMembers:matchedMembers.slice(0,10),tags:displayTags,createdAt:mg.createdAt||null,updatedAt:mg.updatedAt||null,_tagEntries:groupEntries})
+    const explicitDisplayName=typeof mg.displayName==='string'?mg.displayName.trim():''
+    const mainResourceName=allValidMembers.find(vm=>vm.mem.role==='main')?.mp?.name
+    const displayName=explicitDisplayName||(typeof mainResourceName==='string'?mainResourceName.trim():'')
+    mgs.push({kind:'mediaGroup',id:mg.id,groupId:mg.id,pageId:mg.pageId,displayName,memberCount:allValidMembers.length,matchedMemberCount:matchedMembers.length,matchedMembers:matchedMembers.slice(0,10),tags:displayTags,createdAt:mg.createdAt||null,updatedAt:mg.updatedAt||null,_tagEntries:groupEntries})
   }
   return {mgs,groupedResIds}
 }

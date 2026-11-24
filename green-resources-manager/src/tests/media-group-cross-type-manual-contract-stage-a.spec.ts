@@ -107,6 +107,11 @@ interface RepositoryApi {
     pageId: string,
     options?: { limit?: number; offset?: number },
   ): Array<{ resourceType: string; resourceId: string }>
+  listPageUngroupedResourcesTx(
+    db: Database.Database,
+    pageId: string,
+    options?: { limit?: number; offset?: number },
+  ): { data: Array<{ resourceType: string; resourceId: string }>; total: number }
 }
 
 const repo = require('../../electron/database/media-group-repository') as RepositoryApi
@@ -773,6 +778,109 @@ describe('MediaGroup manual cross-type contract Stage A', () => {
       repo.listUngroupedResourcesTx(db, 'custom-1000000000000-cafe1234', { limit: 10, offset: 0 }),
     )).toThrow('INVALID_INPUT')
     expect(captureFixtureState(resources)).toEqual(beforeInvalidPage)
+  })
+
+  it('provides a page-only ungrouped projection with an exact count while attachment candidates stay cross-type', () => {
+    withOwnedTransaction((db) => {
+      seedResource(db, 'video', 'page-video-b', 'video', 'videos', '2026-10-05T07:00:00.000Z')
+      seedResource(db, 'video', 'page-video-a', 'movie', 'videos', '2026-10-05T07:00:00.000Z')
+      seedResource(db, 'novel', 'page-novel', 'novel', 'novels', '2026-10-08T07:00:00.000Z')
+      seedResource(db, 'singleImage', 'page-image', 'singleImage', 'single-image', '2026-10-09T07:00:00.000Z')
+      seedResource(db, 'games', 'page-game', 'game', 'games', '2026-10-10T07:00:00.000Z')
+    })
+
+    const firstPage = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, 'videos', { limit: 1, offset: 0 }),
+    )
+    const secondPage = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, 'videos', { limit: 1, offset: 1 }),
+    )
+    const outOfRange = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, 'videos', { limit: 1, offset: 2 }),
+    )
+    expect(firstPage).toEqual({
+      data: [{ resourceType: 'video', resourceId: 'page-video-a' }],
+      total: 2,
+    })
+    expect(secondPage).toEqual({
+      data: [{ resourceType: 'video', resourceId: 'page-video-b' }],
+      total: 2,
+    })
+    expect(outOfRange).toEqual({ data: [], total: 2 })
+
+    const attachmentCandidates = withOwnedTransaction((db) =>
+      repo.listUngroupedResourcesTx(db, 'videos', { limit: 10, offset: 0 }),
+    )
+    expect(attachmentCandidates.map((candidate) => candidate.resourceType)).toEqual([
+      'games', 'singleImage', 'novel', 'video', 'video',
+    ])
+  })
+
+  it('uses the current custom-category main identities while excluding cross-type attachments', () => {
+    const customId = 'custom-1700000000000-cafe1234'
+    withOwnedTransaction((db) => {
+      seedCustomCategory(db, customId, ['video', 'novel', 'singleImage'])
+      seedResource(db, 'video', 'custom-page-video', 'video', 'videos', '2026-10-05T07:00:00.000Z')
+      seedResource(db, 'novel', 'custom-page-novel', 'novel', 'novels', '2026-10-06T07:00:00.000Z')
+      seedResource(db, 'singleImage', 'custom-page-image', 'singleImage', 'single-image', '2026-10-07T07:00:00.000Z')
+      const addCategoryMember = db.prepare(
+        'INSERT INTO category_members (categoryId, resourceType, resourceId, addedAt) VALUES (?,?,?,?)',
+      )
+      addCategoryMember.run(customId, 'video', 'custom-page-video', FIXED_TIMESTAMP)
+      addCategoryMember.run(customId, 'novel', 'custom-page-novel', FIXED_TIMESTAMP)
+    })
+    const result = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, customId, { limit: 10, offset: 0 }),
+    )
+    expect(result.total).toBe(2)
+    expect(result.data).toEqual([
+      { resourceType: 'novel', resourceId: 'custom-page-novel' },
+      { resourceType: 'video', resourceId: 'custom-page-video' },
+    ])
+  })
+
+  it('uses indexed page membership for both system aliases and custom category members before count and pagination', () => {
+    const customId = 'custom-1700000000001-cafe1234'
+    withOwnedTransaction((db) => {
+      // The video page has a legacy movie row only; a video alias row on games_page
+      // must remain globally available as an attachment but cannot leak into this page.
+      seedResource(db, 'video', 'inside-video', 'movie', 'videos', '2026-10-05T07:00:00.000Z')
+      seedResource(db, 'video', 'elsewhere-video', 'videos', 'games', '2026-10-09T07:00:00.000Z')
+
+      seedCustomCategory(db, customId, ['games', 'novel', 'singleImage'])
+      seedResource(db, 'games', 'category-game-member', 'game', 'games', '2026-10-06T07:00:00.000Z')
+      seedResource(db, 'games', 'category-game-elsewhere', 'games', 'games', '2026-10-08T07:00:00.000Z')
+      seedResource(db, 'novel', 'category-novel-not-added', 'novel', 'novels', '2026-10-10T07:00:00.000Z')
+      db.prepare(
+        'INSERT INTO category_members (categoryId, resourceType, resourceId, addedAt) VALUES (?,?,?,?)',
+      ).run(customId, 'game', 'category-game-member', FIXED_TIMESTAMP)
+    })
+
+    const systemFirst = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, 'videos', { limit: 1, offset: 0 }),
+    )
+    const systemOutOfRange = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, 'videos', { limit: 1, offset: 1 }),
+    )
+    expect(systemFirst).toEqual({ data: [{ resourceType: 'video', resourceId: 'inside-video' }], total: 1 })
+    expect(systemOutOfRange).toEqual({ data: [], total: 1 })
+
+    const customFirst = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, customId, { limit: 1, offset: 0 }),
+    )
+    const customOutOfRange = withOwnedTransaction((db) =>
+      repo.listPageUngroupedResourcesTx(db, customId, { limit: 1, offset: 1 }),
+    )
+    expect(customFirst).toEqual({ data: [{ resourceType: 'games', resourceId: 'category-game-member' }], total: 1 })
+    expect(customOutOfRange).toEqual({ data: [], total: 1 })
+
+    const allGlobalCandidates = withOwnedTransaction((db) =>
+      repo.listUngroupedResourcesTx(db, 'videos', { limit: 100, offset: 0 }),
+    )
+    expect(allGlobalCandidates).toContainEqual({ resourceType: 'video', resourceId: 'elsewhere-video' })
+    expect(allGlobalCandidates).toContainEqual({ resourceType: 'games', resourceId: 'category-game-elsewhere' })
+    expect(allGlobalCandidates).toContainEqual({ resourceType: 'novel', resourceId: 'category-novel-not-added' })
+    expect(allGlobalCandidates).toContainEqual({ resourceType: 'games', resourceId: 'category-game-member' })
   })
 
   it('exposes game and novel renderer roles while preserving existing role and page mappings', () => {

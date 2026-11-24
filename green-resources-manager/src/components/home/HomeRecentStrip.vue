@@ -34,21 +34,11 @@
         @click="handleSelect(entry)"
       >
         <span class="home-recent-strip__cover">
-          <img
-            v-if="coverOf(entry)"
-            :key="entry.cover"
-            :src="coverOf(entry)"
-            alt=""
-            class="home-recent-strip__cover-img"
-            @error="markCoverBroken(entry, $event)"
-          />
-          <AppIcon
-            v-else
-            :name="entry.iconKey"
-            decorative
-            size="22"
-            class="home-recent-strip__cover-fallback"
-          />
+          <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" image-class="home-recent-strip__cover-img">
+            <template #fallback>
+              <AppIcon :name="entry.iconKey" decorative size="22" class="home-recent-strip__cover-fallback" />
+            </template>
+          </ResolvedCoverImage>
         </span>
         <span class="home-recent-strip__text">
           <span class="home-recent-strip__name">{{ entry.name }}</span>
@@ -61,10 +51,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { localCoverUrl } from '../../utils/localCoverUrl'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
+import ResolvedCoverImage from '../common/ResolvedCoverImage.vue'
 import { formatHomeRecentRelativeTime } from '../../composables/useHomeRecentEntries'
 import type { HomeRecentEntry, HomeRecentT } from '../../composables/useHomeRecentEntries'
 
@@ -78,35 +67,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-/** Failures belong to a source, not permanently to the resource identity. */
-const brokenCovers = ref<Map<string, string>>(new Map())
-
-watch(
-  () => props.entries.map(entry => [entry.key, entry.cover]),
-  () => {
-    const currentSources = new Map(props.entries.map(entry => [entry.key, entry.cover]))
-    brokenCovers.value = new Map([...brokenCovers.value].filter(
-      ([key, source]) => currentSources.get(key) === source,
-    ))
-  },
-  { flush: 'sync' },
-)
-
-function coverOf(entry: HomeRecentEntry): string {
-  if (brokenCovers.value.get(entry.key) === entry.cover) return ''
-  return localCoverUrl(entry.cover)
-}
-
-function markCoverBroken(entry: HomeRecentEntry, event: Event): void {
-  const current = props.entries.find(item => item.key === entry.key)
-  const image = event.currentTarget
-  // A detached old image can report failure after its source was replaced.
-  // Compare the actual rendered attribute, also handling in-place entry updates.
-  if (!current || !(image instanceof HTMLImageElement)) return
-  if (image.getAttribute('src') !== localCoverUrl(current.cover)) return
-  brokenCovers.value = new Map(brokenCovers.value).set(current.key, current.cover)
-}
 
 function typeLabel(entry: HomeRecentEntry): string {
   return entry.typeLabelKey ? t(entry.typeLabelKey) : entry.canonicalType

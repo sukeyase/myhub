@@ -3,8 +3,33 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
 
+function mainRendererCspDevPlugin() {
+  const mainHtmlPath = resolve(__dirname, 'index.html')
+  const devConnectSources = "connect-src 'self' file: blob: ws://localhost:5173 ws://127.0.0.1:5173"
+
+  return {
+    name: 'myhub-main-renderer-csp-dev-hmr',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, context) {
+        if (!context.server || resolve(context.filename || '') !== mainHtmlPath) return html
+        return html.replace(
+          /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"]+)("\s*\/?>)/i,
+          (_match, start, policy, end) => `${start}${policy.replace("connect-src 'self' file: blob:", devConnectSources)}${end}`,
+        )
+      },
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), mainRendererCspDevPlugin()],
+  define: {
+    // Vue I18n 9 can interpret its existing message strings from an AST instead
+    // of compiling them with new Function, which is incompatible with the CSP.
+    __INTLIFY_JIT_COMPILATION__: true,
+    __INTLIFY_DROP_MESSAGE_COMPILER__: false,
+  },
   resolve: {
     alias: {
       '@resources': resolve(__dirname, 'src/configs/resources')

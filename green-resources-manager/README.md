@@ -51,6 +51,6 @@ node --require ./scripts/electron-builder-nsis-compat.cjs ./node_modules/electro
 
 ## 使用说明与来源
 
-[使用说明](docs/user-guide.md) · [当前源码与素材说明](docs/source-ownership.md) · [本地 HTTP 接口状态](docs/local-http-api.md)
+[使用说明](docs/user-guide.md) · [当前源码与素材说明](docs/source-ownership.md) · [局域网手机连接](docs/local-http-api.md)
 
 myhub 自有代码使用根目录 MIT。第三方组件、角色与素材分别保留其许可证和权利说明，见根目录 NOTICE。

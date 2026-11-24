@@ -24,7 +24,10 @@ function setupDialog() {
       return () => h(GroupCreateDialog, {
         visible: visible.value,
         pageId: 'videos',
-        ungrouped: [{ resourceType: 'video', resourceId: 'clip-1' }],
+        ungrouped: [
+          { resourceType: 'video', resourceId: 'clip-1' },
+          { resourceType: 'singleImage', resourceId: 'clip-cover' },
+        ],
         createGroup: groups.createGroup,
         onClose: () => { visible.value = false },
         onCreated: created,
@@ -34,6 +37,7 @@ function setupDialog() {
   const dialog = host.getComponent(GroupCreateDialog)
   async function submit() {
     await new DOMWrapper(document.body).get('select').setValue('video::clip-1')
+    await new DOMWrapper(document.body).findAll('select')[1].setValue('singleImage::clip-cover')
     await new DOMWrapper(document.body).get('.grm-btn-primary').trigger('click')
   }
   return { host, dialog, groups, visible, created, create, resolve, reject, submit }
@@ -51,7 +55,10 @@ describe('GroupCreateDialog with its parent write-exit owner', () => {
         expect(test.create).toHaveBeenCalledTimes(1)
         expect(test.create).toHaveBeenCalledWith(expect.objectContaining({
           pageId: 'videos',
-          members: [{ resourceType: 'video', resourceId: 'clip-1', role: 'main' }],
+          members: [
+            { resourceType: 'video', resourceId: 'clip-1', role: 'main' },
+            { resourceType: 'singleImage', resourceId: 'clip-cover', role: 'cover' },
+          ],
           sourceOpId: expect.any(String),
         }))
         expect(new DOMWrapper(document.body).get<HTMLButtonElement>('.grm-btn-primary').element.disabled).toBe(true)

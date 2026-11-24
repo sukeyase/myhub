@@ -250,9 +250,16 @@
     }
   },
   "mediaGroups": {
+    "unnamed": "未命名媒體組",
     "modeGrid": "網格",
     "modeGroups": "媒體組",
     "create": "創建媒體組",
+    "minimumMembersHint": "媒體組至少需要 2 個成員：一個主資源，以及至少一個相容成員（例如封面、圖庫、音軌或附件）。",
+    "minimumMembersLoadMoreHint": "媒體組至少需要 2 個成員。請載入更多候選，再選擇相容的封面、圖庫或附件。",
+    "minimumMembersAddResourceHint": "媒體組至少需要 2 個成員。請先新增一個可用的封面、圖庫或附件。",
+    "additionalMembers": "其他成員",
+    "memberRole": "成員角色",
+    "ungroupedCount": "未分組資源（{count}）",
     "edit": "編輯媒體組",
     "merge": "合併媒體組",
     "split": "拆分媒體組",

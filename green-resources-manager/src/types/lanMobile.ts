@@ -8,6 +8,7 @@ export interface LanMobileStatus {
   enabled: boolean
   interfaces: LanMobileInterface[]
   url?: string
+  fingerprint?: string
   code?: string
   codeExpiresAt?: number
   connectedDevices?: number

@@ -489,7 +489,8 @@ describe('DesktopFrame 真实 App 导航集成', () => {
       const informationCenter = nav.find('button[data-view-id="messages"]')
       expect(informationCenter.exists()).toBe(true)
       expect(informationCenter.attributes('aria-label')).toBe('信息中心')
-      expect(nav.find('button[data-view-id="help"]').exists()).toBe(false)
+      // Help is an active system route; changelog is still outside the rail.
+      expect(nav.find('button[data-view-id="help"]').exists()).toBe(true)
       expect(nav.find('button[data-view-id="changelog"]').exists()).toBe(false)
 
       const search = nav.find('button[data-view-id="search"]')

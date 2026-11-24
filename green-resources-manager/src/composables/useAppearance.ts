@@ -355,14 +355,18 @@ class AppearanceManager {
     this.initializing = true
     this.committedWhileInitializing = false
     this.listenForCommittedAppearance()
-    const saver = opts.saver || ((settings) => saveManager.saveSettings(settings))
     // 已装包集合：主进程校验后脱敏；失败保持内置集
     const known = await this.refreshKnownThemeIds()
     try {
       if (!isCurrentInitialization()) return inactiveResult()
-      const settings = opts.loader
-        ? await opts.loader()
-        : await saveManager.loadSettings()
+      let settings: Record<string, any> | null
+      if (opts.loader) {
+        settings = await opts.loader()
+      } else {
+        const read = await saveManager.loadSettingsResult()
+        if (!read.ok) throw new Error('Settings read failed')
+        settings = read.settings
+      }
       if (!isCurrentInitialization()) return inactiveResult()
       const raw = settings || {}
 
@@ -381,7 +385,8 @@ class AppearanceManager {
       }
       if (changed) {
         try {
-          await saver(projected)
+          if (opts.saver) await opts.saver(projected)
+          else await saveManager.saveSettingsDiff(projected, raw)
         } catch (error) {
           console.warn('[useAppearance] 迁移保存失败（不影响本次应用）:', error)
         }

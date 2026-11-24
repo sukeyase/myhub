@@ -459,12 +459,19 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
   secureHandle(ipcMain, 'media-group-list-ungrouped', async (event, input) => {
     if (!validateSenderFrame(event)) return unauthorized()
     if (!isPlainObject(input) || !str(input.pageId)) return fail('INVALID_INPUT')
+    if (input.scope !== undefined && input.scope !== 'page') return fail('INVALID_INPUT')
     const pagErr = validatePagination(input)
     if (pagErr) return fail(pagErr)
     const limit = input.limit ?? 24
     const offset = input.offset ?? 0
     let db; try { db = openDb() } catch (err) { return mapPublicError(err) }
-    try { return { ok: true, data: repo.listUngroupedResourcesTx(db, input.pageId, { limit, offset }) } }
+    try {
+      if (input.scope === 'page') {
+        const page = repo.listPageUngroupedResourcesTx(db, input.pageId, { limit, offset })
+        return { ok: true, data: page.data, total: page.total }
+      }
+      return { ok: true, data: repo.listUngroupedResourcesTx(db, input.pageId, { limit, offset }) }
+    }
     catch (err) { return mapPublicError(err) }
     finally { if (db&&db.open) db.close() }
   })

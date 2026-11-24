@@ -12,12 +12,13 @@ const interfaces = [
   { name: 'Wi-Fi', address: '192.168.1.21' },
   { name: 'Ethernet', address: '10.0.0.28' },
 ]
-const url = 'http://192.168.1.21:8888'
+const fingerprint = '0123456789abcdef'.repeat(4)
+const url = 'https://192.168.1.21:8888#sha256=' + fingerprint
 const wrappers: VueWrapper[] = []
 
 const offline = (adapters = interfaces): LanMobileStatusResult => ({ ok: true, enabled: false, interfaces: adapters })
 const online = (code?: string, codeExpiresAt?: number, connectedDevices = 0): LanMobileStatusResult => (
-  { ok: true, enabled: true, interfaces, url, code, codeExpiresAt, connectedDevices }
+  { ok: true, enabled: true, interfaces, url, fingerprint, code, codeExpiresAt, connectedDevices }
 )
 
 function createApi() {
@@ -73,6 +74,9 @@ describe('Settings phone connection', () => {
     await flushPromises()
     expect(api.startLanMobile).toHaveBeenCalledWith({ address: interfaces[0].address })
     expect(wrapper.get('[data-testid="lan-mobile-address"]').text()).toBe(url)
+    expect(wrapper.get('[data-testid="lan-mobile-fingerprint"]').text()).toContain(
+      '01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF',
+    )
     expect(wrapper.get('[data-testid="lan-mobile-code"]').text()).toBe('012345')
     expect(wrapper.text()).toContain('Expires at')
     expect(document.activeElement).toBe(button(wrapper, en.lanMobile.stop).element)
@@ -116,6 +120,24 @@ describe('Settings phone connection', () => {
     await vi.advanceTimersByTimeAsync(9000)
     expect(api.getLanMobileStatus).toHaveBeenCalledOnce()
     expect(api.stopLanMobile).not.toHaveBeenCalled()
+  })
+
+  it('never presents an old HTTP status as the default copyable pairing address', async () => {
+    const api = createApi()
+    api.getLanMobileStatus.mockResolvedValue({
+      ok: true, enabled: true, interfaces, url: 'http://192.168.1.21:8888',
+      code: '123456', codeExpiresAt: Date.now() + 180_000,
+    })
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+    vi.stubGlobal('navigator', { clipboard })
+    const wrapper = mountPanel(api)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="lan-mobile-address"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lan-mobile-address-unavailable"]').exists()).toBe(true)
+    expect(button(wrapper, en.lanMobile.copyAddress).element.disabled).toBe(true)
+    await button(wrapper, en.lanMobile.copyAddress).trigger('click')
+    expect(clipboard.writeText).not.toHaveBeenCalled()
   })
 
   it('drops a stale status read after a new code and recovers from a failed stop', async () => {

@@ -398,17 +398,23 @@ export default {
         || !exitState.pendingInitializations.has(operation)
       ) return false
 
-      const { changes: currentAchievementStates, newlyUnlocked } = planAchievementPersistence(
+      const { newlyUnlocked } = planAchievementPersistence(
         this.allAchievements,
         this.savedAchievementStates,
       )
 
       if (!this.isComponentActive || operation.cancelled) return false
+      if (newlyUnlocked.length === 0) {
+        operation.outcome = 'unchanged'
+        return true
+      }
 
       let saveSucceeded: boolean
       try {
-        // 即使没有新解锁的成就，也要更新保存的状态（以防数据不同步）
-        saveSucceeded = await saveManager.updateAchievementStates(currentAchievementStates)
+        // 成就只从未解锁变为已解锁；空变更不触碰存档，旧窗口也不能把 true 写回 false。
+        saveSucceeded = await saveManager.updateAchievementStates(
+          new Map(newlyUnlocked.map(achievement => [achievement.id, true])),
+        )
       } catch (error) {
         operation.outcome = 'save-failed'
         if (this.isComponentActive) {
@@ -426,7 +432,7 @@ export default {
 
       this.savedAchievementStates = new Map([
         ...this.savedAchievementStates,
-        ...currentAchievementStates,
+        ...newlyUnlocked.map(achievement => [achievement.id, true] as const),
       ])
 
       if (newlyUnlocked.length > 0) {

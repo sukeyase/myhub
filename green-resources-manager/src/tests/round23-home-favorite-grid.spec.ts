@@ -33,6 +33,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import i18n from '../locales'
+import coverManager from '../utils/CoverManager'
 import HomeFavoriteGrid from '../components/home/HomeFavoriteGrid.vue'
 import HomeResourceCard from '../components/home/HomeResourceCard.vue'
 import { HOME_TYPE_ALL_ID } from '../config/homeTypeChips'
@@ -546,10 +547,12 @@ describe('23A-07｜收藏卡：切换、选择、可访问性', () => {
 
   it('21b. 封面加载失败时回退到可信类型占位图标', async () => {
     installApi()
+    vi.mocked(coverManager.getCoverUrl).mockResolvedValueOnce('file:///x.jpg')
     const w = mount(HomeResourceCard, {
       props: { entry: makeEntry({ cover: 'file:///x.jpg' }), selected: false },
       global: { plugins: [i18n] },
     })
+    await flushPromises()
     expect(w.find('.home-resource-card__cover-img').exists()).toBe(true)
     await w.find('.home-resource-card__cover-img').trigger('error')
     expect(w.find('.home-resource-card__cover-img').exists()).toBe(false)

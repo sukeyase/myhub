@@ -322,10 +322,11 @@ describe('F. GroupCreateDialog loadError display', () => {
   it('INT-F03: loadError + submit error both visible with distinct content', async () => {
     mockApi({ mediaGroupCreate: vi.fn().mockResolvedValue({ ok: false, code: 'VERSION_CONFLICT', message: 'Version conflict' }) })
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: false, loading: false, loadError: 'Load err' } })
-    // Select main and submit to trigger submit error
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }, { resourceType: 'singleImage', resourceId: 's1' }], hasMore: false, loading: false, loadError: 'Load err' } })
+    // Select the required main and cover before submitting.
     const vm = w.vm as any
     vm.mainRef = 'video::v1'
+    vm.coverRef = 'singleImage::s1'
     await nextTick()
     await vm.doCreate()
     await nextTick()

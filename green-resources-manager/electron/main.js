@@ -22,6 +22,7 @@ const fileHandlers = require('./ipc/file-handlers')
 const pathHandlers = require('./ipc/path-handlers')
 const systemHandlers = require('./ipc/system-handlers')
 const settingsHandlers = require('./ipc/settings-handlers')
+const achievementStateHandlers = require('./ipc/achievement-state-handlers')
 const { registerDatabaseSnapshotHandlers } = require('./ipc/database-snapshot-handlers')
 const { createDatabaseSnapshotSourceFactory } = require('./services/database-snapshot-source')
 const mediaHandlers = require('./ipc/media-handlers')
@@ -41,7 +42,7 @@ const categoryLegacyImport = require('./database/category-legacy-import')
 const { configureSenderValidation } = require('./utils/validate-sender-frame')
 const { secureHandle } = require('./utils/ipc-gate')
 const { createCategoriesChangedBroadcaster } = require('./ipc/category-change-events')
-const { createAppearanceSettingsCommitHandler } = require('./ipc/appearance-commit-events')
+const { createAppearanceSettingsCommitHandler, createAppearanceSettingsPatchCommitHandler } = require('./ipc/appearance-commit-events')
 const themePackageHandlers = require('./ipc/theme-package-handlers')
 const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 const { createLanMobileHost } = require('./lan/lan-server')
@@ -444,6 +445,7 @@ if (!gotTheLock) {
     
     // 注册文件操作相关的 IPC 处理器
     fileHandlers.registerIpcHandlers(ipcMain, fileUtils, pathUtils)
+    achievementStateHandlers.registerAchievementStateIpcHandlers(ipcMain, fileUtils)
     
     // 注册路径/URL 相关的 IPC 处理器
     pathHandlers.registerIpcHandlers(ipcMain, pathUtils)
@@ -598,6 +600,9 @@ if (!gotTheLock) {
     
     // 保存设置数据到 SQLite
     secureHandle(ipcMain, 'sqlite-save-settings', createAppearanceSettingsCommitHandler(sqlite, () => BrowserWindow.getAllWindows()))
+
+    // 原子合并设置字段，避免多个窗口以旧全量快照互相覆盖
+    secureHandle(ipcMain, 'sqlite-patch-settings', createAppearanceSettingsPatchCommitHandler(sqlite, () => BrowserWindow.getAllWindows()))
     
     // 从 SQLite 读取用户数据
     secureHandle(ipcMain, 'sqlite-get-user', () => sqlite.getUserFromSqlite())

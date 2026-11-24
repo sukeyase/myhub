@@ -174,7 +174,7 @@
                   <div class="result-main" @click="openGroup(hit)">
                     <span class="result-icon"><AppIcon name="video" decorative size="18" /></span>
                     <div class="result-content">
-                      <div class="result-name">{{ hit.displayName || hit.groupId }}</div>
+                      <div class="result-name">{{ hit.displayName.trim() || $t('common.mediaGroups.unnamed') }}</div>
                       <div class="result-meta">
                         <span>{{ $t('search.kinds.mediaGroup') }}</span>
                         <span>·</span>

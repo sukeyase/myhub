@@ -496,6 +496,16 @@ async function mountApp(initialSettings: AppTestSettings = {}): Promise<AppMount
     lastViewWrites: [],
   }
   vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => cloneSettings(state.data))
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    settings: cloneSettings(state.data),
+    source: 'stored',
+  }))
+  vi.spyOn(saveManager, 'saveSettingsPatch').mockImplementation(async (patch) => {
+    state.data = { ...state.data, ...patch }
+    if (typeof patch.lastView === 'string') state.lastViewWrites.push(patch.lastView)
+    return true
+  })
   vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (settings: AppTestSettings) => {
     state.data = { ...state.data, ...settings }
     if (typeof settings.lastView === 'string') state.lastViewWrites.push(settings.lastView)

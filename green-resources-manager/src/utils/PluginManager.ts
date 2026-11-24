@@ -96,6 +96,42 @@ function serialize(id: string, operation: () => Promise<boolean>) {
   return pending
 }
 
+async function evaluatePluginBody(body: string): Promise<unknown> {
+  const captureKey = `__myhubPluginExports_${crypto.randomUUID()}`
+  let pluginExports: unknown
+  Object.defineProperty(window, captureKey, {
+    configurable: true,
+    value: (value: unknown) => { pluginExports = value },
+  })
+
+  const script = document.createElement('script')
+  let scriptUrl = ''
+  try {
+    const source = [
+      '(function () {',
+      '  const pluginModule = { exports: {} };',
+      '  (function (module, exports) {',
+      body,
+      '  })(pluginModule, pluginModule.exports);',
+      `  window[${JSON.stringify(captureKey)}](pluginModule.exports);`,
+      '})();',
+    ].join('\n')
+    scriptUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+
+    await new Promise<void>((resolve, reject) => {
+      script.onload = () => resolve()
+      script.onerror = () => reject(new Error('PLUGIN_SCRIPT_LOAD_FAILED'))
+      script.src = scriptUrl
+      document.head.appendChild(script)
+    })
+    return pluginExports
+  } finally {
+    script.remove()
+    if (scriptUrl) URL.revokeObjectURL(scriptUrl)
+    delete (window as any)[captureKey]
+  }
+}
+
 async function start(id: string): Promise<boolean> {
   if (active.has(id)) return true
   const info = plugins.get(id)
@@ -108,11 +144,10 @@ async function start(id: string): Promise<boolean> {
     const { createPluginAPI } = await import('./PluginAPI')
     const api = createPluginAPI(id)
 
-    // Local mods are trusted executable code. Retain the existing module format.
-    const module = { exports: {} }
+    // Local mods are trusted executable code. Load their existing CJS-style body
+    // as a temporary same-context script so CSP need not permit string eval.
     const body = source.content.replace(/export\s+default\s+/g, 'module.exports = ')
-    new Function('module', 'exports', body)(module, module.exports)
-    const instance = module.exports as PluginHooks
+    const instance = await evaluatePluginBody(body) as PluginHooks
     if (!instance || typeof instance !== 'object' || Object.keys(instance).length === 0) return false
     await instance.onLoad?.(api)
     active.set(id, { id, info, instance, api, loaded: true })

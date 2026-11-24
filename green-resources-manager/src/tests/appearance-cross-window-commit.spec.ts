@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import appearanceManager from '../composables/useAppearance'
 import { DEFAULT_APPEARANCE, normalizeAppearance } from '../models/appearance'
-const { createAppearanceSettingsCommitHandler } = require('../../electron/ipc/appearance-commit-events')
+const { createAppearanceSettingsCommitHandler, createAppearanceSettingsPatchCommitHandler } = require('../../electron/ipc/appearance-commit-events')
 const { registerTrustedWebContents, clearTrustedWebContents } = require('../../electron/utils/trusted-webcontents')
 
 function settings(material: 'ordinary' | 'frosted') {
@@ -167,6 +167,16 @@ describe('appearance-only committed notification', () => {
     const db = { getSettingsFromSqlite: async () => ({ ok: true, settings: settings('frosted') }), saveSettingsToSqlite: async () => ({ ok: true }) }
     expect(await createAppearanceSettingsCommitHandler(db, () => [folder])({ sender: {} }, settings('ordinary'))).toEqual({ ok: true })
   })
+  it('notifies trusted sibling renderers after an atomic appearance patch commits', async () => {
+    const writer = target(1, 'main'), folder = target(2, 'folder')
+    const operations = [{ op: 'set', path: ['appearance', 'themeId'], value: 'a' }]
+    const patchSettingsToSqlite = vi.fn(async () => ({ ok: true, appearanceChanged: true }))
+    const handler = createAppearanceSettingsPatchCommitHandler({ patchSettingsToSqlite }, () => [writer, folder])
+    expect(await handler({ sender: writer.webContents }, operations, { theme: 'auto' })).toEqual({ ok: true, appearanceChanged: true })
+    expect(patchSettingsToSqlite).toHaveBeenCalledExactlyOnceWith(operations, { theme: 'auto' })
+    expect(writer.webContents.send).not.toHaveBeenCalled()
+    expect(folder.webContents.send).toHaveBeenCalledExactlyOnceWith('appearance-committed')
+  })
   it('the Electron preload strips event objects and unsubscribes its own callback', () => {
     let api: any
     const on = vi.fn(), removeListener = vi.fn()
@@ -181,5 +191,21 @@ describe('appearance-only committed notification', () => {
     expect(callback).toHaveBeenCalledExactlyOnceWith()
     stop()
     expect(removeListener).toHaveBeenCalledWith('appearance-committed', handler)
+  })
+  it('exposes only the settings patch and achievement update IPC arguments', async () => {
+    let api: any
+    const invoke = vi.fn(async (..._args: unknown[]) => ({ ok: true }))
+    runInNewContext(readFileSync('electron/preload.js', 'utf8'), {
+      require: () => ({ contextBridge: { exposeInMainWorld: (_name: string, value: any) => { api = value } }, ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn() } }),
+      window: { addEventListener: vi.fn() }, console: { log: vi.fn() },
+    })
+    const operations = [{ op: 'set', path: ['lastView'], value: 'favorites' }]
+    const defaults = { theme: 'auto' }
+    await api.sqlitePatchSettings(operations, defaults)
+    await api.achievementUpdateStates({ first: true })
+    expect(invoke.mock.calls).toEqual([
+      ['sqlite-patch-settings', operations, defaults],
+      ['achievement-update-states', { first: true }],
+    ])
   })
 })
