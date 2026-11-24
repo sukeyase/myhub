@@ -435,12 +435,19 @@ beforeEach(() => {
   })
 
   appearanceManager.__resetForTest()
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    source: 'stored',
+    settings: clone(settingsFixtureForLoad),
+  } as any))
   vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => clone(settingsFixtureForLoad))
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (settings) => {
+  const recordSave = async (settings: Record<string, unknown>): Promise<boolean> => {
     saveSnapshots.push(clone(settings))
     const response = saveResponses.shift()
     return response ? response() : true
-  })
+  }
+  vi.spyOn(saveManager, 'saveSettings').mockImplementation(recordSave)
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(recordSave)
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
 

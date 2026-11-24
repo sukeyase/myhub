@@ -15,7 +15,13 @@ import zhTW from '../../locales/zh-TW/settings.json'
 import packageJson from '../../../package.json'
 
 vi.mock('../../utils/SaveManager', () => ({
-  default: { saveSettings: vi.fn(), loadSettings: vi.fn(), setDataDirectory: vi.fn() }
+  default: {
+    saveSettings: vi.fn(),
+    saveSettingsDiff: vi.fn(),
+    loadSettings: vi.fn(),
+    loadSettingsResult: vi.fn(),
+    setDataDirectory: vi.fn(),
+  }
 }))
 vi.mock('../../utils/NotificationService', () => ({
   default: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), autoSaveSettings: vi.fn() }
@@ -140,6 +146,9 @@ describe('read-only version information', () => {
     }
     exposeApi(api)
     vi.mocked(saveManager.loadSettings).mockReset().mockResolvedValue({ autoCheckUpdates: false } as never)
+    vi.mocked(saveManager.loadSettingsResult).mockReset().mockResolvedValue({
+      ok: true, source: 'stored', settings: { autoCheckUpdates: false },
+    } as never)
     vi.mocked(saveManager.saveSettings).mockReset().mockResolvedValue(true)
 
     const router = createRouter({
@@ -165,7 +174,11 @@ describe('read-only version information', () => {
     exposeApi(api)
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     vi.mocked(saveManager.loadSettings).mockReset().mockResolvedValue({ autoCheckUpdates: false } as never)
+    vi.mocked(saveManager.loadSettingsResult).mockReset().mockResolvedValue({
+      ok: true, source: 'stored', settings: { autoCheckUpdates: false },
+    } as never)
     vi.mocked(saveManager.saveSettings).mockReset().mockResolvedValue(true)
+    vi.mocked(saveManager.saveSettingsDiff).mockReset().mockResolvedValue(true)
 
     const router = createRouter({
       history: createMemoryHistory(),
@@ -192,7 +205,9 @@ describe('read-only version information', () => {
     })
     expect(childWrapper.get('.version-value').text()).toBe('6.3.0')
     expect(parent.settings.autoCheckUpdates).toBe(false)
-    vi.mocked(saveManager.saveSettings).mockClear().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    parent.handleSettingUpdate({ key: 'customAppTitle', value: 'Edited title for retry test' })
+    await nextTick()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
 
     expect((await parent.prepareExit('failed-save')).ok).toBe(false)
     expect(child.exitLocked).toBe(true)
@@ -202,8 +217,8 @@ describe('read-only version information', () => {
     expect(parent.settings.autoCheckUpdates).toBe(false)
 
     expect(await parent.prepareExit('retry-save')).toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
-    expect((vi.mocked(saveManager.saveSettings).mock.calls[1][0] as any).autoCheckUpdates).toBe(false)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(2)
+    expect((vi.mocked(saveManager.saveSettingsDiff).mock.calls[1][0] as any).autoCheckUpdates).toBe(false)
     expect(await parent.commitExit('retry-save')).toEqual({ ok: true })
     expect(childWrapper.emitted('update:settings')).toBeUndefined()
     expect(api.checkForUpdates).not.toHaveBeenCalled()

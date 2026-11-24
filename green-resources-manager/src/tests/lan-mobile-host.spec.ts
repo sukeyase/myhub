@@ -14,6 +14,7 @@ const { RESOURCE_TABLES } = nodeRequire('../../electron/database/resource-table-
 const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan-server')
 const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
 const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
+const { createLanCollectionsReader } = nodeRequire('../../electron/lan/lan-collections')
 const { catalogTagCanonicalIndex, createLanResourceReader, visibleCatalogFrom } =
   nodeRequire('../../electron/lan/lan-catalog')
 const { createLanMedia } = nodeRequire('../../electron/lan/lan-media')
@@ -64,6 +65,7 @@ function trustedLanCertificate(base: string): Promise<Buffer> {
 function pinnedTestRequestOptions(base: string, certificate: Buffer, headers: Record<string, string | number>) {
   return {
     headers,
+    agent: false,
     ca: certificate,
     rejectUnauthorized: true,
     checkServerIdentity: (_servername: string, peer: tls.PeerCertificate) =>
@@ -1299,6 +1301,259 @@ test.skipIf(!networkAddress)('serves opaque PNG covers only to the session that 
     expect((await api(address, file, { token: newToken })).status).toBe(404)
   } finally {
     await host.stop()
+  }
+})
+
+test.skipIf(!networkAddress)('serves session-opaque folder and media-group collections over pinned TLS', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-collections-http-'))
+  const databasePath = join(directory, 'library.db')
+  const nextDatabasePath = join(directory, 'next-library.db')
+  const folderCoverRelative = 'cover/folders/folderroot/custom.png'
+  const folderCoverPath = join(directory, ...folderCoverRelative.split('/'))
+  const groupCoverPath = join(directory, 'Image', 'Covers', 'group-cover.png')
+  mkdirSync(join(directory, 'cover', 'folders', 'folderroot'), { recursive: true })
+  mkdirSync(join(directory, 'Image', 'Covers'), { recursive: true })
+  writeFileSync(folderCoverPath, samplePng)
+  writeFileSync(groupCoverPath, samplePng)
+
+  const database = new Database(databasePath)
+  const nextDatabase = new Database(nextDatabasePath)
+  let activeDatabasePath = databasePath
+  const storage = { Database, resolveDatabasePath: () => activeDatabasePath }
+  const decode = (bytes: Buffer, extension: string) => {
+    expect(bytes).toEqual(samplePng)
+    expect(extension).toBe('.png')
+    return {
+      ok: true,
+      size: { width: 1, height: 1 },
+      image: { toPNG: () => samplePng },
+    }
+  }
+  const collections = createLanCollectionsReader({ ...storage, decode })
+  const readResourceCover = createLanCoverReader({ ...storage, decode })
+  const host = createLanMobileHost({
+    readLibrary: ({ page }: { page: number }) => {
+      const items = Array.from({ length: 24 }, (_unused, index) => {
+        const resourceIndex = (page - 1) * 24 + index
+        const resourceReference = {
+          id: 'raw-churn-' + String(resourceIndex).padStart(3, '0'),
+          type: 'games',
+          databasePath,
+        }
+        return {
+          name: 'Churn ' + String(resourceIndex).padStart(3, '0'),
+          type: 'games',
+          tags: [],
+          resourceReference,
+        }
+      }).filter((_item, index) => (page - 1) * 24 + index < 216)
+      return { items, total: 216, page, pageSize: 24 }
+    },
+    readCollections: collections.readCollections,
+    readCollection: collections.readCollection,
+    readCover: (reference: any) => reference?.kind === 'folder-cover'
+      ? collections.readFolderCover(reference)
+      : readResourceCover(reference),
+    readResource: createLanResourceReader(storage),
+    readHome: () => ({
+      recommendations: [],
+      recommendationsStatus: 'ready',
+      categories: [],
+      themePack: 'a',
+    }),
+    categoryFilterEnabled: true,
+  })
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE \"' + table + '\" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    database.exec(
+      'CREATE TABLE categories (id TEXT PRIMARY KEY, displayName TEXT NOT NULL, kind TEXT NOT NULL, isHidden INTEGER NOT NULL DEFAULT 0, sortOrder INTEGER NOT NULL DEFAULT 0);' +
+      'CREATE TABLE resource_folders (id TEXT PRIMARY KEY, pageId TEXT NOT NULL, resourceType TEXT NOT NULL, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT);' +
+      'CREATE TABLE media_groups (id TEXT PRIMARY KEY, pageId TEXT NOT NULL, canonicalGroupKey TEXT NOT NULL, displayName TEXT NOT NULL, version INTEGER NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);' +
+      'CREATE TABLE media_group_members (id TEXT PRIMARY KEY, groupId TEXT NOT NULL, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL, role TEXT NOT NULL, sortOrder INTEGER NOT NULL, addedAt TEXT NOT NULL, updatedAt TEXT NOT NULL);',
+    )
+    database.prepare('INSERT INTO categories VALUES (?, ?, ?, 0, 1)').run('games', 'Games', 'system')
+    database.prepare('INSERT INTO categories VALUES (?, ?, ?, 0, 2)').run('videos', 'Videos', 'system')
+    const addFolder = database.prepare(
+      'INSERT INTO resource_folders (id, pageId, resourceType, jsonData) VALUES (?, ?, ?, ?)',
+    )
+    addFolder.run('folderroot', 'games', 'games', JSON.stringify({
+      id: 'folderroot',
+      name: 'Root shelf',
+      parentFolderId: null,
+      coverMode: 'custom',
+      cachedCoverPath: folderCoverRelative,
+    }))
+    addFolder.run('folderchild', 'games', 'games', JSON.stringify({
+      id: 'folderchild', name: 'Child shelf', parentFolderId: 'folderroot',
+    }))
+    addFolder.run('foldergrandchild', 'games', 'games', JSON.stringify({
+      id: 'foldergrandchild', name: 'Grandchild shelf', parentFolderId: 'folderchild',
+    }))
+
+    database.prepare('INSERT INTO games VALUES (?, ?)').run('folder-game', JSON.stringify({
+      id: 'folder-game',
+      name: 'Child game',
+      resourceType: 'games',
+      parentFolderId: 'folderroot',
+    }))
+    database.prepare('INSERT INTO video VALUES (?, ?)').run('main-video', JSON.stringify({
+      id: 'main-video', name: 'Main movie title', resourceType: 'video',
+    }))
+    database.prepare('INSERT INTO manga VALUES (?, ?)').run('group-cover', JSON.stringify({
+      id: 'group-cover',
+      name: 'Group cover item',
+      resourceType: 'manga',
+      coverPath: 'Image/Covers/group-cover.png',
+    }))
+    const nowValue = '2026-11-25T00:00:00.000Z'
+    database.prepare(
+      'INSERT INTO media_groups VALUES (?, ?, ?, ?, 0, ?, ?)',
+    ).run('groupvideo', 'videos', 'private-key-groupvideo', '', nowValue, nowValue)
+    const addMember = database.prepare(
+      'INSERT INTO media_group_members VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    addMember.run('member-cover', 'groupvideo', 'manga', 'group-cover', 'cover', 0, nowValue, nowValue)
+    addMember.run('member-main', 'groupvideo', 'video', 'main-video', 'main', 1, nowValue, nowValue)
+
+    const started = await host.start({ address: networkAddress })
+    const address = started.url as string
+    expect((await api(address, '/api/collections')).status).toBe(401)
+    const token = (await api(address, '/api/pair', { code: started.code })).body.token
+    const home = await api(address, '/api/home', { token })
+    expect(home.body).toMatchObject({ folderBrowseEnabled: true, mediaGroupsEnabled: true })
+    const library = await api(address, '/api/library?page=1', { token })
+    expect(library.body).toMatchObject({ folderBrowseEnabled: true, mediaGroupsEnabled: true })
+
+    const folderRoot = await api(address, '/api/collections?category=games&page=1', { token })
+    expect(folderRoot.status).toBe(200)
+    expect(folderRoot.body.total).toBe(1)
+    const allCollections = await api(address, '/api/collections?category=&page=1', { token })
+    expect(allCollections.status).toBe(200)
+    expect(allCollections.body.total).toBe(2)
+    expect((await api(address, '/api/collections?page=1', { token })).body).toEqual(allCollections.body)
+    const folder = folderRoot.body.items[0]
+    expect(folder).toMatchObject({
+      kind: 'folder',
+      title: 'Root shelf',
+      type: 'games',
+      pageId: 'games',
+      counts: { folders: 1, resources: 1 },
+    })
+    expect(folder.collectionId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(folder.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(JSON.stringify(folderRoot.body)).not.toContain('folderroot')
+    expect(JSON.stringify(folderRoot.body)).not.toContain(databasePath)
+    expect(JSON.stringify(folderRoot.body)).not.toContain(folderCoverRelative)
+
+    const folderDetails = await api(address, '/api/collection/' + folder.collectionId + '?page=1', { token })
+    expect(folderDetails.status).toBe(200)
+    expect(folderDetails.body).toMatchObject({
+      kind: 'folder',
+      title: 'Root shelf',
+      collectionId: folder.collectionId,
+      pageId: 'games',
+      type: 'games',
+      counts: { folders: 1, resources: 1 },
+      total: 2,
+      page: 1,
+      pageSize: 24,
+    })
+    const childFolder = folderDetails.body.items.find((item: any) => item.kind === 'folder')
+    const childResource = folderDetails.body.items.find((item: any) => item.kind === 'resource')
+    expect(childFolder).toMatchObject({
+      title: 'Child shelf',
+      pageId: 'games',
+      counts: { folders: 1, resources: 0 },
+    })
+    expect(childFolder.collectionId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(childResource).toMatchObject({
+      kind: 'resource',
+      status: 'ready',
+      resource: { name: 'Child game', type: 'games' },
+    })
+    expect(childResource.resource.resourceId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(JSON.stringify(folderDetails.body)).not.toContain('folder-game')
+    expect(JSON.stringify(folderDetails.body)).not.toContain('folderchild')
+    expect(JSON.stringify(folderDetails.body)).not.toContain(databasePath)
+    const childDetail = await api(address, '/api/collection/' + childFolder.collectionId + '?page=1', { token })
+    expect(childDetail.status).toBe(200)
+    expect(childDetail.body.parentId).toBe(folder.collectionId)
+    expect((await api(address, '/api/cover/' + folder.coverId, { token })).body).toEqual(samplePng)
+
+    const groupRoot = await api(address, '/api/collections?category=videos', { token })
+    expect(groupRoot.status).toBe(200)
+    const group = groupRoot.body.items[0]
+    expect(group).toMatchObject({
+      kind: 'group',
+      title: 'Main movie title',
+      pageId: 'videos',
+      counts: { members: 2, roles: { cover: 1, main: 1 } },
+    })
+    expect(group.collectionId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    const groupDetails = await api(address, '/api/collection/' + group.collectionId, { token })
+    expect(groupDetails.body).toMatchObject({
+      kind: 'group',
+      collectionId: group.collectionId,
+      counts: { members: 2, roles: { cover: 1, main: 1 } },
+      total: 2,
+    })
+    expect(groupDetails.body.items.map((item: any) => item.role)).toEqual(['cover', 'main'])
+    expect(groupDetails.body.items[0]).toMatchObject({
+      kind: 'resource',
+      status: 'ready',
+      role: 'cover',
+      sortOrder: 0,
+      resource: { name: 'Group cover item', type: 'manga' },
+    })
+    expect(groupDetails.body.items[0].resource.resourceId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect((await api(address, '/api/cover/' + group.coverId, { token })).body).toEqual(samplePng)
+    expect(JSON.stringify(groupDetails.body)).not.toContain('groupvideo')
+    expect(JSON.stringify(groupDetails.body)).not.toContain('group-cover')
+    expect(JSON.stringify(groupDetails.body)).not.toContain(databasePath)
+
+    for (let page = 1; page <= 9; page += 1) {
+      expect((await api(address, '/api/library?page=' + page, { token })).status).toBe(200)
+    }
+    expect((await api(address, '/api/collection/' + folder.collectionId, { token })).status).toBe(200)
+    expect((await api(address, '/api/collections?page=0', { token })).status).toBe(400)
+    expect((await api(address, '/api/collections?page=1&page=2', { token })).status).toBe(400)
+    expect((await api(address, '/api/collections?category=games&category=videos', { token })).status).toBe(400)
+    expect((await api(address, '/api/collections?category=&category=games', { token })).status).toBe(400)
+    expect((await api(address, '/api/collections?category=unknown-category', { token })).status).toBe(400)
+    expect((await api(address, '/api/collections?path=private', { token })).status).toBe(400)
+    expect((await api(address, '/api/collection/' + folder.collectionId + '?category=games', { token })).status).toBe(400)
+
+    activeDatabasePath = nextDatabasePath
+    expect((await api(address, '/api/collection/' + folder.collectionId, { token })).status).toBe(404)
+    expect((await api(address, '/api/cover/' + folder.coverId, { token })).status).toBe(404)
+    activeDatabasePath = databasePath
+
+    expect((await api(address, '/api/unpair', { token, method: 'POST' })).status).toBe(200)
+    expect((await api(address, '/api/collection/' + folder.collectionId, { token })).status).toBe(401)
+    const replacement = await api(address, '/api/pair', { code: host.renewCode().code })
+    expect(replacement.status).toBe(200)
+    expect((await api(address, '/api/collection/' + folder.collectionId, {
+      token: replacement.body.token,
+    })).status).toBe(404)
+  } finally {
+    await host.stop()
+    database.close()
+    nextDatabase.close()
+    for (const file of [folderCoverPath, groupCoverPath, databasePath, nextDatabasePath]) {
+      try { unlinkSync(file) } catch { /* the current test may have failed before creating this file */ }
+    }
+    for (const folder of [
+      join(directory, 'cover', 'folders', 'folderroot'),
+      join(directory, 'cover', 'folders'),
+      join(directory, 'cover'),
+      join(directory, 'Image', 'Covers'),
+      join(directory, 'Image'),
+      directory,
+    ]) {
+      try { rmdirSync(folder) } catch { /* leave unrelated temporary entries untouched */ }
+    }
   }
 })
 

@@ -70,6 +70,8 @@ final class MobileModel {
     List<LanClient.Resource> homeRecommendations = Collections.emptyList();
     List<LanClient.Category> homeCategories = Collections.emptyList();
     List<LanClient.Resource> recentItems = Collections.emptyList();
+    boolean folderBrowseEnabled;
+    boolean mediaGroupsEnabled;
     private boolean categoryFilterEnabled;
 
     ExplorePage explorePage;
@@ -89,16 +91,84 @@ final class MobileModel {
     static final class ExplorePage {
         final LanClient.Resource resource;
         final Listing listing;
+        final CollectionListing collections;
         int scrollY;
 
         ExplorePage(LanClient.Resource resource) {
             this.resource = resource;
             listing = null;
+            collections = null;
         }
 
         ExplorePage(Listing listing) {
             resource = null;
             this.listing = listing;
+            collections = null;
+        }
+
+        ExplorePage(CollectionListing collections) {
+            resource = null;
+            listing = null;
+            this.collections = collections;
+        }
+    }
+
+    static final class CollectionLocation {
+        final String id;
+        final String kind;
+        final String title;
+
+        CollectionLocation(String id, String kind, String title) {
+            this.id = id == null ? "" : id;
+            this.kind = kind == null ? "" : kind;
+            this.title = title == null ? "" : title;
+        }
+    }
+
+    static final class CollectionListing {
+        LanClient.CollectionPage page;
+        boolean loading;
+        String error = "";
+        final String category;
+        final String categoryTitle;
+        final List<CollectionLocation> trail;
+        private int requestedPage = 1;
+
+        CollectionListing(String category, String categoryTitle, List<CollectionLocation> trail) {
+            this.category = category == null ? "" : category;
+            this.categoryTitle = categoryTitle == null ? "" : categoryTitle;
+            this.trail = Collections.unmodifiableList(new ArrayList<>(trail));
+        }
+
+        int requestedPage() {
+            return requestedPage;
+        }
+
+        String currentId() {
+            return trail.isEmpty() ? "" : trail.get(trail.size() - 1).id;
+        }
+
+        String currentKind() {
+            return trail.isEmpty() ? "" : trail.get(trail.size() - 1).kind;
+        }
+
+        String title() {
+            if (!trail.isEmpty()) return trail.get(trail.size() - 1).title;
+            return categoryTitle.isEmpty() ? "文件夹与资源组" : categoryTitle;
+        }
+
+        List<String> breadcrumbTitles() {
+            List<String> titles = new ArrayList<>();
+            titles.add(categoryTitle.isEmpty() ? "文件夹与资源组" : categoryTitle);
+            for (CollectionLocation location : trail) titles.add(location.title);
+            return Collections.unmodifiableList(titles);
+        }
+
+        private void clearPage() {
+            page = null;
+            loading = false;
+            error = "";
+            requestedPage = 1;
         }
     }
 
@@ -294,6 +364,8 @@ final class MobileModel {
                     favoritesEnabled = result.favoritesEnabled;
                     tagFilterEnabled = result.tagFilterEnabled;
                     similarEnabled = result.similarEnabled;
+                    folderBrowseEnabled = result.folderBrowseEnabled;
+                    mediaGroupsEnabled = result.mediaGroupsEnabled;
                     if (requestedFavorites && !favoritesEnabled) {
                         favorites.clear();
                         changed();
@@ -353,6 +425,8 @@ final class MobileModel {
                     homeRecommendations = home.recommendations;
                     homeRecommendationsStatus = home.recommendationsStatus;
                     homeCategories = home.categories;
+                    folderBrowseEnabled = home.folderBrowseEnabled;
+                    mediaGroupsEnabled = home.mediaGroupsEnabled;
                     applyDesktopTheme(home.themePack);
                     changed();
                     retryRecentSnapshot();
@@ -405,6 +479,112 @@ final class MobileModel {
     void openCategory(LanClient.Category category) {
         if (session == null || !categoryFilterEnabled || category == null) return;
         openListing(new Listing(category.title, "", category.id, 0));
+    }
+
+    void openCollections(String category, String categoryTitle) {
+        if (session == null || (!folderBrowseEnabled && !mediaGroupsEnabled)) return;
+        CollectionListing listing = new CollectionListing(category, categoryTitle,
+                Collections.emptyList());
+        pushExplore(new ExplorePage(listing));
+        clearDetail();
+        loadCollections(listing, 1);
+    }
+
+    void openCollection(String kind, String title, String collectionId) {
+        CollectionListing current = currentCollections();
+        if (session == null || current == null || collectionId == null || collectionId.isEmpty()) return;
+        if ("folder".equals(kind) && !folderBrowseEnabled) return;
+        if ("group".equals(kind) && !mediaGroupsEnabled) return;
+        if (!"folder".equals(kind) && !"group".equals(kind)) return;
+        List<CollectionLocation> trail = new ArrayList<>(current.trail);
+        trail.add(new CollectionLocation(collectionId, kind, title));
+        CollectionListing next = new CollectionListing(current.category, current.categoryTitle, trail);
+        pushExplore(new ExplorePage(next));
+        clearDetail();
+        loadCollections(next, 1);
+    }
+
+    void goToCollections(CollectionListing listing, int number) {
+        if (listing == null || listing.loading || number < 1) return;
+        loadCollections(listing, number);
+    }
+
+    void reloadCollections(CollectionListing listing) {
+        if (listing == null) return;
+        covers.clearCache();
+        goToCollections(listing, listing.requestedPage());
+    }
+
+    void backToCollectionBreadcrumb(int index) {
+        CollectionListing current = currentCollections();
+        if (current == null) return;
+        int targetDepth = Math.max(0, Math.min(index, current.trail.size()));
+        int depth = current.trail.size();
+        while (depth > targetDepth && !exploreHistory.isEmpty()) {
+            explorePage = exploreHistory.pollFirst();
+            depth = currentCollections() == null ? targetDepth : currentCollections().trail.size();
+        }
+        clearDetail();
+        changed();
+    }
+
+    private CollectionListing currentCollections() {
+        return explorePage == null ? null : explorePage.collections;
+    }
+
+    private void loadCollections(CollectionListing listing, int number) {
+        LanClient.Session requestedSession = session;
+        if (requestedSession == null || listing.loading || number < 1) return;
+        listing.page = null;
+        listing.loading = true;
+        listing.error = "";
+        listing.requestedPage = number;
+        changed();
+        network.execute(() -> {
+            try {
+                LanClient.CollectionPage page = listing.trail.isEmpty()
+                        ? LanClient.collections(requestedSession, listing.category, number)
+                        : LanClient.collection(requestedSession, listing.currentId(), number);
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    int pageCount = page.total == 0 ? 1 : (page.total - 1) / page.pageSize + 1;
+                    if (number > pageCount) {
+                        listing.loading = false;
+                        loadCollections(listing, pageCount);
+                        return;
+                    }
+                    listing.loading = false;
+                    listing.page = page;
+                    connectionUnavailable = false;
+                    changed();
+                    retryRecentSnapshot();
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    if (error.status == 401) {
+                        expireSession();
+                    } else {
+                        collectionFailure(listing, error.status == 429
+                                ? "请求过于频繁，请稍后重试。"
+                                : error.status == 404
+                                ? "此文件夹或资源组已不可用，请返回后刷新。"
+                                : "电脑未能读取文件夹或资源组，请稍后重试。");
+                    }
+                });
+            } catch (IOException error) {
+                main.post(() -> collectionFailure(listing, NETWORK_ERROR));
+            } catch (JSONException error) {
+                main.post(() -> collectionFailure(listing, RESPONSE_ERROR));
+            }
+        });
+    }
+
+    private void collectionFailure(CollectionListing listing, String message) {
+        if (session == null) return;
+        listing.loading = false;
+        listing.error = message;
+        changed();
     }
 
     private void openListing(Listing listing) {
@@ -686,6 +866,8 @@ final class MobileModel {
         homeRecommendations = Collections.emptyList();
         homeCategories = Collections.emptyList();
         recentItems = Collections.emptyList();
+        folderBrowseEnabled = false;
+        mediaGroupsEnabled = false;
         categoryFilterEnabled = false;
         queryDraft = "";
         exploreHistory.clear();

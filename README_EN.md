@@ -2,6 +2,8 @@
 
 Find the game you want to play, the comic you left halfway through, and the website you meant to revisit. myhub is a Windows desktop catalog for local games, comics, books, video, audio, images, apps, and website bookmarks.
 
+A native Android preview app can pair with the desktop app over a trusted local network to browse categories and folders, view resource details, and play supported audio and video. See the [Android guide](mobile-android/README.md).
+
 [User guide (Chinese)](green-resources-manager/docs/user-guide.md) · [Run from source](green-resources-manager/README.md) · [简体中文](README.md)
 
 ![The myhub home screen in theme B, with a search field and resource categories](docs/screenshots/myhub-home-b.webp)

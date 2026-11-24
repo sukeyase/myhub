@@ -260,6 +260,10 @@ function installElectronApi(): void {
         nativeSaveCalls += 1
         return { ok: true }
       }),
+      sqlitePatchSettings: vi.fn(async () => {
+        nativeSaveCalls += 1
+        return { ok: true }
+      }),
       sqliteGetSettings: vi.fn(async () => ({
         ok: true,
         settings: createSettingsFixture(),
@@ -282,7 +286,13 @@ function installSaveManagerBoundaries(): void {
   }
 
   vi.spyOn(saveManager, 'loadSettings').mockImplementation(loadBoundary)
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    source: 'stored',
+    settings: await loadBoundary(),
+  }))
   vi.spyOn(saveManager, 'saveSettings').mockImplementation(saveBoundary)
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(saveBoundary)
 }
 
 function installFeedbackBoundaries(): void {

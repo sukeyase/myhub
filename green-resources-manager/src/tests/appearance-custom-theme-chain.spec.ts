@@ -59,7 +59,13 @@ beforeEach(async () => {
   setLanguage('zh-CN')
   store = new MemorySettingsStore()
   vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    source: 'stored',
+    settings: store.load(),
+  }))
   vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(async (s: any) => store.save(s))
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
   ;(window as any).electronAPI = {
@@ -258,7 +264,7 @@ describe('SettingsView 组件级加载链（真实 syncLegacyProjection 调用�
       theme: 'dark',
       appearance: { ...JSON.parse(JSON.stringify(baseSettings.appearance)), themeId: 'light' },
     })
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     saveSpy.mockClear()
 
     const w = await mountSettings()

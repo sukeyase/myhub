@@ -2,6 +2,8 @@
 
 在一个地方找回想玩的游戏、读到一半的漫画和想再看的网页。myhub 是一款 Windows 桌面收藏管理器，可以整理本地游戏、漫画、图书、影音、图片、软件和常用网站。
 
+另有原生 Android 局域网预览版，可配对电脑浏览分类与文件夹、查看资源详情，并播放受支持的音视频。请见 [Android 使用说明](mobile-android/README.md)。
+
 [使用指南](green-resources-manager/docs/user-guide.md) · [从源码运行](green-resources-manager/README.md) · [English](README_EN.md)
 
 ![myhub 主题 B 首页，显示资源搜索框和资源类型入口](docs/screenshots/myhub-home-b.webp)

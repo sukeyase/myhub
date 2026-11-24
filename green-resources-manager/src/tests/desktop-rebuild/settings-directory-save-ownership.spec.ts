@@ -154,6 +154,7 @@ let originalStorageValues = new Map<string, string | null>()
 let originalRootAttributes = new Map<string, string | null>()
 let originalRootStyle: string | null = null
 let capturedSettingsSubmissions: SettingsSnapshot[] = []
+let persistedSettings: SettingsSnapshot = {}
 let setDataDirectoryArguments: string[] = []
 let setSaveDataDirectoryCalls = 0
 let directoryPickerOutcome: () => Promise<unknown> = async () => null
@@ -164,7 +165,35 @@ function createSqliteSaveSettingsMock() {
   return vi.fn(async (settings: SettingsSnapshot) => {
     // Snapshot synchronously at the public API boundary; never retain a reactive argument.
     capturedSettingsSubmissions.push(cloneSnapshot(settings))
+    persistedSettings = cloneSnapshot(settings)
     return { ok: true }
+  })
+}
+
+function createSqlitePatchSettingsMock() {
+  return vi.fn(async (
+    operations: Array<{ op: 'set' | 'delete'; path: string[]; value?: unknown }>,
+    initialSettings?: SettingsSnapshot,
+  ) => {
+    let next = cloneSnapshot(Object.keys(persistedSettings).length ? persistedSettings : initialSettings ?? {})
+    for (const operation of operations) {
+      let cursor = next as Record<string, any>
+      for (const segment of operation.path.slice(0, -1)) {
+        if (!cursor[segment] || typeof cursor[segment] !== 'object' || Array.isArray(cursor[segment])) cursor[segment] = {}
+        cursor = cursor[segment]
+      }
+      const leaf = operation.path[operation.path.length - 1]
+      if (operation.op === 'delete') delete cursor[leaf]
+      else cursor[leaf] = cloneSnapshot(operation.value)
+    }
+    const previousAppearance = JSON.stringify((persistedSettings as any).appearance)
+    persistedSettings = cloneSnapshot(next)
+    capturedSettingsSubmissions.push(cloneSnapshot(persistedSettings))
+    return {
+      ok: true,
+      settings: cloneSnapshot(persistedSettings),
+      appearanceChanged: previousAppearance !== JSON.stringify((persistedSettings as any).appearance),
+    }
   })
 }
 
@@ -245,6 +274,7 @@ beforeEach(() => {
   originalRootStyle = document.documentElement.getAttribute('style')
 
   capturedSettingsSubmissions = []
+  persistedSettings = cloneSnapshot(INITIAL_SETTINGS)
   setDataDirectoryArguments = []
   setSaveDataDirectoryCalls = 0
   directoryPickerOutcome = async () => null
@@ -268,13 +298,15 @@ beforeEach(() => {
   vi.spyOn(notificationService, 'autoSaveSettings').mockReturnValue(null)
 
   const sqliteSaveSettings = createSqliteSaveSettingsMock()
+  const sqlitePatchSettings = createSqlitePatchSettingsMock()
   const themePackagesList = createThemePackagesListMock()
   const setSaveDataDirectory = createSaveDataDirectoryMock()
   const fakeElectronApi = {
     sqliteSaveSettings,
+    sqlitePatchSettings,
     sqliteGetSettings: vi.fn(async () => ({
       ok: true,
-      settings: cloneSnapshot(INITIAL_SETTINGS),
+      settings: cloneSnapshot(persistedSettings),
     })),
     themePackagesList,
     getAppVersion: vi.fn(async () => '0.4.0'),

@@ -14,7 +14,13 @@ import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 
-vi.mock('../../utils/SaveManager', () => ({ default: { saveSettings: vi.fn(), loadSettings: vi.fn(), setDataDirectory: vi.fn() } }))
+vi.mock('../../utils/SaveManager', () => ({ default: {
+  saveSettings: vi.fn(),
+  saveSettingsDiff: vi.fn(),
+  loadSettings: vi.fn(),
+  loadSettingsResult: vi.fn(),
+  setDataDirectory: vi.fn(),
+} }))
 vi.mock('../../utils/NotificationService', () => ({ default: { success: vi.fn(), error: vi.fn(), autoSaveSettings: vi.fn(), warning: vi.fn(), info: vi.fn() } }))
 vi.mock('../../utils/AlertService', () => ({ default: { error: vi.fn() } }))
 type Result = { ok: boolean; code?: string }
@@ -46,7 +52,11 @@ function deferred<T>() {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(saveManager.loadSettings).mockResolvedValue({ image: {} } as never)
+  vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({
+    ok: true, source: 'stored', settings: { image: {} },
+  } as never)
   vi.mocked(saveManager.saveSettings).mockResolvedValue(true)
+  vi.mocked(saveManager.saveSettingsDiff).mockResolvedValue(true)
   vi.mocked(alertService.error).mockResolvedValue(undefined as never)
   vi.stubGlobal('alert', vi.fn())
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -235,6 +245,9 @@ describe('Novel reader color-mode settings integration', () => {
   async function mountNovelSettingsPage(settings: Record<string, unknown>) {
     vi.stubGlobal('electronAPI', {})
     vi.mocked(saveManager.loadSettings).mockResolvedValue(settings as never)
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({
+      ok: true, source: 'stored', settings,
+    } as never)
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
     await router.push('/')
     const wrapper = mount(SettingsView, { global: { plugins: [router, FunUI, i18n] } })
@@ -325,9 +338,9 @@ describe('Novel reader color-mode settings integration', () => {
     await nextTick()
     expect(first.owner.settings.novelReaderColorMode).toBe('theme')
 
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear()
     expect(await first.owner.autoSave()).toBe(true)
-    const saveCalls = vi.mocked(saveManager.saveSettings).mock.calls
+    const saveCalls = vi.mocked(saveManager.saveSettingsDiff).mock.calls
     const saved = saveCalls[saveCalls.length - 1]?.[0] as any
     expect(saved.novel.readerSettings).toMatchObject({
       colorMode: 'theme',
@@ -401,6 +414,9 @@ describe.each([
   async function fixture() {
     vi.stubGlobal('electronAPI', {})
     vi.mocked(saveManager.loadSettings).mockResolvedValue(settingsFixture() as never)
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({
+      ok: true, source: 'stored', settings: settingsFixture(),
+    } as never)
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
     await router.push('/')
     const wrapper = mount(SettingsView, { global: { plugins: [router, FunUI, i18n] } })
@@ -410,24 +426,27 @@ describe.each([
     owner.selectCategory(category)
     await nextTick()
     const child = wrapper.findComponent(component).vm as any
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear()
     return { wrapper, owner, child }
   }
 
   it('saves the parent final snapshot only after the accepted child save ACK', async () => {
     const f = await fixture()
+    f.owner.handleSettingUpdate({ key: 'customAppTitle', value: 'Queued parent edit' })
+    if (f.owner.autoSaveTimer) clearTimeout(f.owner.autoSaveTimer)
+    f.owner.autoSaveTimer = null
     const save = deferred<boolean>()
-    vi.mocked(saveManager.saveSettings).mockReturnValueOnce(save.promise)
+    vi.mocked(saveManager.saveSettingsDiff).mockReturnValueOnce(save.promise)
     const accepted = f.child[command]()
     const preparation = f.owner.prepareExit('parent')
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
     await flushPromises()
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(1)
     save.resolve(true)
     await accepted
     await expect(preparation).resolves.toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
-    const snapshot = vi.mocked(saveManager.saveSettings).mock.calls[1][0] as any
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(1)
+    const snapshot = vi.mocked(saveManager.saveSettingsDiff).mock.calls[0][0] as any
+    expect(snapshot.customAppTitle).toBe('Queued parent edit')
     expect(snapshot.image.jpegQuality).toBe(80)
     expect(snapshot.novel.readerSettings.fontSize).toBe(16)
     await expect(f.owner.commitExit('parent')).resolves.toEqual({ ok: true })
@@ -435,13 +454,16 @@ describe.each([
 
   it('keeps controls recoverable after parent final-save failure and retries without duplicate child writes', async () => {
     const f = await fixture()
-    vi.mocked(saveManager.saveSettings).mockResolvedValueOnce(false)
+    f.owner.handleSettingUpdate({ key: 'customAppTitle', value: 'Retry parent edit' })
+    if (f.owner.autoSaveTimer) clearTimeout(f.owner.autoSaveTimer)
+    f.owner.autoSaveTimer = null
+    vi.mocked(saveManager.saveSettingsDiff).mockResolvedValueOnce(false)
     expect((await f.owner.prepareExit('failed')).ok).toBe(false)
     expect(await f.owner.abortExit('failed')).toEqual({ ok: true })
     await nextTick()
     expect(f.wrapper.findComponent(component).get('fieldset').attributes()).not.toHaveProperty('disabled')
     await expect(f.owner.prepareExit('retry')).resolves.toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(2)
     await expect(f.owner.commitExit('retry')).resolves.toEqual({ ok: true })
   })
 })

@@ -31,6 +31,7 @@ let storedSettings: Record<string, unknown>
 let settleSettingsWrite: (() => void) | null = null
 let settingsMemoryApi: {
   sqliteSaveSettings: ReturnType<typeof vi.fn>
+  sqlitePatchSettings: ReturnType<typeof vi.fn>
   sqliteGetSettings: ReturnType<typeof vi.fn>
   themePackagesList: ReturnType<typeof vi.fn>
   getAppVersion: ReturnType<typeof vi.fn>
@@ -92,6 +93,24 @@ function customLaunch(literal = '--open='): CustomGameLaunchV1 {
 
 function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+function applySettingsPatch(
+  settings: Record<string, unknown>,
+  operations: Array<{ op: string; path: string[]; value?: unknown }>,
+): Record<string, unknown> {
+  const next = cloneValue(settings) as Record<string, any>
+  for (const operation of operations) {
+    let cursor = next
+    for (const segment of operation.path.slice(0, -1)) {
+      if (!cursor[segment] || typeof cursor[segment] !== 'object' || Array.isArray(cursor[segment])) cursor[segment] = {}
+      cursor = cursor[segment]
+    }
+    const leaf = operation.path[operation.path.length - 1]
+    if (operation.op === 'delete') delete cursor[leaf]
+    else cursor[leaf] = cloneValue(operation.value)
+  }
+  return next
 }
 
 function createSettingsSeed(launchTools: unknown): Record<string, unknown> {
@@ -441,8 +460,17 @@ describe('SettingsView launch-tools V3 acknowledgement copies', () => {
       storedSettings = cloneValue(settings)
       return { ok: true }
     })
+    const sqlitePatchSettings = vi.fn(async (
+      operations: Array<{ op: string; path: string[]; value?: unknown }>,
+      initialSettings?: Record<string, unknown>,
+    ) => {
+      const current = Object.keys(storedSettings).length > 0 ? storedSettings : initialSettings ?? {}
+      storedSettings = applySettingsPatch(current, operations)
+      return { ok: true, settings: cloneValue(storedSettings) }
+    })
     settingsMemoryApi = {
       sqliteSaveSettings,
+      sqlitePatchSettings,
       sqliteGetSettings: vi.fn(async () => ({ ok: true, settings: cloneValue(storedSettings) })),
       themePackagesList: vi.fn().mockResolvedValue({ ok: true, themes: [] }),
       getAppVersion: vi.fn().mockResolvedValue('fixture-version'),
@@ -508,7 +536,7 @@ describe('SettingsView launch-tools V3 acknowledgement copies', () => {
     vm.selectCategory('games')
     await vm.$nextTick()
     await flushPromises()
-    settingsMemoryApi.sqliteSaveSettings.mockClear()
+    settingsMemoryApi.sqlitePatchSettings.mockClear()
     return { wrapper, vm }
   }
 
@@ -528,15 +556,19 @@ describe('SettingsView launch-tools V3 acknowledgement copies', () => {
     let resolveWrite!: (result: { ok: boolean }) => void
     const writeResult = new Promise<{ ok: boolean }>((resolve) => { resolveWrite = resolve })
     settleSettingsWrite = () => resolveWrite({ ok: false })
-    settingsMemoryApi.sqliteSaveSettings.mockImplementationOnce(async (settings: Record<string, unknown>) => {
+    const settingsBeforeWrite = cloneValue(storedSettings)
+    let persistedAttempt: Record<string, unknown> | null = null
+    settingsMemoryApi.sqlitePatchSettings.mockImplementationOnce(async (operations: Array<{ op: string; path: string[]; value?: unknown }>) => {
+      persistedAttempt = applySettingsPatch(settingsBeforeWrite, cloneValue(operations))
       const outcome = await writeResult
-      if (outcome.ok) storedSettings = cloneValue(settings)
-      return outcome
+      if (!outcome.ok) return outcome
+      storedSettings = cloneValue(persistedAttempt)
+      return { ok: true, settings: cloneValue(storedSettings) }
     })
     const cloneSpy = vi.spyOn(gameLaunchToolsUtils, 'cloneGameLaunchTools')
     const save = vm.saveGameLaunchTools(candidate)
     await flushPromises()
-    expect(settingsMemoryApi.sqliteSaveSettings).toHaveBeenCalledTimes(1)
+    expect(settingsMemoryApi.sqlitePatchSettings).toHaveBeenCalledTimes(1)
 
     if (candidate.version !== 3) throw new Error('Expected a V3 candidate')
     const candidateProfile = candidate.profiles[0]
@@ -579,8 +611,19 @@ describe('SettingsView launch-tools V3 acknowledgement copies', () => {
     expect(committed.profiles[0] && 'customLaunch' in committed.profiles[0]
       ? committed.profiles[0].customLaunch.argv
       : null).toBe(afterProfile.customLaunch.argv)
-    const persisted = settingsMemoryApi.sqliteSaveSettings.mock.calls[0]?.[0] as Record<string, unknown>
+    const persisted = storedSettings
+    expect(persistedAttempt).toEqual(storedSettings)
     expect((persisted.game as Record<string, unknown>).launchTools).toEqual(expected)
+    const submittedOperations = settingsMemoryApi.sqlitePatchSettings.mock.calls[0]?.[0] as Array<{
+      op: string
+      path: string[]
+      value?: unknown
+    }>
+    const submittedProfiles = submittedOperations.find(operation =>
+      operation.path.join('.') === 'game.launchTools.profiles',
+    )
+    expect(submittedProfiles).toBeDefined()
+    expect(submittedProfiles?.value).toEqual(expected.profiles)
     expect(candidateProfile.customLaunch.argv[0])
       .toMatchObject({ kind: 'arg', parts: [{ kind: 'literal', value: '--caller-mutated=' }] })
   })

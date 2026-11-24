@@ -47,6 +47,7 @@ const themePackageHandlers = require('./ipc/theme-package-handlers')
 const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 const { createLanMobileHost } = require('./lan/lan-server')
 const { createLanLibraryReader } = require('./lan/lan-library')
+const { createLanCollectionsReader } = require('./lan/lan-collections')
 const { createLanCoverReader } = require('./lan/lan-cover')
 const { createLanResourceReader } = require('./lan/lan-catalog')
 const { createLanFavorites } = require('./lan/lan-favorites')
@@ -85,14 +86,20 @@ const lanCatalogStorage = {
   Database: require('better-sqlite3'),
   resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
 }
+const lanCollections = createLanCollectionsReader(lanCatalogStorage)
+const readLanResourceCover = createLanCoverReader(lanCatalogStorage)
 const lanMobile = createLanMobileHost({
   readLibrary: createLanLibraryReader({
     ...lanCatalogStorage, includeCoverReferences: true, includeResourceReferences: true,
   }),
-  readCover: createLanCoverReader(lanCatalogStorage),
+  readCover: reference => reference?.kind === 'folder-cover'
+    ? lanCollections.readFolderCover(reference)
+    : readLanResourceCover(reference),
   readResource: createLanResourceReader(lanCatalogStorage),
   readSimilar: createLanSimilarReader(lanCatalogStorage),
   readHome: createLanDiscoveryReader(lanCatalogStorage),
+  readCollections: lanCollections.readCollections,
+  readCollection: lanCollections.readCollection,
   tagFilterEnabled: true,
   categoryFilterEnabled: true,
   ...createLanFavorites(lanCatalogStorage),

@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
@@ -87,8 +88,16 @@ final class LanClient {
         return Page.read(response);
     }
 
+    static Page readLibraryResponse(JSONObject response) throws JSONException {
+        return Page.read(response);
+    }
+
     static Home home(Session session) throws IOException, JSONException, ApiError {
         JSONObject response = request(session.endpoint, "/api/home", "GET", session.token, null);
+        return readHomeResponse(response);
+    }
+
+    static Home readHomeResponse(JSONObject response) throws JSONException {
         JSONArray recommended = response.getJSONArray("recommendations");
         List<Resource> recommendations = new ArrayList<>(recommended.length());
         for (int index = 0; index < recommended.length(); index++) {
@@ -110,7 +119,37 @@ final class LanClient {
             categories.add(new Category(id, title, count, kind, readText(row, "type")));
         }
         return new Home(recommendations, categories, response.getString("recommendationsStatus"),
-                readThemePack(response));
+                readThemePack(response), readOptionalBoolean(response, "folderBrowseEnabled"),
+                readOptionalBoolean(response, "mediaGroupsEnabled"));
+    }
+
+    static CollectionPage collections(Session session, String category, int page)
+            throws IOException, JSONException, ApiError {
+        if (page < 1) throw new JSONException("Invalid collection page");
+        String categoryFilter = category == null ? "" : category;
+        if (categoryFilter.length() > 512) throw new JSONException("Invalid collection category");
+        String path = "/api/collections?category=" + URLEncoder.encode(categoryFilter, "UTF-8")
+                + "&page=" + page;
+        return CollectionPage.readRoot(request(session.endpoint, path, "GET", session.token, null));
+    }
+
+    static CollectionPage collection(Session session, String collectionId, int page)
+            throws IOException, JSONException, ApiError {
+        if (!PAIRED_HANDLE.matcher(collectionId == null ? "" : collectionId).matches() || page < 1) {
+            throw new JSONException("Invalid collection identifier");
+        }
+        return CollectionPage.readDetails(request(session.endpoint,
+                "/api/collection/" + collectionId + "?page=" + page,
+                "GET", session.token, null), collectionId);
+    }
+
+    static CollectionPage readCollectionsResponse(JSONObject response) throws JSONException {
+        return CollectionPage.readRoot(response);
+    }
+
+    static CollectionPage readCollectionResponse(JSONObject response, String collectionId)
+            throws JSONException {
+        return CollectionPage.readDetails(response, collectionId);
     }
 
     static void unpair(Session session) throws IOException, JSONException, ApiError {
@@ -784,6 +823,13 @@ final class LanClient {
         return value instanceof String ? (String) value : "";
     }
 
+    private static boolean readOptionalBoolean(JSONObject object, String key) throws JSONException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return false;
+        if (value instanceof Boolean) return (Boolean) value;
+        throw new JSONException("Invalid " + key + " capability");
+    }
+
     private static String readThemePack(JSONObject object) {
         String theme = readText(object, "themePack");
         return "a".equals(theme) || "b".equals(theme) || "d".equals(theme) ? theme : "";
@@ -820,10 +866,13 @@ final class LanClient {
         final boolean similarEnabled;
         final boolean homeEnabled;
         final boolean categoryFilterEnabled;
+        final boolean folderBrowseEnabled;
+        final boolean mediaGroupsEnabled;
 
         private Page(List<Resource> items, int total, int number, int pageSize, String themePack,
                      boolean favoritesEnabled, boolean tagFilterEnabled, boolean similarEnabled,
-                     boolean homeEnabled, boolean categoryFilterEnabled) {
+                     boolean homeEnabled, boolean categoryFilterEnabled,
+                     boolean folderBrowseEnabled, boolean mediaGroupsEnabled) {
             this.items = Collections.unmodifiableList(items);
             this.total = total;
             this.number = number;
@@ -834,6 +883,8 @@ final class LanClient {
             this.similarEnabled = similarEnabled;
             this.homeEnabled = homeEnabled;
             this.categoryFilterEnabled = categoryFilterEnabled;
+            this.folderBrowseEnabled = folderBrowseEnabled;
+            this.mediaGroupsEnabled = mediaGroupsEnabled;
         }
 
         private static Page read(JSONObject object) throws JSONException {
@@ -855,7 +906,9 @@ final class LanClient {
                     Boolean.TRUE.equals(object.opt("tagFilterEnabled")),
                     Boolean.TRUE.equals(object.opt("similarEnabled")),
                     Boolean.TRUE.equals(object.opt("homeEnabled")),
-                    Boolean.TRUE.equals(object.opt("categoryFilterEnabled")));
+                    Boolean.TRUE.equals(object.opt("categoryFilterEnabled")),
+                    readOptionalBoolean(object, "folderBrowseEnabled"),
+                    readOptionalBoolean(object, "mediaGroupsEnabled"));
         }
     }
 
@@ -864,13 +917,18 @@ final class LanClient {
         final List<Category> categories;
         final String recommendationsStatus;
         final String themePack;
+        final boolean folderBrowseEnabled;
+        final boolean mediaGroupsEnabled;
 
         private Home(List<Resource> recommendations, List<Category> categories,
-                     String recommendationsStatus, String themePack) {
+                     String recommendationsStatus, String themePack,
+                     boolean folderBrowseEnabled, boolean mediaGroupsEnabled) {
             this.recommendations = Collections.unmodifiableList(recommendations);
             this.categories = Collections.unmodifiableList(categories);
             this.recommendationsStatus = recommendationsStatus;
             this.themePack = themePack;
+            this.folderBrowseEnabled = folderBrowseEnabled;
+            this.mediaGroupsEnabled = mediaGroupsEnabled;
         }
     }
 
@@ -888,5 +946,279 @@ final class LanClient {
             this.kind = kind;
             this.type = type;
         }
+    }
+
+    static final class CollectionCounts {
+        final Integer folders;
+        final Integer resources;
+        final Integer members;
+        final java.util.Map<String, Integer> roles;
+
+        private CollectionCounts(Integer folders, Integer resources, Integer members,
+                                 java.util.Map<String, Integer> roles) {
+            this.folders = folders;
+            this.resources = resources;
+            this.members = members;
+            this.roles = Collections.unmodifiableMap(new LinkedHashMap<>(roles));
+        }
+
+        private static CollectionCounts read(JSONObject object) throws JSONException {
+            if (object == null) return new CollectionCounts(null, null, null,
+                    Collections.<String, Integer>emptyMap());
+            Integer folders = readOptionalCount(object, "folders");
+            Integer resources = readOptionalCount(object, "resources");
+            Integer members = readOptionalCount(object, "members");
+            java.util.Map<String, Integer> roles = new LinkedHashMap<>();
+            Object rawRoles = object.opt("roles");
+            if (rawRoles != null && rawRoles != JSONObject.NULL) {
+                if (!(rawRoles instanceof JSONObject)) throw new JSONException("Invalid collection roles");
+                JSONObject roleCounts = (JSONObject) rawRoles;
+                Iterator<String> keys = roleCounts.keys();
+                while (keys.hasNext()) {
+                    String role = keys.next();
+                    if (role.trim().isEmpty()) throw new JSONException("Invalid collection role");
+                    Integer count = readRequiredCount(roleCounts, role);
+                    roles.put(role, count);
+                }
+            }
+            return new CollectionCounts(folders, resources, members, roles);
+        }
+    }
+
+    static final class CollectionItem {
+        final String kind;
+        final String title;
+        final String type;
+        final String pageId;
+        final String collectionId;
+        final String coverId;
+        final CollectionCounts counts;
+        final String status;
+        final Resource resource;
+        final String role;
+        final Integer sortOrder;
+
+        private CollectionItem(String kind, String title, String type, String pageId,
+                               String collectionId, String coverId, CollectionCounts counts,
+                               String status, Resource resource, String role, Integer sortOrder) {
+            this.kind = kind;
+            this.title = title;
+            this.type = type;
+            this.pageId = pageId;
+            this.collectionId = collectionId;
+            this.coverId = coverId;
+            this.counts = counts;
+            this.status = status;
+            this.resource = resource;
+            this.role = role;
+            this.sortOrder = sortOrder;
+        }
+
+        private static CollectionItem readSummary(JSONObject object) throws JSONException {
+            String kind = readRequiredString(object, "kind");
+            if (!"folder".equals(kind) && !"group".equals(kind)) {
+                throw new JSONException("Invalid collection summary kind");
+            }
+            String collectionId = readRequiredHandle(object, "collectionId");
+            String title = readCollectionText(object, "title").trim();
+            if (title.isEmpty()) title = "group".equals(kind) ? "未命名资源组" : "未命名文件夹";
+            return new CollectionItem(kind, title, readCollectionText(object, "type"),
+                    readCollectionText(object, "pageId"),
+                    collectionId, readOptionalHandle(object, "coverId"),
+                    readCollectionCounts(object), "", null, "", null);
+        }
+
+        private static CollectionItem readChild(JSONObject object, String parentKind)
+                throws JSONException {
+            String kind = readRequiredString(object, "kind");
+            if ("folder".equals(kind) || "group".equals(kind)) {
+                return readSummary(object);
+            }
+            if (!"resource".equals(kind)) throw new JSONException("Invalid collection item kind");
+
+            String status = readRequiredString(object, "status");
+            String role = readCollectionText(object, "role").trim();
+            Integer sortOrder = readOptionalCount(object, "sortOrder");
+            Resource resource = null;
+            if ("ready".equals(status)) {
+                JSONObject resourceData = object.optJSONObject("resource");
+                if (resourceData == null) throw new JSONException("Missing collection resource");
+                resource = Resource.read(resourceData);
+                if (resource.resourceId.isEmpty()) throw new JSONException("Invalid collection resource handle");
+                if (!"folder".equals(parentKind) && !"group".equals(parentKind)) {
+                    throw new JSONException("Invalid collection parent kind");
+                }
+            } else if ("missing".equals(status) || "invalid".equals(status)) {
+                if (!"group".equals(parentKind) || object.has("resource")) {
+                    throw new JSONException("Invalid unavailable collection resource");
+                }
+            } else {
+                throw new JSONException("Invalid collection resource status");
+            }
+            String type = resource == null ? "" : resource.type;
+            String title = resource == null ? "" : resource.name;
+            return new CollectionItem(kind, title, type, "", "", null, null,
+                    status, resource, role, sortOrder);
+        }
+    }
+
+    static final class CollectionPage {
+        final String kind;
+        final String title;
+        final String type;
+        final String pageId;
+        final String collectionId;
+        final String parentId;
+        final String coverId;
+        final CollectionCounts counts;
+        final int total;
+        final int number;
+        final int pageSize;
+        final List<CollectionItem> items;
+
+        private CollectionPage(String kind, String title, String type, String pageId,
+                               String collectionId, String parentId, String coverId,
+                               CollectionCounts counts, int total, int number, int pageSize,
+                               List<CollectionItem> items) {
+            this.kind = kind;
+            this.title = title;
+            this.type = type;
+            this.pageId = pageId;
+            this.collectionId = collectionId;
+            this.parentId = parentId;
+            this.coverId = coverId;
+            this.counts = counts;
+            this.total = total;
+            this.number = number;
+            this.pageSize = pageSize;
+            this.items = Collections.unmodifiableList(new ArrayList<>(items));
+        }
+
+        private static CollectionPage readRoot(JSONObject object) throws JSONException {
+            PageNumbers numbers = readPageNumbers(object);
+            JSONArray array = object.getJSONArray("items");
+            validateCollectionPage(array, numbers);
+            List<CollectionItem> items = new ArrayList<>(array.length());
+            for (int index = 0; index < array.length(); index++) {
+                items.add(CollectionItem.readSummary(array.getJSONObject(index)));
+            }
+            return new CollectionPage("", "", "", "", "", "", null,
+                    readCollectionCounts(object), numbers.total,
+                    numbers.page, numbers.pageSize, items);
+        }
+
+        private static CollectionPage readDetails(JSONObject object, String requestedId)
+                throws JSONException {
+            String kind = readRequiredString(object, "kind");
+            if (!"folder".equals(kind) && !"group".equals(kind)) {
+                throw new JSONException("Invalid collection kind");
+            }
+            String collectionId = readRequiredHandle(object, "collectionId");
+            if (!PAIRED_HANDLE.matcher(requestedId == null ? "" : requestedId).matches()
+                    || !collectionId.equals(requestedId)) {
+                throw new JSONException("Collection response handle mismatch");
+            }
+            String title = readCollectionText(object, "title").trim();
+            if (title.isEmpty()) title = "group".equals(kind) ? "未命名资源组" : "未命名文件夹";
+            String parentId = readOptionalHandle(object, "parentId");
+            String coverId = readOptionalHandle(object, "coverId");
+            CollectionCounts counts = readCollectionCounts(object);
+            PageNumbers numbers = readPageNumbers(object);
+            JSONArray array = object.getJSONArray("items");
+            validateCollectionPage(array, numbers);
+            List<CollectionItem> items = new ArrayList<>(array.length());
+            for (int index = 0; index < array.length(); index++) {
+                items.add(CollectionItem.readChild(array.getJSONObject(index), kind));
+            }
+            return new CollectionPage(kind, title, readCollectionText(object, "type"),
+                    readCollectionText(object, "pageId"), collectionId, parentId, coverId,
+                    counts, numbers.total, numbers.page, numbers.pageSize, items);
+        }
+    }
+
+    private static final class PageNumbers {
+        final int total;
+        final int page;
+        final int pageSize;
+
+        PageNumbers(int total, int page, int pageSize) {
+            this.total = total;
+            this.page = page;
+            this.pageSize = pageSize;
+        }
+    }
+
+    private static PageNumbers readPageNumbers(JSONObject object) throws JSONException {
+        int total = readRequiredCount(object, "total");
+        int page = readRequiredCount(object, "page");
+        int pageSize = readRequiredCount(object, "pageSize");
+        if (page < 1 || pageSize < 1) throw new JSONException("Invalid collection page numbers");
+        return new PageNumbers(total, page, pageSize);
+    }
+
+    private static void validateCollectionPage(JSONArray array, PageNumbers numbers)
+            throws JSONException {
+        if (array.length() > numbers.pageSize || array.length() > numbers.total) {
+            throw new JSONException("Invalid collection page size");
+        }
+    }
+
+    private static String readRequiredString(JSONObject object, String key) throws JSONException {
+        Object value = object.opt(key);
+        if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
+            throw new JSONException("Invalid " + key);
+        }
+        return (String) value;
+    }
+
+    private static String readCollectionText(JSONObject object, String key) throws JSONException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return "";
+        if (!(value instanceof String)) throw new JSONException("Invalid " + key);
+        return (String) value;
+    }
+
+    private static CollectionCounts readCollectionCounts(JSONObject object) throws JSONException {
+        Object value = object.opt("counts");
+        if (value == null || value == JSONObject.NULL) return CollectionCounts.read(null);
+        if (!(value instanceof JSONObject)) throw new JSONException("Invalid collection counts");
+        return CollectionCounts.read((JSONObject) value);
+    }
+
+    private static String readRequiredHandle(JSONObject object, String key) throws JSONException {
+        String value = readRequiredString(object, key);
+        if (!PAIRED_HANDLE.matcher(value).matches()) throw new JSONException("Invalid " + key);
+        return value;
+    }
+
+    private static String readOptionalHandle(JSONObject object, String key) throws JSONException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return null;
+        if (!(value instanceof String) || !PAIRED_HANDLE.matcher((String) value).matches()) {
+            throw new JSONException("Invalid " + key);
+        }
+        return (String) value;
+    }
+
+    private static Integer readOptionalCount(JSONObject object, String key) throws JSONException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return null;
+        return checkedCount(value, key);
+    }
+
+    private static int readRequiredCount(JSONObject object, String key) throws JSONException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) throw new JSONException("Missing " + key);
+        return checkedCount(value, key);
+    }
+
+    private static int checkedCount(Object value, String key) throws JSONException {
+        if (!(value instanceof Number)) throw new JSONException("Invalid " + key);
+        double numeric = ((Number) value).doubleValue();
+        if (Double.isNaN(numeric) || Double.isInfinite(numeric) || numeric < 0
+                || numeric > Integer.MAX_VALUE || numeric != Math.rint(numeric)) {
+            throw new JSONException("Invalid " + key);
+        }
+        return (int) numeric;
     }
 }

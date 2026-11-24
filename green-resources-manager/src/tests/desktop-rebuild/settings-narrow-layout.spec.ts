@@ -93,6 +93,20 @@ function createSettingsElectronApi() {
         autoBackupEnabled: false,
         screenshotLocation: 'default',
         recommendations: { enabled: true },
+        appearance: { fontScale: 1.25 },
+      },
+    }),
+    sqlitePatchSettings: vi.fn().mockResolvedValue({
+      ok: true,
+      settings: {
+        theme: 'auto',
+        saveDataLocation: 'default',
+        autoStart: false,
+        minimizeToTray: true,
+        autoBackupEnabled: false,
+        screenshotLocation: 'default',
+        recommendations: { enabled: true },
+        appearance: { fontScale: 1.25 },
       },
     }),
     themePackagesList: vi.fn().mockResolvedValue({ ok: true, themes: [] }),
@@ -174,7 +188,7 @@ beforeEach(async () => {
     recommendations: { enabled: true },
     appearance: { fontScale: 1.25 },
   } as any)
-  vi.spyOn(saveManager, 'saveSettings').mockResolvedValue(true)
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockResolvedValue(true)
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   await appearanceManager.init()
 })
@@ -222,7 +236,7 @@ describe('设置页宿主宽度响应', () => {
   it('按根rem把分类栏转为可关闭浮层，并在宽度恢复后还原停靠', async () => {
     const wrapper = await mountSettings()
     try {
-      const saveCallsAtMount = vi.mocked(saveManager.saveSettings).mock.calls.length
+      const saveCallsAtMount = vi.mocked(saveManager.saveSettingsDiff).mock.calls.length
       const shell = wrapper.findComponent(AdaptiveWorkspaceShell)
       const category = wrapper.get('button[data-category="games"]')
       expect(document.documentElement.style.fontSize).toBe('20px')
@@ -237,7 +251,7 @@ describe('设置页宿主宽度响应', () => {
       expect(document.documentElement.style.fontSize).toBe('20px')
       expect(shell.element.getBoundingClientRect().width).toBe(900)
       expect(shell.attributes('data-layout-pressure')).toBe('true')
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
       const panel = wrapper.get('.adaptive-workspace-shell__panel--left')
       expect(panel.classes()).toContain('adaptive-workspace-shell__panel--overlay')
       const restoredCategory = wrapper.get('button[data-category="games"]')
@@ -252,7 +266,7 @@ describe('设置页宿主宽度响应', () => {
       expect(wrapper.find('.adaptive-workspace-shell__panel--left').exists()).toBe(false)
       const toggle = wrapper.get('.adaptive-workspace-shell__toggle--left')
       expect(document.activeElement).toBe(toggle.element)
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
 
       await toggle.trigger('click')
       await nextTick()
@@ -263,7 +277,7 @@ describe('设置页宿主宽度响应', () => {
       await nextTick()
       expect(wrapper.find('.adaptive-workspace-shell__panel--left').exists()).toBe(false)
       expect(document.activeElement).toBe(toggle.element)
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
 
       await toggle.trigger('click')
       await nextTick()
@@ -272,7 +286,7 @@ describe('设置页宿主宽度响应', () => {
       expect(shell.attributes('data-layout-pressure')).toBeUndefined()
       const restoredPanel = wrapper.get('.adaptive-workspace-shell__panel--left')
       expect(restoredPanel.classes()).not.toContain('adaptive-workspace-shell__panel--overlay')
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
     } finally {
       wrapper.unmount()
       const index = wrappers.indexOf(wrapper)
@@ -283,7 +297,7 @@ describe('设置页宿主宽度响应', () => {
   it('窄布局中键盘反复打开分类浮层时聚焦当前分类并由Escape回到切换按钮', async () => {
     const wrapper = await mountSettings()
     try {
-      const saveCallsAtMount = vi.mocked(saveManager.saveSettings).mock.calls.length
+      const saveCallsAtMount = vi.mocked(saveManager.saveSettingsDiff).mock.calls.length
       const shell = wrapper.findComponent(AdaptiveWorkspaceShell)
       const wideToggle = wrapper.get('.adaptive-workspace-shell__toggle--left')
       ;(wideToggle.element as HTMLButtonElement).focus()
@@ -321,7 +335,7 @@ describe('设置页宿主宽度响应', () => {
         expect(document.activeElement).toBe(toggle.element)
       }
 
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
     } finally {
       wrapper.unmount()
       const index = wrappers.indexOf(wrapper)
@@ -332,7 +346,7 @@ describe('设置页宿主宽度响应', () => {
   it('compact视口的分类浮层打开后也把焦点送入当前分类', async () => {
     const wrapper = await mountSettings(800)
     try {
-      const saveCallsAtMount = vi.mocked(saveManager.saveSettings).mock.calls.length
+      const saveCallsAtMount = vi.mocked(saveManager.saveSettingsDiff).mock.calls.length
       const shell = wrapper.findComponent(AdaptiveWorkspaceShell)
       expect(shell.attributes('data-layout-pressure')).toBeUndefined()
       expect(wrapper.get('.adaptive-workspace-shell__panel--left').classes())
@@ -361,7 +375,7 @@ describe('设置页宿主宽度响应', () => {
       await nextTick()
       expect(escape.defaultPrevented).toBe(true)
       expect(document.activeElement).toBe(toggle.element)
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
     } finally {
       wrapper.unmount()
       const index = wrappers.indexOf(wrapper)
@@ -375,7 +389,7 @@ describe('设置页宿主宽度响应', () => {
     externalButton.type = 'button'
     document.body.append(externalButton)
     try {
-      const saveCallsAtMount = vi.mocked(saveManager.saveSettings).mock.calls.length
+      const saveCallsAtMount = vi.mocked(saveManager.saveSettingsDiff).mock.calls.length
       const shell = wrapper.findComponent(AdaptiveWorkspaceShell)
       const category = wrapper.get('button[data-category="games"]')
       ;(category.element as HTMLButtonElement).focus()
@@ -389,7 +403,7 @@ describe('设置页宿主宽度响应', () => {
       expect(shell.attributes('data-layout-pressure')).toBe('true')
       expect(wrapper.find('.adaptive-workspace-shell__panel--left').exists()).toBe(true)
       expect(document.activeElement).toBe(externalButton)
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
     } finally {
       wrapper.unmount()
       externalButton.remove()
@@ -401,7 +415,7 @@ describe('设置页宿主宽度响应', () => {
   it('宿主宽度变化不保存或丢失GameSettings内的启动工具草稿', async () => {
     const wrapper = await mountSettings()
     try {
-      const saveCallsAtMount = vi.mocked(saveManager.saveSettings).mock.calls.length
+      const saveCallsAtMount = vi.mocked(saveManager.saveSettingsDiff).mock.calls.length
       if (!GameSettingsComponent) throw new Error('The real GameSettings was not imported after electronAPI setup.')
       const gameSettingsType = GameSettingsComponent
       await wrapper.get('button[data-category="games"]').trigger('click')
@@ -421,13 +435,13 @@ describe('设置页宿主宽度响应', () => {
 
       expect(wrapper.findComponent(gameSettingsType).vm).toBe(gameSettingsInstance)
       expect(findDraftNameInput().value).toBe('Resize draft')
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
 
       await resizeWorkspaceHost(1000)
 
       expect(wrapper.findComponent(gameSettingsType).vm).toBe(gameSettingsInstance)
       expect(findDraftNameInput().value).toBe('Resize draft')
-      expect(saveManager.saveSettings).toHaveBeenCalledTimes(saveCallsAtMount)
+      expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(saveCallsAtMount)
     } finally {
       wrapper.unmount()
       const index = wrappers.indexOf(wrapper)

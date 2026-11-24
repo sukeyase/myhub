@@ -17,12 +17,16 @@ const MAX_ATTEMPTS = 8
 const MAX_SESSIONS = 8
 const MAX_BODY_BYTES = 1024
 const MAX_SESSION_REFERENCES = 192
+const MAX_SESSION_COLLECTION_REFERENCES = 192
 const MAX_RETAINED_RESOURCE_REFERENCES = 6
 const MAX_RECENT_CANDIDATES = 32
 const MAX_SESSION_RESOURCE_COVER_LINKS = MAX_SESSION_REFERENCES + MAX_RECENT_CANDIDATES + MAX_RETAINED_RESOURCE_REFERENCES
 const RECENT_HANDLES_CAPABILITY = 'recent-handles-v1'
 const MAX_MEDIA_STREAMS_PER_DEVICE = 4
 const PAIRED_HANDLE = /^[A-Za-z0-9_-]{22}$/
+const COLLECTION_ROLES = new Set([
+  'main', 'cover', 'alternateVideo', 'gallery', 'subtitle', 'audioTrack', 'attachment',
+])
 
 function ipNumber(address) {
   return address.split('.').reduce((total, part) => (total << 8) | Number(part), 0)
@@ -74,11 +78,22 @@ function sameReference(previous, reference) {
 }
 
 function stableReferenceId(session, kind, reference) {
-  const type = canonicalResourceIdentity(reference?.type)
-  if (!session?.referenceSalt || !type || typeof reference?.id !== 'string' || !reference.id ||
+  if (!session?.referenceSalt || typeof reference?.id !== 'string' || !reference.id ||
       typeof reference?.databasePath !== 'string' || !reference.databasePath) return null
+  let tuple
+  if (kind === 'collection') {
+    if (!['folder', 'group'].includes(reference.kind) ||
+        typeof reference.pageId !== 'string' || !validateCategoryId(reference.pageId)) return null
+    tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id])
+  } else if (kind === 'cover' && reference.kind === 'folder-cover') {
+    if (typeof reference.pageId !== 'string' || !validateCategoryId(reference.pageId)) return null
+    tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id])
+  } else {
+    const type = canonicalResourceIdentity(reference?.type)
+    if (!type) return null
+    tuple = JSON.stringify([kind, reference.databasePath, type, reference.id])
+  }
   // Stable names survive listing-LRU churn; route authorization still requires a live bounded reference map entry.
-  const tuple = JSON.stringify([kind, reference.databasePath, type, reference.id])
   return createHmac('sha256', session.referenceSalt).update(tuple, 'utf8').digest().subarray(0, 16)
     .toString('base64url')
 }
@@ -89,7 +104,8 @@ function registerReference(session, kind, references, reference, retainedReferen
   if (retainedReferences?.has(id) || candidateMaps.some(map => map.has(id))) return id
   if (references.has(id)) references.delete(id)
   references.set(id, reference)
-  if (references.size > MAX_SESSION_REFERENCES) references.delete(references.keys().next().value)
+  const maximum = kind === 'collection' ? MAX_SESSION_COLLECTION_REFERENCES : MAX_SESSION_REFERENCES
+  if (references.size > maximum) references.delete(references.keys().next().value)
   return id
 }
 
@@ -212,12 +228,49 @@ function libraryFilter(params) {
   }
 }
 
+function collectionFilter(params, allowCategory) {
+  const allowedKeys = allowCategory ? new Set(['category', 'page']) : new Set(['page'])
+  for (const key of params.keys()) {
+    if (!allowedKeys.has(key)) return null
+  }
+  const rawPage = params.get('page') ?? '1'
+  const page = Number(rawPage)
+  if (params.getAll('page').length > 1 || !/^[0-9]{1,6}$/.test(rawPage) || page < 1) return null
+  const category = params.get('category')
+  if (category !== null &&
+      (!allowCategory || params.getAll('category').length !== 1 ||
+        (category !== '' && !validateCategoryId(category)))) return null
+  return { page, ...(category !== null && category !== '' ? { category } : {}) }
+}
+
+function safeCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+function safeCollectionCounts(kind, counts) {
+  if (kind === 'folder') {
+    return {
+      folders: safeCount(counts?.folders),
+      resources: safeCount(counts?.resources),
+    }
+  }
+  const roles = {}
+  for (const role of COLLECTION_ROLES) {
+    if (Object.prototype.hasOwnProperty.call(counts?.roles ?? {}, role)) {
+      roles[role] = safeCount(counts.roles[role])
+    }
+  }
+  return { members: safeCount(counts?.members), roles }
+}
+
 function createLanMobileHost({
   readLibrary,
   readCover,
   readResource,
   readSimilar,
   readHome,
+  readCollections,
+  readCollection,
   tagFilterEnabled = false,
   categoryFilterEnabled = false,
   readFavorite,
@@ -231,6 +284,11 @@ function createLanMobileHost({
   const similarEnabled = typeof readSimilar === 'function' && typeof readResource === 'function'
   const homeEnabled = typeof readHome === 'function' && typeof readResource === 'function'
   const recentAckAvailable = typeof readResource === 'function'
+  const collectionBrowseEnabled = typeof readCollections === 'function' &&
+    typeof readCollection === 'function' && typeof readResource === 'function'
+  const collectionCapabilities = collectionBrowseEnabled
+    ? { folderBrowseEnabled: true, mediaGroupsEnabled: true }
+    : {}
   const discoveryCapabilities = {
     ...(tagFilterEnabled ? { tagFilterEnabled: true } : {}),
     ...(similarEnabled ? { similarEnabled: true } : {}),
@@ -240,24 +298,27 @@ function createLanMobileHost({
   let current = null
   const failure = error => ({ ok: false, error })
 
-  function publishCatalogItem(session, { name, type, tags, durationSeconds, coverReference, resourceReference }) {
-    const item = { name, type, tags }
-    if (durationSeconds) item.durationSeconds = durationSeconds
-    let coverId
-    if (readCover && coverReference) {
-      coverId = registerReference(
+  function publishCoverReference(session, coverReference) {
+    if (!readCover || !coverReference) return null
+    const coverId = registerReference(
         session, 'cover', session.covers, coverReference, session.retainedCovers,
         [session.coverCandidates, session.recentCandidateCovers],
       )
-      if (coverId) {
-        item.coverId = coverId
-        session.coverCandidates.delete(coverId)
-        session.coverCandidates.set(coverId, coverReference)
-        if (session.coverCandidates.size > MAX_SESSION_RESOURCE_COVER_LINKS) {
-          session.coverCandidates.delete(session.coverCandidates.keys().next().value)
-        }
+    if (coverId) {
+      session.coverCandidates.delete(coverId)
+      session.coverCandidates.set(coverId, coverReference)
+      if (session.coverCandidates.size > MAX_SESSION_RESOURCE_COVER_LINKS) {
+        session.coverCandidates.delete(session.coverCandidates.keys().next().value)
       }
     }
+    return coverId
+  }
+
+  function publishCatalogItem(session, { name, type, tags, durationSeconds, coverReference, resourceReference }) {
+    const item = { name, type, tags }
+    if (durationSeconds) item.durationSeconds = durationSeconds
+    const coverId = publishCoverReference(session, coverReference)
+    if (coverId) item.coverId = coverId
     if (readResource && resourceReference) {
       const resourceId = registerReference(
         session, 'resource', session.resources, resourceReference, session.retainedResources,
@@ -271,6 +332,124 @@ function createLanMobileHost({
       }
     }
     return item
+  }
+
+  function publishCollectionHandle(session, reference) {
+    if (!reference || !['folder', 'group'].includes(reference.kind) ||
+        !validateCategoryId(reference.pageId)) return null
+    return registerReference(session, 'collection', session.collections, reference)
+  }
+
+  function publishCollectionSummary(session, source) {
+    const kind = source?.kind
+    const reference = source?.collectionReference
+    if ((kind !== 'folder' && kind !== 'group') || reference?.kind !== kind ||
+        source.pageId !== reference.pageId) return null
+    const collectionId = publishCollectionHandle(session, reference)
+    if (!collectionId) return null
+    const item = {
+      kind,
+      title: typeof source.title === 'string' ? source.title.slice(0, 180) : '',
+      pageId: reference.pageId,
+      counts: safeCollectionCounts(kind, source.counts),
+      collectionId,
+    }
+    if (kind === 'folder') {
+      const type = canonicalResourceIdentity(source.type)
+      if (type && LAN_RESOURCE_TYPES.has(type)) item.type = type
+    }
+    const coverId = publishCoverReference(session, source.coverReference)
+    if (coverId) item.coverId = coverId
+    return item
+  }
+
+  function publishCollectionItem(session, source, collectionKind, pageId) {
+    if (!source || !['folder', 'group'].includes(collectionKind)) return null
+    if (source.kind === 'folder' && collectionKind === 'folder' &&
+        source.collectionReference?.kind === 'folder' && source.collectionReference.pageId === pageId &&
+        source.pageId === pageId) {
+      const collectionId = publishCollectionHandle(session, source.collectionReference)
+      if (!collectionId) return null
+      const item = {
+        kind: 'folder',
+        title: typeof source.title === 'string' ? source.title.slice(0, 180) : '',
+        type: canonicalResourceIdentity(source.type),
+        pageId,
+        counts: safeCollectionCounts('folder', source.counts),
+        collectionId,
+      }
+      if (!item.type || !LAN_RESOURCE_TYPES.has(item.type)) delete item.type
+      const coverId = publishCoverReference(session, source.coverReference)
+      if (coverId) item.coverId = coverId
+      return item
+    }
+    if (source.kind !== 'resource') return null
+    if (collectionKind === 'folder' && source.status === 'ready' && source.resourceReference && source.resource) {
+      const resource = publishCatalogItem(session, {
+        ...source.resource,
+        resourceReference: source.resourceReference,
+        coverReference: source.coverReference,
+      })
+      if (!resource.resourceId) return null
+      return { kind: 'resource', status: 'ready', resource }
+    }
+    if (collectionKind === 'group' && source.status === 'ready' && source.resourceReference && source.resource &&
+        COLLECTION_ROLES.has(source.role) && Number.isSafeInteger(source.sortOrder)) {
+      const resource = publishCatalogItem(session, {
+        ...source.resource,
+        resourceReference: source.resourceReference,
+        coverReference: source.coverReference,
+      })
+      if (!resource.resourceId) return null
+      return {
+        kind: 'resource',
+        status: 'ready',
+        resource,
+        role: source.role,
+        sortOrder: source.sortOrder,
+      }
+    }
+    if (collectionKind === 'group' && (source.status === 'missing' || source.status === 'invalid') &&
+        COLLECTION_ROLES.has(source.role) && Number.isSafeInteger(source.sortOrder)) {
+      return {
+        kind: 'resource',
+        status: source.status,
+        role: source.role,
+        sortOrder: source.sortOrder,
+      }
+    }
+    return null
+  }
+
+  function publishCollectionDetail(session, collectionId, detail, page) {
+    if (!detail || (detail.kind !== 'folder' && detail.kind !== 'group') ||
+        !validateCategoryId(detail.pageId)) return null
+    const result = {
+      kind: detail.kind,
+      title: typeof detail.title === 'string' ? detail.title.slice(0, 180) : '',
+      collectionId,
+      pageId: detail.pageId,
+      counts: safeCollectionCounts(detail.kind, detail.counts),
+      items: Array.isArray(detail.items)
+        ? detail.items.slice(0, PAGE_SIZE)
+          .map(item => publishCollectionItem(session, item, detail.kind, detail.pageId))
+          .filter(Boolean)
+        : [],
+      total: safeCount(detail.total),
+      page,
+      pageSize: PAGE_SIZE,
+    }
+    if (detail.kind === 'folder') {
+      const type = canonicalResourceIdentity(detail.type)
+      if (type && LAN_RESOURCE_TYPES.has(type)) result.type = type
+      if (detail.parentReference) {
+        const parentId = publishCollectionHandle(session, detail.parentReference)
+        if (parentId) result.parentId = parentId
+      }
+    }
+    const coverId = publishCoverReference(session, detail.coverReference)
+    if (coverId) result.coverId = coverId
+    return result
   }
 
   async function updateRecentReferences(state, token, session, request, response) {
@@ -411,6 +590,7 @@ function createLanMobileHost({
     state.sessions.set(token, {
       address, expiresAt: now() + SESSION_TTL, referenceSalt: randomBytes(32),
       covers: new Map(), resources: new Map(),
+      collections: new Map(),
       coverCandidates: new Map(), resourceCovers: new Map(), retainedCovers: new Map(),
       retainedResources: new Map(), retainedResourceCovers: new Map(),
       recentCandidates: new Map(), recentCandidateCovers: new Map(), recentCandidateCoversByResource: new Map(),
@@ -441,7 +621,10 @@ function createLanMobileHost({
     const action = resourceRoute?.[2]
     const home = queryStart === -1 && route === '/api/home'
     const recent = queryStart === -1 && route === '/api/recent'
-    if (!home && !recent && route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
+    const collectionsRoute = route === '/api/collections'
+    const collectionId = /^\/api\/collection\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
+    if (!home && !recent && !collectionsRoute && !collectionId &&
+        route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
     const methods = action === 'media' ? ['GET', 'HEAD']
@@ -459,6 +642,50 @@ function createLanMobileHost({
       return send(response, 200, { ok: true })
     }
     if (recent) return updateRecentReferences(state, token, session, request, response)
+    if (collectionsRoute) {
+      if (!collectionBrowseEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+      const filter = collectionFilter(
+        new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)),
+        true,
+      )
+      if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
+      const catalog = await readCollections(filter)
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+      if (!catalog) return send(response, 404, { error: 'NOT_FOUND' })
+      const items = Array.isArray(catalog.items)
+        ? catalog.items.slice(0, PAGE_SIZE)
+          .map(item => publishCollectionSummary(session, item))
+          .filter(Boolean)
+        : []
+      return send(response, 200, {
+        items,
+        total: safeCount(catalog.total),
+        page: filter.page,
+        pageSize: PAGE_SIZE,
+      })
+    }
+    if (collectionId) {
+      if (!collectionBrowseEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+      const filter = collectionFilter(
+        new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)),
+        false,
+      )
+      if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
+      const reference = session.collections.get(collectionId)
+      if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
+      session.collections.delete(collectionId)
+      session.collections.set(collectionId, reference)
+      const detail = await readCollection({ collectionReference: reference, page: filter.page })
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+      if (!detail || detail.kind !== reference.kind || detail.pageId !== reference.pageId) {
+        return send(response, 404, { error: 'NOT_FOUND' })
+      }
+      const body = publishCollectionDetail(session, collectionId, detail, filter.page)
+      if (!body) return send(response, 404, { error: 'NOT_FOUND' })
+      return send(response, 200, body)
+    }
     if (home) {
       if (!homeEnabled) return send(response, 404, { error: 'NOT_FOUND' })
       const discovery = await readHome()
@@ -469,6 +696,7 @@ function createLanMobileHost({
       const themePack = ['a', 'b', 'd'].includes(discovery.themePack) ? discovery.themePack : undefined
       return send(response, 200, {
         recommendations, recommendationsStatus: discovery.recommendationsStatus, categories: discovery.categories, themePack,
+        ...collectionCapabilities,
       })
     }
     if (coverId) {
@@ -574,6 +802,7 @@ function createLanMobileHost({
       items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize, themePack,
       ...(favoritesEnabled ? { favoritesEnabled: true } : {}),
       ...discoveryCapabilities,
+      ...collectionCapabilities,
     })
   }
 

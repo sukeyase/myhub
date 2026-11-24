@@ -30,6 +30,25 @@ const sqliteSaveSettings = vi.fn(async (settings: Record<string, unknown>) => {
   persisted = clone(settings)
   return { ok: true }
 })
+const sqlitePatchSettings = vi.fn(async (
+  operations: Array<{ op: string; path: string[]; value?: unknown }>,
+  initialSettings?: Record<string, unknown>,
+) => {
+  if (!acceptSave) return { ok: false }
+  const next: any = clone(Object.keys(persisted).length ? persisted : initialSettings ?? {})
+  for (const operation of operations) {
+    let target = next
+    for (const segment of operation.path.slice(0, -1)) {
+      if (!target[segment] || typeof target[segment] !== 'object' || Array.isArray(target[segment])) target[segment] = {}
+      target = target[segment]
+    }
+    const leaf = operation.path[operation.path.length - 1]
+    if (operation.op === 'delete') delete target[leaf]
+    else target[leaf] = clone(operation.value)
+  }
+  persisted = next
+  return { ok: true, settings: clone(persisted) }
+})
 
 beforeEach(() => {
   persisted = {}
@@ -39,9 +58,11 @@ beforeEach(() => {
   storageSnapshot = Object.entries(localStorage)
   saveManager.__resetSettingsSaveStateForTest()
   sqliteSaveSettings.mockClear()
+  sqlitePatchSettings.mockClear()
   Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
     sqliteGetSettings: vi.fn(async () => ({ ok: true, settings: clone(persisted) })),
     sqliteSaveSettings,
+    sqlitePatchSettings,
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
     folderList: vi.fn(async () => ({ ok: true, data: [] })),
     folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
@@ -107,7 +128,7 @@ describe('resource card scale persistence through the real render chain', () => 
     slider(wrapper).element.value = '15'
     await slider(wrapper).trigger('input')
     expect(wrapper.find('.scale-label').text()).toBe('15%')
-    expect(sqliteSaveSettings).not.toHaveBeenCalled()
+    expect(sqlitePatchSettings).not.toHaveBeenCalled()
     await slider(wrapper).trigger('change')
     await flushPromises()
     expect(persisted.layoutSettings).toMatchObject({ 'single-image': 15 })
@@ -127,6 +148,7 @@ describe('resource card scale persistence through the real render chain', () => 
     expect(wrapper.findComponent(Toolbar).props('pageType')).toBe('single-image')
     expect(wrapper.find('.scale-label').text()).toBe('150%')
     expect(sqliteSaveSettings).not.toHaveBeenCalled()
+    expect(sqlitePatchSettings).not.toHaveBeenCalled()
   })
 
   it('does not emit or log save success when persistence returns false', async () => {
@@ -137,7 +159,7 @@ describe('resource card scale persistence through the real render chain', () => 
     acceptSave = false
     await slider(wrapper).setValue('35')
     await flushPromises()
-    expect(sqliteSaveSettings).toHaveBeenCalledTimes(1)
+    expect(sqlitePatchSettings).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(Toolbar).emitted('layout-changed')).toBeUndefined()
     expect(log.mock.calls.some(args => String(args[0]).includes('已保存single-image页面布局缩放'))).toBe(false)
     expect(warn).toHaveBeenCalled()

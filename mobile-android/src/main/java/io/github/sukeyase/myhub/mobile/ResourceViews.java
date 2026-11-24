@@ -49,8 +49,8 @@ final class ResourceViews {
             this(ui, resource, maxCoverHeight, false, onOpen);
         }
 
-        private Card(MobileUi ui, LanClient.Resource resource, int maxCoverHeight, boolean inline,
-                     Runnable onOpen) {
+        Card(MobileUi ui, LanClient.Resource resource, int maxCoverHeight, boolean inline,
+             Runnable onOpen) {
             super(ui.context);
             setOrientation(inline ? HORIZONTAL : VERTICAL);
             if (inline) setGravity(Gravity.CENTER_VERTICAL);
@@ -547,15 +547,20 @@ final class ResourceViews {
 
         Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight,
                       boolean detailHero, int radius) {
+            this(ui, resource.coverId, Icon.forResourceType(resource.type), glyphSize,
+                    maxHeight, detailHero, radius);
+        }
+
+        Cover(MobileUi ui, String coverId, Icon icon, int glyphSize, int maxHeight,
+              boolean detailHero, int radius) {
             super(ui.context);
-            coverId = resource.coverId;
+            this.coverId = coverId;
             this.maxHeight = ui.dp(maxHeight);
             this.detailHero = detailHero;
             compactHeight = ui.dp(104);
             imageBackground = detailHero ? ui.colors.surface : ui.colors.primarySoft;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             setWillNotDraw(false);
-            Icon icon = Icon.forResourceType(resource.type);
             int tone = coverTone(ui.colors.primary, icon);
             backdrop = ui.shape(imageBackground, Color.TRANSPARENT, radius);
             backdrop.setOrientation(GradientDrawable.Orientation.TL_BR);

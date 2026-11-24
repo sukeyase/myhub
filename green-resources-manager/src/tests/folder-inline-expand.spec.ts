@@ -6,7 +6,7 @@
  * useInlineFolderMutationRefresh exactly as GenericResourceView wires them.
  * MediaCard type & multi-select tests go through real FolderChildrenGrid.
  */
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -376,6 +376,19 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
 })
 
 describe('GenericResourceView mount smoke', () => {
+  beforeAll(async () => {
+    const previousElectronApi = (window as any).electronAPI
+    let wrapper: any
+    try {
+      // Warm the large view import and mount outside the smoke test's 5s budget.
+      wrapper = await mountGRV()
+    } finally {
+      wrapper?.unmount()
+      if (previousElectronApi === undefined) delete (window as any).electronAPI
+      else (window as any).electronAPI = previousElectronApi
+    }
+  })
+
   afterEach(() => { delete (window as any).electronAPI })
 
   async function mountGRV() {

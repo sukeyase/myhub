@@ -26,7 +26,12 @@ async function fixture() {
   }
   Object.defineProperty(window, 'electronAPI', { configurable: true, writable: true, value: native })
   vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({ theme: 'auto', recommendations: { enabled: false } } as any)
-  const save = vi.spyOn(saveManager, 'saveSettings').mockResolvedValue(true)
+  vi.spyOn(saveManager, 'loadSettingsResult').mockResolvedValue({
+    ok: true,
+    source: 'stored',
+    settings: { theme: 'auto', recommendations: { enabled: false } },
+  } as any)
+  const save = vi.spyOn(saveManager, 'saveSettingsDiff').mockResolvedValue(true)
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(notify, 'toast').mockImplementation(() => {})
   vi.spyOn(notify, 'autoSaveSettings').mockImplementation(() => {})
@@ -67,8 +72,7 @@ describe('SettingsView real Archive exit handoff', () => {
     expect((await f.vm.commitExit('archive-parent')).ok).toBe(false)
     write.resolve({ success: true })
     expect(await preparing).toEqual({ ok: true })
-    expect(f.save).toHaveBeenCalledTimes(1)
-    expect(JSON.stringify(f.save.mock.calls)).not.toContain('synthetic-parent')
+    expect(f.save).not.toHaveBeenCalled()
     expect(f.wrapper.emitted('settings-saved')).toHaveLength(1)
     expect(await f.vm.commitExit('archive-parent')).toEqual({ ok: true })
     f.wrapper.unmount(); await flushPromises()
@@ -86,12 +90,15 @@ describe('SettingsView real Archive exit handoff', () => {
     expect((f.archive.vm as any).exitLocked).toBe(false)
     expect(await f.vm.prepareExit('retry-child')).toEqual({ ok: true })
     expect(f.native.writeArchivePasswords).toHaveBeenCalledTimes(2)
-    expect(f.save).toHaveBeenCalledTimes(1)
+    expect(f.save).not.toHaveBeenCalled()
   })
 
   it('parent final-write failure preserves child draft and abort restores editing without duplicate password save', async () => {
     const f = await fixture()
     await f.archive.get('input').setValue('synthetic-parent-retain')
+    f.vm.handleSettingUpdate({ key: 'customAppTitle', value: 'Synthetic parent edit' })
+    if (f.vm.autoSaveTimer) clearTimeout(f.vm.autoSaveTimer)
+    f.vm.autoSaveTimer = null
     f.save.mockResolvedValueOnce(false)
     expect(await f.vm.prepareExit('failed-parent')).toEqual({ ok: false, code: 'EXIT_SAVE_FAILED' })
     expect(f.vm.abortExit('failed-parent')).toEqual({ ok: true })
@@ -100,6 +107,12 @@ describe('SettingsView real Archive exit handoff', () => {
     expect(await f.vm.prepareExit('retry-parent')).toEqual({ ok: true })
     expect(f.native.writeArchivePasswords).toHaveBeenCalledTimes(1)
     expect(f.save).toHaveBeenCalledTimes(2)
+    const submittedParentSnapshots = f.save.mock.calls.map(([snapshot]) => snapshot)
+    expect(submittedParentSnapshots).toHaveLength(2)
+    for (const snapshot of submittedParentSnapshots) {
+      expect(snapshot.customAppTitle).toBe('Synthetic parent edit')
+      expect(JSON.stringify(snapshot)).not.toContain('synthetic-parent-retain')
+    }
   })
 
   it('ordinary category navigation flushes an unblurred empty draft', async () => {

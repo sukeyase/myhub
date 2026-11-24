@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -318,14 +318,37 @@ async function mountGrv(resources: BaseResources[] = []) {
     attachTo: document.body,
   })
   wrappers.add(wrapper)
-  await flushPromises()
-  await nextTick()
-  if (resources.length > 0) wrapper.vm.items.splice(0, wrapper.vm.items.length, ...resources)
-  await nextTick()
-  return { wrapper, api }
+  try {
+    await flushPromises()
+    await nextTick()
+    if (resources.length > 0) wrapper.vm.items.splice(0, wrapper.vm.items.length, ...resources)
+    await nextTick()
+    return { wrapper, api }
+  } catch (error) {
+    wrapper.unmount()
+    wrappers.delete(wrapper)
+    throw error
+  }
 }
 
 describe('running executable context-menu state projection', () => {
+  beforeAll(async () => {
+    const previousApi = (window as any).electronAPI
+    let wrapper: VueWrapper | undefined
+    try {
+      // Warm the large view import and mount outside the behavior tests' 5s budget.
+      setActivePinia(createPinia())
+      const prewarmed = await mountGrv()
+      wrapper = prewarmed.wrapper
+    } finally {
+      if (wrapper?.exists()) wrapper.unmount()
+      if (wrapper) wrappers.delete(wrapper)
+      await nextTick()
+      if (previousApi === undefined) Reflect.deleteProperty(window, 'electronAPI')
+      else Object.assign(window, { electronAPI: previousApi })
+    }
+  })
+
   it('projects a pending path comparison without probing or saving either path', async () => {
     const game = makeResource('Game', 'path-presentation', { name: '路径展示 #100%', resourcePath: '' })
     const oldPath = 'C:\\旧目录\\app #100%.exe'

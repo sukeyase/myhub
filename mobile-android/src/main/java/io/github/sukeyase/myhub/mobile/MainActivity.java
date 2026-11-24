@@ -78,6 +78,12 @@ public final class MainActivity extends Activity {
     private HomeView homeView;
     private SettingsView settingsView;
     private CategoryBrowserView categoryBrowser;
+    private CollectionBrowserView collectionBrowser;
+    private MobileModel.CollectionListing mappedCollectionListing;
+    private LanClient.CollectionPage mappedCollectionSource;
+    private boolean mappedFolderCapability;
+    private boolean mappedGroupCapability;
+    private CollectionBrowserView.PageData mappedCollectionPage;
 
     private EditText search;
     private Button searchButton;
@@ -231,6 +237,7 @@ public final class MainActivity extends Activity {
                 restoreScroll();
                 if (listingView != null) listingView.renderPreviews();
                 if (homeView != null) homeView.renderPreviews(MODEL.covers);
+                if (collectionBrowser != null) collectionBrowser.renderPreviews(MODEL.covers);
                 if (detailView != null) {
                     ResourceViews.loadVisible(MODEL.covers, detailView.covers(), detailCoverBounds);
                 }
@@ -271,7 +278,8 @@ public final class MainActivity extends Activity {
         if (connectionView != null) connectionView.render(MODEL);
         if (homeView != null) homeView.render(MODEL);
         if (settingsView != null) settingsView.render(MODEL, appearanceExpanded);
-        if (categoryBrowser != null) categoryBrowser.render(MODEL.homeCategories);
+        if (categoryBrowser != null) categoryBrowser.render(MODEL.homeCategories,
+                MODEL.folderBrowseEnabled, MODEL.mediaGroupsEnabled);
         if (detailView != null) detailView.render(MODEL);
         if (search != null) {
             search.setEnabled(!MODEL.search.loading);
@@ -279,11 +287,19 @@ public final class MainActivity extends Activity {
         }
         if (typeFilters != null) typeFilters.render(MODEL.search.typeIndex, !MODEL.search.loading);
         if (refreshButton != null) {
-            refreshButton.setEnabled(listingView == null
+            if (collectionBrowser != null && renderedExplore != null
+                    && renderedExplore.collections != null) {
+                refreshButton.setEnabled(!renderedExplore.collections.loading);
+            } else refreshButton.setEnabled(listingView == null
                     ? !MODEL.homeLoading && (MODEL.homeEnabled || !MODEL.library.loading)
                     : !listingView.listing.loading);
         }
         if (listingView != null) listingView.render();
+        if (collectionBrowser != null && renderedExplore != null && renderedExplore.collections != null) {
+            MobileModel.CollectionListing listing = renderedExplore.collections;
+            collectionBrowser.render(collectionViewPage(listing), listing.loading, listing.error,
+                    () -> MODEL.reloadCollections(listing));
+        }
         if (favoritesChanged && renderedFavoritesEnabled && activeTab == Tab.FAVORITES
                 && MODEL.favorites.page == null && !MODEL.favorites.loading) {
             MODEL.showFavorites();
@@ -358,7 +374,8 @@ public final class MainActivity extends Activity {
         } else if (renderedExplore != null) {
             y = renderedExplore.scrollY;
             if (y > 0 && (MODEL.detailLoading || MODEL.detailSimilarLoading
-                    || (listingView != null && listingView.listing.loading))) return;
+                    || (listingView != null && listingView.listing.loading)
+                    || (renderedExplore.collections != null && renderedExplore.collections.loading))) return;
         } else {
             ScrollPosition position = scrollPositions[activeTab.ordinal()];
             if (position != null && position.y > 0 && listingView != null && listingView.listing.loading) return;
@@ -412,6 +429,7 @@ public final class MainActivity extends Activity {
         connectionView = null;
         homeView = null;
         categoryBrowser = null;
+        collectionBrowser = null;
         settingsView = null;
         search = null;
         searchButton = null;
@@ -422,7 +440,8 @@ public final class MainActivity extends Activity {
         detailView = null;
         boolean exploring = !settingsOpen && renderedExplore != null;
         boolean inDetail = exploring && renderedExplore.resource != null;
-        boolean inTag = exploring && !inDetail;
+        boolean inCollection = exploring && renderedExplore.collections != null;
+        boolean inTag = exploring && !inDetail && !inCollection;
         boolean landing = !settingsOpen && !exploring && activeTab == Tab.HOME;
         boolean feed = inTag || landing || (!settingsOpen && !exploring
                 && (activeTab == Tab.SEARCH || activeTab == Tab.FAVORITES) && MODEL.session != null);
@@ -442,7 +461,8 @@ public final class MainActivity extends Activity {
         if (feed) newScroll.setVerticalScrollBarEnabled(false);
         if (Build.VERSION.SDK_INT >= 28) {
             newScroll.setAccessibilityPaneTitle(settingsOpen ? "设置"
-                    : inDetail ? "资源详情" : inTag ? renderedExplore.listing.title : activeTab.title);
+                    : inDetail ? "资源详情" : inTag ? renderedExplore.listing.title
+                    : inCollection ? renderedExplore.collections.title() : activeTab.title);
         }
         scroll = newScroll;
         scrollRestorePending = true;
@@ -478,6 +498,27 @@ public final class MainActivity extends Activity {
             addTitle(renderedExplore.listing.title);
             addRefresh(renderedExplore.listing, "刷新资源");
             listingView = new ResultsView(renderedExplore.listing);
+        } else if (inCollection) {
+            MobileModel.CollectionListing listing = renderedExplore.collections;
+            toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
+            addTitle(listing.title());
+            addConnectionWarning();
+            addRefreshCollections(listing, "刷新内容");
+            collectionBrowser = new CollectionBrowserView(ui, feedColumns(), new CollectionBrowserView.Listener() {
+                @Override public void onBack() { MODEL.backFromExplore(); }
+                @Override public void onBreadcrumb(int index) { MODEL.backToCollectionBreadcrumb(index); }
+                @Override public void onOpenCollection(CollectionBrowserView.Entry entry) {
+                    MODEL.openCollection(entry.kind, entry.title, entry.collectionId);
+                }
+                @Override public void onOpenResource(LanClient.Resource resource) {
+                    MODEL.openDetail(resource);
+                }
+                @Override public void onPage(int page) {
+                    resetScroll();
+                    MODEL.goToCollections(listing, page);
+                }
+            });
+            ui.add(content, collectionBrowser, 0);
         } else if (landing) {
             buildHome();
         } else if (activeTab == Tab.CONNECTION) {
@@ -498,7 +539,9 @@ public final class MainActivity extends Activity {
             addTitle("分类");
             addConnectionWarning();
             addSettingsButton();
-            categoryBrowser = new CategoryBrowserView(ui, feedColumns(), MODEL::openType, MODEL::openCategory);
+            categoryBrowser = new CategoryBrowserView(ui, feedColumns(), MODEL::openType,
+                    MODEL::openCategory, () -> MODEL.openCollections("", ""),
+                    category -> MODEL.openCollections(category.id, category.title));
             ui.add(content, categoryBrowser, 0);
         } else if (activeTab == Tab.FAVORITES) {
             addTitle(activeTab.title);
@@ -629,6 +672,59 @@ public final class MainActivity extends Activity {
             resetScroll();
             MODEL.reload(listing);
         });
+    }
+
+    private void addRefreshCollections(MobileModel.CollectionListing listing, String label) {
+        refreshButton = toolbarAction(Icon.REFRESH, label, view -> {
+            resetScroll();
+            MODEL.reloadCollections(listing);
+        });
+    }
+
+    private CollectionBrowserView.PageData collectionViewPage(
+            MobileModel.CollectionListing listing) {
+        LanClient.CollectionPage page = listing.page;
+        if (mappedCollectionListing == listing && mappedCollectionSource == page
+                && mappedFolderCapability == MODEL.folderBrowseEnabled
+                && mappedGroupCapability == MODEL.mediaGroupsEnabled && mappedCollectionPage != null) {
+            return mappedCollectionPage;
+        }
+        List<CollectionBrowserView.Entry> items = new ArrayList<>();
+        if (page != null) {
+            for (LanClient.CollectionItem item : page.items) {
+                if ("folder".equals(item.kind) && !MODEL.folderBrowseEnabled) continue;
+                if ("group".equals(item.kind) && !MODEL.mediaGroupsEnabled) continue;
+                LanClient.CollectionCounts sourceCounts = item.counts;
+                CollectionBrowserView.Counts counts = sourceCounts == null
+                        ? new CollectionBrowserView.Counts(null, null, null)
+                        : new CollectionBrowserView.Counts(sourceCounts.folders, sourceCounts.resources,
+                                sourceCounts.members, sourceCounts.roles);
+                items.add(new CollectionBrowserView.Entry(item.kind, item.title, item.pageId,
+                        item.collectionId, item.coverId, counts, item.resource, item.role,
+                        item.status, item.type, item.sortOrder));
+            }
+        }
+        LanClient.CollectionCounts sourceCounts = page == null ? null : page.counts;
+        CollectionBrowserView.Counts counts = sourceCounts == null
+                ? new CollectionBrowserView.Counts(null, null, null)
+                : new CollectionBrowserView.Counts(sourceCounts.folders, sourceCounts.resources,
+                        sourceCounts.members, sourceCounts.roles);
+        CollectionBrowserView.PageData result = new CollectionBrowserView.PageData(
+                page == null || page.title.isEmpty() ? listing.title() : page.title,
+                page == null ? listing.currentKind() : page.kind,
+                page == null ? listing.currentId() : page.collectionId,
+                page == null ? "" : page.parentId,
+                counts,
+                page == null ? 0 : page.total,
+                page == null ? listing.requestedPage() : page.number,
+                page == null ? 1 : page.pageSize,
+                listing.breadcrumbTitles(), items);
+        mappedCollectionListing = listing;
+        mappedCollectionSource = page;
+        mappedFolderCapability = MODEL.folderBrowseEnabled;
+        mappedGroupCapability = MODEL.mediaGroupsEnabled;
+        mappedCollectionPage = result;
+        return result;
     }
 
     private Button toolbarAction(Icon icon, String label, View.OnClickListener onClick) {
