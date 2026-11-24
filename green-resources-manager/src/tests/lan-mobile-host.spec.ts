@@ -391,6 +391,68 @@ test.skipIf(!networkAddress)('exposes paired home ranking, category scopes and t
   }
 })
 
+test('pages dense mixed-media categories with long labels, missing covers and unknown durations', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-visual-catalog-'))
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  const category = 'custom-1720000000000-abcdef03'
+  const longName = '样例25 · 海岸慢镜－冬季潮线与山路拍摄记录 Coast Walk 2026'
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    database.exec(`
+      CREATE TABLE categories (id TEXT PRIMARY KEY, kind TEXT, displayName TEXT, sortOrder INTEGER, isHidden INTEGER);
+      CREATE TABLE category_members (categoryId TEXT, resourceType TEXT, resourceId TEXT,
+        PRIMARY KEY (categoryId, resourceType, resourceId));
+    `)
+    database.prepare('INSERT INTO categories VALUES (?, ?, ?, ?, ?)').run(category, 'custom', '海岸纪行', 1, 0)
+    const addMember = database.prepare('INSERT INTO category_members VALUES (?, ?, ?)')
+    const addVideo = database.prepare('INSERT INTO video VALUES (?, ?)')
+    const tags = ['海岸', '冬季', '潮线', '自然纪录', '长标题', '大字体', '无封面', '多标签']
+    for (let index = 1; index <= 25; index += 1) {
+      const id = String(index).padStart(2, '0')
+      addVideo.run(id, JSON.stringify({
+        name: index === 25 ? longName : '样例' + id,
+        resourceType: 'video',
+        tags: index === 25 ? tags : ['海岸'],
+        duration: index === 25 ? 0 : 90,
+      }))
+      addMember.run(category, 'video', id)
+    }
+    addVideo.run('outside', JSON.stringify({ name: '样例00 · 其他分类', resourceType: 'video', tags: ['海岸'] }))
+    database.prepare('INSERT INTO audio VALUES (?, ?)').run('25', JSON.stringify({
+      name: '样例26 · 浪声', resourceType: 'audio', duration: { value: 36 }, tags: ['海岸'],
+    }))
+    addMember.run(category, 'audio', '25')
+    const read = createLanLibraryReader({
+      Database,
+      resolveDatabasePath: () => databasePath,
+      includeCoverReferences: true,
+    })
+    const first = read({ category, type: '', query: '', page: 1 })
+    expect(first).toMatchObject({ total: 26, pageSize: 24, page: 1 })
+    expect(first.items).toHaveLength(24)
+    expect(first.items[0].name).toBe('样例01')
+    expect(first.items.at(-1).name).toBe('样例24')
+    expect(read({ category, type: '', query: '', page: 2 })).toMatchObject({
+      total: 26,
+      page: 2,
+      items: [
+        { name: longName, type: 'video', tags },
+        { name: '样例26 · 浪声', type: 'audio', durationSeconds: 36 },
+      ],
+    })
+    const filtered = read({ category, type: 'video', query: 'COAST WALK', page: 1, tag: '冬季' })
+    expect(filtered.items).toEqual([{ name: longName, type: 'video', tags }])
+    expect(read({ category, type: 'video', query: 'COAST WALK', page: 1, tag: '冬' }).items).toEqual([])
+  } finally {
+    database.close()
+    unlinkSync(databasePath)
+    rmdirSync(directory)
+  }
+})
+
 test('filters tags exactly with legacy fallback and uses the indexed identities once migrated', () => {
   const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-tag-'))
   const databasePath = join(directory, 'library.db')
