@@ -7,6 +7,11 @@ import android.view.View;
 
 final class IconView extends View {
     enum Icon {
+        HOME(R.drawable.myhub_home),
+        SETTINGS(R.drawable.myhub_settings),
+        PALETTE(R.drawable.myhub_palette),
+        NEXT(R.drawable.myhub_chevron_right),
+        DOWN(R.drawable.myhub_chevron_down),
         LIBRARY(R.drawable.myhub_resource_view),
         CATEGORIES(R.drawable.myhub_category_center),
         SEARCH(R.drawable.myhub_search),
@@ -39,7 +44,7 @@ final class IconView extends View {
         Drawable drawable(Context context, int size) {
             Drawable drawable = context.getDrawable(resource).mutate();
             drawable.setBounds(0, 0, size, size);
-            drawable.setAutoMirrored(this == BACK);
+            drawable.setAutoMirrored(this == BACK || this == NEXT);
             return drawable;
         }
 

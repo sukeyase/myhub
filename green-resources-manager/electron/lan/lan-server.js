@@ -6,6 +6,8 @@ const { LAN_RESOURCE_TYPES, PAGE_SIZE } = require('./lan-library')
 const { MAX_THUMBNAIL_BYTES } = require('./lan-cover')
 const { canonicalizeTag } = require('../utils/tag-normalization')
 const { SIMILAR_LIMIT } = require('./lan-similar')
+const { HOME_RECOMMENDATION_LIMIT } = require('./lan-discovery')
+const { validateCategoryId } = require('../database/category-ids')
 
 const CODE_TTL = 5 * 60 * 1000
 const SESSION_TTL = 12 * 60 * 60 * 1000
@@ -113,10 +115,13 @@ function libraryFilter(params) {
   const rawTag = params.get('tag')
   const tag = rawTag === null ? null : canonicalizeTag(rawTag)
   if (rawTag !== null && (!tag || params.getAll('tag').length !== 1)) return null
+  const category = params.get('category')
+  if (category !== null && (!validateCategoryId(category) || params.getAll('category').length !== 1)) return null
   return {
     type, query, page, pageSize: PAGE_SIZE,
     ...(favorite === '1' ? { favoriteOnly: true } : {}),
     ...(tag ? { tag: tag.tagCanonical } : {}),
+    ...(category !== null ? { category } : {}),
   }
 }
 
@@ -125,7 +130,9 @@ function createLanMobileHost({
   readCover,
   readResource,
   readSimilar,
+  readHome,
   tagFilterEnabled = false,
+  categoryFilterEnabled = false,
   readFavorite,
   setFavorite,
   readMediaKind,
@@ -135,9 +142,12 @@ function createLanMobileHost({
 }) {
   const favoritesEnabled = typeof readFavorite === 'function' && typeof setFavorite === 'function'
   const similarEnabled = typeof readSimilar === 'function' && typeof readResource === 'function'
+  const homeEnabled = typeof readHome === 'function' && typeof readResource === 'function'
   const discoveryCapabilities = {
     ...(tagFilterEnabled ? { tagFilterEnabled: true } : {}),
     ...(similarEnabled ? { similarEnabled: true } : {}),
+    ...(homeEnabled ? { homeEnabled: true } : {}),
+    ...(categoryFilterEnabled ? { categoryFilterEnabled: true } : {}),
   }
   let current = null
   const failure = error => ({ ok: false, error })
@@ -242,7 +252,8 @@ function createLanMobileHost({
     const resourceRoute = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})(?:\/(favorite|media|similar))?$/.exec(route)
     const resourceId = resourceRoute?.[1]
     const action = resourceRoute?.[2]
-    if (route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
+    const home = queryStart === -1 && route === '/api/home'
+    if (!home && route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
     const methods = action === 'media' ? ['GET', 'HEAD']
@@ -258,6 +269,18 @@ function createLanMobileHost({
     if (route === '/api/unpair') {
       revokeSession(state, token)
       return send(response, 200, { ok: true })
+    }
+    if (home) {
+      if (!homeEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+      const discovery = await readHome()
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+      const recommendations = discovery.recommendations.slice(0, HOME_RECOMMENDATION_LIMIT)
+        .map(item => publishCatalogItem(session, item))
+      const themePack = ['a', 'b', 'd'].includes(discovery.themePack) ? discovery.themePack : undefined
+      return send(response, 200, {
+        recommendations, recommendationsStatus: discovery.recommendationsStatus, categories: discovery.categories, themePack,
+      })
     }
     if (coverId) {
       const reference = session.covers.get(coverId)
@@ -346,11 +369,13 @@ function createLanMobileHost({
     if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
     if (filter.favoriteOnly && !favoritesEnabled) return send(response, 404, { error: 'NOT_FOUND' })
     if (filter.tag && !tagFilterEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+    if (filter.category && !categoryFilterEnabled) return send(response, 404, { error: 'NOT_FOUND' })
     const catalog = await readLibrary(filter)
     if (state.stopping || response.destroyed) return
     if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
       return send(response, 401, { error: 'UNAUTHORIZED' })
     }
+    if (!catalog) return send(response, 404, { error: 'NOT_FOUND' })
     const items = catalog.items.map(item => publishCatalogItem(session, item))
     const themePack = ['a', 'b', 'd'].includes(catalog.themePack) ? catalog.themePack : undefined
     return send(response, 200, {

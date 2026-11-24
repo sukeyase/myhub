@@ -65,15 +65,43 @@ final class LanClient {
         return new Session(address, token);
     }
 
-    static Page library(Session session, String query, String type, int page, boolean favorites, String tag)
+    static Page library(Session session, String query, String type, int page, boolean favorites,
+                        String tag, String category)
             throws IOException, JSONException, ApiError {
         String path = "/api/library?page=" + page
                 + "&q=" + URLEncoder.encode(query, "UTF-8")
                 + "&type=" + URLEncoder.encode(type, "UTF-8");
         if (favorites) path += "&favorite=1";
         if (!tag.isEmpty()) path += "&tag=" + URLEncoder.encode(tag, "UTF-8");
+        if (!category.isEmpty()) path += "&category=" + URLEncoder.encode(category, "UTF-8");
         JSONObject response = request(session.address, path, "GET", session.token, null);
         return Page.read(response);
+    }
+
+    static Home home(Session session) throws IOException, JSONException, ApiError {
+        JSONObject response = request(session.address, "/api/home", "GET", session.token, null);
+        JSONArray recommended = response.getJSONArray("recommendations");
+        List<Resource> recommendations = new ArrayList<>(recommended.length());
+        for (int index = 0; index < recommended.length(); index++) {
+            Resource item = Resource.read(recommended.getJSONObject(index));
+            if (!item.resourceId.isEmpty()) recommendations.add(item);
+        }
+        JSONArray categoryData = response.getJSONArray("categories");
+        List<Category> categories = new ArrayList<>(categoryData.length());
+        for (int index = 0; index < categoryData.length(); index++) {
+            JSONObject row = categoryData.getJSONObject(index);
+            String id = row.getString("id");
+            String title = row.getString("title");
+            String kind = row.getString("kind");
+            int count = row.getInt("count");
+            if (id.isEmpty() || title.trim().isEmpty() || count < 0
+                    || (!"system".equals(kind) && !"custom".equals(kind))) {
+                throw new JSONException("Invalid category");
+            }
+            categories.add(new Category(id, title, count, kind, readText(row, "type")));
+        }
+        return new Home(recommendations, categories, response.getString("recommendationsStatus"),
+                readThemePack(response));
     }
 
     static void unpair(Session session) throws IOException, JSONException, ApiError {
@@ -462,6 +490,11 @@ final class LanClient {
         return value instanceof String ? (String) value : "";
     }
 
+    private static String readThemePack(JSONObject object) {
+        String theme = readText(object, "themePack");
+        return "a".equals(theme) || "b".equals(theme) || "d".equals(theme) ? theme : "";
+    }
+
     private static String readHandle(JSONObject object, String key) {
         String value = readText(object, key);
         return PAIRED_HANDLE.matcher(value).matches() ? value : null;
@@ -491,9 +524,12 @@ final class LanClient {
         final boolean favoritesEnabled;
         final boolean tagFilterEnabled;
         final boolean similarEnabled;
+        final boolean homeEnabled;
+        final boolean categoryFilterEnabled;
 
         private Page(List<Resource> items, int total, int number, int pageSize, String themePack,
-                     boolean favoritesEnabled, boolean tagFilterEnabled, boolean similarEnabled) {
+                     boolean favoritesEnabled, boolean tagFilterEnabled, boolean similarEnabled,
+                     boolean homeEnabled, boolean categoryFilterEnabled) {
             this.items = Collections.unmodifiableList(items);
             this.total = total;
             this.number = number;
@@ -502,6 +538,8 @@ final class LanClient {
             this.favoritesEnabled = favoritesEnabled;
             this.tagFilterEnabled = tagFilterEnabled;
             this.similarEnabled = similarEnabled;
+            this.homeEnabled = homeEnabled;
+            this.categoryFilterEnabled = categoryFilterEnabled;
         }
 
         private static Page read(JSONObject object) throws JSONException {
@@ -518,12 +556,43 @@ final class LanClient {
             for (int index = 0; index < array.length(); index++) {
                 items.add(Resource.read(array.getJSONObject(index)));
             }
-            String theme = readText(object, "themePack");
-            if (!"a".equals(theme) && !"b".equals(theme) && !"d".equals(theme)) theme = "";
-            return new Page(items, total, page, pageSize, theme,
+            return new Page(items, total, page, pageSize, readThemePack(object),
                     Boolean.TRUE.equals(object.opt("favoritesEnabled")),
                     Boolean.TRUE.equals(object.opt("tagFilterEnabled")),
-                    Boolean.TRUE.equals(object.opt("similarEnabled")));
+                    Boolean.TRUE.equals(object.opt("similarEnabled")),
+                    Boolean.TRUE.equals(object.opt("homeEnabled")),
+                    Boolean.TRUE.equals(object.opt("categoryFilterEnabled")));
+        }
+    }
+
+    static final class Home {
+        final List<Resource> recommendations;
+        final List<Category> categories;
+        final String recommendationsStatus;
+        final String themePack;
+
+        private Home(List<Resource> recommendations, List<Category> categories,
+                     String recommendationsStatus, String themePack) {
+            this.recommendations = Collections.unmodifiableList(recommendations);
+            this.categories = Collections.unmodifiableList(categories);
+            this.recommendationsStatus = recommendationsStatus;
+            this.themePack = themePack;
+        }
+    }
+
+    static final class Category {
+        final String id;
+        final String title;
+        final int count;
+        final String kind;
+        final String type;
+
+        private Category(String id, String title, int count, String kind, String type) {
+            this.id = id;
+            this.title = title;
+            this.count = count;
+            this.kind = kind;
+            this.type = type;
         }
     }
 }

@@ -26,8 +26,9 @@ $d8 = Join-Path $buildTools 'd8.bat'
 $zipalign = Join-Path $buildTools 'zipalign.exe'
 $apksigner = Join-Path $buildTools 'apksigner.bat'
 $javac = Join-Path $JavaHome 'bin/javac.exe'
+$jar = Join-Path $JavaHome 'bin/jar.exe'
 $keytool = Join-Path $JavaHome 'bin/keytool.exe'
-foreach ($requiredFile in @($platformJar, $aapt2, $d8, $zipalign, $apksigner, $javac, $keytool)) {
+foreach ($requiredFile in @($platformJar, $aapt2, $d8, $zipalign, $apksigner, $javac, $jar, $keytool)) {
     if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
         throw "Missing required SDK or JDK file: $requiredFile"
     }
@@ -46,7 +47,8 @@ $compiledResources = Join-Path $buildDirectory 'resources.zip'
 $brandDirectory = Join-Path $buildDirectory 'brand-res'
 $brandDrawable = Join-Path $brandDirectory 'drawable-nodpi'
 $compiledBrand = Join-Path $buildDirectory 'brand.zip'
-$desktopLogo = Join-Path (Split-Path -Parent $PSScriptRoot) 'green-resources-manager/public/app-icon.png'
+$desktopRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'green-resources-manager'
+$desktopLogo = Join-Path $desktopRoot 'public/app-icon.png'
 $unsignedApk = Join-Path $buildDirectory 'unsigned.apk'
 $alignedApk = Join-Path $buildDirectory 'aligned.apk'
 $apkPath = Join-Path $buildDirectory 'myhub-mobile-0.1.0.apk'
@@ -57,16 +59,28 @@ $env:JAVA_HOME = $JavaHome
 try {
     $null = New-Item -ItemType Directory -Path $brandDrawable
     Copy-Item -LiteralPath $desktopLogo -Destination (Join-Path $brandDrawable 'myhub_icon.png')
-    $iconRegistry = Join-Path (Split-Path -Parent $PSScriptRoot) 'green-resources-manager/src/assets/icons/icon-data.json'
+    foreach ($theme in @('a', 'b', 'd')) {
+        $themeDirectory = Join-Path $desktopRoot "public/themes/$theme"
+        $themeInfo = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $themeDirectory 'manifest.json') | ConvertFrom-Json
+        foreach ($variant in @(@{Name='day'; Path=$themeInfo.activeBackgrounds.light},
+                @{Name='night'; Path=$themeInfo.activeBackgrounds.dark})) {
+            if ($variant.Path -notmatch '^raster/[a-zA-Z0-9_-]+\.png$') {
+                throw "Missing or invalid Android theme artwork in theme $theme."
+            }
+            $drawable = "myhub_theme_${theme}_$($variant.Name).png"
+            Copy-Item -LiteralPath (Join-Path $themeDirectory $variant.Path) -Destination (Join-Path $brandDrawable $drawable)
+        }
+    }
+    $iconRegistry = Join-Path $desktopRoot 'src/assets/icons/icon-data.json'
     & (Join-Path $PSScriptRoot 'write-desktop-icon-resources.ps1') -RegistryPath $iconRegistry -OutputDirectory (Join-Path $brandDirectory 'drawable')
     Invoke-NativeBuildTool $aapt2 @(
         'compile', '--dir', (Join-Path $sourceDirectory 'res'), '-o', $compiledResources
     )
-    Invoke-NativeBuildTool $aapt2 @('compile', '--dir', $brandDirectory, '-o', $compiledBrand)
+    Invoke-NativeBuildTool $aapt2 @('compile', '--no-crunch', '--dir', $brandDirectory, '-o', $compiledBrand)
     Invoke-NativeBuildTool $aapt2 @(
         'link', '-I', $platformJar, '--manifest', (Join-Path $sourceDirectory 'AndroidManifest.xml'),
         '--java', $javaDirectory, '--min-sdk-version', '26', '--target-sdk-version', '34',
-        '--version-code', '12', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources, $compiledBrand
+        '--version-code', '13', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources, $compiledBrand
     )
 
     $sourcePaths = @((Join-Path $sourceDirectory 'java'), $javaDirectory)
@@ -76,11 +90,11 @@ try {
         '--release', '8', '-encoding', 'UTF-8', '-classpath', $platformJar, '-d', $classesDirectory
     ) + $sourceFiles)
 
-    $classes = @(Get-ChildItem -LiteralPath $classesDirectory -File -Filter '*.class' -Recurse |
-        ForEach-Object FullName)
-    Invoke-NativeBuildTool $d8 (@(
-        '--lib', $platformJar, '--min-api', '26', '--output', $dexDirectory
-    ) + $classes)
+    $classArchive = Join-Path $buildDirectory 'classes.jar'
+    Invoke-NativeBuildTool $jar @('--create', '--file', $classArchive, '-C', $classesDirectory, '.')
+    Invoke-NativeBuildTool $d8 @(
+        '--lib', $platformJar, '--min-api', '26', '--output', $dexDirectory, $classArchive
+    )
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     Add-Type -AssemblyName System.IO.Compression

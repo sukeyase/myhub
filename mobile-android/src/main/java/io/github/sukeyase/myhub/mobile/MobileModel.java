@@ -1,5 +1,7 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -7,6 +9,7 @@ import org.json.JSONException;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
@@ -28,6 +31,9 @@ final class MobileModel {
     private static final String RESPONSE_ERROR =
             "电脑返回了无法读取的内容，请确认电脑端 myhub 已更新。";
     private static final String DEFAULT_THEME_PACK = "b";
+    private static final String FOLLOW_DESKTOP = "follow";
+    private static final String THEME_PREFERENCE = "theme";
+    private static final int MAX_RECENT_ITEMS = 6;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
@@ -43,6 +49,9 @@ final class MobileModel {
     boolean connectionUnavailable;
     LanClient.Session session;
     String themePack = DEFAULT_THEME_PACK;
+    String appearanceMode = FOLLOW_DESKTOP;
+    private String desktopThemePack = DEFAULT_THEME_PACK;
+    private SharedPreferences appearance;
 
     String queryDraft = "";
     final Listing library = new Listing();
@@ -52,6 +61,15 @@ final class MobileModel {
     boolean tagFilterEnabled;
     private boolean similarEnabled;
     private long favoritesRevision;
+
+    boolean homeEnabled;
+    boolean homeLoading;
+    String homeError = "";
+    String homeRecommendationsStatus = "ready";
+    List<LanClient.Resource> homeRecommendations = Collections.emptyList();
+    List<LanClient.Category> homeCategories = Collections.emptyList();
+    List<LanClient.Resource> recentItems = Collections.emptyList();
+    private boolean categoryFilterEnabled;
 
     ExplorePage explorePage;
     private final Deque<ExplorePage> exploreHistory = new ArrayDeque<>();
@@ -77,9 +95,9 @@ final class MobileModel {
             listing = null;
         }
 
-        ExplorePage(String tag) {
+        ExplorePage(Listing listing) {
             resource = null;
-            listing = new Listing(tag);
+            this.listing = listing;
         }
     }
 
@@ -91,13 +109,18 @@ final class MobileModel {
         private int requestedPage = 1;
         private String query = "";
         final String tag;
+        final String title;
+        final String category;
 
         Listing() {
-            this("");
+            this("", "", "", 0);
         }
 
-        private Listing(String tag) {
+        private Listing(String title, String tag, String category, int typeIndex) {
+            this.title = title;
             this.tag = tag;
+            this.category = category;
+            this.typeIndex = typeIndex;
         }
 
         private void clear() {
@@ -108,6 +131,36 @@ final class MobileModel {
             requestedPage = 1;
             query = "";
         }
+    }
+
+    void initAppearance(Context context) {
+        if (appearance != null) return;
+        appearance = context.getApplicationContext().getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        String stored = appearance.getString(THEME_PREFERENCE, FOLLOW_DESKTOP);
+        if (validAppearance(stored)) appearanceMode = stored;
+        updateThemePack();
+    }
+
+    void setAppearanceMode(String mode) {
+        if (appearance == null || !validAppearance(mode) || appearanceMode.equals(mode)) return;
+        appearanceMode = mode;
+        appearance.edit().putString(THEME_PREFERENCE, mode).apply();
+        updateThemePack();
+        changed();
+    }
+
+    private static boolean validAppearance(String mode) {
+        return FOLLOW_DESKTOP.equals(mode) || "a".equals(mode) || "b".equals(mode) || "d".equals(mode);
+    }
+
+    private void updateThemePack() {
+        themePack = FOLLOW_DESKTOP.equals(appearanceMode) ? desktopThemePack : appearanceMode;
+    }
+
+    private void applyDesktopTheme(String pack) {
+        if (pack.isEmpty()) return;
+        desktopThemePack = pack;
+        updateThemePack();
     }
 
     void attach(Runnable listener) {
@@ -227,9 +280,12 @@ final class MobileModel {
             try {
                 LanClient.Page result =
                         LanClient.library(requestedSession, requestedQuery, requestedType, number,
-                                requestedFavorites, listing.tag);
+                                requestedFavorites, listing.tag, listing.category);
                 main.post(() -> {
                     if (session != requestedSession) return;
+                    boolean loadHome = result.homeEnabled && !homeEnabled;
+                    homeEnabled = result.homeEnabled;
+                    categoryFilterEnabled = result.categoryFilterEnabled;
                     favoritesEnabled = result.favoritesEnabled;
                     tagFilterEnabled = result.tagFilterEnabled;
                     similarEnabled = result.similarEnabled;
@@ -247,10 +303,11 @@ final class MobileModel {
                         return;
                     }
                     connectionUnavailable = false;
-                    if (!result.themePack.isEmpty()) themePack = result.themePack;
+                    applyDesktopTheme(result.themePack);
                     listing.loading = false;
                     listing.page = result;
                     changed();
+                    if (loadHome) refreshHome();
                 });
             } catch (LanClient.ApiError error) {
                 main.post(() -> {
@@ -271,6 +328,49 @@ final class MobileModel {
         });
     }
 
+    void refreshHome() {
+        LanClient.Session requestedSession = session;
+        if (requestedSession == null || homeLoading) return;
+        if (!homeEnabled) {
+            reload(library);
+            return;
+        }
+        homeLoading = true;
+        homeError = "";
+        changed();
+        recommendations.execute(() -> {
+            try {
+                LanClient.Home home = LanClient.home(requestedSession);
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    homeLoading = false;
+                    homeRecommendations = home.recommendations;
+                    homeRecommendationsStatus = home.recommendationsStatus;
+                    homeCategories = home.categories;
+                    applyDesktopTheme(home.themePack);
+                    changed();
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    if (error.status == 401) expireSession();
+                    else homeFailed(requestedSession, "无法读取电脑端推荐和分类，请重试。");
+                });
+            } catch (IOException error) {
+                main.post(() -> homeFailed(requestedSession, NETWORK_ERROR));
+            } catch (JSONException error) {
+                main.post(() -> homeFailed(requestedSession, RESPONSE_ERROR));
+            }
+        });
+    }
+
+    private void homeFailed(LanClient.Session requestedSession, String message) {
+        if (session != requestedSession) return;
+        homeLoading = false;
+        homeError = message;
+        changed();
+    }
+
     private void libraryFailure(Listing listing, LanClient.Session requestedSession, String message) {
         if (session != requestedSession) return;
         connectionUnavailable = true;
@@ -287,9 +387,23 @@ final class MobileModel {
 
     void openTag(String tag) {
         if (session == null || !tagFilterEnabled || tag.trim().isEmpty()) return;
-        pushExplore(new ExplorePage(tag));
+        openListing(new Listing("#" + tag, tag, "", 0));
+    }
+
+    void openType(int index) {
+        if (session == null || index < 0 || index >= TYPES.length) return;
+        openListing(new Listing(index == 0 ? "全部资源" : TYPE_LABELS[index], "", "", index));
+    }
+
+    void openCategory(LanClient.Category category) {
+        if (session == null || !categoryFilterEnabled || category == null) return;
+        openListing(new Listing(category.title, "", category.id, 0));
+    }
+
+    private void openListing(Listing listing) {
+        pushExplore(new ExplorePage(listing));
         clearDetail();
-        load(explorePage.listing, 1);
+        load(listing, 1);
     }
 
     private void pushExplore(ExplorePage page) {
@@ -327,6 +441,7 @@ final class MobileModel {
                     detail = result;
                     detailFavorite = result.favorite;
                     connectionUnavailable = false;
+                    rememberResource(resource);
                     if (similarEnabled) loadSimilar(requestedSession, request, resource.resourceId);
                     changed();
                 });
@@ -347,6 +462,16 @@ final class MobileModel {
                 main.post(() -> detailFailure(requestedSession, request, RESPONSE_ERROR));
             }
         });
+    }
+
+    private void rememberResource(LanClient.Resource resource) {
+        List<LanClient.Resource> items = new ArrayList<>(MAX_RECENT_ITEMS);
+        items.add(resource);
+        for (LanClient.Resource previous : recentItems) {
+            if (items.size() == MAX_RECENT_ITEMS) break;
+            if (!previous.resourceId.equals(resource.resourceId)) items.add(previous);
+        }
+        recentItems = Collections.unmodifiableList(items);
     }
 
     void retryDetail() {
@@ -498,13 +623,22 @@ final class MobileModel {
         session = null;
         covers.setSession(null);
         connectionUnavailable = false;
-        themePack = DEFAULT_THEME_PACK;
+        desktopThemePack = DEFAULT_THEME_PACK;
+        updateThemePack();
         library.clear();
         search.clear();
         favorites.clear();
         favoritesEnabled = false;
         tagFilterEnabled = false;
         similarEnabled = false;
+        homeEnabled = false;
+        homeLoading = false;
+        homeError = "";
+        homeRecommendationsStatus = "ready";
+        homeRecommendations = Collections.emptyList();
+        homeCategories = Collections.emptyList();
+        recentItems = Collections.emptyList();
+        categoryFilterEnabled = false;
         queryDraft = "";
         exploreHistory.clear();
         explorePage = null;

@@ -1,6 +1,11 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -47,33 +52,36 @@ final class VideoSpeedOverlay extends FrameLayout {
     VideoSpeedOverlay(MobileUi ui, Consumer<Rate> onSelect, Runnable onDismiss) {
         super(ui.context);
         this.ui = ui;
-        setBackgroundColor(0x44000000);
+        setBackgroundColor(0x18000000);
         setOnClickListener(view -> onDismiss.run());
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         panel = new ScrollView(ui.context);
-        panel.setBackground(ui.shape(ui.colors.surface, ui.colors.border, 20));
+        panel.setBackground(ui.shape(ui.colors.surface, ui.colors.border, 16));
         panel.setClipToOutline(true);
         panel.setClickable(true);
-        panel.setElevation(ui.dp(8));
+        panel.setElevation(ui.dp(4));
         if (Build.VERSION.SDK_INT >= 28) panel.setAccessibilityPaneTitle(TITLE);
 
         LinearLayout content = ui.column();
-        content.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(10));
+        content.setPadding(ui.dp(10), 0, ui.dp(10), ui.dp(6));
         LinearLayout header = ui.row();
-        header.setPaddingRelative(ui.dp(10), 0, ui.dp(4), 0);
+        header.setPaddingRelative(ui.dp(4), 0, 0, 0);
         header.addView(ui.heading(TITLE, 16), new LinearLayout.LayoutParams(0, WRAP, 1));
-        Button close = ui.button("关闭", false, view -> onDismiss.run());
-        close.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 14));
-        header.addView(close, new LinearLayout.LayoutParams(WRAP, WRAP));
+        Button close = ui.button("×", false, view -> onDismiss.run());
+        close.setContentDescription("关闭倍速选择");
+        close.setTextSize(24);
+        close.setPadding(0, 0, 0, 0);
+        close.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 12));
+        header.addView(close, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         ui.add(content, header, 0);
 
         choices = new GridLayout(ui.context);
         for (Rate rate : RATES) {
             Button button = ui.button(rate.label, false, view -> onSelect.accept(rate));
-            button.setPadding(ui.dp(4), ui.dp(7), ui.dp(4), ui.dp(7));
-            button.setBackground(ui.toggleBackground(ui.colors.surface, ui.colors.border, ui.colors.primary, 14));
+            button.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+            button.setBackground(choiceBackground());
             buttons[rate.ordinal()] = button;
         }
         ui.add(content, choices, 0);
@@ -93,20 +101,33 @@ final class VideoSpeedOverlay extends FrameLayout {
         View focused = choices.findFocus();
         choices.removeAllViews();
         choices.setColumnCount(columns);
-        int gap = ui.dp(3);
         for (int index = 0; index < buttons.length; index++) {
             GridLayout.LayoutParams params = new GridLayout.LayoutParams(GridLayout.spec(index / columns),
                     GridLayout.spec(index % columns, 1f));
             params.width = 0;
-            params.height = WRAP;
-            params.setMargins(gap, gap, gap, gap);
+            params.height = ui.dp(48);
             choices.addView(buttons[index], params);
         }
         if (focused != null) focusControl(focused);
     }
 
+    private Drawable choiceBackground() {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] { android.R.attr.state_selected, android.R.attr.state_focused },
+                ui.shape(ui.colors.primary, Color.WHITE, 10));
+        states.addState(new int[] { android.R.attr.state_selected },
+                ui.shape(ui.colors.primary, Color.TRANSPARENT, 10));
+        states.addState(new int[] { android.R.attr.state_focused },
+                ui.shape(ui.colors.surface, ui.colors.primary, 10));
+        states.addState(new int[0], ui.shape(ui.colors.surface, ui.colors.inputBorder, 10));
+        // Keep the layout compact while leaving the full 48 dp height available for touch input.
+        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(0x24FFFFFF), states,
+                ui.shape(Color.WHITE, Color.TRANSPARENT, 10));
+        return new InsetDrawable(ripple, ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
+    }
+
     void setInsets(int left, int top, int right, int bottom) {
-        int gutter = ui.dp(12);
+        int gutter = ui.dp(8);
         setPadding(gutter + left, gutter + top, gutter + right, gutter + bottom);
     }
 
@@ -114,7 +135,7 @@ final class VideoSpeedOverlay extends FrameLayout {
         for (Rate rate : RATES) {
             Button button = buttons[rate.ordinal()];
             button.setSelected(rate == selection);
-            button.setTextColor(rate == selection ? ui.colors.primary : ui.colors.ink);
+            button.setTextColor(rate == selection ? ui.colors.onPrimary : ui.colors.ink);
         }
         setVisibility(VISIBLE);
         if (Build.VERSION.SDK_INT < 28) panel.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);

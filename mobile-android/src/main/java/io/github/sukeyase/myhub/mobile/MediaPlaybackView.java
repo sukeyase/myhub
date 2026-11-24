@@ -5,7 +5,10 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -14,9 +17,11 @@ import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -113,17 +118,20 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 if (!fromUser) return;
                 showTime(value);
                 if (!scrubbing) seek(value);
+                if (videoChrome != null) videoChrome.scheduleHide();
             }
 
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
                 scrubbing = true;
+                if (videoChrome != null) videoChrome.scheduleHide();
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
                 scrubbing = false;
                 seek(seekBar.getProgress());
+                if (videoChrome != null) videoChrome.scheduleHide();
             }
         });
         times = ui.text("", 13, ui.colors.muted);
@@ -173,10 +181,16 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
     void setVideoFullscreen(boolean landscape, boolean canRotate) {
         videoChrome.setFullscreen(landscape, canRotate);
+        requestLayout();
     }
 
-    int portraitTransportHeight() {
-        return 2 * ui.dp(48) + 2 * ui.dp(4) + ui.dp(8) + ui.dp(10);
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (videoChrome != null && !videoChrome.landscape) {
+            int height = Math.round(MeasureSpec.getSize(widthMeasureSpec) * 9f / 16f);
+            heightMeasureSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     void setOverlayInsets(int left, int top, int right, int bottom) {
@@ -191,6 +205,11 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         if (preparing) return;
         if (playing) pause();
         else play();
+    }
+
+    void autoplayVideo() {
+        videoChrome.setControlsVisible(false);
+        play();
     }
 
     void play() {
@@ -245,6 +264,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 showTime(duration);
                 showStatus("", false);
                 renderControls();
+                if (videoChrome != null) videoChrome.setControlsVisible(true);
             });
             next.setOnErrorListener((failed, what, extra) -> {
                 if (failed != player) return true;
@@ -290,6 +310,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             finished = false;
             showStatus("", false);
             renderControls();
+            if (videoChrome != null) videoChrome.scheduleHide();
             updateProgress();
         } catch (IllegalStateException error) {
             fail("播放已中断，请重试。");
@@ -304,6 +325,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             removeCallbacks(tick);
             showStatus("", false);
             renderControls();
+            if (videoChrome != null) videoChrome.setControlsVisible(true);
         } catch (IllegalStateException error) {
             fail("播放已中断，请重试。");
         }
@@ -398,7 +420,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     private static String formatTime(int millis) {
-        int seconds = Math.max(0, millis) / 1000;
+        return formatSeconds(Math.max(0, millis) / 1000);
+    }
+
+    static String formatSeconds(int seconds) {
         int hours = seconds / 3600;
         if (hours > 0) return String.format(Locale.getDefault(), "%d:%02d:%02d",
                 hours, seconds / 60 % 60, seconds % 60);
@@ -533,17 +558,19 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         private static final int PANEL = 0xF51A1C20;
         private static final int PANEL_BORDER = 0x6672747D;
         private static final int ROUND_ACTION = 0xDE26282D;
+        private static final int HIDE_DELAY_MS = 4000;
         final FrameLayout frame = new FrameLayout(ui.context);
         final FrameLayout chrome = new FrameLayout(ui.context);
         final View toggleControls = new View(ui.context);
         final LinearLayout top = ui.row();
-        final FrameLayout bottom = new FrameLayout(ui.context);
-        final LinearLayout transportPanel = ui.column();
-        final LinearLayout timeline = ui.row();
-        final TextView heading;
+        final LinearLayout bottom = ui.column();
         final Button speed;
         final ImageButton fullscreen;
         final VideoSpeedOverlay speedOverlay;
+        final AccessibilityManager accessibility = ui.context.getSystemService(AccessibilityManager.class);
+        final Runnable hide = () -> {
+            if (canAutoHide()) setControlsVisible(false);
+        };
         boolean controlsVisible;
         boolean landscape;
 
@@ -564,12 +591,12 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             chrome.addView(toggleControls, new FrameLayout.LayoutParams(MATCH, MATCH));
 
             top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] { 0xF5000000, 0xD0000000, Color.TRANSPARENT }));
+                    new int[] { 0xBF000000, Color.TRANSPARENT }));
             ImageButton back = playerButton(onBack, ROUND_ACTION, Color.WHITE);
             back.setImageDrawable(Icon.BACK.drawable(ui.context, ui.dp(24)));
             back.setContentDescription("返回资源详情");
             top.addView(back, new LayoutParams(target, target));
-            heading = ui.text(title, 18, Color.WHITE);
+            TextView heading = ui.text(title, 18, Color.WHITE);
             heading.setTypeface(MobileUi.MEDIUM);
             heading.setMaxLines(1);
             heading.setEllipsize(TextUtils.TruncateAt.END);
@@ -585,30 +612,35 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
             statusParams.setMarginStart(ui.dp(24));
             statusParams.setMarginEnd(ui.dp(24));
+            ui.setStatus(status, "");
             chrome.addView(status, statusParams);
 
             bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[] { 0xCC000000, 0x5C000000, Color.TRANSPARENT }));
-            transportPanel.setBackground(ui.shape(PANEL, PANEL_BORDER, 20));
-            transportPanel.setPadding(ui.dp(5), ui.dp(4), ui.dp(5), ui.dp(4));
-            progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF80838D));
-            transportPanel.addView(progress, new LayoutParams(MATCH, target));
+                    new int[] { 0xF0000000, 0xB0000000, Color.TRANSPARENT }));
+            styleScrubber();
+            bottom.addView(progress, new LayoutParams(MATCH, target));
             LinearLayout transport = ui.row();
+            playback.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, 14));
+            playback.setImageTintList(ColorStateList.valueOf(Color.WHITE));
             transport.addView(playback, new LayoutParams(target, target));
             times.setTextColor(Color.WHITE);
             times.setMaxLines(2);
             times.setEllipsize(TextUtils.TruncateAt.END);
-            times.setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0);
-            timeline.addView(times, new LayoutParams(WRAP, WRAP));
-            transport.addView(timeline, new LayoutParams(0, WRAP, 1));
+            times.setTypeface(MobileUi.MEDIUM);
+            times.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            transport.addView(times, new LayoutParams(0, WRAP, 1));
             speed = ui.button(Rate.NORMAL.label, false, view -> openSpeedOverlay());
             speed.setPadding(ui.dp(8), 0, ui.dp(8), 0);
-            speed.setBackground(ui.actionBackground(ROUND_ACTION, Color.TRANSPARENT, ui.colors.primary, 14));
-            transport.addView(speed, new LayoutParams(WRAP, WRAP));
-            fullscreen = playerButton(onFullscreen, Color.TRANSPARENT, Color.WHITE);
+            speed.setTypeface(MobileUi.MEDIUM);
+            speed.setTextColor(Color.WHITE);
+            speed.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, 14));
+            transport.addView(speed, new LayoutParams(WRAP, target));
+            fullscreen = playerButton(() -> {
+                scheduleHide();
+                onFullscreen.run();
+            }, Color.TRANSPARENT, Color.WHITE);
             transport.addView(fullscreen, new LayoutParams(target, target));
-            transportPanel.addView(transport, new LayoutParams(MATCH, WRAP));
-            bottom.addView(transportPanel, new FrameLayout.LayoutParams(MATCH, WRAP));
+            bottom.addView(transport, new LayoutParams(MATCH, WRAP));
             chrome.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
 
             speedOverlay = new VideoSpeedOverlay(ui, MediaPlaybackView.this::selectSpeed, this::dismissSpeedOverlay);
@@ -620,35 +652,45 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
         void setFullscreen(boolean landscape, boolean canRotate) {
             this.landscape = landscape;
-            heading.setVisibility(landscape ? VISIBLE : GONE);
-            int portraitReserve = landscape ? 0 : portraitTransportHeight();
-            FrameLayout.LayoutParams videoParams = (FrameLayout.LayoutParams) video.getLayoutParams();
-            videoParams.bottomMargin = portraitReserve;
-            video.setLayoutParams(videoParams);
-            FrameLayout.LayoutParams statusParams = (FrameLayout.LayoutParams) status.getLayoutParams();
-            statusParams.bottomMargin = portraitReserve;
-            status.setLayoutParams(statusParams);
             fullscreen.setImageResource(landscape ? R.drawable.myhub_fullscreen_exit
                     : R.drawable.myhub_fullscreen_enter);
             fullscreen.setContentDescription(landscape ? "退出全屏" : "全屏播放");
             fullscreen.setVisibility(canRotate ? VISIBLE : GONE);
-            speedOverlay.setLandscape(landscape && canRotate);
-
-            boolean progressInTimeline = progress.getParent() == timeline;
-            if (landscape && !progressInTimeline) {
-                transportPanel.removeView(progress);
-                timeline.addView(progress, 0, new LayoutParams(0, ui.dp(48), 1));
-            } else if (!landscape && progressInTimeline) {
-                timeline.removeView(progress);
-                transportPanel.addView(progress, 0, new LayoutParams(MATCH, ui.dp(48)));
-            }
+            speedOverlay.setLandscape(landscape);
             setControlsVisible(controlsVisible);
         }
 
+        private void styleScrubber() {
+            Drawable track = ui.shape(0x63FFFFFF, Color.TRANSPARENT, 2);
+            Drawable played = new ClipDrawable(ui.shape(ui.colors.primary, Color.TRANSPARENT, 2),
+                    Gravity.LEFT, ClipDrawable.HORIZONTAL);
+            LayerDrawable layers = new LayerDrawable(new Drawable[] { track, played });
+            layers.setId(0, android.R.id.background);
+            layers.setId(1, android.R.id.progress);
+            progress.setProgressTintList(null);
+            progress.setProgressDrawable(layers);
+            progress.setPadding(ui.dp(14), ui.dp(22), ui.dp(14), ui.dp(22));
+            progress.setSplitTrack(false);
+            GradientDrawable handle = new GradientDrawable();
+            handle.setShape(GradientDrawable.OVAL);
+            handle.setSize(ui.dp(12), ui.dp(12));
+            handle.setColor(ui.colors.ink);
+            progress.setThumbTintList(null);
+            progress.setThumb(handle);
+            progress.setThumbOffset(ui.dp(6));
+            progress.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, 14));
+            progress.setOnTouchListener((view, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) frame.removeCallbacks(hide);
+                else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL
+                        || event.getActionMasked() == MotionEvent.ACTION_UP) scheduleHide();
+                return false;
+            });
+        }
+
         void setInsets(int left, int topInset, int right, int bottomInset) {
-            int gutter = ui.dp(14);
-            top.setPadding(gutter + left, ui.dp(8) + topInset, gutter + right, ui.dp(18));
-            bottom.setPadding(gutter + left, ui.dp(8), gutter + right, ui.dp(10) + bottomInset);
+            int gutter = ui.dp(8);
+            top.setPadding(gutter + left, topInset, gutter + right, ui.dp(12));
+            bottom.setPadding(gutter + left, 0, gutter + right, ui.dp(2) + bottomInset);
             speedOverlay.setInsets(left, topInset, right, bottomInset);
         }
 
@@ -662,6 +704,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             chrome.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
             chrome.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             speedOverlay.show(selectedSpeed);
+            scheduleHide();
         }
 
         boolean dismissSpeedOverlay() {
@@ -670,16 +713,27 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             chrome.setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
             chrome.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             VideoSpeedOverlay.focusControl(speed);
+            scheduleHide();
             return true;
+        }
+
+        void scheduleHide() {
+            frame.removeCallbacks(hide);
+            if (canAutoHide()) frame.postDelayed(hide, HIDE_DELAY_MS);
+        }
+
+        private boolean canAutoHide() {
+            return controlsVisible && playing && !scrubbing && speedOverlay.getVisibility() != VISIBLE
+                    && (accessibility == null || !accessibility.isTouchExplorationEnabled());
         }
 
         void setControlsVisible(boolean visible) {
             controlsVisible = visible;
-            top.setVisibility(visible ? VISIBLE : INVISIBLE);
-            bottom.setVisibility(visible || !landscape ? VISIBLE : INVISIBLE);
-            toggleControls.setContentDescription(landscape
-                    ? (visible ? "隐藏播放控件" : "显示播放控件")
-                    : (visible ? "隐藏返回按钮" : "显示返回按钮"));
+            if (!visible && (bottom.hasFocus() || top.hasFocus())) toggleControls.requestFocus();
+            top.setVisibility(visible && landscape ? VISIBLE : GONE);
+            bottom.setVisibility(visible ? VISIBLE : GONE);
+            toggleControls.setContentDescription(visible ? "隐藏播放控件" : "显示播放控件");
+            scheduleHide();
         }
     }
 }

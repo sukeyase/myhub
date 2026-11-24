@@ -9,6 +9,7 @@ const { canonicalizeTag } = require('../utils/tag-normalization')
 const LAN_RESOURCE_TYPES = new Set(Object.values(IDENTITY_ALIAS_MAP))
 const MAX_DESCRIPTION_LENGTH = 1000
 const MAX_WEBSITE_URL_LENGTH = 2048
+const VISIBLE_CATALOG_RESOURCE = "type IS NOT NULL AND typeof(name) = 'text' AND length(trim(name)) > 0"
 
 // Interpolated identifiers and aliases exclusively come from the resource registry.
 function selectCatalogTable(table) {
@@ -23,6 +24,14 @@ function selectCatalogTable(table) {
   return "SELECT id, " + value('name') + " AS name, " + tags + " AS tags, " +
     "CASE coalesce(" + value('resourceType') + ", '" + defaultType + "') " + cases +
     " END AS type, jsonData FROM \"" + table + "\""
+}
+
+function catalogFrom(tables) {
+  return ' FROM (' + [...tables].map(selectCatalogTable).join(' UNION ALL ') + ') AS catalog'
+}
+
+function visibleCatalogFrom(tables) {
+  return catalogFrom(tables) + ' WHERE ' + VISIBLE_CATALOG_RESOURCE
 }
 
 function readTags(tagsJson) {
@@ -140,5 +149,5 @@ function createLanResourceReader({ Database, resolveDatabasePath }) {
 
 module.exports = {
   createLanResourceReader, LAN_RESOURCE_TYPES, hasCatalogTagIndex, projectCatalogItem,
-  readLanThemePack, selectCatalogTable,
+  readLanThemePack, selectCatalogTable, catalogFrom, visibleCatalogFrom, VISIBLE_CATALOG_RESOURCE,
 }

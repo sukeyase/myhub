@@ -10,13 +10,18 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.DisplayCutout;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
+
+import io.github.sukeyase.myhub.mobile.IconView.Icon;
 
 import static io.github.sukeyase.myhub.mobile.MobileUi.MATCH;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
@@ -26,12 +31,17 @@ public final class VideoPlayerActivity extends Activity {
     private String resourceId;
     private LanClient.Session session;
     private MediaPlaybackView playerView;
+    private MobileUi portraitUi;
     private LinearLayout watchLayout;
+    private View portraitHeader;
     private ScrollView portraitInfo;
+    private ImageButton favorite;
+    private TextView favoriteStatus;
+    private Boolean paintedFavorite;
     private boolean dark;
     private ResourceViews.RelatedContent relatedContent;
     private final Rect visibleCoverBounds = new Rect();
-    private final Runnable onRelatedChanged = this::renderRelated;
+    private final Runnable onContentChanged = this::renderWatchContent;
     private final Runnable onCoversChanged = () -> portraitInfo.invalidate();
     private boolean playOnStart;
     private boolean landscape;
@@ -67,8 +77,6 @@ public final class VideoPlayerActivity extends Activity {
         MobileUi ui = new MobileUi(this, MobilePalette.of(resource.theme, true));
         playerView = new MediaPlaybackView(ui, session, resourceId, this::onSessionExpired,
                 title, this::finish, this::toggleFullscreen);
-        getWindow().setStatusBarColor(Color.BLACK);
-        getWindow().setNavigationBarColor(Color.BLACK);
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         playerView.setOnApplyWindowInsetsListener((view, insets) -> {
             DisplayCutout cutout = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
@@ -79,16 +87,50 @@ public final class VideoPlayerActivity extends Activity {
         });
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        MobileUi portraitUi = new MobileUi(this, MobilePalette.of(resource.theme, dark));
+        portraitUi = new MobileUi(this, MobilePalette.of(resource.theme, dark));
         watchLayout = portraitUi.column();
-        watchLayout.addView(playerView, new LinearLayout.LayoutParams(MATCH, MATCH));
+        watchLayout.setBackgroundColor(portraitUi.colors.background);
+        LinearLayout header = portraitUi.row();
+        header.setPaddingRelative(portraitUi.dp(8), 0, portraitUi.dp(8), 0);
+        int target = portraitUi.dp(48);
+        header.addView(portraitUi.iconButton(Icon.BACK, "返回资源详情", view -> onBackPressed()),
+                new LinearLayout.LayoutParams(target, target));
+        portraitHeader = header;
+        watchLayout.addView(portraitHeader, new LinearLayout.LayoutParams(MATCH, target));
+        watchLayout.addView(playerView, new LinearLayout.LayoutParams(MATCH, WRAP));
         portraitInfo = new ScrollView(this);
         portraitInfo.setFillViewport(true);
         portraitInfo.setBackgroundColor(portraitUi.colors.background);
         LinearLayout info = portraitUi.column();
         int gutter = portraitUi.dp(16);
         info.setPaddingRelative(gutter, portraitUi.dp(16), gutter, portraitUi.dp(20));
-        portraitUi.add(info, portraitUi.heading(title, 22), 0);
+        LinearLayout summary = portraitUi.row();
+        summary.setGravity(Gravity.TOP);
+        summary.setBaselineAligned(false);
+        LinearLayout summaryText = portraitUi.weightedColumn(summary, 1, 0);
+        portraitUi.add(summaryText, portraitUi.heading(title, 22), 0);
+        MobileModel model = MainActivity.MODEL;
+        String category = MobileModel.typeLabel(model.detail.type);
+        int seconds = model.detailResource.durationSeconds;
+        String duration = seconds > 0 ? MediaPlaybackView.formatSeconds(seconds) : "";
+        TextView metadata = portraitUi.text(duration.isEmpty() ? category : category + " · " + duration,
+                13, portraitUi.colors.muted);
+        if (!duration.isEmpty()) metadata.setContentDescription(category + "，时长 " + duration);
+        portraitUi.add(summaryText, metadata, 4);
+        favorite = portraitUi.iconButton(Icon.STAR_OUTLINE, "收藏", view -> {
+            if (isCurrentResource(model)) model.toggleFavorite();
+        });
+        favorite.setBackground(portraitUi.toggleBackground(portraitUi.colors.primarySoft,
+                Color.TRANSPARENT, portraitUi.colors.accentText, 12));
+        favorite.setVisibility(View.GONE);
+        LinearLayout.LayoutParams favoriteParams = new LinearLayout.LayoutParams(target, target);
+        favoriteParams.setMarginStart(portraitUi.dp(12));
+        summary.addView(favorite, favoriteParams);
+        portraitUi.add(info, summary, 0);
+        favoriteStatus = portraitUi.liveText();
+        favoriteStatus.setTextColor(portraitUi.colors.error);
+        portraitUi.setStatus(favoriteStatus, "");
+        portraitUi.add(info, favoriteStatus, 6);
         relatedContent = new ResourceViews.RelatedContent(portraitUi, tag -> {
             MainActivity.MODEL.openTag(tag);
             finish();
@@ -99,10 +141,6 @@ public final class VideoPlayerActivity extends Activity {
         portraitUi.add(info, relatedContent, 14);
         portraitInfo.addView(info, new ScrollView.LayoutParams(MATCH, WRAP));
         watchLayout.addView(portraitInfo, new LinearLayout.LayoutParams(MATCH, 0, 1));
-        watchLayout.addOnLayoutChangeListener((view, left, top, right, bottom,
-                oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (!landscape && right - left != oldRight - oldLeft) sizePlayer(right - left);
-        });
         portraitInfo.getViewTreeObserver().addOnPreDrawListener(() -> {
             if (!landscape && portraitInfo.isShown()) {
                 ResourceViews.loadVisible(MainActivity.MODEL.covers, relatedContent.covers(),
@@ -124,17 +162,17 @@ public final class VideoPlayerActivity extends Activity {
             return;
         }
         MainActivity.MODEL.covers.attach(onCoversChanged);
-        MainActivity.MODEL.attach(onRelatedChanged);
+        MainActivity.MODEL.attach(onContentChanged);
         if (playOnStart) {
             playOnStart = false;
-            playerView.play();
+            playerView.autoplayVideo();
         }
     }
 
     @Override
     protected void onStop() {
         MainActivity.MODEL.covers.detach(onCoversChanged);
-        MainActivity.MODEL.detach(onRelatedChanged);
+        MainActivity.MODEL.detach(onContentChanged);
         if (playerView != null) playerView.release();
         super.onStop();
     }
@@ -176,8 +214,13 @@ public final class VideoPlayerActivity extends Activity {
     private void configureWindow(Configuration configuration) {
         landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
         playerView.setVideoFullscreen(landscape, !isInMultiWindowMode());
-        portraitInfo.setVisibility(landscape ? View.GONE : View.VISIBLE);
-        sizePlayer(getResources().getDisplayMetrics().widthPixels);
+        int portraitVisibility = landscape ? View.GONE : View.VISIBLE;
+        portraitHeader.setVisibility(portraitVisibility);
+        portraitInfo.setVisibility(portraitVisibility);
+        int playerHeight = landscape ? MATCH : WRAP;
+        if (playerView.getLayoutParams().height != playerHeight) {
+            playerView.setLayoutParams(new LinearLayout.LayoutParams(MATCH, playerHeight));
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             Window window = getWindow();
             WindowManager.LayoutParams attributes = window.getAttributes();
@@ -190,18 +233,31 @@ public final class VideoPlayerActivity extends Activity {
         playerView.requestApplyInsets();
     }
 
-    private void sizePlayer(int width) {
-        int height = landscape ? MATCH
-                : Math.round(width * 9 / 16f) + playerView.portraitTransportHeight();
-        if (playerView.getLayoutParams().height != height) {
-            playerView.setLayoutParams(new LinearLayout.LayoutParams(MATCH, height));
-        }
+    private boolean isCurrentResource(MobileModel model) {
+        return model.session == session && model.detail != null && model.detailResource != null
+                && resourceId.equals(model.detailResource.resourceId);
     }
 
-    private void renderRelated() {
+    private void renderWatchContent() {
         MobileModel model = MainActivity.MODEL;
-        if (model.session != session || model.detail == null || model.detailResource == null
-                || !resourceId.equals(model.detailResource.resourceId)) return;
+        if (model.session != session) {
+            finish();
+            return;
+        }
+        if (!isCurrentResource(model)) return;
+        Boolean value = model.detailFavorite;
+        favorite.setVisibility(value == null ? View.GONE : View.VISIBLE);
+        favorite.setEnabled(value != null && !model.favoriteSaving);
+        if (value != null && !value.equals(paintedFavorite)) {
+            favorite.setSelected(value);
+            String label = value ? "取消收藏" : "收藏";
+            favorite.setContentDescription(label);
+            favorite.setTooltipText(label);
+            favorite.setImageDrawable((value ? Icon.STAR_FILLED : Icon.STAR_OUTLINE)
+                    .drawable(this, portraitUi.dp(20)));
+            paintedFavorite = value;
+        }
+        portraitUi.setStatus(favoriteStatus, model.favoriteError);
         relatedContent.render(model.detail.tags, model.tagFilterEnabled, model.detailSimilar,
                 model.detailSimilarLoading, model.detailSimilarError);
     }
@@ -209,15 +265,17 @@ public final class VideoPlayerActivity extends Activity {
     private void applySystemBars() {
         Window window = getWindow();
         boolean immersive = landscape && !isInMultiWindowMode();
-        boolean lightNavigation = !landscape && !dark;
-        window.setNavigationBarColor(landscape ? Color.BLACK
-                : MobilePalette.of(MainActivity.MODEL.themePack, dark).background);
+        boolean lightBars = !landscape && !dark;
+        int barColor = landscape ? Color.BLACK : portraitUi.colors.background;
+        window.setStatusBarColor(barColor);
+        window.setNavigationBarColor(barColor);
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(!immersive);
             WindowInsetsController controller = window.getInsetsController();
             if (controller == null) return;
-            int light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            controller.setSystemBarsAppearance(lightNavigation ? light : 0, light);
+            int light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            controller.setSystemBarsAppearance(lightBars ? light : 0, light);
             int bars = WindowInsets.Type.systemBars();
             if (immersive) {
                 controller.setSystemBarsBehavior(
@@ -231,7 +289,8 @@ public final class VideoPlayerActivity extends Activity {
                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    : (lightNavigation ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
+                    : (lightBars ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0));
         }
     }
 }

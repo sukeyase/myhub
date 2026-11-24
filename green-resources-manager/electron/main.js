@@ -51,6 +51,7 @@ const { createLanResourceReader } = require('./lan/lan-catalog')
 const { createLanFavorites } = require('./lan/lan-favorites')
 const { createLanMedia } = require('./lan/lan-media')
 const { createLanSimilarReader } = require('./lan/lan-similar')
+const { createLanDiscoveryReader } = require('./lan/lan-discovery')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
@@ -90,7 +91,9 @@ const lanMobile = createLanMobileHost({
   readCover: createLanCoverReader(lanCatalogStorage),
   readResource: createLanResourceReader(lanCatalogStorage),
   readSimilar: createLanSimilarReader(lanCatalogStorage),
+  readHome: createLanDiscoveryReader(lanCatalogStorage),
   tagFilterEnabled: true,
+  categoryFilterEnabled: true,
   ...createLanFavorites(lanCatalogStorage),
   ...createLanMedia(lanCatalogStorage),
 })

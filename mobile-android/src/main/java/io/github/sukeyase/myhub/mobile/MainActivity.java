@@ -1,6 +1,7 @@
 package io.github.sukeyase.myhub.mobile;
 
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -54,6 +55,9 @@ public final class MainActivity extends Activity {
     private boolean started;
     private boolean scrollRestorePending;
     private boolean restoreSearchFocus;
+    private boolean settingsOpen;
+    private boolean appearanceExpanded;
+    private int settingsScrollY;
     private int lastRecordedScrollY;
     private Tab activeTab;
     private LanClient.Session renderedSession;
@@ -63,6 +67,7 @@ public final class MainActivity extends Activity {
     private FrameLayout viewport;
     private ScrollView scroll;
     private LinearLayout content;
+    private LinearLayout appBar;
     private LinearLayout toolbar;
     private LinearLayout categories;
     private FrameLayout navigationDivider;
@@ -70,6 +75,9 @@ public final class MainActivity extends Activity {
 
     private String pairCodeDraft = "";
     private ConnectionView connectionView;
+    private HomeView homeView;
+    private SettingsView settingsView;
+    private CategoryBrowserView categoryBrowser;
 
     private EditText search;
     private Button searchButton;
@@ -77,6 +85,7 @@ public final class MainActivity extends Activity {
     private Button connectionWarning;
     private CategoryFilterView typeFilters;
     private ResultsView listingView;
+    private boolean renderedFavoritesEnabled;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,19 +100,25 @@ public final class MainActivity extends Activity {
                 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
+        MODEL.initAppearance(this);
         renderedSession = MODEL.session;
         renderedExplore = MODEL.explorePage;
-        activeTab = renderedSession == null ? Tab.CONNECTION : Tab.LIBRARY;
+        renderedFavoritesEnabled = MODEL.favoritesEnabled;
+        activeTab = Tab.HOME;
         Object retainedDraft = getLastNonConfigurationInstance();
         if (renderedSession == null && retainedDraft instanceof String) {
             pairCodeDraft = (String) retainedDraft;
         }
-        if (savedInstanceState != null
-                && savedInstanceState.getBoolean("connected") == (renderedSession != null)) {
-            activeTab = Tab.values()[savedInstanceState.getInt("tab", activeTab.ordinal())];
-            restoreSearchFocus = savedInstanceState.getBoolean("searchFocused");
-            for (Tab tab : Tab.values()) {
-                scrollPositions[tab.ordinal()] = ScrollPosition.read(savedInstanceState, tab);
+        if (savedInstanceState != null) {
+            settingsOpen = savedInstanceState.getBoolean("settingsOpen");
+            appearanceExpanded = savedInstanceState.getBoolean("appearanceExpanded");
+            settingsScrollY = savedInstanceState.getInt("settingsScrollY");
+            if (savedInstanceState.getBoolean("connected") == (renderedSession != null)) {
+                for (Tab tab : Tab.values()) {
+                    if (tab.name().equals(savedInstanceState.getString("activeTab"))) activeTab = tab;
+                    scrollPositions[tab.ordinal()] = ScrollPosition.read(savedInstanceState, tab);
+                }
+                restoreSearchFocus = savedInstanceState.getBoolean("searchFocused");
             }
         }
         applyTheme();
@@ -140,9 +155,12 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         rememberScroll();
-        state.putInt("tab", activeTab.ordinal());
+        state.putString("activeTab", activeTab.name());
         state.putBoolean("connected", renderedSession != null);
-        state.putBoolean("searchFocused", search != null && search.hasFocus());
+        state.putBoolean("searchFocused", restoreSearchFocus || (search != null && search.hasFocus()));
+        state.putBoolean("settingsOpen", settingsOpen);
+        state.putBoolean("appearanceExpanded", appearanceExpanded);
+        state.putInt("settingsScrollY", settingsScrollY);
         for (Tab tab : Tab.values()) {
             ScrollPosition position = scrollPositions[tab.ordinal()];
             if (position != null) position.save(state, tab);
@@ -151,13 +169,16 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (settingsOpen) {
+            closeSettings();
+            return;
+        }
         if (renderedExplore != null) {
             MODEL.backFromExplore();
             return;
         }
-        Tab home = MODEL.session == null ? Tab.CONNECTION : Tab.LIBRARY;
-        if (activeTab == home) super.onBackPressed();
-        else selectTab(home);
+        if (activeTab == Tab.HOME) super.onBackPressed();
+        else selectTab(Tab.HOME);
     }
 
     static VideoPlayerActivity.VideoResource resolveVideo(String resourceId) {
@@ -182,7 +203,7 @@ public final class MainActivity extends Activity {
         LinearLayout shell = ui.column();
         shell.setBackgroundColor(colors.background);
 
-        LinearLayout appBar = ui.column();
+        appBar = ui.column();
         appBar.setBackgroundColor(colors.surface);
         toolbar = ui.row();
         toolbar.setMinimumHeight(ui.dp(52));
@@ -205,6 +226,7 @@ public final class MainActivity extends Activity {
             if (started) {
                 restoreScroll();
                 if (listingView != null) listingView.renderPreviews();
+                if (homeView != null) homeView.renderPreviews(MODEL.covers);
                 if (detailView != null) {
                     ResourceViews.loadVisible(MODEL.covers, detailView.covers(), detailCoverBounds);
                 }
@@ -217,11 +239,12 @@ public final class MainActivity extends Activity {
         boolean sessionChanged = renderedSession != MODEL.session;
         boolean themeChanged = !renderedTheme.equals(MODEL.themePack);
         boolean exploreChanged = renderedExplore != MODEL.explorePage;
-        boolean favoritesUnavailable = activeTab == Tab.FAVORITES && !MODEL.favoritesEnabled;
+        boolean favoritesChanged = renderedFavoritesEnabled != MODEL.favoritesEnabled;
         if (sessionChanged) {
+            if (settingsOpen) rememberScroll();
             hideKeyboard();
             renderedSession = MODEL.session;
-            activeTab = renderedSession == null ? Tab.CONNECTION : Tab.LIBRARY;
+            activeTab = renderedSession == null ? Tab.CONNECTION : Tab.HOME;
             pairCodeDraft = "";
             restoreSearchFocus = false;
             Arrays.fill(scrollPositions, null);
@@ -229,34 +252,42 @@ public final class MainActivity extends Activity {
             rememberScroll();
             if (themeChanged && search != null && search.hasFocus()) restoreSearchFocus = true;
         }
-        if (favoritesUnavailable) activeTab = MODEL.session == null ? Tab.CONNECTION : Tab.LIBRARY;
         renderedExplore = MODEL.explorePage;
+        renderedFavoritesEnabled = MODEL.favoritesEnabled;
         if (themeChanged) applyTheme();
-        if (sessionChanged || exploreChanged || scroll == null || favoritesUnavailable) showScreen();
-        navigation.render(activeTab, MODEL.favoritesEnabled);
+        if (sessionChanged || exploreChanged || scroll == null
+                || (favoritesChanged && activeTab == Tab.FAVORITES && !settingsOpen && renderedExplore == null)) {
+            showScreen();
+        }
+        navigation.render(activeTab);
 
         if (connectionWarning != null) {
             connectionWarning.setVisibility(MODEL.connectionUnavailable ? View.VISIBLE : View.GONE);
         }
         if (connectionView != null) connectionView.render(MODEL);
+        if (homeView != null) homeView.render(MODEL);
+        if (settingsView != null) settingsView.render(MODEL, appearanceExpanded);
+        if (categoryBrowser != null) categoryBrowser.render(MODEL.homeCategories);
         if (detailView != null) detailView.render(MODEL);
         if (search != null) {
             search.setEnabled(!MODEL.search.loading);
             searchButton.setEnabled(!MODEL.search.loading);
         }
-        if (typeFilters != null) {
-            MobileModel.Listing filtered = activeTab == Tab.SEARCH ? MODEL.search : MODEL.library;
-            typeFilters.render(filtered.typeIndex, !filtered.loading);
-        }
+        if (typeFilters != null) typeFilters.render(MODEL.search.typeIndex, !MODEL.search.loading);
         if (refreshButton != null) {
-            refreshButton.setEnabled(!(activeTab == Tab.FAVORITES ? MODEL.favorites : MODEL.library).loading);
+            refreshButton.setEnabled(listingView == null
+                    ? !MODEL.homeLoading && (MODEL.homeEnabled || !MODEL.library.loading)
+                    : !listingView.listing.loading);
         }
         if (listingView != null) listingView.render();
+        if (favoritesChanged && renderedFavoritesEnabled && activeTab == Tab.FAVORITES
+                && MODEL.favorites.page == null && !MODEL.favorites.loading) {
+            MODEL.showFavorites();
+        }
     }
 
     private void selectTab(Tab tab) {
-        if (tab == Tab.FAVORITES && !MODEL.favoritesEnabled) return;
-        boolean openFavorites = tab == Tab.FAVORITES && tab != activeTab;
+        boolean openFavorites = tab == Tab.FAVORITES && tab != activeTab && MODEL.favoritesEnabled;
         if (renderedExplore != null) {
             activeTab = tab;
             MODEL.closeExplore();
@@ -272,9 +303,38 @@ public final class MainActivity extends Activity {
         else render();
     }
 
+    private void openSettings() {
+        rememberScroll();
+        restoreSearchFocus = search != null && search.hasFocus();
+        hideKeyboard();
+        settingsOpen = true;
+        showScreen();
+        render();
+    }
+
+    private void closeSettings() {
+        rememberScroll();
+        settingsOpen = false;
+        showScreen();
+        render();
+    }
+
+    private void openConnectionFromSettings() {
+        rememberScroll();
+        settingsOpen = false;
+        restoreSearchFocus = false;
+        activeTab = Tab.CONNECTION;
+        showScreen();
+        render();
+    }
+
     private void rememberScroll() {
         if (scroll == null || scrollRestorePending) return;
         int y = scroll.getScrollY();
+        if (settingsOpen) {
+            settingsScrollY = y;
+            return;
+        }
         if (renderedExplore != null) {
             renderedExplore.scrollY = y;
             return;
@@ -289,7 +349,9 @@ public final class MainActivity extends Activity {
     private void restoreScroll() {
         if (!scrollRestorePending || scroll == null || !scroll.isLaidOut()) return;
         int y;
-        if (renderedExplore != null) {
+        if (settingsOpen) {
+            y = settingsScrollY;
+        } else if (renderedExplore != null) {
             y = renderedExplore.scrollY;
             if (y > 0 && (MODEL.detailLoading || MODEL.detailSimilarLoading
                     || (listingView != null && listingView.listing.loading))) return;
@@ -305,7 +367,8 @@ public final class MainActivity extends Activity {
     }
 
     private void resetScroll() {
-        scrollPositions[activeTab.ordinal()] = null;
+        if (renderedExplore == null) scrollPositions[activeTab.ordinal()] = null;
+        else renderedExplore.scrollY = 0;
         scrollRestorePending = false;
         lastRecordedScrollY = 0;
         scroll.scrollTo(0, 0);
@@ -343,6 +406,9 @@ public final class MainActivity extends Activity {
         MODEL.covers.clearVisible();
         if (detailView != null) detailView.releasePlayback();
         connectionView = null;
+        homeView = null;
+        categoryBrowser = null;
+        settingsView = null;
         search = null;
         searchButton = null;
         refreshButton = null;
@@ -350,12 +416,17 @@ public final class MainActivity extends Activity {
         typeFilters = null;
         listingView = null;
         detailView = null;
-        boolean exploring = renderedExplore != null;
+        boolean exploring = !settingsOpen && renderedExplore != null;
         boolean inDetail = exploring && renderedExplore.resource != null;
         boolean inTag = exploring && !inDetail;
-        boolean feed = inTag || (!exploring && activeTab != Tab.CONNECTION && MODEL.session != null);
-        navigation.setVisibility(exploring ? View.GONE : View.VISIBLE);
-        navigationDivider.setVisibility(exploring ? View.GONE : View.VISIBLE);
+        boolean landing = !settingsOpen && !exploring && activeTab == Tab.HOME;
+        boolean feed = inTag || landing || (!settingsOpen && !exploring
+                && (activeTab == Tab.SEARCH || activeTab == Tab.FAVORITES) && MODEL.session != null);
+        int barColor = landing || settingsOpen ? colors.background : colors.surface;
+        appBar.setBackgroundColor(barColor);
+        getWindow().setStatusBarColor(barColor);
+        navigation.setVisibility(exploring || settingsOpen ? View.GONE : View.VISIBLE);
+        navigationDivider.setVisibility(exploring || settingsOpen ? View.GONE : View.VISIBLE);
         toolbar.removeAllViews();
         int toolbarGutter = ui.dp(inDetail ? gutter() : feedGutter());
         toolbar.setPaddingRelative(toolbarGutter, ui.dp(2), toolbarGutter, ui.dp(2));
@@ -366,7 +437,8 @@ public final class MainActivity extends Activity {
         newScroll.setFillViewport(true);
         if (feed) newScroll.setVerticalScrollBarEnabled(false);
         if (Build.VERSION.SDK_INT >= 28) {
-            newScroll.setAccessibilityPaneTitle(inDetail ? "资源详情" : inTag ? "标签资源" : activeTab.title);
+            newScroll.setAccessibilityPaneTitle(settingsOpen ? "设置"
+                    : inDetail ? "资源详情" : inTag ? renderedExplore.listing.title : activeTab.title);
         }
         scroll = newScroll;
         scrollRestorePending = true;
@@ -381,7 +453,16 @@ public final class MainActivity extends Activity {
         viewport.removeAllViews();
         viewport.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        if (inDetail) {
+        if (settingsOpen) {
+            toolbarAction(Icon.BACK, "返回", view -> closeSettings());
+            addTitle("设置");
+            settingsView = new SettingsView(ui, dark, appearanceExpanded, appVersion(),
+                    expanded -> {
+                        appearanceExpanded = expanded;
+                        settingsView.render(MODEL, appearanceExpanded);
+                    }, MODEL::setAppearanceMode, this::openConnectionFromSettings);
+            ui.add(content, settingsView, 0);
+        } else if (inDetail) {
             toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
             detailView = new ResourceViews.Detail(ui, renderedExplore.resource,
                     MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired,
@@ -390,10 +471,15 @@ public final class MainActivity extends Activity {
             ui.add(content, detailView, 0);
         } else if (inTag) {
             toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
-            addTitle("#" + renderedExplore.listing.tag);
+            addTitle(renderedExplore.listing.title);
+            addRefresh(renderedExplore.listing, "刷新资源");
             listingView = new ResultsView(renderedExplore.listing);
+        } else if (landing) {
+            buildHome();
         } else if (activeTab == Tab.CONNECTION) {
             addBrand(true);
+            toolbar.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+            addSettingsButton();
             connectionView = new ConnectionView(ui, MODEL, wideLayout, pairCodeDraft,
                     value -> pairCodeDraft = value, (address, code) -> {
                         hideKeyboard();
@@ -402,49 +488,61 @@ public final class MainActivity extends Activity {
             ui.add(content, connectionView, 0);
         } else if (MODEL.session == null) {
             addTitle(activeTab.title);
+            addSettingsButton();
             ui.add(content, emptyCard(activeTab.icon), 0);
-        } else if (activeTab == Tab.LIBRARY) {
-            buildLibrary();
+        } else if (activeTab == Tab.CATEGORIES) {
+            addTitle("分类");
+            addConnectionWarning();
+            addSettingsButton();
+            categoryBrowser = new CategoryBrowserView(ui, feedColumns(), MODEL::openType, MODEL::openCategory);
+            ui.add(content, categoryBrowser, 0);
         } else if (activeTab == Tab.FAVORITES) {
             addTitle(activeTab.title);
             addConnectionWarning();
-            addRefresh(MODEL.favorites, "刷新收藏");
-            listingView = new ResultsView(MODEL.favorites);
+            if (MODEL.favoritesEnabled) {
+                addRefresh(MODEL.favorites, "刷新收藏");
+                listingView = new ResultsView(MODEL.favorites);
+            } else {
+                LinearLayout status = ui.card(14);
+                ui.add(status, ui.text("当前电脑端未启用手机收藏。", 14, colors.muted), 0);
+                ui.add(content, status, 0);
+            }
+            addSettingsButton();
         } else {
             buildSearch();
         }
 
         content.requestFocus();
-        if (restoreSearchFocus && search != null) focusSearch(false);
-        restoreSearchFocus = false;
+        if (!settingsOpen) {
+            if (restoreSearchFocus && search != null) focusSearch(false);
+            restoreSearchFocus = false;
+        }
     }
 
-    private void buildLibrary() {
-        addBrand(getResources().getConfiguration().fontScale <= 1.3f);
-        Button find = ui.button(shortFeed ? "" : "搜索资源", false, view -> {
-            selectTab(Tab.SEARCH);
-            focusSearch(true);
-        });
-        find.setContentDescription("搜索资源");
-        find.setTextColor(colors.muted);
-        find.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        find.setSingleLine(true);
-        find.setEllipsize(TextUtils.TruncateAt.END);
-        find.setBackground(ui.actionBackground(colors.input, colors.border, colors.primary, 16));
-        ui.leadingIcon(find, Icon.SEARCH, 20, 8);
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                shortFeed ? ui.dp(48) : 0, WRAP, shortFeed ? 0 : 1);
-        searchParams.setMarginStart(ui.dp(12));
-        toolbar.addView(find, searchParams);
+    private void buildHome() {
+        addBrand(true);
+        toolbar.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        if (MODEL.session != null) {
+            addConnectionWarning();
+            refreshButton = toolbarAction(Icon.REFRESH, "刷新推荐", view -> MODEL.refreshHome());
+        }
+        addSettingsButton();
+        homeView = new HomeView(ui, renderedTheme, dark, shortFeed, feedColumns(), MODEL::openDetail,
+                () -> selectTab(Tab.CONNECTION), MODEL::refreshHome, () -> selectTab(Tab.CATEGORIES));
+        ui.add(content, homeView, 0);
+    }
 
-        addCategories(new CategoryFilterView(ui, typeIndex -> {
-            if (MODEL.library.loading) return;
-            resetScroll();
-            MODEL.filterLibrary(typeIndex);
-        }));
-        addConnectionWarning();
-        addRefresh(MODEL.library, "刷新资源");
-        listingView = new ResultsView(MODEL.library);
+    private String appVersion() {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return version == null ? "" : version;
+        } catch (PackageManager.NameNotFoundException error) {
+            return "";
+        }
+    }
+
+    private void addSettingsButton() {
+        toolbarAction(Icon.SETTINGS, "设置", view -> openSettings());
     }
 
     private void buildSearch() {
@@ -470,8 +568,9 @@ public final class MainActivity extends Activity {
         actionParams.setMarginStart(ui.dp(8));
         toolbar.addView(searchButton, actionParams);
 
-        addCategories(new CategoryFilterView(ui, this::submitSearch));
         addConnectionWarning();
+        addSettingsButton();
+        addCategories(new CategoryFilterView(ui, this::submitSearch));
         listingView = new ResultsView(MODEL.search);
     }
 
@@ -484,7 +583,7 @@ public final class MainActivity extends Activity {
         logo.setContentDescription("myhub");
         brand.addView(logo, new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)));
         if (showWordmark) {
-            TextView wordmark = ui.heading("myhub", 21);
+            TextView wordmark = ui.heading("MyHub", 21);
             wordmark.setSingleLine(true);
             wordmark.setLetterSpacing(-0.025f);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP, WRAP);
