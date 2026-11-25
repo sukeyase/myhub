@@ -233,6 +233,18 @@
     const title = params.get('title')?.trim() || '视频播放器'
     const filePath = params.get('path') || ''
     const extensions = new Set(['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv'])
+    const progressIntervalMs = 10000
+    let progressSession = null
+    let progressTail = Promise.resolve()
+    let progressLastWriteAt = 0
+    let progressReady = false
+    let progressSnapshot = null
+    let progressReadPromise = null
+    let progressStarting = false
+    let progressClosing = false
+    let progressCloseRequested = false
+    let progressClosePromise = null
+    let progressStartPromise = Promise.resolve()
 
     const theme = params.get('theme')
     const scheme = params.get('scheme')
@@ -269,10 +281,179 @@
 
     function showFailure(description, canOpenExternally = false) {
       video.hidden = true
+      video.controls = false
       status.textContent = ''
       message.textContent = description
       openSystem.hidden = !canOpenExternally || typeof window.electronAPI?.openExternal !== 'function'
       failure.hidden = false
+    }
+
+    function closeOrphanProgressLease(result) {
+      if (!result?.ok || typeof result.lease !== 'string' || !result.lease ||
+          typeof window.electronAPI?.closePlayback !== 'function') return
+      Promise.resolve(window.electronAPI.closePlayback({ lease: result.lease })).catch(() => {})
+    }
+
+    function enqueueProgressUpdate(session, completed = false) {
+      const updatePlayback = window.electronAPI?.updatePlayback
+      if (!session || session.closed || typeof updatePlayback !== 'function') return Promise.resolve()
+      if (!completed && video.error) return Promise.resolve()
+      const positionSeconds = video.currentTime
+      const durationMs = Number.isFinite(video.duration) && video.duration > 0
+        ? Math.round(video.duration * 1000)
+        : session.lastDurationMs || session.progress?.durationMs || 0
+      if (!completed && (!Number.isFinite(positionSeconds) || positionSeconds < 0)) return Promise.resolve()
+      const positionMs = completed ? 0 : Math.round(positionSeconds * 1000)
+      if (!durationMs || positionMs > durationMs) return Promise.resolve()
+      const input = {
+        lease: session.lease,
+        sequence: ++session.sequence,
+        positionMs,
+        durationMs,
+        completed,
+      }
+      session.completed = completed
+      session.lastDurationMs = durationMs
+      session.lastPositionMs = positionMs
+      progressLastWriteAt = Date.now()
+      if (completed) progressSnapshot = { ...(progressSnapshot || {}), positionMs: 0, durationMs, completed: true }
+      else progressSnapshot = { ...(progressSnapshot || {}), positionMs, durationMs, completed: false }
+      const pending = (session.tail || progressTail).catch(() => {}).then(() => updatePlayback(input)).catch(() => {})
+      session.tail = pending
+      progressTail = pending
+      return pending
+    }
+
+    function savePlaybackProgress(force = false, completed = false) {
+      const session = progressSession
+      if (!progressReady || progressClosing || !session || session.closed) return Promise.resolve()
+      if (!force && Date.now() - progressLastWriteAt < progressIntervalMs) return Promise.resolve()
+      return enqueueProgressUpdate(session, completed)
+    }
+
+    function applySavedPlaybackPosition(saved) {
+      const validSaved = saved && Number.isFinite(saved.positionMs) && saved.positionMs >= 0 &&
+        Number.isFinite(saved.durationMs) && saved.durationMs >= 0 && typeof saved.completed === 'boolean'
+      if (!validSaved || saved.completed || saved.positionMs <= 0) return
+      const durationMs = Number.isFinite(video.duration) && video.duration > 0
+        ? Math.round(video.duration * 1000)
+        : saved.durationMs
+      if (durationMs <= 0 || saved.positionMs > durationMs) return
+      try { video.currentTime = Math.min(saved.positionMs, durationMs) / 1000 } catch { /* Native playback remains available at the start. */ }
+    }
+
+    async function readPlaybackProgress() {
+      if (progressReadPromise) return progressReadPromise
+      progressReadPromise = (async () => {
+        const readPlayback = window.electronAPI?.readPlayback
+        if (typeof readPlayback === 'function') {
+          let timer
+          const timeout = Symbol('playback-read-timeout')
+          let request
+          try { request = Promise.resolve(readPlayback()) } catch { request = Promise.resolve(null) }
+          const result = await Promise.race([
+            request.catch(() => null),
+            new Promise(resolve => { timer = window.setTimeout(() => resolve(timeout), 400) }),
+          ])
+          window.clearTimeout(timer)
+          if (result !== timeout && result?.ok) {
+            const saved = result.progress
+            if (saved && Number.isFinite(saved.positionMs) && saved.positionMs >= 0 &&
+                Number.isFinite(saved.durationMs) && saved.durationMs >= 0 && typeof saved.completed === 'boolean') {
+              progressSnapshot = saved
+              applySavedPlaybackPosition(saved)
+            }
+          }
+        }
+      })().catch(() => {}).finally(() => {
+        progressReady = !progressClosing
+        if (!progressClosing) {
+          video.controls = true
+          status.textContent = ''
+        }
+      })
+      return progressReadPromise
+    }
+
+    async function beginPlaybackProgress() {
+      if (progressStarting || progressSession || progressClosing || !progressReady) return progressStartPromise
+      const beginPlayback = window.electronAPI?.beginPlayback
+      if (typeof beginPlayback !== 'function') return
+      progressStarting = true
+      let timer
+      const timeout = Symbol('playback-begin-timeout')
+      let request
+      try { request = Promise.resolve(beginPlayback()) } catch { request = Promise.resolve(null) }
+      progressStartPromise = Promise.race([
+        request.catch(() => null),
+        new Promise(resolve => { timer = window.setTimeout(() => resolve(timeout), 350) }),
+      ]).then(result => {
+        window.clearTimeout(timer)
+        if (result === timeout) {
+          request.then(value => closeOrphanProgressLease(value)).catch(() => {})
+          return
+        }
+        if (!result?.ok || typeof result.lease !== 'string' || !result.lease) return
+        if (progressClosing && !progressCloseRequested) {
+          closeOrphanProgressLease(result)
+          return
+        }
+        progressSession = {
+          lease: result.lease,
+          sequence: 0,
+          completed: Boolean(progressSnapshot?.completed),
+          closed: false,
+          lastPositionMs: progressSnapshot?.positionMs ?? 0,
+          lastDurationMs: progressSnapshot?.durationMs ?? 0,
+          progress: progressSnapshot,
+          tail: Promise.resolve(),
+        }
+        progressLastWriteAt = Date.now()
+        if (!progressCloseRequested && progressSession.completed) void enqueueProgressUpdate(progressSession, false)
+      }).finally(() => { progressStarting = false })
+      return progressStartPromise
+    }
+
+    async function closePlaybackProgress(completed = false, options = {}) {
+      if (progressStarting) {
+        progressCloseRequested = true
+        await progressStartPromise.catch(() => {})
+        progressCloseRequested = false
+      }
+      const session = progressSession
+      if (!session || session.closed) return progressTail
+      const finalCompleted = completed || session.completed
+      const positionIsValid = Number.isFinite(video.currentTime) && video.currentTime >= 0
+      const preserveReset = options.preserveLastOnReset && (!positionIsValid || video.currentTime === 0)
+      if (finalCompleted) {
+        video.currentTime = 0
+        progressSnapshot = { ...(progressSnapshot || {}), completed: true, positionMs: 0 }
+      }
+      const durationMs = Number.isFinite(video.duration) && video.duration > 0
+        ? Math.round(video.duration * 1000)
+        : session.lastDurationMs || session.progress?.durationMs || 0
+      const finalPositionMs = finalCompleted ? 0 : positionIsValid ? Math.round(video.currentTime * 1000) : NaN
+      const alreadyQueued = Number.isFinite(finalPositionMs) && session.lastPositionMs === finalPositionMs &&
+        session.lastDurationMs === durationMs && session.completed === finalCompleted
+      if (!preserveReset && !alreadyQueued) void enqueueProgressUpdate(session, finalCompleted)
+      session.closed = true
+      progressSession = null
+      const closePlayback = window.electronAPI?.closePlayback
+      if (typeof closePlayback === 'function') {
+        const pending = session.tail.catch(() => {}).then(() => closePlayback({ lease: session.lease })).catch(() => {})
+        progressTail = pending
+      } else {
+        progressTail = session.tail.catch(() => {})
+      }
+      return progressTail
+    }
+
+    function finishVideoWindow() {
+      if (progressClosePromise) return progressClosePromise
+      progressClosing = true
+      progressReady = false
+      progressClosePromise = closePlaybackProgress(false)
+      return progressClosePromise
     }
 
     openSystem.addEventListener('click', async () => {
@@ -294,6 +475,7 @@
     video.addEventListener('loadedmetadata', () => {
       status.textContent = ''
       updateDetails()
+      void readPlaybackProgress()
     })
     video.addEventListener('resize', updateDetails)
     video.addEventListener('error', () => {
@@ -303,7 +485,24 @@
         3: '视频解码失败。可以改用系统播放器。',
         4: '此文件的格式或编码无法在应用内播放。可以改用系统播放器。',
       }
+      progressClosing = true
+      progressReady = false
+      void closePlaybackProgress(false, { preserveLastOnReset: true })
       showFailure(errors[video.error?.code] || '播放失败。请检查视频文件。', true)
+    })
+    video.addEventListener('timeupdate', () => { void savePlaybackProgress() })
+    video.addEventListener('pause', () => { if (!video.error) void savePlaybackProgress(true) })
+    video.addEventListener('seeked', () => { void savePlaybackProgress(true) })
+    video.addEventListener('ended', () => { closePlaybackProgress(true) })
+    video.controls = false
+    window.addEventListener('pagehide', finishVideoWindow, { once: true })
+    window.addEventListener('beforeunload', finishVideoWindow, { once: true })
+    window.electronAPI?.onVideoPlaybackCloseRequested?.(async () => {
+      try {
+        await finishVideoWindow()
+      } finally {
+        try { await window.electronAPI?.videoPlaybackCloseReady?.() } catch { /* Main owns the bounded close fallback. */ }
+      }
     })
 
     document.addEventListener('keydown', event => {
@@ -311,7 +510,7 @@
         document.exitFullscreen().catch(() => {})
         return
       }
-      if (event.defaultPrevented || video.hidden || event.altKey || event.ctrlKey || event.metaKey ||
+      if (event.defaultPrevented || video.hidden || !progressReady || event.altKey || event.ctrlKey || event.metaKey ||
           event.target instanceof Element && event.target.closest('video, button, input, select, textarea, a, [contenteditable]')) return
 
       if (event.code === 'Space') {
@@ -332,7 +531,11 @@
         video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + step))
       }
     })
-    video.addEventListener('playing', () => { status.textContent = '' })
+    video.addEventListener('playing', () => {
+      status.textContent = ''
+      if (progressSession?.completed) void savePlaybackProgress(true, false)
+      else if (!progressSession) void beginPlaybackProgress()
+    })
 
     const source = localVideoUrl(filePath)
     if (!source || source.protocol !== 'file:' || source.hostname) {

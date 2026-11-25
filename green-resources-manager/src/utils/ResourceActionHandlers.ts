@@ -1120,6 +1120,10 @@ export const playVideoHandler: ActionHandler = async (resource, context, resolve
     const rawVidPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.resourcePath
     )
+    const rawResourceId = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
+    const resourceId = typeof rawResourceId === 'string' && rawResourceId.trim()
+      ? rawResourceId.trim()
+      : undefined
     const filePath = resolvedPath || rawVidPath
     const fileExists = BaseResources.extractPrimitiveValue(resource.fileExists?.value ?? resource.fileExists)
 
@@ -1143,6 +1147,7 @@ export const playVideoHandler: ActionHandler = async (resource, context, resolve
         title: resourceName, width: 1200, height: 800,
         resizable: true, minimizable: true, maximizable: true,
         themePack, colorScheme,
+        ...(resourceId ? { resourceId } : {}),
       })
       if (!result?.success) {
         return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }

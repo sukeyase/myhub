@@ -46,7 +46,7 @@ const { createAppearanceSettingsCommitHandler, createAppearanceSettingsPatchComm
 const themePackageHandlers = require('./ipc/theme-package-handlers')
 const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 const { createLanMobileHost } = require('./lan/lan-server')
-const { createLanLibraryReader } = require('./lan/lan-library')
+const { createLanLibraryReader, createLanCatalogItemReader } = require('./lan/lan-library')
 const { createLanCollectionsReader } = require('./lan/lan-collections')
 const { createLanCoverReader } = require('./lan/lan-cover')
 const { createLanResourceReader } = require('./lan/lan-catalog')
@@ -55,6 +55,9 @@ const { createLanMedia } = require('./lan/lan-media')
 const { createLanSimilarReader } = require('./lan/lan-similar')
 const { createLanDiscoveryReader } = require('./lan/lan-discovery')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
+const { createMediaPlaybackService } = require('./database/media-playback')
+const { registerMediaPlaybackIpcHandlers } = require('./ipc/media-playback-handlers')
+const { createMediaPathResolver } = require('./lan/lan-media')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
 const pathUtils = require('./utils/path-utils')
@@ -86,6 +89,11 @@ const lanCatalogStorage = {
   Database: require('better-sqlite3'),
   resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
 }
+const mediaPlayback = createMediaPlaybackService({
+  Database: lanCatalogStorage.Database,
+  resolveDatabasePath: lanCatalogStorage.resolveDatabasePath,
+  resolveMediaPath: createMediaPathResolver(),
+})
 const lanCollections = createLanCollectionsReader(lanCatalogStorage)
 const readLanResourceCover = createLanCoverReader(lanCatalogStorage)
 const lanMobile = createLanMobileHost({
@@ -96,6 +104,7 @@ const lanMobile = createLanMobileHost({
     ? lanCollections.readFolderCover(reference)
     : readLanResourceCover(reference),
   readResource: createLanResourceReader(lanCatalogStorage),
+  readPlaybackResource: createLanCatalogItemReader(lanCatalogStorage),
   readSimilar: createLanSimilarReader(lanCatalogStorage),
   readHome: createLanDiscoveryReader(lanCatalogStorage),
   readCollections: lanCollections.readCollections,
@@ -104,6 +113,7 @@ const lanMobile = createLanMobileHost({
   categoryFilterEnabled: true,
   ...createLanFavorites(lanCatalogStorage),
   ...createLanMedia(lanCatalogStorage),
+  playbackService: mediaPlayback,
 })
 let lanMobileSuspended = false
 
@@ -430,7 +440,12 @@ if (!gotTheLock) {
     mainWindowModule.registerIpcHandlers(ipcMain)
     
     // 注册视频窗口相关的 IPC 处理器
-    videoWindowModule.registerIpcHandlers(ipcMain, isDev)
+    videoWindowModule.registerIpcHandlers(ipcMain, isDev, mediaPlayback)
+    registerMediaPlaybackIpcHandlers(ipcMain, {
+      service: mediaPlayback,
+      getVideoBinding: videoWindowModule.getPlaybackBinding,
+      acknowledgeVideoClose: videoWindowModule.acknowledgePlaybackClose,
+    })
     
     // 桌宠统计和文本阅读按需打开当前存档数据库。测试进程不注入生产工厂。
     const dbFactory = process.env.VITEST || process.env.NODE_ENV === 'test'

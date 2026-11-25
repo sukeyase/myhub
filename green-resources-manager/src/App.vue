@@ -176,7 +176,7 @@
             </div>
           </div>
         </template>
-        <GlobalAudioPlayer mainbar-target="#leftbar-audio-player" fallback-target="#leftbar-audio-fallback" :mainbar-visible="!isFolderWindow && !isLoading && activeTabIsHome && shell.state.sidebarVisible" overlay-target="#mainbar-audio-overlay" @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" />
+        <GlobalAudioPlayer ref="globalAudioPlayer" mainbar-target="#leftbar-audio-player" fallback-target="#leftbar-audio-fallback" :mainbar-visible="!isFolderWindow && !isLoading && activeTabIsHome && shell.state.sidebarVisible" overlay-target="#mainbar-audio-overlay" @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" />
       </div>
 
       <template #notifications>
@@ -295,6 +295,9 @@ interface WorkspaceStartImportOwner {
 }
 interface GlobalDialogHostApi {
   handleRebindComplete(opId: string, binding: unknown): void
+}
+interface GlobalAudioPlayerExitApi {
+  flushPlaybackProgressForExit(waitMs?: number): Promise<boolean>
 }
 
 function isWorkspaceStartPageTabKind(value: unknown): value is TabKind {
@@ -933,6 +936,7 @@ export default {
       return this.isFolderWindow ? [...pageOwners, settingsWrites] : [this.navigation, this.backgroundTasks, ...pageOwners, settingsWrites]
     },
     async flushApplicationExit(): Promise<boolean> {
+      await this.globalAudioPlayerRef()?.flushPlaybackProgressForExit(400)
       return this.isFolderWindow || await this.usageTracking.checkpoint()
     },
     setNotificationTarget(element: Element | null) {
@@ -946,6 +950,9 @@ export default {
     },
     globalDialogHostRef(): GlobalDialogHostApi | undefined {
       return this.$refs.globalDialogHost as GlobalDialogHostApi | undefined
+    },
+    globalAudioPlayerRef(): GlobalAudioPlayerExitApi | undefined {
+      return this.$refs.globalAudioPlayer as GlobalAudioPlayerExitApi | undefined
     },
     toggleSidebar() {
       if (this.shell.state.sidebarVisible) {

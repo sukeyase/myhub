@@ -80,7 +80,7 @@
           <input class="range-input" type="range" min="0" :max="seekDuration || 1" step="0.1"
                  :value="currentTime" :disabled="!seekDuration" aria-label="播放进度"
                  :aria-valuetext="`${formatTime(currentTime)} / ${formatTime(seekDuration)}`"
-                 @input="seekTo">
+                 @input="seekTo" @change="saveSeekProgress">
           <div class="progress-track">
             <div class="progress-fill" :style="{ width: progressPercentage + '%' }"></div>
             <div class="progress-handle" :style="{ left: progressPercentage + '%' }"></div>
@@ -212,9 +212,19 @@ export default {
       showPlaylist: false,
       isHidden: false,
       currentAudio: null,
+      playbackActivationPending: false,
+      playbackActivationPlayingObserved: false,
+      playbackActivationPlayingObservedSource: '',
       playbackSequence: 0,
       acceptedPlayback: 0,
       mediaCommitTail: Promise.resolve(),
+      playbackProgressSession: null,
+      playbackProgressRead: null,
+      playbackProgressOwnerGeneration: 0,
+      playbackProgressOwner: null,
+      playbackProgressStartingOwner: null,
+      playbackProgressPendingOwner: null,
+      playbackProgressTerminalOwners: [],
       playbackReset: 0,
       listeners: []
     }
@@ -417,32 +427,318 @@ export default {
       return commit
     },
 
+    async readAudioPlaybackProgress(audio) {
+      const resourceId = typeof audio?.id === 'string' ? audio.id.trim() : ''
+      const api = window.electronAPI
+      if (!resourceId || typeof api?.readPlayback !== 'function') return null
+
+      let timer
+      const timeout = Symbol('playback-progress-timeout')
+      let request
+      try {
+        request = Promise.resolve(api.readPlayback({ resourceType: 'audio', resourceId }))
+      } catch {
+        return null
+      }
+      const result = await Promise.race([
+        request.catch(() => null),
+        new Promise(resolve => { timer = window.setTimeout(() => resolve(timeout), 900) }),
+      ])
+      window.clearTimeout(timer)
+
+      if (result === timeout || !result?.ok) return null
+
+      const candidateProgress = result.progress
+      return candidateProgress &&
+        Number.isFinite(candidateProgress.positionMs) && candidateProgress.positionMs >= 0 &&
+        Number.isFinite(candidateProgress.durationMs) && candidateProgress.durationMs >= 0 &&
+        typeof candidateProgress.completed === 'boolean'
+        ? candidateProgress
+        : null
+    },
+
+    async beginAudioPlaybackProgress(resourceId, progress = null, ownerGeneration = 0) {
+      const api = window.electronAPI
+      if (!resourceId || typeof api?.beginPlayback !== 'function') return null
+
+      let request
+      try {
+        request = Promise.resolve(api.beginPlayback({ resourceType: 'audio', resourceId }))
+      } catch {
+        return null
+      }
+      const result = await request.catch(() => null)
+      if (!result?.ok || typeof result.lease !== 'string' || !result.lease) return null
+
+      return {
+        resourceId,
+        ownerGeneration,
+        lease: result.lease,
+        sequence: 0,
+        lastWriteAtMs: Date.now(),
+        lastPositionMs: progress?.positionMs ?? 0,
+        lastDurationMs: progress?.durationMs ?? 0,
+        completed: false,
+        closed: false,
+        tail: Promise.resolve(),
+        progress,
+      }
+    },
+
+    isPlaybackProgressOwnerCurrent(owner) {
+      const media = this.$refs.audioElement
+      return Boolean(owner && this.playbackProgressOwner?.generation === owner.generation &&
+        this.playbackProgressOwner?.resourceId === owner.resourceId &&
+        this.playbackProgressOwner?.source === owner.source &&
+        this.currentAudio?.id === owner.resourceId && media?.src === owner.source)
+    },
+
+    queuePlaybackProgressPendingOwner(owner) {
+      const existing = this.playbackProgressPendingOwner
+      if (existing && existing.generation !== owner.generation && existing.terminalDisposition &&
+          !this.playbackProgressTerminalOwners.some(candidate => candidate.generation === existing.generation)) {
+        this.playbackProgressTerminalOwners.push(existing)
+      }
+      this.playbackProgressPendingOwner = owner
+    },
+
+    async activateAudioPlaybackProgress(owner) {
+      if (!owner || this.playbackProgressSession?.ownerGeneration === owner.generation) return
+      if (!this.isPlaybackProgressOwnerCurrent(owner) && !owner.terminalDisposition) return
+      if (owner.terminalDisposition) {
+        this.playbackProgressTerminalOwners = this.playbackProgressTerminalOwners
+          .filter(candidate => candidate.generation !== owner.generation)
+      }
+      if (this.playbackProgressStartingOwner) {
+        if (this.playbackProgressStartingOwner.generation !== owner.generation) {
+          this.queuePlaybackProgressPendingOwner(owner)
+        }
+        return
+      }
+      this.playbackProgressStartingOwner = owner
+      try {
+        const session = await this.beginAudioPlaybackProgress(owner.resourceId, owner.progress, owner.generation)
+        if (!session) return
+        const terminal = owner.terminalDisposition
+        if (terminal?.kind === 'error') {
+          this.retirePlaybackProgressOwner(owner)
+          await this.closeOrphanPlaybackLease({ ok: true, lease: session.lease })
+          return
+        }
+        if (terminal?.kind === 'ended') {
+          this.retirePlaybackProgressOwner(owner)
+          await this.finishPlaybackProgressSession(session, 0, terminal.durationSeconds, true)
+          return
+        }
+        if (!this._layoutAlive || !this.isPlaybackProgressOwnerCurrent(owner)) {
+          await this.closeOrphanPlaybackLease({ ok: true, lease: session.lease })
+          return
+        }
+        this.playbackProgressSession = session
+        this.playbackProgressRead = null
+        // First checkpoint is captured only after the native `playing` event
+        // and lease acceptance, so failed or metadata-only opens never write.
+        void this.persistCurrentPlaybackProgress(true, false)
+      } finally {
+        if (this.playbackProgressStartingOwner?.generation === owner.generation) {
+          this.playbackProgressStartingOwner = null
+        }
+        const terminalOwner = this.playbackProgressTerminalOwners.shift()
+        if (terminalOwner) {
+          void this.activateAudioPlaybackProgress(terminalOwner)
+          return
+        }
+        const pendingOwner = this.playbackProgressPendingOwner
+        if (pendingOwner) {
+          this.playbackProgressPendingOwner = null
+          if (this.isPlaybackProgressOwnerCurrent(pendingOwner)) void this.activateAudioPlaybackProgress(pendingOwner)
+        }
+      }
+    },
+
+    retirePlaybackProgressOwner(owner) {
+      if (this.playbackProgressOwner?.generation !== owner?.generation) return
+      this.playbackProgressOwnerGeneration += 1
+      this.playbackProgressOwner = null
+      this.playbackProgressRead = null
+      this.playbackProgressTerminalOwners = this.playbackProgressTerminalOwners
+        .filter(candidate => candidate.generation !== owner.generation)
+      if (this.playbackProgressPendingOwner?.generation === owner.generation) this.playbackProgressPendingOwner = null
+    },
+
+    closeOrphanPlaybackLease(result) {
+      const api = window.electronAPI
+      if (!result?.ok || typeof result.lease !== 'string' || !result.lease || typeof api?.closePlayback !== 'function') return Promise.resolve()
+      return Promise.resolve(api.closePlayback({ lease: result.lease })).catch(() => {})
+    },
+
+    resumePositionSeconds(session, media, override) {
+      const progress = override ?? session?.progress
+      if (!progress || progress.completed || progress.positionMs <= 0) return 0
+      const durationMs = Number.isFinite(media?.duration) && media.duration > 0
+        ? Math.round(media.duration * 1000)
+        : progress.durationMs
+      if (durationMs <= 0 || progress.positionMs > durationMs) return 0
+      return Math.min(progress.positionMs, durationMs) / 1000
+    },
+
+    enqueuePlaybackProgressUpdate(session, positionMs, durationMs, completed) {
+      const updatePlayback = window.electronAPI?.updatePlayback
+      if (session.closed || typeof updatePlayback !== 'function') return Promise.resolve()
+      const payload = {
+        lease: session.lease,
+        sequence: ++session.sequence,
+        positionMs,
+        durationMs,
+        completed,
+      }
+      session.lastPositionMs = positionMs
+      session.lastWriteAtMs = Date.now()
+      session.completed = completed
+      const pending = session.tail.catch(() => {}).then(() => updatePlayback(payload)).catch(() => {})
+      session.tail = pending
+      return pending
+    },
+
+    persistCurrentPlaybackProgress(force = false, completed = false, positionSeconds) {
+      const session = this.playbackProgressSession
+      const audioElement = this.$refs.audioElement
+      if (!session || session.closed || !audioElement || this.currentAudio?.id !== session.resourceId ||
+          this.playbackProgressOwner?.generation !== session.ownerGeneration) return Promise.resolve()
+      const rawPosition = positionSeconds === undefined ? audioElement.currentTime : positionSeconds
+      if (!completed && (!Number.isFinite(rawPosition) || rawPosition < 0)) return Promise.resolve()
+      const positionMs = completed ? 0 : Math.max(0, Math.round(rawPosition * 1000))
+      const nativeDuration = Number.isFinite(audioElement.duration) && audioElement.duration > 0
+        ? Math.round(audioElement.duration * 1000)
+        : Number.isFinite(this.duration) && this.duration > 0 ? Math.round(this.duration * 1000) : session.lastDurationMs
+      const durationMs = Math.max(0, nativeDuration || 0)
+      if (!durationMs || positionMs > durationMs) return Promise.resolve()
+      const now = Date.now()
+      if (!force && (now - session.lastWriteAtMs < 10_000 || positionMs === session.lastPositionMs)) return Promise.resolve()
+      return this.enqueuePlaybackProgressUpdate(session, positionMs, durationMs, completed)
+    },
+
+    async flushPlaybackProgressForExit(waitMs = 400) {
+      const session = this.playbackProgressSession
+      if (!session || session.closed) return true
+      void this.persistCurrentPlaybackProgress(true)
+      const tail = session.tail
+      let timer
+      const timeout = new Promise(resolve => {
+        timer = window.setTimeout(() => resolve(false), Math.max(0, waitMs))
+      })
+      const flushed = await Promise.race([tail.then(() => true, () => true), timeout])
+      window.clearTimeout(timer)
+      return flushed
+    },
+
+    finishPlaybackProgressSession(session, positionSeconds, durationSeconds, completed = false, options = {}) {
+      if (!session || session.closed) return session?.tail ?? Promise.resolve()
+      const finalCompleted = completed || session.completed
+      const hasPosition = Number.isFinite(positionSeconds) && positionSeconds >= 0
+      const finalPositionSeconds = finalCompleted ? 0 : positionSeconds
+      const finalDurationMs = Number.isFinite(durationSeconds) && durationSeconds > 0
+        ? Math.round(durationSeconds * 1000)
+        : session.lastDurationMs || session.progress?.durationMs || 0
+      const shouldPreserveCheckpoint = options.preserveLastOnInvalidPosition && (!hasPosition || positionSeconds === 0)
+      if (!session.completed && !shouldPreserveCheckpoint && hasPosition && finalDurationMs > 0) {
+        const positionMs = finalCompleted ? 0 : Math.round(finalPositionSeconds * 1000)
+        if (positionMs <= finalDurationMs) {
+          session.lastDurationMs = finalDurationMs
+          void this.enqueuePlaybackProgressUpdate(session, positionMs, finalDurationMs, finalCompleted)
+        }
+      }
+      session.closed = true
+      const closePlayback = window.electronAPI?.closePlayback
+      if (typeof closePlayback === 'function') {
+        const pending = session.tail.catch(() => {}).then(() => closePlayback({ lease: session.lease })).catch(() => {})
+        session.tail = pending
+      }
+      return session.tail
+    },
+
+    closeUnacceptedPlaybackProgressSession(session) {
+      if (!session || session.closed) return Promise.resolve()
+      // The candidate never became active, so close its lease without writing
+      // a fabricated zero position or duration.
+      session.completed = true
+      return this.finishPlaybackProgressSession(session, NaN, NaN, false)
+    },
+
+    restorePreviousPlaybackProgress(audio, oldSrc, reset) {
+      if (!oldSrc || !audio || reset !== this.playbackReset) return
+      // The restored source keeps its in-memory position; a new lease is only
+      // acquired if native playback emits `playing` after restoration.
+    },
+
     async commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership = false) {
       const reset = this.playbackReset
       const oldIsPlaying = this.isPlaying
       const realEl = this.$refs.audioElement
       const oldSrc = realEl.src
       const oldTime = realEl.currentTime || 0
+      const oldDuration = Number.isFinite(realEl.duration) && realEl.duration > 0 ? realEl.duration : this.duration
       const oldPaused = realEl.paused
+      const oldCurrentAudio = this.currentAudio
+      const oldProgressSession = this.playbackProgressSession
+      const oldProgressOwner = this.playbackProgressOwner
+      const sameResourceResume = oldProgressSession && oldCurrentAudio &&
+        typeof candidate?.id === 'string' && candidate.id === oldProgressSession.resourceId
+        ? { positionMs: oldProgressSession.completed ? 0 : Math.max(0, Math.round(oldTime * 1000)), durationMs: Math.max(0, Math.round(oldDuration * 1000)), completed: oldProgressSession.completed }
+        : null
+      let candidateProgress = null
       const isCurrent = () => sequence === this.acceptedPlayback &&
         (addToQueue || !requireQueueMembership || this.playlist[candidateIndex] === candidate)
       try {
         if (!isCurrent()) return false
+        this.playbackProgressOwnerGeneration += 1
+        this.playbackProgressOwner = null
+        this.playbackProgressRead = null
+        this.playbackActivationPending = true
+        this.playbackActivationPlayingObserved = false
+        this.playbackActivationPlayingObservedSource = ''
+        this.playbackProgressSession = null
+        if (oldProgressSession) {
+          void this.finishPlaybackProgressSession(oldProgressSession, oldTime, oldDuration, oldProgressSession.completed)
+        }
         realEl.volume = this.isMuted ? 0 : this.volume
         await this.waitForMediaReady(realEl, audioUrl)
         if (!isCurrent()) {
           await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
+          this.playbackActivationPending = false
+          this.startObservedRestoredPlayback()
           return false
         }
+
+        candidateProgress = await this.readAudioPlaybackProgress(candidate)
+        if (!isCurrent()) {
+          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
+          this.playbackActivationPending = false
+          this.startObservedRestoredPlayback()
+          return false
+        }
+        const resumePosition = this.resumePositionSeconds({ progress: candidateProgress }, realEl, sameResourceResume)
+        if (resumePosition > 0) {
+          try { realEl.currentTime = resumePosition } catch { /* A missing seek point does not prevent playback. */ }
+        }
         await realEl.play()
+        if (!isCurrent()) {
+          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
+          this.playbackActivationPending = false
+          this.startObservedRestoredPlayback()
+          return false
+        }
       } catch {
+        this.playbackProgressSession = null
         await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+        this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
+        this.playbackActivationPending = false
+        this.startObservedRestoredPlayback()
         if (!isCurrent()) return false
         throw new Error('PLAY_FAILED')
-      }
-      if (!isCurrent()) {
-        await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
-        return false
       }
 
       const queueIndex = this.playlist.findIndex(item => item.id === candidate.id)
@@ -453,11 +749,70 @@ export default {
         this.currentIndex = queueIndex === -1 ? candidateIndex : queueIndex
       }
       this.currentAudio = candidate
+      const resourceId = typeof candidate?.id === 'string' ? candidate.id.trim() : ''
+      const owner = resourceId ? {
+        resourceId,
+        source: realEl.src,
+        generation: this.playbackProgressOwnerGeneration,
+        progress: candidateProgress,
+        terminalDisposition: null,
+      } : null
+      this.playbackProgressOwner = owner
+      this.playbackProgressRead = owner
+      this.playbackActivationPending = false
       this.isPlaying = true
+      if (this.playbackActivationPlayingObserved && this.playbackActivationPlayingObservedSource === realEl.src && owner) {
+        void this.activateAudioPlaybackProgress(owner)
+      }
+      this.playbackActivationPlayingObserved = false
+      this.playbackActivationPlayingObservedSource = ''
       dispatchAudioPlaybackConfirmed(candidate.activityRequestId || null)
       this.checkNocturneAchievement()
       if (addToQueue) this.$emit('audio-started', candidate)
       return true
+    },
+
+    startObservedRestoredPlayback() {
+      const observed = this.playbackActivationPlayingObserved
+      const observedSource = this.playbackActivationPlayingObservedSource
+      this.playbackActivationPlayingObserved = false
+      this.playbackActivationPlayingObservedSource = ''
+      const media = this.$refs.audioElement
+      const owner = this.playbackProgressOwner
+      if (observed && owner && observedSource === owner.source && media?.src === owner.source && !media.paused) {
+        void this.activateAudioPlaybackProgress(owner)
+      }
+    },
+
+    restorePlaybackProgressOwner(audio, source, previousOwner) {
+      const resourceId = typeof audio?.id === 'string' ? audio.id.trim() : ''
+      if (!resourceId || !source || this.currentAudio?.id !== resourceId || this.$refs.audioElement?.src !== source) {
+        this.playbackProgressOwner = null
+        this.playbackProgressRead = null
+        return
+      }
+      const owner = {
+        resourceId,
+        source,
+        generation: ++this.playbackProgressOwnerGeneration,
+        progress: previousOwner?.resourceId === resourceId ? previousOwner.progress : null,
+        terminalDisposition: null,
+      }
+      this.playbackProgressOwner = owner
+      this.playbackProgressRead = owner
+    },
+
+    createFreshPlaybackProgressOwner(resourceId, source) {
+      const owner = {
+        resourceId,
+        source,
+        generation: ++this.playbackProgressOwnerGeneration,
+        progress: null,
+        terminalDisposition: null,
+      }
+      this.playbackProgressOwner = owner
+      this.playbackProgressRead = owner
+      return owner
     },
 
     async restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset) {
@@ -595,6 +950,17 @@ export default {
     },
 
     clearPlaylist() {
+      const progressSession = this.playbackProgressSession
+      this.playbackProgressSession = null
+      if (progressSession) {
+        const audioElement = this.$refs.audioElement
+        void this.finishPlaybackProgressSession(
+          progressSession,
+          audioElement?.currentTime ?? this.currentTime,
+          audioElement?.duration ?? this.duration,
+          progressSession.completed,
+        )
+      }
       this.invalidatePlayback()
       this.playlist = []
       this.currentIndex = -1
@@ -660,6 +1026,10 @@ export default {
       this.currentTime = newTime
     },
 
+    saveSeekProgress() {
+      void this.persistCurrentPlaybackProgress(true)
+    },
+
     setVolume(event) {
       const value = Number(event.target.value)
       if (!Number.isFinite(value)) return
@@ -714,17 +1084,36 @@ export default {
       const audioElement = this.$refs.audioElement
       if (audioElement) {
         this.currentTime = audioElement.currentTime || 0
+        void this.persistCurrentPlaybackProgress()
       }
     },
 
     async onTrackEnded() {
       if (!this.currentAudio) return
 
+      const audioElement = this.$refs.audioElement
+      const durationSeconds = audioElement?.duration ?? this.duration
+      const owner = this.playbackProgressOwner
+      const startingOwner = this.playbackProgressStartingOwner
+      const pendingOwner = this.playbackProgressPendingOwner
+      const progressStartOutstanding = startingOwner?.generation === owner?.generation || pendingOwner?.generation === owner?.generation
+      if (!this.playbackProgressSession && owner && progressStartOutstanding) {
+        owner.terminalDisposition = { kind: 'ended', durationSeconds }
+      }
+      if (audioElement) audioElement.currentTime = 0
+      this.currentTime = 0
+      const repeatsCurrent = this.repeatMode === 'one' || (this.repeatMode === 'all' && this.playlist.length === 1)
+      if (repeatsCurrent) {
+        void this.persistCurrentPlaybackProgress(true, true, 0)
+      } else {
+        const session = this.playbackProgressSession
+        this.playbackProgressSession = null
+        if (session) void this.finishPlaybackProgressSession(session, 0, audioElement?.duration ?? this.duration, true)
+      }
+
       if (this.repeatMode === 'one') {
-        const audioElement = this.$refs.audioElement
         if (audioElement) {
           try {
-            audioElement.currentTime = 0
             await audioElement.play()
           } catch (_) {
             // A rejected replay request must not escape the ended event handler.
@@ -745,6 +1134,28 @@ export default {
     onAudioError(event) {
       console.error('❌ 音频播放错误:', event)
       this.isPlaying = false
+      const session = this.playbackProgressSession
+      const owner = this.playbackProgressOwner
+      const startingOwner = this.playbackProgressStartingOwner
+      const pendingOwner = this.playbackProgressPendingOwner
+      const progressStartOutstanding = startingOwner?.generation === owner?.generation || pendingOwner?.generation === owner?.generation
+      if (owner && progressStartOutstanding && !session) {
+        owner.terminalDisposition = { kind: 'error' }
+      } else if (owner) {
+        if (session?.ownerGeneration === owner.generation) owner.terminalDisposition = { kind: 'error' }
+        this.retirePlaybackProgressOwner(owner)
+      }
+      this.playbackProgressSession = null
+      if (session) {
+        const audioElement = this.$refs.audioElement
+        void this.finishPlaybackProgressSession(
+          session,
+          audioElement?.currentTime ?? this.currentTime,
+          audioElement?.duration ?? this.duration,
+          false,
+          { preserveLastOnInvalidPosition: true },
+        )
+      }
       this.showNotification('播放错误', `无法播放音频: ${this.currentAudio ? this.currentAudio.name : '未知'}`)
     },
 
@@ -759,11 +1170,54 @@ export default {
     onPlaying() {
       this.isPlaying = true
       console.log('▶️ 音频开始播放')
+      if (this.playbackActivationPending) {
+        this.playbackActivationPlayingObserved = true
+        this.playbackActivationPlayingObservedSource = this.$refs.audioElement?.src || ''
+        return
+      }
+      const session = this.playbackProgressSession
+      if (session?.completed) {
+        void this.persistCurrentPlaybackProgress(true, false)
+        return
+      }
+      const audioElement = this.$refs.audioElement
+      const resourceId = typeof this.currentAudio?.id === 'string' ? this.currentAudio.id.trim() : ''
+      if (!session && resourceId && audioElement?.src) {
+        let owner = this.playbackProgressOwner
+        if (owner?.terminalDisposition) {
+          if (this.playbackProgressPendingOwner?.generation === owner.generation &&
+              !this.playbackProgressTerminalOwners.some(candidate => candidate.generation === owner.generation)) {
+            this.playbackProgressTerminalOwners.push(owner)
+          }
+          owner = this.createFreshPlaybackProgressOwner(resourceId, audioElement.src)
+          if (this.playbackProgressStartingOwner) this.queuePlaybackProgressPendingOwner(owner)
+          else void this.activateAudioPlaybackProgress(owner).catch(() => {})
+          return
+        }
+        if (!owner || owner.resourceId !== resourceId || owner.source !== audioElement.src) {
+          owner = this.createFreshPlaybackProgressOwner(resourceId, audioElement.src)
+        }
+        void this.activateAudioPlaybackProgress(owner).catch(() => {})
+      }
     },
 
     onPause() {
       this.isPlaying = false
+      if (!this.$refs.audioElement?.error) void this.persistCurrentPlaybackProgress(true)
       console.log('⏸️ 音频暂停')
+    },
+
+    onWindowPageHide() {
+      const session = this.playbackProgressSession
+      if (!session) return
+      this.playbackProgressSession = null
+      const audioElement = this.$refs.audioElement
+      void this.finishPlaybackProgressSession(
+        session,
+        audioElement?.currentTime ?? this.currentTime,
+        audioElement?.duration ?? this.duration,
+        session.completed,
+      )
     },
 
     async getAudioUrl(filePath) {
@@ -860,10 +1314,12 @@ export default {
     }
     document.addEventListener('pointerdown', this.onOutsidePointer)
     document.addEventListener('focusin', this.onOutsideFocus)
+    window.addEventListener('pagehide', this.onWindowPageHide)
     console.log('🎵 全局音频播放器已初始化')
   },
 
   beforeUnmount() {
+    this.onWindowPageHide()
     this.invalidatePlayback()
     this._layoutAlive = false
     window.removeEventListener('resize', this.positionCompact)
@@ -872,6 +1328,7 @@ export default {
     this._panelObserver?.disconnect()
     document.removeEventListener('pointerdown', this.onOutsidePointer)
     document.removeEventListener('focusin', this.onOutsideFocus)
+    window.removeEventListener('pagehide', this.onWindowPageHide)
     this.listeners.forEach(({ event, handler }) => {
       window.removeEventListener(event, handler)
     })

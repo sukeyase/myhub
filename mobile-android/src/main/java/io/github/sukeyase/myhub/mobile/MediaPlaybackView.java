@@ -43,8 +43,13 @@ import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 final class MediaPlaybackView extends LinearLayout implements TextureView.SurfaceTextureListener {
     private static final int PREPARE_TIMEOUT_MS = 16000;
     private final MobileUi ui;
+    private final MobileModel model;
     private final LanClient.Session session;
     private final String resourceId;
+    private final String title;
+    private final LanClient.PlaybackIdentity playbackIdentity;
+    private final boolean syncModeAtStart;
+    private final long playbackModeRevisionAtStart;
     private final PlaybackResumeState resumeState;
     private final String kind;
     private final Runnable onSessionExpired;
@@ -60,7 +65,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private final LinearLayout audioTimes;
     private final VideoChrome videoChrome;
     private final TextureView video;
-    private final Runnable prepareTimeout = () -> failRecoverable("加载超时。");
+    private final Runnable prepareTimeout = this::onPrepareTimeout;
     private final Runnable tick = this::updateProgress;
 
     private MediaPlayer player;
@@ -76,25 +81,48 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private boolean focused;
     private boolean retryableFailure;
     private boolean terminalFailure;
+    private boolean playbackTouched;
+    private boolean suspended;
+    private boolean restartFromBeginning;
+    private boolean syncReadPending;
+    private boolean syncReadFinished;
+    private boolean syncReadSucceeded;
+    private boolean syncBeginPending;
+    private boolean syncLeaseReady;
+    private boolean syncUnavailable;
+    private boolean syncRetired;
+    private boolean released;
+    private PlaybackSyncController syncController;
     private int checkpointPositionMs;
     private Rate selectedSpeed = Rate.NORMAL;
     private Rate appliedSpeed = Rate.NORMAL;
 
-    MediaPlaybackView(MobileUi ui, LanClient.Session session, String resourceId,
-                      Runnable onSessionExpired) {
-        this(ui, session, resourceId, onSessionExpired, null, null, null);
-    }
-
-    MediaPlaybackView(MobileUi ui, LanClient.Session session, String resourceId,
-                      Runnable onSessionExpired, String title, Runnable onBack, Runnable fullscreen) {
+    MediaPlaybackView(MobileUi ui, MobileModel model, LanClient.Session session,
+                      LanClient.Resource resource, LanClient.Detail detail,
+                      Runnable onSessionExpired, String videoTitle, Runnable onBack,
+                      Runnable fullscreen) {
         super(ui.context);
         this.ui = ui;
+        this.model = model;
         this.session = session;
-        this.resourceId = resourceId;
+        resourceId = resource.resourceId;
+        title = videoTitle == null ? resource.name : videoTitle;
+        playbackIdentity = detail == null ? null : detail.playbackIdentity;
+        syncModeAtStart = model.isPlaybackSyncMode();
+        playbackModeRevisionAtStart = model.playbackModeRevision();
         resumeState = new PlaybackResumeState(session, resourceId);
-        boolean isVideo = title != null;
+        boolean isVideo = videoTitle != null;
         kind = isVideo ? "video" : "audio";
         this.onSessionExpired = onSessionExpired;
+        if (!syncModeAtStart && playbackIdentity != null) {
+            LocalPlaybackHistory.Record saved = model.localPlayback(
+                    playbackIdentity.libraryId, playbackIdentity.playbackId);
+            if (saved != null) {
+                duration = boundedPosition(saved.durationMs);
+                checkpointPositionMs = boundedPosition(saved.completed ? saved.durationMs : saved.positionMs);
+                finished = saved.completed;
+            }
+        }
         setOrientation(VERTICAL);
         audioManager = ui.context.getSystemService(AudioManager.class);
         audioAttributes = new AudioAttributes.Builder()
@@ -218,13 +246,13 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     void play() {
-        if (preparing || playing || terminalFailure) return;
+        if (released || preparing || playing || terminalFailure) return;
+        suspended = false;
+        if (awaitSyncRead()) return;
         if (player != null) {
             if (finished) {
                 preparing = true;
-                checkpointPositionMs = 0;
-                finished = false;
-                rememberCheckpoint();
+                restartFromBeginning = true;
                 showStatus("正在从头播放…", false);
                 renderControls();
                 postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
@@ -246,9 +274,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             return;
         }
         if (finished) {
-            checkpointPositionMs = 0;
-            finished = false;
-            rememberCheckpoint();
+            restartFromBeginning = true;
         }
         resumeState.setResumeOnForeground(false);
         preparing = true;
@@ -261,6 +287,176 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         } else {
             video.setVisibility(VISIBLE);
             if (video.isAvailable()) prepare(video.getSurfaceTexture());
+        }
+    }
+
+    private boolean awaitSyncRead() {
+        if (!syncModeAtStart || syncRetired || syncUnavailable || syncReadFinished || syncLeaseReady) return false;
+        if (model.playbackModeRevision() != playbackModeRevisionAtStart) {
+            syncUnavailable = true;
+            return false;
+        }
+        if (playbackIdentity == null || !session.playbackSyncEnabled
+                || !session.libraryId.equals(playbackIdentity.libraryId)) {
+            syncUnavailable = true;
+            showSyncUnavailable("此资源无法与电脑同步；本次进度不会保存。");
+            return false;
+        }
+        if (syncReadPending) return true;
+        if (syncController == null) syncController = model.createPlaybackSyncController(session, resourceId);
+        if (syncController == null) {
+            syncUnavailable = true;
+            showSyncUnavailable("电脑同步暂不可用；本次将从头播放。");
+            return false;
+        }
+        PlaybackSyncController requested = syncController;
+        syncReadPending = true;
+        preparing = true;
+        showStatus("正在读取电脑播放进度…", false);
+        renderControls();
+        postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
+        boolean started = requested.read(new PlaybackSyncController.Listener() {
+            @Override
+            public void onRead(LanClient.PlaybackProgress saved) {
+                if (syncController != requested || released) return;
+                boolean retainedPlayerReady = player != null;
+                syncReadPending = false;
+                syncReadFinished = true;
+                syncReadSucceeded = true;
+                preparing = false;
+                removeCallbacks(prepareTimeout);
+                restartFromBeginning = false;
+                if (retainedPlayerReady) {
+                    try {
+                        duration = Math.max(0, player.getDuration());
+                    } catch (IllegalStateException ignored) {
+                        duration = 0;
+                    }
+                }
+                if (saved != null) {
+                    if (!retainedPlayerReady) duration = boundedPosition(saved.durationMs);
+                    checkpointPositionMs = boundedPosition(saved.positionMs);
+                    if (duration > 0) checkpointPositionMs = Math.min(checkpointPositionMs, duration);
+                    finished = saved.completed;
+                    if (finished && duration > 0) checkpointPositionMs = duration;
+                    progress.setMax(Math.max(1, duration));
+                    progress.setProgress(checkpointPositionMs);
+                    showTime(checkpointPositionMs);
+                } else {
+                    if (!retainedPlayerReady) duration = 0;
+                    checkpointPositionMs = 0;
+                    finished = false;
+                }
+                progress.setMax(Math.max(1, duration));
+                if (retainedPlayerReady) {
+                    seekRetainedPlayerToCandidate();
+                    return;
+                }
+                showStatus("", false);
+                renderControls();
+                play();
+            }
+
+            @Override
+            public void onReadUnavailable() {
+                if (syncController != requested || released) return;
+                syncReadPending = false;
+                syncReadFinished = true;
+                syncReadSucceeded = false;
+                syncUnavailable = true;
+                preparing = false;
+                removeCallbacks(prepareTimeout);
+                showSyncUnavailable("暂时无法读取电脑进度；本次从头播放，进度不会同步。");
+                play();
+            }
+
+            @Override
+            public void onLeaseReady() {
+                if (syncController != requested || released) return;
+                syncBeginPending = false;
+                syncLeaseReady = true;
+                // The begin response only grants ownership; its progress must never replace the read candidate.
+                requested.position(checkpointPositionMs, duration, finished, true);
+            }
+
+            @Override
+            public void onLeaseUnavailable() {
+                if (syncController != requested || released) return;
+                syncBeginPending = false;
+                syncLeaseReady = false;
+                syncUnavailable = true;
+                syncController = null;
+                showSyncUnavailable("电脑无法授予进度同步；当前播放会继续，但不会同步进度。");
+            }
+
+            @Override
+            public void onRetired() {
+                if (released) return;
+                syncRetired = true;
+                if (syncController != requested) return;
+                syncController = null;
+                syncLeaseReady = false;
+                syncUnavailable = true;
+                if (syncReadPending) {
+                    syncReadPending = false;
+                    syncReadFinished = true;
+                    syncReadSucceeded = false;
+                    checkpointPositionMs = 0;
+                    duration = 0;
+                    finished = false;
+                    preparing = false;
+                    removeCallbacks(prepareTimeout);
+                    showSyncUnavailable("电脑端播放记录无法读取；本次从头播放，进度不会同步。");
+                    play();
+                } else {
+                    syncBeginPending = false;
+                    showSyncUnavailable("电脑端播放记录已更改，本次进度不会继续同步。");
+                }
+            }
+        });
+        if (!started) {
+            syncReadPending = false;
+            syncReadFinished = true;
+            syncReadSucceeded = false;
+            syncUnavailable = true;
+            syncController = null;
+            preparing = false;
+            removeCallbacks(prepareTimeout);
+            showSyncUnavailable("电脑同步暂不可用；本次从头播放，进度不会同步。");
+            return false;
+        }
+        return true;
+    }
+
+    private void showSyncUnavailable(String message) {
+        Toast.makeText(ui.context, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void seekRetainedPlayerToCandidate() {
+        MediaPlayer current = player;
+        if (current == null) {
+            play();
+            return;
+        }
+        int target = finished ? 0 : duration > 0
+                ? Math.min(checkpointPositionMs, duration - 1) : checkpointPositionMs;
+        if (!finished) checkpointPositionMs = target;
+        restartFromBeginning = finished;
+        preparing = true;
+        showStatus("正在应用电脑播放进度…", false);
+        renderControls();
+        postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
+        try {
+            current.setOnSeekCompleteListener(seeker -> {
+                if (seeker != player) return;
+                seeker.setOnSeekCompleteListener(null);
+                removeCallbacks(prepareTimeout);
+                preparing = false;
+                start();
+            });
+            current.seekTo(target, MediaPlayer.SEEK_CLOSEST);
+        } catch (IllegalStateException error) {
+            failRecoverable("无法恢复电脑播放进度。");
         }
     }
 
@@ -277,10 +473,9 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 if (ready != player) return;
                 duration = Math.max(0, ready.getDuration());
                 progress.setMax(Math.max(1, duration));
-                int resumeAt = duration <= 0 ? 0
+                int resumeAt = restartFromBeginning || duration <= 0 ? 0
                         : Math.max(0, Math.min(checkpointPositionMs, duration - 1));
-                checkpointPositionMs = resumeAt;
-                rememberCheckpoint();
+                if (!restartFromBeginning) checkpointPositionMs = resumeAt;
                 progress.setProgress(resumeAt);
                 showTime(resumeAt);
                 if (resumeAt > 0) {
@@ -317,7 +512,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 terminalFailure = false;
                 checkpointPositionMs = duration;
                 resumeState.setResumeOnForeground(false);
-                rememberCheckpoint();
+                rememberCheckpoint(true);
                 abandonFocus();
                 removeCallbacks(tick);
                 progress.setProgress(duration);
@@ -371,12 +566,20 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         focused = true;
         try {
             player.start();
+            if (restartFromBeginning) {
+                checkpointPositionMs = 0;
+                restartFromBeginning = false;
+                progress.setProgress(0);
+                showTime(0);
+            }
             playing = true;
             finished = false;
             retryableFailure = false;
             terminalFailure = false;
+            playbackTouched = true;
             resumeState.setResumeOnForeground(false);
-            rememberCheckpoint();
+            rememberCheckpoint(true);
+            acquireSyncLeaseAfterStart();
             showStatus("", false);
             renderControls();
             applySelectedSpeed();
@@ -384,6 +587,60 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             updateProgress();
         } catch (IllegalStateException error) {
             failRecoverable("播放已中断。");
+        }
+    }
+
+    private void acquireSyncLeaseAfterStart() {
+        if (!syncModeAtStart || !syncReadSucceeded || syncRetired || syncUnavailable || syncLeaseReady
+                || syncBeginPending || model.playbackModeRevision() != playbackModeRevisionAtStart) return;
+        PlaybackSyncController requested = syncController;
+        if (requested == null) {
+            syncUnavailable = true;
+            showSyncUnavailable("电脑同步已失效；当前播放会继续，但不会同步进度。");
+            return;
+        }
+        syncBeginPending = true;
+        boolean started = requested.begin(new PlaybackSyncController.Listener() {
+            @Override public void onRead(LanClient.PlaybackProgress ignored) { }
+            @Override public void onReadUnavailable() { }
+
+            @Override
+            public void onLeaseReady() {
+                if (syncController != requested || released) return;
+                syncBeginPending = false;
+                syncLeaseReady = true;
+                // The read candidate remains authoritative even if begin returns newer progress.
+                requested.position(checkpointPositionMs, duration, finished, true);
+            }
+
+            @Override
+            public void onLeaseUnavailable() {
+                if (syncController != requested || released) return;
+                syncBeginPending = false;
+                syncLeaseReady = false;
+                syncUnavailable = true;
+                syncController = null;
+                showSyncUnavailable("电脑无法授予进度同步；当前播放会继续，但不会同步进度。");
+            }
+
+            @Override
+            public void onRetired() {
+                if (released) return;
+                syncRetired = true;
+                if (syncController != requested) return;
+                syncBeginPending = false;
+                syncLeaseReady = false;
+                syncUnavailable = true;
+                syncController = null;
+                showSyncUnavailable("电脑端播放记录已更改，本次进度不会继续同步。");
+            }
+        });
+        if (!started) {
+            syncBeginPending = false;
+            syncLeaseReady = false;
+            syncUnavailable = true;
+            syncController = null;
+            showSyncUnavailable("电脑同步已失效；当前播放会继续，但不会同步进度。");
         }
     }
 
@@ -395,6 +652,8 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             resumeState.setResumeOnForeground(false);
             abandonFocus();
             removeCallbacks(tick);
+            boolean closePendingBegin = syncBeginPending;
+            if (closePendingBegin) closeSyncControllerAfterStop();
             showStatus("", false);
             renderControls();
             if (videoChrome != null) videoChrome.setControlsVisible(true);
@@ -408,7 +667,8 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         try {
             player.seekTo(Math.min(position, duration - 1), MediaPlayer.SEEK_CLOSEST);
             checkpointPositionMs = Math.max(0, Math.min(position, duration - 1));
-            rememberCheckpoint();
+            restartFromBeginning = false;
+            rememberCheckpoint(true);
             if (finished) {
                 finished = false;
                 resumeState.setResumeOnForeground(false);
@@ -500,8 +760,12 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         if (!value.contentEquals(view.getText())) view.setText(value);
     }
 
-    private static String formatTime(int millis) {
+    static String formatTime(int millis) {
         return formatSeconds(Math.max(0, millis) / 1000);
+    }
+
+    private static int boundedPosition(long millis) {
+        return (int) Math.max(0, Math.min((long) Integer.MAX_VALUE, millis));
     }
 
     static String formatSeconds(int seconds) {
@@ -522,7 +786,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private void captureCurrentPosition() {
         MediaPlayer current = player;
         if (current == null || preparing || finished) {
-            rememberCheckpoint();
+            rememberCheckpoint(true);
             return;
         }
         try {
@@ -533,12 +797,54 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         } catch (IllegalStateException ignored) {
             // Keep the last position confirmed by the progress ticker or a user seek.
         }
-        rememberCheckpoint();
+        rememberCheckpoint(true);
     }
 
     private void rememberCheckpoint() {
+        rememberCheckpoint(false);
+    }
+
+    private void rememberCheckpoint(boolean force) {
         resumeState.rememberPosition(checkpointPositionMs, duration);
         resumeState.rememberRate(selectedSpeed.value);
+        if (!playbackTouched || playbackIdentity == null) return;
+        if (syncModeAtStart) {
+            if (syncLeaseReady && syncController != null && model.isPlaybackSyncMode()
+                    && model.playbackModeRevision() == playbackModeRevisionAtStart) {
+                syncController.position(checkpointPositionMs, duration, finished, force);
+            }
+        } else if (model.playbackModeRevision() == playbackModeRevisionAtStart
+                && !model.isPlaybackSyncMode()) {
+            model.rememberLocalPlayback(playbackIdentity.libraryId, playbackIdentity.playbackId,
+                    title, kind, checkpointPositionMs, duration, finished, force);
+        }
+    }
+
+    private void onPrepareTimeout() {
+        if (syncReadPending) {
+            syncReadPending = false;
+            syncReadFinished = true;
+            syncReadSucceeded = false;
+            syncUnavailable = true;
+            preparing = false;
+            PlaybackSyncController current = syncController;
+            syncController = null;
+            if (current != null) current.cancelForModeChange();
+            showSyncUnavailable("读取电脑播放进度超时；本次从头播放，进度不会同步。");
+            play();
+            return;
+        }
+        if (!syncBeginPending) {
+            failRecoverable("加载超时。");
+            return;
+        }
+        syncBeginPending = false;
+        syncUnavailable = true;
+        preparing = false;
+        if (syncController != null) syncController.cancelForModeChange();
+        syncController = null;
+        showSyncUnavailable("读取电脑播放进度超时。再次播放将从头开始。");
+        renderControls();
     }
 
     private void failRecoverable(String reason) {
@@ -576,9 +882,43 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         audioManager.abandonAudioFocusRequest(focus);
     }
 
+    private void closeSyncControllerAfterStop() {
+        PlaybackSyncController current = syncController;
+        if (current == null) return;
+        syncController = null;
+        boolean canSave = playbackTouched && syncReadSucceeded
+                && (syncLeaseReady || syncBeginPending) && model.isPlaybackSyncMode()
+                && model.playbackModeRevision() == playbackModeRevisionAtStart;
+        syncLeaseReady = false;
+        syncBeginPending = false;
+        if (canSave) {
+            current.closeAfterFinal(checkpointPositionMs, duration, finished);
+            syncReadFinished = false;
+            syncReadSucceeded = false;
+            syncUnavailable = false;
+        }
+        else current.cancelForModeChange();
+    }
+
+    private void cancelPreStartSyncForSuspend() {
+        PlaybackSyncController current = syncController;
+        syncController = null;
+        syncReadPending = false;
+        syncReadFinished = false;
+        syncReadSucceeded = false;
+        syncBeginPending = false;
+        syncLeaseReady = false;
+        syncUnavailable = syncRetired;
+        if (current != null) current.cancelForModeChange();
+    }
+
     void suspend() {
+        if (released || suspended) return;
+        suspended = true;
         captureCurrentPosition();
         resumeState.markSuspended(playing || preparing);
+        boolean syncWasStarted = syncModeAtStart && (syncLeaseReady || syncBeginPending);
+        if (!syncWasStarted) cancelPreStartSyncForSuspend();
         disposePlayer();
         progress.setProgress(checkpointPositionMs);
         if (duration > 0) showTime(checkpointPositionMs);
@@ -603,6 +943,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     void release() {
+        if (released) return;
+        if (!suspended) captureCurrentPosition();
+        closeSyncControllerAfterStop();
+        released = true;
         resumeState.clear();
         retryableFailure = false;
         terminalFailure = false;
@@ -642,7 +986,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
     @Override
     protected void onDetachedFromWindow() {
-        suspend();
+        if (!released) suspend();
         super.onDetachedFromWindow();
     }
 

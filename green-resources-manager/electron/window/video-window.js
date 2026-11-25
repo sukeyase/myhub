@@ -19,6 +19,7 @@
 
 const { BrowserWindow, app } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
+const { getTrustedEntry } = require('../utils/trusted-webcontents')
 const { sameLocalPath } = require('../utils/validate-sender-frame')
 const { pathToFileURL } = require('url')
 const path = require('path')
@@ -26,6 +27,13 @@ const fs = require('fs')
 
 // 持有视频窗口的全局引用，防止被垃圾回收
 const videoWindows = []
+const playbackBindings = new WeakMap()
+const playbackCloseCoordinators = new WeakMap()
+let playbackService = null
+
+function videoPlaybackOwner(webContents) {
+  return webContents && Number.isSafeInteger(webContents.id) ? `electron:video:${webContents.id}` : null
+}
 
 /**
  * Round 5B-Fix 5：对 renderer 返回的未知错误脱敏——绝不返回本地绝对路径 / 内部异常信息。
@@ -113,15 +121,25 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
   let videoWindow = null
   let trustedContents = null
   let cleaned = false
+  let playbackBinding = null
+  let playbackCloseTimer = null
+  let playbackClosePending = false
+  let playbackCloseAllowed = false
 
   // Round 5B-Fix 5：幂等 cleanup —— 只执行一次；注销使用登记时的原始 webContents 对象引用
   // （绝不传 {id} 临时对象、绝不读取已销毁窗口）；loadURL 失败时销毁仍存活的失败窗口。
   const cleanup = () => {
     if (cleaned) return
     cleaned = true
+    if (playbackCloseTimer) clearTimeout(playbackCloseTimer)
+    playbackCloseTimer = null
     const idx = videoWindows.indexOf(videoWindow)
     if (idx > -1) videoWindows.splice(idx, 1)
     if (trustedContents) {
+      const owner = videoPlaybackOwner(trustedContents)
+      if (owner) playbackService?.closeOwner(owner)
+      playbackBindings.delete(trustedContents)
+      playbackCloseCoordinators.delete(trustedContents)
       const { unregisterTrustedWebContents } = require('../utils/trusted-webcontents')
       unregisterTrustedWebContents(trustedContents)
       trustedContents = null
@@ -138,6 +156,21 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     }
     if (!fs.existsSync(filePath)) {
       return { success: false, error: '视频文件不存在' }
+    }
+
+    // A renderer-supplied resource ID is only eligible for playback progress
+    // after the active database resolves it to the exact local file being opened.
+    if (playbackService && typeof options.resourceId === 'string') {
+      const verified = await playbackService.verifyResourcePath({
+        resourceType: 'video', resourceId: options.resourceId, filePath,
+      })
+      if (verified?.ok === true) {
+        playbackBinding = {
+          resourceType: 'video',
+          resourceId: verified.reference.resourceId,
+          libraryId: verified.libraryId,
+        }
+      }
     }
 
     const appPath = app.getAppPath()
@@ -188,6 +221,31 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     trustedContents = videoWindow.webContents
     const { registerTrustedWebContents } = require('../utils/trusted-webcontents')
     registerTrustedWebContents(trustedContents, 'video', { type: 'video', path: videoPlayerHtmlPath })
+    if (playbackBinding) {
+      playbackBindings.set(trustedContents, playbackBinding)
+      const finishPlaybackClose = () => {
+        if (!playbackClosePending || playbackCloseAllowed) return false
+        playbackClosePending = false
+        playbackCloseAllowed = true
+        if (playbackCloseTimer) clearTimeout(playbackCloseTimer)
+        playbackCloseTimer = null
+        setTimeout(() => {
+          if (videoWindow && !videoWindow.isDestroyed()) videoWindow.close()
+        }, 0)
+        return true
+      }
+      playbackCloseCoordinators.set(trustedContents, {
+        acknowledge: finishPlaybackClose,
+      })
+      videoWindow.on('close', event => {
+        if (playbackCloseAllowed) return
+        event.preventDefault()
+        if (playbackClosePending) return
+        playbackClosePending = true
+        trustedContents.send('playback:prepare-video-close')
+        playbackCloseTimer = setTimeout(finishPlaybackClose, 500)
+      })
+    }
 
     videoWindows.push(videoWindow)
 
@@ -231,12 +289,28 @@ function getAllVideoWindows() {
   return videoWindows.filter(w => w && !w.isDestroyed())
 }
 
+function getPlaybackBinding(sender) {
+  const entry = getTrustedEntry(sender)
+  if (!entry || entry.role !== 'video') return null
+  const binding = playbackBindings.get(sender)
+  return binding ? { ...binding } : null
+}
+
+function acknowledgePlaybackClose(sender) {
+  const coordinator = playbackCloseCoordinators.get(sender)
+  if (!coordinator || typeof coordinator.acknowledge !== 'function' || !coordinator.acknowledge()) {
+    return { ok: false, code: 'NOT_READY' }
+  }
+  return { ok: true }
+}
+
 /**
  * 注册视频窗口相关的 IPC 处理器
  * @param {IpcMain} ipcMain - Electron IPC Main 对象
  * @param {boolean} isDev - 是否为开发环境
  */
-function registerIpcHandlers(ipcMain, isDev = false) {
+function registerIpcHandlers(ipcMain, isDev = false, service = null) {
+  playbackService = service && typeof service.verifyResourcePath === 'function' ? service : null
   // Round 5B-Fix 5：open-video-window 是“创建入口”，只允许 main / folder 角色调用
   // （普通主窗口或文件夹窗口打开视频播放器；video 窗口自身不需要再开新窗口，pet 角色拒绝）
   secureHandle(ipcMain, 'open-video-window', async (event, filePath, options = {}) => {
@@ -247,6 +321,8 @@ function registerIpcHandlers(ipcMain, isDev = false) {
 module.exports = {
   openVideoWindow,
   getAllVideoWindows,
+  getPlaybackBinding,
+  acknowledgePlaybackClose,
   registerIpcHandlers,
   isAllowedVideoNavigation,
   resolveVideoIconPath,

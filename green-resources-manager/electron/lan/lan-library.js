@@ -132,4 +132,29 @@ function createLanLibraryReader({
   }
 }
 
-module.exports = { createLanLibraryReader, LAN_RESOURCE_TYPES, PAGE_SIZE, readRankedCatalogItems }
+// Read one canonical catalog item through the same bounded metadata and cover
+// hint projection used by library pages, so playback recents can reuse saved
+// covers without returning a local path to a paired client.
+function createLanCatalogItemReader({ Database, resolveDatabasePath }) {
+  return function readLanCatalogItem(reference) {
+    const type = reference?.type
+    const table = LAN_RESOURCE_TYPES.has(type) ? identityToTableName(type) : null
+    const activePath = resolveDatabasePath()
+    if (!table || typeof reference.id !== 'string' || !reference.id ||
+        typeof reference.databasePath !== 'string' || reference.databasePath !== activePath) return null
+    const database = new Database(activePath, { readonly: true, fileMustExist: true, timeout: 200 })
+    try {
+      const row = database.prepare(
+        'SELECT ' + listColumns + ', ' + coverHintSql + ' FROM (' + selectCatalogTable(table) + ')' +
+          ' WHERE id = ? AND type = ? AND ' + VISIBLE_CATALOG_RESOURCE,
+      ).get(reference.id, type)
+      return row ? projectLibraryRow(row, activePath, true, true) : null
+    } finally {
+      database.close()
+    }
+  }
+}
+
+module.exports = {
+  createLanLibraryReader, createLanCatalogItemReader, LAN_RESOURCE_TYPES, PAGE_SIZE, readRankedCatalogItems,
+}

@@ -194,8 +194,12 @@ describe('useAppUsageTracking 容错与 dispose 后行为（要求 8/9/10）', (
 // ============================================================================
 // Part B：真实 App.vue 集成（typed mock electronAPI + 内存路由 + 内存 SaveManager）
 // ============================================================================
+const audioProgressExitFlush = vi.fn(async (_waitMs?: number) => true)
 const STUBS: Record<string, Component> = {
-  GlobalAudioPlayer: { template: '<div class="stub" />' },
+  GlobalAudioPlayer: {
+    template: '<div class="stub" />',
+    methods: { flushPlaybackProgressForExit: (waitMs = 400) => audioProgressExitFlush(waitMs) },
+  },
   InsertDriveDialog: { template: '<div class="stub" />' },
   FilterSidebar: { template: '<div class="stub" />' },
   TabBar: { template: '<div class="stub" />' },
@@ -413,6 +417,7 @@ interface AppVm {
   batchImportCoordinator: BatchImportCoordinatorTestApi
   isLoading: boolean
   activeTabIsHome: boolean
+  flushApplicationExit(): Promise<boolean>
 }
 
 interface AppMountContext {
@@ -501,6 +506,7 @@ async function mountApp(opts: MountOptions = {}): Promise<AppMountContext> {
 describe('App.vue 集成：使用时长跟踪生命周期（要求 11/12/13/14）', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
+    audioProgressExitFlush.mockClear()
   })
 
   afterEach(() => {
@@ -518,6 +524,13 @@ describe('App.vue 集成：使用时长跟踪生命周期（要求 11/12/13/14�
     const { w, startSpy, endSpy } = await mountApp({ folderWindow: true })
     expect(startSpy).not.toHaveBeenCalled()
     expect(endSpy).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('退出前先有界刷新全局音频进度，包括 folder-window', async () => {
+    const { w, vm } = await mountApp({ folderWindow: true })
+    await expect(vm.flushApplicationExit()).resolves.toBe(true)
+    expect(audioProgressExitFlush).toHaveBeenCalledExactlyOnceWith(400)
     w.unmount()
   })
 

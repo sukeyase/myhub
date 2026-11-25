@@ -269,6 +269,10 @@ describe('resource-open-with actual action handlers', () => {
 
     await expect(executeActionHandler(video, context)).resolves.toEqual({ ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' })
     expect(api.openVideoWindow).toHaveBeenCalledTimes(1)
+    expect(api.openVideoWindow).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ resourceId: 'internal-video' }),
+    )
     expect(context.recordResourceOpenVisit).not.toHaveBeenCalled()
     expect(api.openExternal).not.toHaveBeenCalled()
   })

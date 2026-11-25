@@ -3,7 +3,7 @@ import { request } from 'node:https'
 import { createHash } from 'node:crypto'
 import * as tls from 'node:tls'
 import { networkInterfaces, tmpdir } from 'node:os'
-import { mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { expect, test } from 'vitest'
@@ -12,7 +12,7 @@ const nodeRequire = createRequire(import.meta.url)
 const Database = nodeRequire('better-sqlite3')
 const { RESOURCE_TABLES } = nodeRequire('../../electron/database/resource-table-map')
 const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan-server')
-const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
+const { createLanLibraryReader, createLanCatalogItemReader } = nodeRequire('../../electron/lan/lan-library')
 const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
 const { createLanCollectionsReader } = nodeRequire('../../electron/lan/lan-collections')
 const { catalogTagCanonicalIndex, createLanResourceReader, visibleCatalogFrom } =
@@ -20,6 +20,7 @@ const { catalogTagCanonicalIndex, createLanResourceReader, visibleCatalogFrom } 
 const { createLanMedia } = nodeRequire('../../electron/lan/lan-media')
 const { createLanSimilarReader } = nodeRequire('../../electron/lan/lan-similar')
 const { createLanDiscoveryReader } = nodeRequire('../../electron/lan/lan-discovery')
+const { createMediaPlaybackService } = nodeRequire('../../electron/database/media-playback')
 const samplePng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5h0AAAAASUVORK5CYII=',
   'base64',
@@ -97,11 +98,13 @@ function api(
       incoming.on('data', chunk => { chunks.push(chunk) })
       incoming.on('end', () => {
         const bytes = Buffer.concat(chunks)
-        resolve({
+        const result = {
           status: incoming.statusCode ?? 0,
           body: !bytes.length ? null : incoming.headers['content-type'] === 'image/png' ? bytes : JSON.parse(bytes.toString('utf8')),
           headers: incoming.headers,
-        })
+        }
+        incoming.socket?.destroy()
+        resolve(result)
       })
       incoming.on('error', reject)
     })
@@ -281,10 +284,14 @@ test('lists and reads saved and registered local raster sources without followin
     database.prepare('INSERT INTO games VALUES (?, ?)').run('malformed', 'not-json')
 
     const readLibrary = createLanLibraryReader({ Database, resolveDatabasePath: () => databasePath, includeCoverReferences: true })
+    const readCatalogItem = createLanCatalogItemReader({ Database, resolveDatabasePath: () => databasePath })
     const rows = readLibrary({ query: '', type: '', page: 1 }).items
     const sources = rows.filter((row: any) => row.coverReference).map((row: any) => row.name)
     expect(sources).toEqual(['Cover', 'Local icon', 'Photo'])
     const reference = (name: string) => rows.find((row: any) => row.name === name)?.coverReference
+    const projectedCoverItem = readCatalogItem(reference('Cover'))
+    expect(projectedCoverItem).toMatchObject({ name: 'Cover', coverReference: reference('Cover') })
+    expect(readCatalogItem({ ...reference('Cover'), databasePath: 'old-profile.db' })).toBeNull()
     const scaleRequests: { width?: number; height?: number }[] = []
     const decode = (bytes: Buffer, extension: string) => {
       expect(bytes).toEqual(samplePng)
@@ -925,11 +932,15 @@ test.skipIf(!networkAddress)('keeps successful recent resource handles through l
         pinnedTestRequestOptions(address, certificate, { Authorization: 'Bearer ' + token, Range: 'bytes=0-15' }), incoming => {
           const chunks: Buffer[] = []
           incoming.on('data', chunk => chunks.push(Buffer.from(chunk)))
-          incoming.on('end', () => resolve({
-            status: incoming.statusCode ?? 0,
-            headers: incoming.headers as Record<string, string>,
-            body: Buffer.concat(chunks),
-          }))
+          incoming.on('end', () => {
+            const result = {
+              status: incoming.statusCode ?? 0,
+              headers: incoming.headers as Record<string, string>,
+              body: Buffer.concat(chunks),
+            }
+            incoming.socket?.destroy()
+            resolve(result)
+          })
           incoming.on('error', reject)
         })
       outgoing.on('error', reject)
@@ -1044,6 +1055,7 @@ test.skipIf(!networkAddress)('retains only acknowledged recent handles and appli
           incoming.on('error', () => {})
           incoming.destroy(new Error('simulated response stream reset'))
           resolve({ status: incoming.statusCode ?? 0 })
+          outgoing.destroy()
         })
         outgoing.on('error', reject)
         outgoing.end(body)
@@ -1643,5 +1655,137 @@ test.skipIf(!networkAddress)('restricts phone actions to granted resource handle
     expect((await api(address, endpoint + '/media', { token })).status).toBe(401)
   } finally {
     await host.stop()
+  }
+})
+
+test.skipIf(!networkAddress)('paired playback sync exposes opaque locators, server progress, stale-write rejection and independent recovery', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-playback-'))
+  const databasePath = join(directory, 'library.db')
+  const nextDatabasePath = join(directory, 'next-library.db')
+  let activeDatabasePath = databasePath
+  let serverTime = 300_000
+  const createProfile = (file: string) => {
+    const database = new Database(file)
+    try {
+      for (const table of RESOURCE_TABLES) {
+        database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+      }
+      database.exec(`
+        CREATE TABLE resource_activity (
+          id TEXT PRIMARY KEY, resourceId TEXT NOT NULL, resourceType TEXT NOT NULL,
+          pageId TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('view','open','play','read')),
+          occurredAt TEXT NOT NULL
+        )
+      `)
+      database.pragma('user_version = 8')
+      database.prepare('INSERT INTO audio VALUES (?, ?)').run('lan-song', JSON.stringify({
+        name: 'LAN Song', resourceType: 'audio', resourcePath: 'C:\\private\\lan-song.wav',
+      }))
+    } finally { database.close() }
+  }
+  createProfile(databasePath)
+  createProfile(nextDatabasePath)
+  const service = createMediaPlaybackService({
+    Database,
+    resolveDatabasePath: () => activeDatabasePath,
+    now: () => serverTime,
+  })
+  const reference = { id: 'lan-song', type: 'audio', databasePath }
+  const host = createLanMobileHost({
+    readLibrary: async ({ page }: { page: number }) => ({
+      items: [{ name: 'LAN Song', type: 'audio', tags: ['fixture'], resourceReference: reference }],
+      total: 1, page, pageSize: 24,
+    }),
+    readCover: async (coverReference: typeof reference) => {
+      expect(coverReference).toEqual(reference)
+      return samplePng
+    },
+    readResource: async () => ({ name: 'LAN Song', type: 'audio', tags: ['fixture'] }),
+    readPlaybackResource: async () => ({
+      name: 'LAN Song', type: 'audio', tags: ['fixture'], durationSeconds: 60,
+      resourceReference: reference, coverReference: reference,
+    }),
+    readMediaKind: async () => 'audio',
+    serveMedia: async () => true,
+    playbackService: service,
+  })
+  try {
+    const started = await host.start({ address: networkAddress })
+    const address = started.url as string
+    const paired = await api(address, '/api/pair', {
+      code: started.code,
+      json: { code: started.code, clientCapabilities: ['playback-sync-v1'] },
+    })
+    const token = paired.body.token as string
+    expect(paired.body.libraryId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(paired.body.serverCapabilities).toContain('playback-sync-v1')
+
+    const listing = await api(address, '/api/library', { token })
+    const resourceId = listing.body.items[0].resourceId as string
+    const detail = await api(address, '/api/resource/' + resourceId, { token })
+    expect(detail.body).toMatchObject({
+      name: 'LAN Song', type: 'audio', mediaKind: 'audio',
+      playbackIdentity: { libraryId: paired.body.libraryId, playbackId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) },
+    })
+    expect(JSON.stringify(detail.body)).not.toContain('lan-song')
+    expect(JSON.stringify(detail.body)).not.toContain(databasePath)
+    const playbackId = detail.body.playbackIdentity.playbackId as string
+
+    const initialProgress = await api(address, '/api/resources/' + resourceId + '/playback', {
+      method: 'POST', token, json: { action: 'read' },
+    })
+    expect(initialProgress.body).toEqual({ ok: true, progress: null })
+
+    const begin = await api(address, '/api/resources/' + resourceId + '/playback', {
+      method: 'POST', token, json: { action: 'begin' },
+    })
+    expect(begin.body).toMatchObject({ ok: true, progress: null })
+    const sample = { action: 'position', lease: begin.body.lease, sequence: 1, positionMs: 12_000, durationMs: 60_000, completed: false }
+    expect((await api(address, '/api/resources/' + resourceId + '/playback', { method: 'POST', token, json: sample })).body)
+      .toEqual({ ok: true, revision: 1 })
+    expect((await api(address, '/api/playback')).status).toBe(401)
+    const recent = await api(address, '/api/playback', { token })
+    expect(recent.body).toMatchObject({
+      ok: true,
+      libraryId: paired.body.libraryId,
+      recent: [{ resource: { name: 'LAN Song', resourceId, coverId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), playbackIdentity: { playbackId } }, positionMs: 12_000, revision: 1 }],
+    })
+    expect((await api(address, '/api/resources/' + resourceId + '/playback', {
+      method: 'POST', token, json: { action: 'read' },
+    })).body).toMatchObject({ ok: true, progress: { positionMs: 12_000, revision: 1 } })
+    expect(JSON.stringify(recent.body)).not.toContain(databasePath)
+    const coverId = recent.body.recent[0].resource.coverId as string
+    expect((await api(address, '/api/cover/' + coverId, { token })).body).toEqual(samplePng)
+
+    const invalid = await api(address, '/api/resources/' + resourceId + '/playback', {
+      method: 'POST', token, json: { ...sample, sequence: 0, positionMs: 0 },
+    })
+    expect(invalid.status).toBe(400)
+    expect(invalid.body.error).toBe('INVALID_INPUT')
+    const closed = await api(address, '/api/resources/' + resourceId + '/playback', {
+      method: 'POST', token, json: { action: 'close', lease: begin.body.lease },
+    })
+    expect(closed.body).toEqual({ ok: true })
+    const delayed = await api(address, '/api/resources/' + resourceId + '/playback', {
+      method: 'POST', token, json: { ...sample, sequence: 2, positionMs: 20_000 },
+    })
+    expect(delayed.status).toBe(409)
+    expect(delayed.body.error).toBe('STALE_LEASE')
+
+    const recovered = await api(address, '/api/playback/resolve/' + playbackId, { token })
+    expect(recovered.body.resource).toMatchObject({ name: 'LAN Song', type: 'audio', playbackIdentity: { playbackId } })
+    const newCode = host.renewCode().code
+    const independent = await api(address, '/api/pair', { code: newCode })
+    expect(independent.body.libraryId).toBe(paired.body.libraryId)
+    expect((await api(address, '/api/playback', { token: independent.body.token })).status).toBe(404)
+    expect((await api(address, '/api/playback/resolve/' + playbackId, { token: independent.body.token })).status).toBe(200)
+
+    activeDatabasePath = nextDatabasePath
+    const profileChanged = await api(address, '/api/playback/resolve/' + playbackId, { token: independent.body.token })
+    expect(profileChanged.status).toBe(409)
+    expect(profileChanged.body.error).toBe('PROFILE_CHANGED')
+  } finally {
+    await host.stop()
+    rmSync(directory, { recursive: true, force: true })
   }
 })

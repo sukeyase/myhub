@@ -48,12 +48,15 @@ public final class VideoPlayerActivity extends Activity {
 
     static final class VideoResource {
         final LanClient.Session session;
-        final String title;
+        final LanClient.Resource resource;
+        final LanClient.Detail detail;
         final String theme;
 
-        VideoResource(LanClient.Session session, String title, String theme) {
+        VideoResource(LanClient.Session session, LanClient.Resource resource,
+                      LanClient.Detail detail, String theme) {
             this.session = session;
-            this.title = title;
+            this.resource = resource;
+            this.detail = detail;
             this.theme = theme;
         }
     }
@@ -73,10 +76,10 @@ public final class VideoPlayerActivity extends Activity {
         }
         session = resource.session;
         playOnStart = savedInstanceState == null;
-        String title = resource.title.isEmpty() ? "未命名视频" : resource.title;
+        String title = resource.detail.name.isEmpty() ? "未命名视频" : resource.detail.name;
         MobileUi ui = new MobileUi(this, MobilePalette.of(resource.theme, true));
-        playerView = new MediaPlaybackView(ui, session, resourceId, this::onSessionExpired,
-                title, this::finish, this::toggleFullscreen);
+        playerView = new MediaPlaybackView(ui, MainActivity.MODEL, session, resource.resource,
+                resource.detail, this::onSessionExpired, title, this::finish, this::toggleFullscreen);
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         playerView.setOnApplyWindowInsetsListener((view, insets) -> {
             DisplayCutout cutout = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;

@@ -196,4 +196,4 @@ function createLanMedia({ Database, resolveDatabasePath, resolveMediaPath = crea
   return { readMediaKind, serveMedia }
 }
 
-module.exports = { createLanMedia }
+module.exports = { createLanMedia, createMediaPathResolver }

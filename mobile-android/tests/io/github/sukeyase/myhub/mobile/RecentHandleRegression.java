@@ -22,8 +22,8 @@ public final class RecentHandleRegression {
     }
 
     private static void capabilityNegotiationKeepsOldDesktopsCompatible() {
-        assertEquals(Collections.singletonList("recent-handles-v1"),
-                LanClient.pairClientCapabilities(), "client advertises the optional recent capability");
+        assertEquals(Arrays.asList("recent-handles-v1", "playback-sync-v1"),
+                LanClient.pairClientCapabilities(), "client advertises optional capabilities");
         assertFalse(LanClient.supportsRecentHandleAck(null), "old server without capabilities");
         assertFalse(LanClient.supportsRecentHandleAck(Collections.emptyList()),
                 "old server response with no capability list");
@@ -31,6 +31,10 @@ public final class RecentHandleRegression {
                 "unrelated server capability");
         assertTrue(LanClient.supportsRecentHandleAck(Collections.singletonList("recent-handles-v1")),
                 "server explicitly advertises recent acknowledgements");
+        assertFalse(LanClient.supportsPlaybackSync(Collections.singletonList("unknown")),
+                "unknown capability does not enable playback sync");
+        assertTrue(LanClient.supportsPlaybackSync(Collections.singletonList("playback-sync-v1")),
+                "server explicitly advertises playback sync");
 
         LanClient.Session legacy = new LanClient.Session(
                 LanEndpoint.parse("http://192.168.1.20:5566"), TOKEN, false);

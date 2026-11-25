@@ -12,7 +12,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -33,12 +35,16 @@ final class MobileModel {
     private static final String DEFAULT_THEME_PACK = "b";
     private static final String FOLLOW_DESKTOP = "follow";
     private static final String THEME_PREFERENCE = "theme";
+    private static final String PLAYBACK_MODE_PREFERENCE = "playbackMode";
+    static final String PLAYBACK_MODE_LOCAL = "local";
+    static final String PLAYBACK_MODE_SYNC = "sync";
     private static final int MAX_RECENT_ITEMS = 6;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final ExecutorService recommendations = Executors.newSingleThreadExecutor();
     private final LanClient.RecentHandleQueue recentHandleQueue = new LanClient.RecentHandleQueue();
+    private final Set<PlaybackSyncController> playbackControllers = new HashSet<>();
     final CoverLoader covers = new CoverLoader();
     private Runnable observer;
 
@@ -53,6 +59,13 @@ final class MobileModel {
     String appearanceMode = FOLLOW_DESKTOP;
     private String desktopThemePack = DEFAULT_THEME_PACK;
     private SharedPreferences appearance;
+    private LocalPlaybackHistory localPlaybackHistory;
+    String playbackMode = PLAYBACK_MODE_LOCAL;
+    List<LanClient.PlaybackRecent> sharedPlaybackItems = Collections.emptyList();
+    String playbackSyncError = "";
+    boolean playbackHistoryLoading;
+    private volatile long playbackModeRevision;
+    private long playbackHistoryRequest;
 
     String queryDraft = "";
     final Listing library = new Listing();
@@ -209,7 +222,176 @@ final class MobileModel {
         appearance = context.getApplicationContext().getSharedPreferences("appearance", Context.MODE_PRIVATE);
         String stored = appearance.getString(THEME_PREFERENCE, FOLLOW_DESKTOP);
         if (validAppearance(stored)) appearanceMode = stored;
+        String savedPlaybackMode = appearance.getString(PLAYBACK_MODE_PREFERENCE, PLAYBACK_MODE_LOCAL);
+        if (validPlaybackMode(savedPlaybackMode)) playbackMode = savedPlaybackMode;
         updateThemePack();
+    }
+
+    void initPlaybackHistory(Context context) {
+        if (localPlaybackHistory == null) localPlaybackHistory = new LocalPlaybackHistory(context);
+    }
+
+    void setPlaybackMode(String mode) {
+        if (appearance == null || !validPlaybackMode(mode) || playbackMode.equals(mode)) return;
+        playbackMode = mode;
+        playbackModeRevision++;
+        appearance.edit().putString(PLAYBACK_MODE_PREFERENCE, mode).apply();
+        for (PlaybackSyncController controller : new ArrayList<>(playbackControllers)) {
+            controller.cancelForModeChange();
+        }
+        playbackHistoryRequest++;
+        playbackHistoryLoading = false;
+        sharedPlaybackItems = Collections.emptyList();
+        playbackSyncError = "";
+        if (PLAYBACK_MODE_SYNC.equals(mode)) refreshSharedPlaybackHistory();
+        changed();
+    }
+
+    private static boolean validPlaybackMode(String mode) {
+        return PLAYBACK_MODE_LOCAL.equals(mode) || PLAYBACK_MODE_SYNC.equals(mode);
+    }
+
+    boolean isPlaybackSyncMode() {
+        return PLAYBACK_MODE_SYNC.equals(playbackMode);
+    }
+
+    long playbackModeRevision() {
+        return playbackModeRevision;
+    }
+
+    LocalPlaybackHistory.Record localPlayback(String libraryId, String playbackId) {
+        return localPlaybackHistory == null ? null : localPlaybackHistory.find(libraryId, playbackId);
+    }
+
+    List<LocalPlaybackHistory.Record> localPlaybackItems() {
+        if (localPlaybackHistory == null) return Collections.emptyList();
+        return session == null ? localPlaybackHistory.all()
+                : localPlaybackHistory.forLibrary(session.libraryId);
+    }
+
+    void rememberLocalPlayback(String libraryId, String playbackId, String title, String type,
+                               long positionMs, long durationMs, boolean completed, boolean force) {
+        if (!PLAYBACK_MODE_LOCAL.equals(playbackMode) || session == null
+                || !session.libraryId.equals(libraryId) || localPlaybackHistory == null) return;
+        if (localPlaybackHistory.remember(libraryId, playbackId, title, type, positionMs,
+                durationMs, completed, System.currentTimeMillis(), force)) changed();
+    }
+
+    PlaybackSyncController createPlaybackSyncController(LanClient.Session requestedSession,
+                                                         String resourceId) {
+        if (!isPlaybackSyncMode() || session != requestedSession || requestedSession == null
+                || !requestedSession.playbackSyncEnabled || !LocalPlaybackHistory.validOpaqueId(resourceId)) {
+            return null;
+        }
+        PlaybackSyncController controller = new PlaybackSyncController(requestedSession,
+                resourceId, playbackModeRevision, this::playbackModeRevision,
+                closedController -> {
+                    playbackControllers.remove(closedController);
+                    if (session == requestedSession && isPlaybackSyncMode()) refreshSharedPlaybackHistory();
+                });
+        playbackControllers.add(controller);
+        return controller;
+    }
+
+    void openLocalPlayback(LocalPlaybackHistory.Record record) {
+        LanClient.Session requestedSession = session;
+        if (record == null) return;
+        if (requestedSession == null) {
+            playbackSyncError = "请先连接到保存此记录的电脑，再打开播放内容。";
+            changed();
+            return;
+        }
+        if (!requestedSession.playbackSyncEnabled || !requestedSession.libraryId.equals(record.libraryId)) {
+            playbackSyncError = "当前电脑资料库与此本机记录不匹配。";
+            changed();
+            return;
+        }
+        playbackSyncError = "";
+        changed();
+        long request = ++playbackHistoryRequest;
+        network.execute(() -> {
+            try {
+                LanClient.Resource resource = LanClient.resolvePlayback(requestedSession, record.playbackId);
+                main.post(() -> {
+                    if (session == requestedSession && request == playbackHistoryRequest
+                            && requestedSession.libraryId.equals(record.libraryId)) openDetail(resource);
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (session != requestedSession || request != playbackHistoryRequest) return;
+                    if (error.status == 401) {
+                        expireSession();
+                        return;
+                    }
+                    playbackSyncError = error.status == 404
+                            ? "此播放记录对应的资源已不可用。" : "无法打开最近播放的资源，请重试。";
+                    changed();
+                });
+            } catch (IOException | JSONException error) {
+                main.post(() -> {
+                    if (session != requestedSession || request != playbackHistoryRequest) return;
+                    playbackSyncError = "无法打开最近播放的资源，请检查电脑连接后重试。";
+                    changed();
+                });
+            }
+        });
+    }
+
+    void refreshSharedPlaybackHistory() {
+        LanClient.Session requestedSession = session;
+        if (!isPlaybackSyncMode()) return;
+        if (requestedSession == null) {
+            sharedPlaybackItems = Collections.emptyList();
+            playbackSyncError = "";
+            playbackHistoryLoading = false;
+            changed();
+            return;
+        }
+        if (!requestedSession.playbackSyncEnabled) {
+            sharedPlaybackItems = Collections.emptyList();
+            playbackSyncError = "当前电脑端不支持跨设备播放进度，请更新电脑端 myhub。";
+            playbackHistoryLoading = false;
+            changed();
+            return;
+        }
+        long request = ++playbackHistoryRequest;
+        playbackSyncError = "";
+        playbackHistoryLoading = true;
+        changed();
+        network.execute(() -> {
+            LanClient.PlaybackHistory result = null;
+            String errorText = "";
+            boolean unauthorized = false;
+            try {
+                result = LanClient.playbackHistory(requestedSession);
+            } catch (LanClient.ApiError error) {
+                unauthorized = error.status == 401;
+                errorText = "暂时无法读取电脑的播放记录。";
+            } catch (IOException | JSONException error) {
+                errorText = "暂时无法读取电脑的播放记录。";
+            }
+            LanClient.PlaybackHistory loaded = result;
+            String loadedError = errorText;
+            boolean sessionExpired = unauthorized;
+            main.post(() -> {
+                if (session != requestedSession || request != playbackHistoryRequest
+                        || !isPlaybackSyncMode()) return;
+                if (sessionExpired) {
+                    expireSession();
+                    return;
+                }
+                if (loaded != null && requestedSession.libraryId.equals(loaded.libraryId)) {
+                    sharedPlaybackItems = loaded.items;
+                    playbackSyncError = "";
+                } else {
+                    sharedPlaybackItems = Collections.emptyList();
+                    playbackSyncError = loadedError.isEmpty()
+                            ? "电脑资料库已更改，请重新配对后查看同步记录。" : loadedError;
+                }
+                playbackHistoryLoading = false;
+                changed();
+            });
+        });
     }
 
     void setAppearanceMode(String mode) {
@@ -272,6 +454,7 @@ final class MobileModel {
                     session = paired;
                     recentHandleQueue.reset(paired);
                     covers.setSession(paired);
+                    refreshSharedPlaybackHistory();
                     load(library, 1);
                 });
             } catch (LanClient.ApiError error) {
@@ -385,7 +568,7 @@ final class MobileModel {
                     listing.page = result;
                     changed();
                     retryRecentSnapshot();
-                    if (loadHome) refreshHome();
+                    if (loadHome) refreshHomeData();
                 });
             } catch (LanClient.ApiError error) {
                 main.post(() -> {
@@ -407,6 +590,11 @@ final class MobileModel {
     }
 
     void refreshHome() {
+        if (isPlaybackSyncMode()) refreshSharedPlaybackHistory();
+        refreshHomeData();
+    }
+
+    private void refreshHomeData() {
         LanClient.Session requestedSession = session;
         if (requestedSession == null || homeLoading) return;
         if (!homeEnabled) {
@@ -847,6 +1035,12 @@ final class MobileModel {
     }
 
     private void clearLibrary() {
+        playbackModeRevision++;
+        for (PlaybackSyncController controller : new ArrayList<>(playbackControllers)) {
+            controller.cancelForModeChange();
+        }
+        playbackControllers.clear();
+        playbackHistoryRequest++;
         recentHandleQueue.reset(null);
         session = null;
         covers.setSession(null);
@@ -866,6 +1060,9 @@ final class MobileModel {
         homeRecommendations = Collections.emptyList();
         homeCategories = Collections.emptyList();
         recentItems = Collections.emptyList();
+        sharedPlaybackItems = Collections.emptyList();
+        playbackSyncError = "";
+        playbackHistoryLoading = false;
         folderBrowseEnabled = false;
         mediaGroupsEnabled = false;
         categoryFilterEnabled = false;

@@ -107,6 +107,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
         MODEL.initAppearance(this);
+        MODEL.initPlaybackHistory(this);
         renderedSession = MODEL.session;
         renderedExplore = MODEL.explorePage;
         renderedFavoritesEnabled = MODEL.favoritesEnabled;
@@ -195,7 +196,8 @@ public final class MainActivity extends Activity {
         if (MODEL.session == null || MODEL.detailResource == null || MODEL.detail == null
                 || !MODEL.detailResource.resourceId.equals(resourceId)
                 || !"video".equals(MODEL.detail.mediaKind)) return null;
-        return new VideoPlayerActivity.VideoResource(MODEL.session, MODEL.detail.name, MODEL.themePack);
+        return new VideoPlayerActivity.VideoResource(MODEL.session, MODEL.detailResource,
+                MODEL.detail, MODEL.themePack);
     }
 
     static void videoSessionExpired(LanClient.Session session) {
@@ -484,7 +486,7 @@ public final class MainActivity extends Activity {
                     expanded -> {
                         appearanceExpanded = expanded;
                         settingsView.render(MODEL, appearanceExpanded);
-                    }, MODEL::setAppearanceMode, this::openConnectionFromSettings);
+                    }, MODEL::setAppearanceMode, MODEL::setPlaybackMode, this::openConnectionFromSettings);
             ui.add(content, settingsView, 0);
         } else if (inDetail) {
             toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
@@ -575,6 +577,7 @@ public final class MainActivity extends Activity {
         }
         addSettingsButton();
         homeView = new HomeView(ui, renderedTheme, dark, shortFeed, feedColumns(), MODEL::openDetail,
+                MODEL::openLocalPlayback, MODEL::openDetail,
                 () -> selectTab(Tab.CONNECTION), MODEL::refreshHome, () -> selectTab(Tab.CATEGORIES));
         ui.add(content, homeView, 0);
     }

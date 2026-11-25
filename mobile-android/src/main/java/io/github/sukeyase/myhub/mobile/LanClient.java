@@ -35,6 +35,8 @@ final class LanClient {
     private static final int MAX_BODY_BYTES = 512 * 1024;
     private static final Pattern PAIRED_HANDLE = Pattern.compile("[A-Za-z0-9_-]{22}");
     private static final String RECENT_HANDLES_CAPABILITY = "recent-handles-v1";
+    private static final String PLAYBACK_SYNC_CAPABILITY = "playback-sync-v1";
+    private static final Pattern PLAYBACK_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
     private static final long MAX_SAFE_REVISION = 9_007_199_254_740_991L;
 
     static LanEndpoint normalizeAddress(String input) {
@@ -60,18 +62,30 @@ final class LanClient {
                 serverCapabilityNames.add(serverCapabilities.optString(index));
             }
         }
-        return new Session(endpoint, token, supportsRecentHandleAck(serverCapabilityNames));
+        boolean playbackSyncEnabled = supportsPlaybackSync(serverCapabilityNames);
+        String libraryId = readText(response, "libraryId");
+        if (playbackSyncEnabled && !isPlaybackId(libraryId)) {
+            throw new JSONException("Invalid playback library identity");
+        }
+        return new Session(endpoint, token, supportsRecentHandleAck(serverCapabilityNames),
+                playbackSyncEnabled, playbackSyncEnabled ? libraryId : "");
     }
 
     static List<String> pairClientCapabilities() {
-        return Collections.singletonList(RECENT_HANDLES_CAPABILITY);
+        return java.util.Arrays.asList(RECENT_HANDLES_CAPABILITY, PLAYBACK_SYNC_CAPABILITY);
     }
 
     static boolean supportsRecentHandleAck(Iterable<String> serverCapabilities) {
+        return supports(serverCapabilities, RECENT_HANDLES_CAPABILITY);
+    }
+
+    static boolean supportsPlaybackSync(Iterable<String> serverCapabilities) {
+        return supports(serverCapabilities, PLAYBACK_SYNC_CAPABILITY);
+    }
+
+    private static boolean supports(Iterable<String> serverCapabilities, String expected) {
         if (serverCapabilities == null) return false;
-        for (String capability : serverCapabilities) {
-            if (RECENT_HANDLES_CAPABILITY.equals(capability)) return true;
-        }
+        for (String capability : serverCapabilities) if (expected.equals(capability)) return true;
         return false;
     }
 
@@ -184,7 +198,153 @@ final class LanClient {
             throws IOException, JSONException, ApiError {
         JSONObject response = request(session.endpoint, resourcePath(resourceId),
                 "GET", session.token, null);
-        return Detail.read(response);
+        return readDetailResponse(response, session.libraryId);
+    }
+
+    static Detail readDetailResponse(JSONObject response, String sessionLibraryId) throws JSONException {
+        return Detail.read(response, sessionLibraryId);
+    }
+
+    static PlaybackHistory playbackHistory(Session session)
+            throws IOException, JSONException, ApiError {
+        requirePlaybackSync(session);
+        JSONObject response = request(session.endpoint, "/api/playback", "GET", session.token, null);
+        return readPlaybackHistoryResponse(response, session);
+    }
+
+    static PlaybackHistory readPlaybackHistoryResponse(JSONObject response, Session session)
+            throws JSONException {
+        requirePlaybackSync(session);
+        if (!response.optBoolean("ok") || !session.libraryId.equals(readText(response, "libraryId"))) {
+            throw new JSONException("Invalid playback history response");
+        }
+        JSONArray array = response.getJSONArray("recent");
+        if (array.length() > 60) throw new JSONException("Playback history is too large");
+        List<PlaybackRecent> items = new ArrayList<>(array.length());
+        Set<String> seen = new HashSet<>();
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject row = array.getJSONObject(index);
+            Resource resource = Resource.read(row.getJSONObject("resource"));
+            PlaybackProgress progress = readPlaybackProgress(row);
+            if (resource.resourceId.isEmpty()
+                    || (!"audio".equals(resource.type) && !"video".equals(resource.type))) continue;
+            if (seen.add(resource.resourceId)) items.add(new PlaybackRecent(resource, progress));
+        }
+        return new PlaybackHistory(session.libraryId, items);
+    }
+
+    static Resource resolvePlayback(Session session, String playbackId)
+            throws IOException, JSONException, ApiError {
+        requirePlaybackSync(session);
+        if (!isPlaybackId(playbackId)) throw new JSONException("Invalid playback identity");
+        JSONObject response = request(session.endpoint,
+                "/api/playback/resolve/" + playbackId, "GET", session.token, null);
+        return readPlaybackResolutionResponse(response);
+    }
+
+    static Resource readPlaybackResolutionResponse(JSONObject response) throws JSONException {
+        if (!response.optBoolean("ok")) throw new JSONException("Invalid playback resolution response");
+        Resource resource = Resource.read(response.getJSONObject("resource"));
+        if (resource.resourceId.isEmpty()
+                || (!"audio".equals(resource.type) && !"video".equals(resource.type))) {
+            throw new JSONException("Invalid playback resource");
+        }
+        return resource;
+    }
+
+    static PlaybackProgress readPlayback(Session session, String resourceId)
+            throws IOException, JSONException, ApiError {
+        requirePlaybackSync(session);
+        JSONObject payload = new JSONObject();
+        payload.put("action", "read");
+        JSONObject response = request(session.endpoint,
+                playbackPath(resourceId), "POST", session.token, payload);
+        return readPlaybackResponse(response);
+    }
+
+    static PlaybackProgress readPlaybackResponse(JSONObject response) throws JSONException {
+        if (!response.optBoolean("ok")) throw new JSONException("Invalid playback read response");
+        Object value = response.opt("progress");
+        if (value == null || value == JSONObject.NULL) return null;
+        if (!(value instanceof JSONObject)) throw new JSONException("Invalid playback progress");
+        return readPlaybackProgress((JSONObject) value);
+    }
+
+    static PlaybackBegin beginPlayback(Session session, String resourceId)
+            throws IOException, JSONException, ApiError {
+        requirePlaybackSync(session);
+        JSONObject payload = new JSONObject();
+        payload.put("action", "begin");
+        JSONObject response = request(session.endpoint,
+                playbackPath(resourceId), "POST", session.token, payload);
+        return readPlaybackBeginResponse(response);
+    }
+
+    static PlaybackBegin readPlaybackBeginResponse(JSONObject response) throws JSONException {
+        String lease = readText(response, "lease");
+        if (!response.optBoolean("ok") || !isPlaybackId(lease)) {
+            throw new JSONException("Invalid playback lease response");
+        }
+        return new PlaybackBegin(lease);
+    }
+
+    static void savePlaybackPosition(Session session, String resourceId, String lease, long sequence,
+                                    long positionMs, long durationMs, boolean completed)
+            throws IOException, JSONException, ApiError {
+        requirePlaybackSync(session);
+        if (!isPlaybackId(lease) || sequence <= 0 || positionMs < 0 || durationMs < 0) {
+            throw new JSONException("Invalid playback checkpoint");
+        }
+        JSONObject payload = new JSONObject();
+        payload.put("action", "position");
+        payload.put("lease", lease);
+        payload.put("sequence", sequence);
+        payload.put("positionMs", positionMs);
+        payload.put("durationMs", durationMs);
+        payload.put("completed", completed);
+        JSONObject response = request(session.endpoint,
+                playbackPath(resourceId), "POST", session.token, payload);
+        if (!response.optBoolean("ok")) throw new JSONException("Invalid playback checkpoint response");
+    }
+
+    static void closePlayback(Session session, String resourceId, String lease)
+            throws IOException, JSONException, ApiError {
+        requirePlaybackSync(session);
+        if (!isPlaybackId(lease)) throw new JSONException("Invalid playback lease");
+        JSONObject payload = new JSONObject();
+        payload.put("action", "close");
+        payload.put("lease", lease);
+        JSONObject response = request(session.endpoint,
+                playbackPath(resourceId), "POST", session.token, payload);
+        if (!response.optBoolean("ok")) throw new JSONException("Invalid playback close response");
+    }
+
+    private static void requirePlaybackSync(Session session) throws JSONException {
+        if (session == null || !session.playbackSyncEnabled || !isPlaybackId(session.libraryId)) {
+            throw new JSONException("This session does not support playback sync");
+        }
+    }
+
+    private static boolean isPlaybackId(String value) {
+        return value != null && PLAYBACK_ID.matcher(value).matches();
+    }
+
+    private static PlaybackProgress readPlaybackProgress(JSONObject object) throws JSONException {
+        Object position = object.opt("positionMs");
+        Object duration = object.opt("durationMs");
+        Object completedValue = object.opt("completed");
+        Object updatedAt = object.opt("updatedAtMs");
+        if (!(position instanceof Number) || !(duration instanceof Number)
+                || !(completedValue instanceof Boolean) || !(updatedAt instanceof Number)) {
+            throw new JSONException("Invalid playback progress");
+        }
+        long positionMs = ((Number) position).longValue();
+        long durationMs = ((Number) duration).longValue();
+        long updatedAtMs = ((Number) updatedAt).longValue();
+        if (positionMs < 0 || durationMs < 0 || updatedAtMs < 0) {
+            throw new JSONException("Negative playback progress");
+        }
+        return new PlaybackProgress(positionMs, durationMs, (Boolean) completedValue, updatedAtMs);
     }
 
     static List<Resource> similar(Session session, String resourceId)
@@ -220,6 +380,13 @@ final class LanClient {
             throw new JSONException("Invalid resource identifier");
         }
         return "/api/resource/" + resourceId;
+    }
+
+    private static String playbackPath(String resourceId) throws JSONException {
+        if (!PAIRED_HANDLE.matcher(resourceId).matches()) {
+            throw new JSONException("Invalid resource identifier");
+        }
+        return "/api/resources/" + resourceId + "/playback";
     }
 
     static byte[] cover(Session session, String coverId) throws IOException {
@@ -339,17 +506,78 @@ final class LanClient {
         final LanEndpoint endpoint;
         private final String token;
         final boolean recentHandleAckEnabled;
+        final boolean playbackSyncEnabled;
+        final String libraryId;
 
         private Session(LanEndpoint endpoint, String token) {
             this(endpoint, token, false);
         }
 
         Session(LanEndpoint endpoint, String token, boolean recentHandleAckEnabled) {
+            this(endpoint, token, recentHandleAckEnabled, false, "");
+        }
+
+        Session(LanEndpoint endpoint, String token, boolean recentHandleAckEnabled,
+                boolean playbackSyncEnabled, String libraryId) {
             if (endpoint == null) throw new IllegalArgumentException("LAN endpoint is required");
             this.endpoint = endpoint;
             this.address = endpoint.origin();
             this.token = token;
             this.recentHandleAckEnabled = recentHandleAckEnabled;
+            this.playbackSyncEnabled = playbackSyncEnabled && isPlaybackId(libraryId);
+            this.libraryId = this.playbackSyncEnabled ? libraryId : "";
+        }
+    }
+
+    static final class PlaybackProgress {
+        final long positionMs;
+        final long durationMs;
+        final boolean completed;
+        final long updatedAtMs;
+
+        PlaybackProgress(long positionMs, long durationMs, boolean completed, long updatedAtMs) {
+            this.positionMs = positionMs;
+            this.durationMs = durationMs;
+            this.completed = completed;
+            this.updatedAtMs = updatedAtMs;
+        }
+    }
+
+    static final class PlaybackBegin {
+        final String lease;
+
+        PlaybackBegin(String lease) {
+            this.lease = lease;
+        }
+    }
+
+    static final class PlaybackRecent {
+        final Resource resource;
+        final PlaybackProgress progress;
+
+        PlaybackRecent(Resource resource, PlaybackProgress progress) {
+            this.resource = resource;
+            this.progress = progress;
+        }
+    }
+
+    static final class PlaybackHistory {
+        final String libraryId;
+        final List<PlaybackRecent> items;
+
+        PlaybackHistory(String libraryId, List<PlaybackRecent> items) {
+            this.libraryId = libraryId;
+            this.items = Collections.unmodifiableList(new ArrayList<>(items));
+        }
+    }
+
+    static final class PlaybackIdentity {
+        final String libraryId;
+        final String playbackId;
+
+        PlaybackIdentity(String libraryId, String playbackId) {
+            this.libraryId = libraryId;
+            this.playbackId = playbackId;
         }
     }
 
@@ -781,9 +1009,11 @@ final class LanClient {
         final String websiteUrl;
         final Boolean favorite;
         final String mediaKind;
+        final PlaybackIdentity playbackIdentity;
 
         private Detail(String name, String type, List<String> tags, String description,
-                       String websiteUrl, Boolean favorite, String mediaKind) {
+                       String websiteUrl, Boolean favorite, String mediaKind,
+                       PlaybackIdentity playbackIdentity) {
             this.name = name;
             this.type = type;
             this.tags = tags;
@@ -791,21 +1021,32 @@ final class LanClient {
             this.websiteUrl = websiteUrl;
             this.favorite = favorite;
             this.mediaKind = mediaKind;
+            this.playbackIdentity = playbackIdentity;
         }
 
         static Detail summary(Resource resource) {
-            return new Detail(resource.name, resource.type, resource.tags, "", "", null, "");
+            return new Detail(resource.name, resource.type, resource.tags, "", "", null, "", null);
         }
 
-        private static Detail read(JSONObject object) throws JSONException {
+        private static Detail read(JSONObject object, String sessionLibraryId) throws JSONException {
             String type = object.getString("type");
             String url = "website".equals(type) ? safeWebsiteUrl(readText(object, "websiteUrl")) : "";
             Object favorite = object.opt("favorite");
             String kind = readText(object, "mediaKind");
             if (!"audio".equals(kind) && !"video".equals(kind)) kind = "";
+            PlaybackIdentity identity = null;
+            JSONObject identityObject = object.optJSONObject("playbackIdentity");
+            if (identityObject != null) {
+                String libraryId = readText(identityObject, "libraryId");
+                String playbackId = readText(identityObject, "playbackId");
+                if (isPlaybackId(libraryId) && libraryId.equals(sessionLibraryId)
+                        && isPlaybackId(playbackId) && ("audio".equals(kind) || "video".equals(kind))) {
+                    identity = new PlaybackIdentity(libraryId, playbackId);
+                }
+            }
             return new Detail(object.getString("name"), type, readTags(object),
                     readText(object, "description"), url,
-                    favorite instanceof Boolean ? (Boolean) favorite : null, kind);
+                    favorite instanceof Boolean ? (Boolean) favorite : null, kind, identity);
         }
     }
 

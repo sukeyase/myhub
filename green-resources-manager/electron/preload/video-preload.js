@@ -20,6 +20,18 @@ const { contextBridge, ipcRenderer } = require('electron')
 const api = {
   /** 用系统默认程序打开本地文件（主进程 open-external 通道受 sender 校验 + 协议白名单） */
   openExternal: (filePath) => ipcRenderer.invoke('open-external', filePath),
+  /** 当前视频窗口只可读写主进程在创建窗口时绑定的单个视频进度。 */
+  readPlayback: () => ipcRenderer.invoke('playback:read'),
+  beginPlayback: () => ipcRenderer.invoke('playback:begin'),
+  updatePlayback: (sample) => ipcRenderer.invoke('playback:update', sample),
+  closePlayback: (input) => ipcRenderer.invoke('playback:close', input),
+  onVideoPlaybackCloseRequested: (callback) => {
+    if (typeof callback !== 'function') return () => {}
+    const listener = () => { void callback() }
+    ipcRenderer.on('playback:prepare-video-close', listener)
+    return () => ipcRenderer.removeListener('playback:prepare-video-close', listener)
+  },
+  videoPlaybackCloseReady: () => ipcRenderer.invoke('playback:video-close-ready'),
 }
 
 // 只暴露最小面；不允许渲染进程任意访问 ipcRenderer

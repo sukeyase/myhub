@@ -234,7 +234,7 @@ final class ResourceViews {
                 related.showDescription(detail.description);
                 websiteAddress = detail.websiteUrl.isEmpty() ? null : Uri.parse(detail.websiteUrl).normalizeScheme();
                 website.setVisibility(websiteAddress == null ? GONE : VISIBLE);
-                updatePlayback(model.session, detail.mediaKind);
+                updatePlayback(model, detail);
                 paintedDetail = detail;
             }
             related.render(detail == null ? resource.tags : detail.tags, model.tagFilterEnabled,
@@ -267,16 +267,17 @@ final class ResourceViews {
             retry.setVisibility(failed && !model.detailLoading ? VISIBLE : GONE);
         }
 
-        private void updatePlayback(LanClient.Session session, String kind) {
+        private void updatePlayback(MobileModel model, LanClient.Detail detail) {
             releasePlayback();
             mediaArea.removeAllViews();
             playback = null;
+            LanClient.Session session = model.session;
             boolean available = session != null && !resource.resourceId.isEmpty();
-            watch.setVisibility(available && "video".equals(kind) ? VISIBLE : GONE);
-            boolean audio = available && "audio".equals(kind);
+            watch.setVisibility(available && "video".equals(detail.mediaKind) ? VISIBLE : GONE);
+            boolean audio = available && "audio".equals(detail.mediaKind);
             if (audio) {
-                playback = new MediaPlaybackView(ui, session, resource.resourceId,
-                        () -> onSessionExpired.accept(session));
+                playback = new MediaPlaybackView(ui, model, session, resource, detail,
+                        () -> onSessionExpired.accept(session), null, null, null);
                 ui.add(mediaArea, playback, 0);
             }
             mediaArea.setVisibility(audio ? VISIBLE : GONE);

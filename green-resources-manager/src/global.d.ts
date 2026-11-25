@@ -32,6 +32,13 @@ import type {
 import type { BackgroundProviderStatusResult } from './types/backgroundProvider'
 import type { LanMobileStatusResult } from './types/lanMobile'
 import type {
+  PlaybackBeginResult,
+  PlaybackOperationResult,
+  PlaybackProgressIdentity,
+  PlaybackProgressUpdate,
+  PlaybackReadResult,
+} from './types/playbackProgress'
+import type {
   OpenResourceWithIpcResult,
   OpenResourceWithRequest,
   ResourceOpenWithOptionsIpcResult,
@@ -319,6 +326,16 @@ declare global {
       startLanMobile?: (input: { address: string }) => Promise<LanMobileStatusResult>
       stopLanMobile?: () => Promise<LanMobileStatusResult>
       renewLanMobileCode?: () => Promise<LanMobileStatusResult>
+
+      // Optional cross-device playback progress. The video window is bound to
+      // its verified resource by the main process and calls beginPlayback()
+      // without an identity; the main renderer supplies the audio identity.
+      readPlayback?: (identity?: PlaybackProgressIdentity) => Promise<PlaybackReadResult>
+      beginPlayback?: (identity?: PlaybackProgressIdentity) => Promise<PlaybackBeginResult>
+      updatePlayback?: (input: PlaybackProgressUpdate) => Promise<PlaybackOperationResult>
+      closePlayback?: (input: { lease: string }) => Promise<PlaybackOperationResult>
+      onVideoPlaybackCloseRequested?: (callback: () => void | Promise<void>) => () => void
+      videoPlaybackCloseReady?: () => Promise<PlaybackOperationResult>
 
       // 文件读写
       writeFile: (filePath: string, buffer: Buffer) => Promise<{ success: boolean; error?: string }>

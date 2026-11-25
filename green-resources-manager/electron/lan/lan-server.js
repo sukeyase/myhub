@@ -22,6 +22,7 @@ const MAX_RETAINED_RESOURCE_REFERENCES = 6
 const MAX_RECENT_CANDIDATES = 32
 const MAX_SESSION_RESOURCE_COVER_LINKS = MAX_SESSION_REFERENCES + MAX_RECENT_CANDIDATES + MAX_RETAINED_RESOURCE_REFERENCES
 const RECENT_HANDLES_CAPABILITY = 'recent-handles-v1'
+const PLAYBACK_SYNC_CAPABILITY = 'playback-sync-v1'
 const MAX_MEDIA_STREAMS_PER_DEVICE = 4
 const PAIRED_HANDLE = /^[A-Za-z0-9_-]{22}$/
 const COLLECTION_ROLES = new Set([
@@ -70,6 +71,20 @@ function sendBody(response, status, body, contentType) {
 
 function send(response, status, data) {
   return sendBody(response, status, JSON.stringify(data), 'application/json; charset=utf-8')
+}
+
+function hasExactJsonKeys(value, keys) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const ownKeys = Reflect.ownKeys(value)
+  return ownKeys.length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key))
+}
+
+function playbackErrorStatus(code) {
+  if (code === 'INVALID_INPUT') return 400
+  if (code === 'NOT_FOUND' || code === 'RESOURCE_INVALID') return 404
+  if (code === 'PROFILE_CHANGED' || code === 'STALE_LEASE' || code === 'STALE_SEQUENCE' ||
+      code === 'SEQUENCE_CONFLICT' || code === 'STALE_UPDATE') return 409
+  return 503
 }
 
 function sameReference(previous, reference) {
@@ -267,6 +282,7 @@ function createLanMobileHost({
   readLibrary,
   readCover,
   readResource,
+  readPlaybackResource,
   readSimilar,
   readHome,
   readCollections,
@@ -277,6 +293,7 @@ function createLanMobileHost({
   setFavorite,
   readMediaKind,
   serveMedia,
+  playbackService,
   getInterfaces = networkInterfaces,
   now = Date.now,
 }) {
@@ -284,6 +301,10 @@ function createLanMobileHost({
   const similarEnabled = typeof readSimilar === 'function' && typeof readResource === 'function'
   const homeEnabled = typeof readHome === 'function' && typeof readResource === 'function'
   const recentAckAvailable = typeof readResource === 'function'
+  const playbackAvailable = !!playbackService &&
+    ['getLibraryId', 'ensureIdentity', 'resolvePlaybackId', 'listRecent', 'readProgress', 'begin', 'update', 'close', 'closeOwner']
+      .every(name => typeof playbackService[name] === 'function') &&
+    typeof readResource === 'function' && typeof readMediaKind === 'function' && typeof serveMedia === 'function'
   const collectionBrowseEnabled = typeof readCollections === 'function' &&
     typeof readCollection === 'function' && typeof readResource === 'function'
   const collectionCapabilities = collectionBrowseEnabled
@@ -516,6 +537,7 @@ function createLanMobileHost({
     const session = state.sessions.get(token)
     if (!session) return
     state.sessions.delete(token)
+    if (playbackAvailable) playbackService.closeOwner(token)
     for (const operation of session.media) operation.abort()
   }
 
@@ -587,6 +609,18 @@ function createLanMobileHost({
     const clientCapabilities = body.data?.clientCapabilities
     const recentAckMode = recentAckAvailable && Array.isArray(clientCapabilities) &&
       clientCapabilities.includes(RECENT_HANDLES_CAPABILITY)
+    let libraryId = null
+    if (playbackAvailable) {
+      try {
+        const identity = playbackService.getLibraryId()
+        if (identity?.ok === true && typeof identity.libraryId === 'string') libraryId = identity.libraryId
+      } catch { /* Pairing and library browsing remain available without playback storage. */ }
+    }
+    const playbackSyncEnabled = !!libraryId && Array.isArray(clientCapabilities) &&
+      clientCapabilities.includes(PLAYBACK_SYNC_CAPABILITY)
+    const serverCapabilities = []
+    if (recentAckMode) serverCapabilities.push(RECENT_HANDLES_CAPABILITY)
+    if (libraryId) serverCapabilities.push(PLAYBACK_SYNC_CAPABILITY)
     state.sessions.set(token, {
       address, expiresAt: now() + SESSION_TTL, referenceSalt: randomBytes(32),
       covers: new Map(), resources: new Map(),
@@ -595,10 +629,12 @@ function createLanMobileHost({
       retainedResources: new Map(), retainedResourceCovers: new Map(),
       recentCandidates: new Map(), recentCandidateCovers: new Map(), recentCandidateCoversByResource: new Map(),
       recentAckMode, recentRevision: 0, recentSnapshotIds: [], media: new Set(),
+      libraryId, playbackSyncEnabled,
     })
     return send(response, 200, {
       ok: true, token,
-      ...(recentAckMode ? { serverCapabilities: [RECENT_HANDLES_CAPABILITY] } : {}),
+      ...(serverCapabilities.length ? { serverCapabilities } : {}),
+      ...(libraryId ? { libraryId } : {}),
     })
   }
 
@@ -621,15 +657,18 @@ function createLanMobileHost({
     const action = resourceRoute?.[2]
     const home = queryStart === -1 && route === '/api/home'
     const recent = queryStart === -1 && route === '/api/recent'
+    const playbackList = queryStart === -1 && route === '/api/playback'
+    const playbackResolveId = queryStart === -1 && /^\/api\/playback\/resolve\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
+    const playbackResourceId = queryStart === -1 && /^\/api\/resources\/([A-Za-z0-9_-]{22})\/playback$/.exec(route)?.[1]
     const collectionsRoute = route === '/api/collections'
     const collectionId = /^\/api\/collection\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
-    if (!home && !recent && !collectionsRoute && !collectionId &&
+    if (!home && !recent && !playbackList && !playbackResolveId && !playbackResourceId && !collectionsRoute && !collectionId &&
         route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
     const methods = action === 'media' ? ['GET', 'HEAD']
       : action === 'favorite' ? ['PUT']
-        : route === '/api/unpair' || recent ? ['POST'] : ['GET']
+        : route === '/api/unpair' || recent || playbackResourceId ? ['POST'] : ['GET']
     if (!methods.includes(request.method)) return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
 
     pruneSessions(state)
@@ -642,6 +681,130 @@ function createLanMobileHost({
       return send(response, 200, { ok: true })
     }
     if (recent) return updateRecentReferences(state, token, session, request, response)
+
+    const playbackFailure = code => send(response, playbackErrorStatus(code), { ok: false, error: code })
+    const playbackScope = () => {
+      if (!playbackAvailable || typeof session.libraryId !== 'string') return { ok: false, code: 'PLAYBACK_UNAVAILABLE' }
+      const identity = playbackService.getLibraryId()
+      if (!identity?.ok) return { ok: false, code: identity?.code || 'PLAYBACK_UNAVAILABLE' }
+      if (identity.libraryId !== session.libraryId) return { ok: false, code: 'PROFILE_CHANGED' }
+      return { ok: true }
+    }
+    const publishPlaybackResource = async (reference, playbackId) => {
+      const detail = await (typeof readPlaybackResource === 'function'
+        ? readPlaybackResource(reference)
+        : readResource(reference))
+      if (state.stopping || response.destroyed || !sessionIsActive(state, token, session)) return null
+      if (!detail || detail.type !== reference.type || !['audio', 'video'].includes(detail.type)) return null
+      if (await readMediaKind(reference) !== reference.type) return null
+      if (state.stopping || response.destroyed || !sessionIsActive(state, token, session)) return null
+      const resource = publishCatalogItem(session, {
+        name: detail.name,
+        type: detail.type,
+        tags: detail.tags,
+        durationSeconds: detail.durationSeconds,
+        coverReference: detail.coverReference,
+        resourceReference: detail.resourceReference || reference,
+      })
+      if (!resource) return null
+      resource.playbackIdentity = { libraryId: session.libraryId, playbackId }
+      return resource
+    }
+
+    if (playbackList) {
+      if (!session.playbackSyncEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+      const scope = playbackScope()
+      if (!scope.ok) return playbackFailure(scope.code)
+      const snapshot = playbackService.listRecent({ libraryId: session.libraryId, limit: 12 })
+      if (!snapshot?.ok) return playbackFailure(snapshot?.code || 'PLAYBACK_UNAVAILABLE')
+      const recentItems = []
+      for (const item of snapshot.items) {
+        const resource = await publishPlaybackResource(item.reference, item.playbackId)
+        if (state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        if (!resource || !item.progress) continue
+        recentItems.push({ resource, ...item.progress })
+        if (recentItems.length === 6) break
+      }
+      return send(response, 200, { ok: true, libraryId: session.libraryId, recent: recentItems })
+    }
+
+    if (playbackResolveId) {
+      const scope = playbackScope()
+      if (!scope.ok) return playbackFailure(scope.code)
+      const resolved = playbackService.resolvePlaybackId({ libraryId: session.libraryId, playbackId: playbackResolveId })
+      if (!resolved?.ok) return playbackFailure(resolved?.code || 'NOT_FOUND')
+      const resource = await publishPlaybackResource(resolved.reference, playbackResolveId)
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+      if (!resource) return send(response, 404, { error: 'NOT_FOUND' })
+      return send(response, 200, { ok: true, resource })
+    }
+
+    if (playbackResourceId) {
+      if (!session.playbackSyncEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+      const scope = playbackScope()
+      if (!scope.ok) return playbackFailure(scope.code)
+      const reference = getResourceReference(session, playbackResourceId)
+      if (!reference || !['audio', 'video'].includes(reference.type)) return send(response, 404, { error: 'NOT_FOUND' })
+      if ((request.headers['content-type'] ?? '').split(';')[0].trim() !== 'application/json') {
+        return send(response, 415, { error: 'INVALID_REQUEST' })
+      }
+      const body = await readJsonBody(request)
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+      if (body.error) return send(response, body.error === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: body.error })
+      const data = body.data
+      if (!data || typeof data.action !== 'string') return send(response, 400, { error: 'INVALID_INPUT' })
+      if (data.action === 'read') {
+        if (!hasExactJsonKeys(data, ['action'])) return send(response, 400, { error: 'INVALID_INPUT' })
+        if (await readMediaKind(reference) !== reference.type) return send(response, 404, { error: 'NOT_FOUND' })
+        if (state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        const snapshot = playbackService.readProgress({
+          resourceType: reference.type, resourceId: reference.id, libraryId: session.libraryId,
+        })
+        if (!snapshot?.ok) return playbackFailure(snapshot?.code || 'PLAYBACK_UNAVAILABLE')
+        return send(response, 200, { ok: true, progress: snapshot.progress })
+      }
+      if (data.action === 'begin') {
+        if (!hasExactJsonKeys(data, ['action'])) return send(response, 400, { error: 'INVALID_INPUT' })
+        if (await readMediaKind(reference) !== reference.type) return send(response, 404, { error: 'NOT_FOUND' })
+        if (state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        const begun = playbackService.begin({
+          resourceType: reference.type,
+          resourceId: reference.id,
+          libraryId: session.libraryId,
+          owner: token,
+          recordActivity: true,
+        })
+        if (!begun?.ok) return playbackFailure(begun?.code || 'PLAYBACK_UNAVAILABLE')
+        return send(response, 200, begun)
+      }
+      if (data.action === 'position') {
+        if (!hasExactJsonKeys(data, ['action', 'lease', 'sequence', 'positionMs', 'durationMs', 'completed'])) {
+          return send(response, 400, { error: 'INVALID_INPUT' })
+        }
+        const updated = playbackService.update({
+          lease: data.lease,
+          sequence: data.sequence,
+          positionMs: data.positionMs,
+          durationMs: data.durationMs,
+          completed: data.completed,
+        }, token)
+        if (!updated?.ok) return playbackFailure(updated?.code || 'PLAYBACK_UNAVAILABLE')
+        return send(response, 200, { ok: true, ...(Number.isSafeInteger(updated.revision) ? { revision: updated.revision } : {}) })
+      }
+      if (data.action === 'close') {
+        if (!hasExactJsonKeys(data, ['action', 'lease'])) return send(response, 400, { error: 'INVALID_INPUT' })
+        const closed = playbackService.close({ lease: data.lease }, token)
+        if (!closed?.ok) return playbackFailure(closed?.code || 'PLAYBACK_UNAVAILABLE')
+        return send(response, 200, { ok: true })
+      }
+      return send(response, 400, { error: 'INVALID_INPUT' })
+    }
+
     if (collectionsRoute) {
       if (!collectionBrowseEnabled) return send(response, 404, { error: 'NOT_FOUND' })
       const filter = collectionFilter(
@@ -776,12 +939,24 @@ function createLanMobileHost({
       if (state.stopping || response.destroyed) return
       if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       const { name, type, tags, description, websiteUrl } = resource
+      let playbackIdentity
+      if (playbackAvailable && session.playbackSyncEnabled && type === mediaKind &&
+          (mediaKind === 'audio' || mediaKind === 'video')) {
+        const identity = playbackService.ensureIdentity({
+          resourceType: mediaKind,
+          resourceId: reference.id,
+          databasePath: reference.databasePath,
+          libraryId: session.libraryId,
+        })
+        if (identity?.ok) playbackIdentity = { libraryId: identity.libraryId, playbackId: identity.playbackId }
+      }
       if (session.recentAckMode) rememberRecentCandidate(session, resourceId, reference, cover)
       else retainResourceReference(session, resourceId, reference, cover)
       return send(response, 200, {
         name, type, tags, description, websiteUrl: type === 'website' ? websiteUrl : undefined,
         ...(typeof favorite === 'boolean' ? { favorite } : {}),
         ...(type === mediaKind && (mediaKind === 'audio' || mediaKind === 'video') ? { mediaKind } : {}),
+        ...(playbackIdentity ? { playbackIdentity } : {}),
         ...discoveryCapabilities,
       })
     }

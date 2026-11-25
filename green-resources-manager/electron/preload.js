@@ -100,6 +100,10 @@ const electronApi = {
   startLanMobile: (input) => ipcRenderer.invoke('lan-mobile:start', input),
   stopLanMobile: () => ipcRenderer.invoke('lan-mobile:stop'),
   renewLanMobileCode: () => ipcRenderer.invoke('lan-mobile:renew-code'),
+  beginPlayback: (input) => ipcRenderer.invoke('playback:begin', input),
+  readPlayback: (input) => ipcRenderer.invoke('playback:read', input),
+  updatePlayback: (sample) => ipcRenderer.invoke('playback:update', sample),
+  closePlayback: (input) => ipcRenderer.invoke('playback:close', input),
 
   // File URL operations
   getFileUrl: (filePath) => ipcRenderer.invoke('get-file-url', filePath),

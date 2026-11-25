@@ -19,6 +19,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -31,6 +32,9 @@ import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 final class HomeView extends LinearLayout {
     private final MobileUi ui;
     private final Consumer<LanClient.Resource> onOpen;
+    private final Consumer<LocalPlaybackHistory.Record> onOpenLocalPlayback;
+    private final Consumer<LanClient.Resource> onOpenSharedPlayback;
+    private final LinearLayout playbackRecent;
     private final LinearLayout recent;
     private final LinearLayout resources;
     private final LinearLayout feedback;
@@ -44,18 +48,29 @@ final class HomeView extends LinearLayout {
     private final List<ResourceViews.Cover> covers = new ArrayList<>();
     private final Rect visibleBounds = new Rect();
     private ResourceViews.Cover recentCover;
+    private final List<ResourceViews.Cover> playbackCovers = new ArrayList<>();
     private List<LanClient.Resource> paintedRecent = Collections.emptyList();
     private List<LanClient.Resource> paintedResources = Collections.emptyList();
+    private List<String> paintedPlayback = Collections.emptyList();
 
     HomeView(MobileUi ui, String pack, boolean dark, boolean shortFeed, int columns,
-            Consumer<LanClient.Resource> onOpen, Runnable onConnect, Runnable onRetry, Runnable onBrowse) {
+            Consumer<LanClient.Resource> onOpen,
+            Consumer<LocalPlaybackHistory.Record> onOpenLocalPlayback,
+            Consumer<LanClient.Resource> onOpenSharedPlayback,
+            Runnable onConnect, Runnable onRetry, Runnable onBrowse) {
         super(ui.context);
         this.ui = ui;
         this.onOpen = onOpen;
+        this.onOpenLocalPlayback = onOpenLocalPlayback;
+        this.onOpenSharedPlayback = onOpenSharedPlayback;
         this.columns = Math.max(2, columns);
         this.shortFeed = shortFeed;
         setOrientation(VERTICAL);
         addView(hero(pack, dark), new LayoutParams(MATCH, ui.dp(shortFeed ? 96 : 194)));
+
+        ui.add(this, sectionTitle(ui, "最近播放"), shortFeed ? 7 : 14);
+        playbackRecent = ui.column();
+        ui.add(this, playbackRecent, 4);
 
         recent = ui.column();
         recent.setVisibility(GONE);
@@ -134,6 +149,35 @@ final class HomeView extends LinearLayout {
         boolean connected = model.session != null;
         List<LanClient.Resource> recentItems = connected ? model.recentItems : Collections.emptyList();
         List<LanClient.Resource> items = connected ? model.homeRecommendations : Collections.emptyList();
+        List<PlaybackItem> playbackItems = playbackItems(model);
+        List<String> playbackKey = playbackKey(playbackItems);
+        playbackKey.add("state:" + connected + ":" + model.playbackHistoryLoading + ":"
+                + model.playbackSyncError);
+        if (!paintedPlayback.equals(playbackKey)) {
+            model.covers.clearVisible();
+            covers.removeAll(playbackCovers);
+            playbackCovers.clear();
+            playbackRecent.removeAllViews();
+            if (!playbackItems.isEmpty()) {
+                for (PlaybackItem item : playbackItems) {
+                    View row = playbackRow(item);
+                    playbackRecent.addView(row);
+                    if (item.shared != null && row.getTag() instanceof ResourceViews.Cover) {
+                        playbackCovers.add((ResourceViews.Cover) row.getTag());
+                    }
+                }
+                if (!model.playbackSyncError.isEmpty()) {
+                    ui.add(playbackRecent, ui.text(model.playbackSyncError, 12, ui.colors.error), 3);
+                }
+            } else {
+                String empty = !connected ? "连接电脑后，最近播放记录会显示在这里。"
+                        : !model.playbackSyncError.isEmpty() ? model.playbackSyncError
+                        : model.playbackHistoryLoading ? "正在读取电脑播放记录…"
+                        : "播放音频或视频后，记录会显示在这里。";
+                ui.add(playbackRecent, ui.text(empty, 13, ui.colors.muted), 0);
+            }
+            paintedPlayback = playbackKey;
+        }
         if (!paintedRecent.equals(recentItems)) {
             model.covers.clearVisible();
             covers.remove(recentCover);
@@ -149,6 +193,7 @@ final class HomeView extends LinearLayout {
             covers.clear();
             if (recentCover != null && recentCover.coverId != null) covers.add(recentCover);
             if (!items.isEmpty()) addResources(items);
+            covers.addAll(playbackCovers);
             paintedResources = new ArrayList<>(items);
         }
         boolean error = connected && !model.homeError.isEmpty();
@@ -201,6 +246,127 @@ final class HomeView extends LinearLayout {
         row.addView(new IconView(ui.context, Icon.NEXT, ui.colors.muted, 17),
                 new LayoutParams(ui.dp(25), ui.dp(24)));
         return row;
+    }
+
+    private View playbackRow(PlaybackItem item) {
+        LinearLayout row = new LinearLayout(ui.context) {
+            @Override
+            public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
+        row.setFocusable(true);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(ui.dp(56));
+        row.setPaddingRelative(ui.dp(9), ui.dp(4), ui.dp(7), ui.dp(4));
+        row.setBackground(ui.actionBackground(ui.colors.surface, ui.colors.border, ui.colors.primary, 12));
+        if (item.local != null) {
+            IconView tile = new IconView(ui.context, Icon.forResourceType(item.local.type),
+                    ui.colors.editorialAccent, 20);
+            tile.setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 8));
+            row.addView(tile, new LayoutParams(ui.dp(44), ui.dp(42)));
+        } else {
+            ResourceViews.Cover cover = cover(item.shared.resource, 19, 8);
+            row.addView(cover, new LayoutParams(ui.dp(44), ui.dp(42)));
+            row.setTag(cover);
+        }
+        LinearLayout labels = ui.weightedColumn(row, 1, 9);
+        labels.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        TextView title = ui.text(item.title, 14, ui.colors.ink);
+        title.setTypeface(MEDIUM);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        ui.add(labels, title, 0);
+        TextView metadata = ui.text(item.scope + " · " + item.progressLabel, 12, ui.colors.muted);
+        metadata.setSingleLine(true);
+        metadata.setEllipsize(TextUtils.TruncateAt.END);
+        ui.add(labels, metadata, 0);
+        row.addView(new IconView(ui.context, Icon.NEXT, ui.colors.muted, 16),
+                new LayoutParams(ui.dp(24), ui.dp(24)));
+        row.setContentDescription(item.title + "，" + item.scope + "，" + item.progressLabel);
+        row.setOnClickListener(view -> {
+            if (item.local != null) onOpenLocalPlayback.accept(item.local);
+            else onOpenSharedPlayback.accept(item.shared.resource);
+        });
+        LayoutParams params = new LayoutParams(MATCH, WRAP);
+        params.bottomMargin = ui.dp(5);
+        row.setLayoutParams(params);
+        return row;
+    }
+
+    private List<PlaybackItem> playbackItems(MobileModel model) {
+        List<PlaybackItem> items = new ArrayList<>();
+        if (model.isPlaybackSyncMode()) {
+            if (model.session != null) {
+                for (LanClient.PlaybackRecent recent : model.sharedPlaybackItems) {
+                    items.add(new PlaybackItem(recent));
+                }
+            }
+        } else {
+            for (LocalPlaybackHistory.Record record : model.localPlaybackItems()) {
+                items.add(new PlaybackItem(record));
+            }
+        }
+        items.sort(Comparator.comparingLong((PlaybackItem item) -> item.updatedAtMs).reversed());
+        if (items.size() > 6) items = new ArrayList<>(items.subList(0, 6));
+        return items;
+    }
+
+    private static List<String> playbackKey(List<PlaybackItem> items) {
+        List<String> key = new ArrayList<>(items.size());
+        for (PlaybackItem item : items) {
+            String identity = item.local != null
+                    ? "local:" + item.local.libraryId + ":" + item.local.playbackId
+                    : "sync:" + item.shared.resource.resourceId;
+            key.add(identity + ":" + item.title + ":" + item.positionMs + ":" + item.durationMs
+                    + ":" + item.completed + ":" + item.updatedAtMs);
+        }
+        return key;
+    }
+
+    private static final class PlaybackItem {
+        final LocalPlaybackHistory.Record local;
+        final LanClient.PlaybackRecent shared;
+        final String title;
+        final String scope;
+        final long positionMs;
+        final long durationMs;
+        final long updatedAtMs;
+        final boolean completed;
+        final String progressLabel;
+
+        PlaybackItem(LocalPlaybackHistory.Record local) {
+            this.local = local;
+            shared = null;
+            title = local.title;
+            scope = "仅本机";
+            positionMs = local.positionMs;
+            durationMs = local.durationMs;
+            updatedAtMs = local.updatedAtMs;
+            completed = local.completed;
+            progressLabel = progressLabel(local.type, positionMs, durationMs, completed);
+        }
+
+        PlaybackItem(LanClient.PlaybackRecent shared) {
+            local = null;
+            this.shared = shared;
+            title = shared.resource.name;
+            scope = "与电脑同步";
+            positionMs = shared.progress.positionMs;
+            durationMs = shared.progress.durationMs;
+            updatedAtMs = shared.progress.updatedAtMs;
+            completed = shared.progress.completed;
+            progressLabel = progressLabel(shared.resource.type, positionMs, durationMs, completed);
+        }
+
+        private static String progressLabel(String type, long positionMs, long durationMs, boolean completed) {
+            if (completed) return "已看完";
+            String action = "audio".equals(type) ? "已听 " : "已看 ";
+            String position = MediaPlaybackView.formatTime((int) Math.min(Integer.MAX_VALUE, positionMs));
+            if (durationMs <= 0) return action + position;
+            String duration = MediaPlaybackView.formatTime((int) Math.min(Integer.MAX_VALUE, durationMs));
+            return action + position + " / " + duration;
+        }
     }
 
     private void addResources(List<LanClient.Resource> items) {
