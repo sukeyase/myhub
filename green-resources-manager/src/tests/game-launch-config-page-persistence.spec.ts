@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import { toRaw } from 'vue'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { computed, defineComponent, ref, shallowRef, toRaw } from 'vue'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
@@ -11,6 +11,7 @@ import type { GameLaunchConfig } from '../types/gameLaunchConfig.ts'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
+import { useMyhubResourceWriteScope } from '../components/myhub-resource-view/useMyhubResourceWriteScope'
 
 type MemoryRecord = Record<string, unknown>
 type SaveResponse = { ok: boolean }
@@ -35,6 +36,7 @@ type ProductionRuntime = {
 }
 
 const deferredSettlers: Array<() => void> = []
+const mountedScopeOwners = new Set<VueWrapper>()
 
 function isRecord(value: unknown): value is MemoryRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -117,13 +119,7 @@ function literalConfig(): GameLaunchConfig {
   }
 }
 
-const productionText = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-const scriptStart = productionText.indexOf('<script lang="ts">') + '<script lang="ts">'.length
-const scriptEnd = productionText.indexOf('</script>')
-if (scriptStart < '<script lang="ts">'.length || scriptEnd < scriptStart) {
-  throw new Error('GenericResourceView script seam is missing')
-}
-const productionScript = productionText.slice(scriptStart, scriptEnd)
+const productionScript = readFileSync('src/components/MyhubResourceViewSetup.ts', 'utf8')
 const productionSource = ts.createSourceFile(
   'GenericResourceView.persistence-seam.ts',
   productionScript,
@@ -132,9 +128,6 @@ const productionSource = ts.createSourceFile(
 )
 const productionSnippets = new Map<string, string>()
 const productionVariableNames = new Set([
-  'batchSaveScopeVersion',
-  'captureBatchSaveScope',
-  'isBatchSaveScopeCurrent',
   'enqueueResourceViewWrite',
   'pageWrites',
   'persistPageScope',
@@ -170,7 +163,7 @@ function productionSnippet(name: string): string {
   return snippet
 }
 
-if (productionSnippets.size !== 13) throw new Error('GenericResourceView persistence seam is incomplete')
+if (productionSnippets.size !== 10) throw new Error('MyhubResourceView persistence seam is incomplete')
 
 function isRuntimeControls(value: unknown): value is RuntimeControls {
   if (!isRecord(value)) return false
@@ -192,9 +185,30 @@ function isProductionRuntime(value: unknown): value is ProductionRuntime {
 function createFixture(folderWindow = false) {
   const game = createGame('page-config-game')
   const secondGame = createGame('page-config-second-game', { comment: 'second record' })
-  const items = { value: [game, secondGame] }
-  const pageConfig = { value: { id: 'games' } }
-  const scopeState = { value: 'page:games' }
+  const items = shallowRef([game, secondGame])
+  const pageConfig = ref({ id: 'games' })
+  const scopeOwner = mount(defineComponent({
+    setup() {
+      return {
+        writeScope: useMyhubResourceWriteScope({
+          items,
+          isFolderWindow: computed(() => folderWindow),
+          currentPageId: computed(() => pageConfig.value.id),
+          pageConfigId: () => pageConfig.value.id,
+          resourceTypeProp: () => 'Game',
+          folderWindowScope: () => folderWindow
+            ? { folderId: 'page-config-folder-fixture', pageId: pageConfig.value.id }
+            : null,
+          onScopeChanged: () => {},
+        }),
+      }
+    },
+    template: '<div />',
+  }))
+  mountedScopeOwners.add(scopeOwner)
+  const disposeScope = () => {
+    if (mountedScopeOwners.delete(scopeOwner)) scopeOwner.unmount()
+  }
   const pageWrites: Array<{ pageId: string; records: MemoryRecord[] }> = []
   const pageRecords = new Map<string, MemoryRecord[]>()
   const resourceRecords = new Map<string, MemoryRecord>()
@@ -223,12 +237,10 @@ function createFixture(folderWindow = false) {
     }),
   }
   const code = [
-    'let batchSaveScopeVersion=0',
-    'let batchSaveDisposed=false',
     'let resourceViewSaveTail=null',
-    'const batchSaveScopeKey=scopeState',
-    'const captureBatchSaveScope=' + productionSnippet('captureBatchSaveScope'),
-    'const isBatchSaveScopeCurrent=' + productionSnippet('isBatchSaveScopeCurrent'),
+    'const batchSaveScopeKey=writeScope.batchSaveScopeKey',
+    'const captureBatchSaveScope=writeScope.captureBatchSaveScope',
+    'const isBatchSaveScopeCurrent=writeScope.isBatchSaveScopeCurrent',
     'const enqueueResourceViewWrite=' + productionSnippet('enqueueResourceViewWrite'),
     'const scopedSaver=' + productionSnippet('scopedSaver'),
     'const persistPageScope=' + productionSnippet('persistPageScope'),
@@ -239,7 +251,7 @@ function createFixture(folderWindow = false) {
     'const menuRemoveTargets=' + productionSnippet('menuRemoveTargets'),
     productionSnippet('sameResourceObjectReference'),
     'const onDelete=' + productionSnippet('onDelete'),
-    'const controls={changeScope(key,pageId){batchSaveScopeVersion+=1;batchSaveScopeKey.value=key;pageConfig.value={id:pageId}},replaceItems(next){items.value=next},dispose(){batchSaveDisposed=true}}',
+    'const controls={changeScope(_key,pageId){pageConfig.value={id:pageId}},replaceItems(next){items.value=next},dispose(){disposeScope()}}',
     '({scopedSaver,saveData,saveGameLaunchConfig,onDelete,controls})',
   ].join(';')
   const compiled = ts.transpileModule(code, {
@@ -254,7 +266,8 @@ function createFixture(folderWindow = false) {
     validateGameLaunchConfig,
     items,
     pageConfig,
-    scopeState,
+    disposeScope,
+    writeScope: scopeOwner.vm.writeScope,
     isFolderWindow: { value: folderWindow },
     resourceType: { value: 'game' },
     isElectronEnvironment: { value: true },
@@ -287,6 +300,8 @@ function savedGame(records: MemoryRecord[] | undefined, id: string): MemoryRecor
 }
 
 afterEach(async () => {
+  for (const owner of mountedScopeOwners) owner.unmount()
+  mountedScopeOwners.clear()
   for (const settle of deferredSettlers) settle()
   await drainPromises()
   deferredSettlers.length = 0

@@ -7,6 +7,7 @@ import i18n, { getCurrentLanguage, setLanguage } from '../../locales'
 import appearanceManager from '../../composables/useAppearance'
 import alertService from '../../utils/AlertService'
 import notificationService from '../../utils/NotificationService'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 type SaveManagerInstance = typeof import('../../utils/SaveManager.ts').default
 type ExitResult = { ok: true } | { ok: false; code: string }
@@ -186,7 +187,7 @@ let originalLocalStorage = new Map<string, string>()
 let originalSessionStorage = new Map<string, string>()
 let originalRootAttributes = new Map<string, string | null>()
 let originalRootStyle: string | null = null
-let customPagesUpdatedListener: EventListener | null = null
+let customPagesUpdatedUnsubscribe: (() => void) | null = null
 
 function cloneValue<T>(value: T): T {
   const serialized = JSON.stringify(value)
@@ -859,10 +860,9 @@ beforeEach(async () => {
   autoSaveFeedback = []
   unhandledRejections = []
   customPagesUpdatedCount = 0
-  customPagesUpdatedListener = () => {
+  customPagesUpdatedUnsubscribe = onRendererEvent('custom-pages-updated', () => {
     customPagesUpdatedCount += 1
-  }
-  window.addEventListener('custom-pages-updated', customPagesUpdatedListener)
+  })
 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   setLanguage('zh-CN')
@@ -934,14 +934,8 @@ afterEach(async () => {
   } catch (error) {
     cleanupErrors.push(error)
   } finally {
-    if (customPagesUpdatedListener) {
-      try {
-        window.removeEventListener('custom-pages-updated', customPagesUpdatedListener)
-      } catch (error) {
-        cleanupErrors.push(error)
-      }
-    }
-    customPagesUpdatedListener = null
+    try { customPagesUpdatedUnsubscribe?.() } catch (error) { cleanupErrors.push(error) }
+    customPagesUpdatedUnsubscribe = null
     queuedSaveResponses = []
     queuedBrowseResponses = []
     queuedDetectResponses = []

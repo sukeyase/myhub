@@ -242,7 +242,7 @@ async function mountMangaPage(options: MountOptions): Promise<MountedPage> {
   vi.resetModules()
   const batchImport = await import('../../composables/useBatchImportCoordinator')
   batchImport.__resetCoordinatorForTest()
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../../components/MyhubResourceView.vue')
 
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -277,7 +277,7 @@ let deferredReleases: Array<() => void> = []
 
 beforeAll(async () => {
   // Warm Vite's renderer transform before timing any individual behavior case.
-  await import('../../components/GenericResourceView.vue')
+  await import('../../components/MyhubResourceView.vue')
 }, 15000)
 
 beforeEach(() => {

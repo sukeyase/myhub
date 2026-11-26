@@ -298,7 +298,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-let GenericResourceView: typeof import('../../components/GenericResourceView.vue')['default']
+let GenericResourceView: typeof import('../../components/MyhubResourceView.vue')['default']
 beforeAll(async () => {
   const priorBridge = Object.getOwnPropertyDescriptor(window, 'electronAPI')
   Object.defineProperty(window, 'electronAPI', {
@@ -310,7 +310,7 @@ beforeAll(async () => {
     } },
   })
   try {
-    GenericResourceView = (await import('../../components/GenericResourceView.vue')).default
+    GenericResourceView = (await import('../../components/MyhubResourceView.vue')).default
     const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
     await pageConfigLoader.ready()
   } finally {

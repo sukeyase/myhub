@@ -1,7 +1,7 @@
 <template>
   <div class="resource-view-wrapper">
     <!-- 所有页面都使用通用组件（根据配置自动生成） -->
-    <GenericResourceView ref="resourceView" 
+    <MyhubResourceView ref="resourceView"
       :key="pageConfig.id"
       :page-config="pageConfig"
     />
@@ -12,12 +12,12 @@
 import { defineComponent, PropType } from 'vue';
 import { PageConfig } from '../types/page';
 import { getPageExitOwners as collectPageExitOwners } from '../composables/useApplicationExit';
-import GenericResourceView from './GenericResourceView.vue';
+import MyhubResourceView from './MyhubResourceView.vue';
 
 export default defineComponent({
   name: 'ResourceView',
   components: {
-    GenericResourceView
+    MyhubResourceView
   },
   methods: {
     getPageExitOwners() { return collectPageExitOwners(this.$refs.resourceView) }

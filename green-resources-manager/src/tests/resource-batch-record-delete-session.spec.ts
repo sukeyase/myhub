@@ -913,7 +913,7 @@ beforeAll(async () => {
     const batchImport = await import('../composables/useBatchImportCoordinator')
     resetBatchImportCoordinator = batchImport.__resetCoordinatorForTest
     resetBatchImportCoordinator()
-    const { default: view } = await import('../components/GenericResourceView.vue')
+    const { default: view } = await import('../components/MyhubResourceView.vue')
     GenericResourceViewComponent = view
     const workspacePanels = await import('../composables/useWorkspacePanels')
     resetWorkspacePanelSession = workspacePanels.__resetWorkspacePanelSessionForTest

@@ -206,12 +206,12 @@ export default defineComponent({
 
 <style scoped>
 .mgdp-overlay { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: stretch; justify-content: flex-end; background: rgba(0,0,0,.35); }
-.mgdp-content { width: min(460px, 92vw); max-height: 100vh; overflow-y: auto; display: flex; flex-direction: column; background: var(--card-bg, #fff); color: var(--text-color, #1f2937); box-shadow: -4px 0 24px rgba(0,0,0,.15); }
+.mgdp-content { width: min(460px, 92vw); max-height: 100vh; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg-card); color: var(--text-primary); box-shadow: -4px 0 24px rgba(0,0,0,.15); }
 .mgdp-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid rgba(128,128,128,.2); position: sticky; top: 0; background: inherit; z-index: 1; }
 .mgdp-header h2 { margin: 0; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
 .mgdp-close { flex: 0 0 auto; border: none; background: transparent; cursor: pointer; font-size: 18px; padding: 4px 8px; }
 .mgdp-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
-.mgdp-warning { padding: 10px 14px; border-radius: 8px; background: rgba(239,68,68,.1); color: #b91c1c; font-size: 13px; }
+.mgdp-warning { padding: 10px 14px; border-radius: 8px; background: var(--status-error-soft, rgba(239,68,68,.1)); color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary)); font-size: 13px; }
 .mgdp-role-section { display: flex; flex-direction: column; gap: 6px; }
 .mgdp-role-title { margin: 0; font-size: 13px; font-weight: 600; opacity: .75; text-transform: capitalize; }
 .mgdp-member { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(128,128,128,.05); font-size: 12px; }
@@ -221,7 +221,7 @@ export default defineComponent({
 .mgdp-btn-sm { padding: 2px 8px; font-size: 11px; border: 1px solid rgba(128,128,128,.3); border-radius: 4px; background: transparent; cursor: pointer; }
 .mgdp-footer { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid rgba(128,128,128,.2); position: sticky; bottom: 0; background: inherit; }
 .mgdp-btn { padding: 6px 16px; border: 1px solid rgba(128,128,128,.35); border-radius: 6px; background: transparent; cursor: pointer; font-size: 12px; }
-.mgdp-btn-danger { border-color: rgba(239,68,68,.5); color: #b91c1c; }
+.mgdp-btn-danger { border-color: color-mix(in srgb, var(--status-error, #b91c1c) 55%, transparent); color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary)); }
 .mgdp-btn:disabled { opacity: .5; cursor: not-allowed; }
 
 .mgdp-context {
@@ -255,10 +255,10 @@ export default defineComponent({
 }
 .mgdp-context__warning {
   padding: var(--spacing-sm, 0.5rem) var(--spacing-md, 0.75rem);
-  border: 1px solid color-mix(in srgb, var(--color-danger, #b91c1c) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status-error, #b91c1c) 28%, transparent);
   border-radius: var(--radius-md, 0.5rem);
-  background: color-mix(in srgb, var(--color-danger, #b91c1c) 8%, var(--bg-card, white));
-  color: var(--color-danger, #b91c1c);
+  background: color-mix(in srgb, var(--status-error, #b91c1c) 8%, var(--bg-card, white));
+  color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary));
 }
 .mgdp-context__error {
   display: flex;
@@ -322,8 +322,8 @@ export default defineComponent({
   min-width: 44px;
   min-height: 44px;
   padding: var(--spacing-xs, 0.25rem) var(--spacing-sm, 0.5rem);
-  border-color: color-mix(in srgb, var(--color-danger, #b91c1c) 38%, transparent);
-  color: var(--color-danger, #b91c1c);
+  border-color: color-mix(in srgb, var(--status-error, #b91c1c) 38%, transparent);
+  color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary));
 }
 .mgdp-context__actions {
   display: flex;
@@ -344,8 +344,8 @@ export default defineComponent({
   color: var(--text-on-accent, var(--bg-card, white));
 }
 .mgdp-context__actions .mgdp-btn-danger {
-  border-color: color-mix(in srgb, var(--color-danger, #b91c1c) 55%, transparent);
-  color: var(--color-danger, #b91c1c);
+  border-color: color-mix(in srgb, var(--status-error, #b91c1c) 55%, transparent);
+  color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary));
 }
 </style>
 

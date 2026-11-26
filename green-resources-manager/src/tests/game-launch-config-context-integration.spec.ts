@@ -17,6 +17,7 @@ import i18n from '../locales'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
+import { useMyhubResourceWriteScope } from '../components/myhub-resource-view/useMyhubResourceWriteScope'
 
 type MemoryRecord = Record<string, unknown>
 type SaveResponse = { ok: boolean }
@@ -141,13 +142,7 @@ function literalUiConfig(): GameLaunchConfig {
   }
 }
 
-const productionText = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-const scriptStart = productionText.indexOf('<script lang="ts">') + '<script lang="ts">'.length
-const scriptEnd = productionText.indexOf('</script>')
-if (scriptStart < '<script lang="ts">'.length || scriptEnd < scriptStart) {
-  throw new Error('GenericResourceView script seam is missing')
-}
-const productionScript = productionText.slice(scriptStart, scriptEnd)
+const productionScript = readFileSync('src/components/MyhubResourceViewSetup.ts', 'utf8')
 const productionSource = ts.createSourceFile(
   'GenericResourceView.context-seam.ts',
   productionScript,
@@ -156,9 +151,6 @@ const productionSource = ts.createSourceFile(
 )
 const productionSnippets = new Map<string, string>()
 const productionVariableNames = new Set([
-  'batchSaveScopeVersion',
-  'captureBatchSaveScope',
-  'isBatchSaveScopeCurrent',
   'enqueueResourceViewWrite',
   'pageWrites',
   'persistPageScope',
@@ -193,7 +185,7 @@ function productionSnippet(name: string): string {
   return snippet
 }
 
-if (productionSnippets.size !== 16) throw new Error('GenericResourceView context seam is incomplete')
+if (productionSnippets.size !== 13) throw new Error('MyhubResourceView context seam is incomplete')
 
 function isRuntimeControls(value: unknown): value is RuntimeControls {
   if (!isRecord(value)) return false
@@ -229,7 +221,23 @@ function readStatus(value: unknown): ReadStatus {
 function createFixture(initialGame = createGame('context-launch-game')) {
   const items = ref([initialGame])
   const pageConfig = ref({ id: 'games' })
-  const batchSaveScopeKey = ref('page:games')
+  const scopeOwner = mount(defineComponent({
+    setup() {
+      return {
+        writeScope: useMyhubResourceWriteScope({
+          items,
+          isFolderWindow: computed(() => false),
+          currentPageId: computed(() => pageConfig.value.id),
+          pageConfigId: () => pageConfig.value.id,
+          resourceTypeProp: () => 'Game',
+          folderWindowScope: () => null,
+          onScopeChanged: () => {},
+        }),
+      }
+    },
+    template: '<div />',
+  }))
+  mountedWrappers.add(scopeOwner)
   const pageWrites: Array<{ pageId: string; records: MemoryRecord[] }> = []
   const pageRecords = new Map<string, MemoryRecord[]>()
   const resourceRecords = new Map<string, MemoryRecord>()
@@ -272,13 +280,11 @@ function createFixture(initialGame = createGame('context-launch-game')) {
     return queuedReadResults.shift() ?? { ok: true, value: null }
   })
   const code = [
-    'let batchSaveScopeVersion=0',
-    'let batchSaveDisposed=false',
     'let resourceViewSaveTail=null',
     'let gameLaunchToolsReadAttempt=0',
-    'const batchSaveScopeKey=scopeKey',
-    'const captureBatchSaveScope=' + productionSnippet('captureBatchSaveScope'),
-    'const isBatchSaveScopeCurrent=' + productionSnippet('isBatchSaveScopeCurrent'),
+    'const batchSaveScopeKey=writeScope.batchSaveScopeKey',
+    'const captureBatchSaveScope=writeScope.captureBatchSaveScope',
+    'const isBatchSaveScopeCurrent=writeScope.isBatchSaveScopeCurrent',
     'const enqueueResourceViewWrite=' + productionSnippet('enqueueResourceViewWrite'),
     'const scopedSaver=' + productionSnippet('scopedSaver'),
     'const persistPageScope=' + productionSnippet('persistPageScope'),
@@ -292,7 +298,7 @@ function createFixture(initialGame = createGame('context-launch-game')) {
     'const isCurrentGameLaunchToolsRead=' + productionSnippet('isCurrentGameLaunchToolsRead'),
     'const readGameLaunchToolsFor=' + productionSnippet('readGameLaunchToolsFor'),
     'const retryGameLaunchToolsRead=' + productionSnippet('retryGameLaunchToolsRead'),
-    'const controls={setGame(game){gameLaunchConfigGame.value=game;items.value=[game];batchSaveScopeVersion+=1},selectGame(game){gameLaunchConfigGame.value=game},setVisible(visible){workspaceRightOpen.value=visible},changePage(pageId){batchSaveScopeVersion+=1;batchSaveScopeKey.value="page:"+pageId;pageConfig.value={id:pageId}},queueReadResult(result){queuedReadResults.push(result)},queueReadPromise(promise){queuedReadPromises.push(promise)}}',
+    'const controls={setGame(game){gameLaunchConfigGame.value=game;items.value=[game]},selectGame(game){gameLaunchConfigGame.value=game},setVisible(visible){workspaceRightOpen.value=visible},changePage(pageId){pageConfig.value={id:pageId}},queueReadResult(result){queuedReadResults.push(result)},queueReadPromise(promise){queuedReadPromises.push(promise)}}',
     '({scopedSaver,saveGameLaunchConfig,retryGameLaunchToolsRead,gameLaunchConfigGame,workspaceRightOpen,gameLaunchToolsReadStatus,gameLaunchToolsReadValue,gameLaunchToolsEditorValue,controls})',
   ].join(';')
   const compiled = ts.transpileModule(code, {
@@ -309,7 +315,7 @@ function createFixture(initialGame = createGame('context-launch-game')) {
     computed,
     items,
     pageConfig,
-    scopeKey: batchSaveScopeKey,
+    writeScope: scopeOwner.vm.writeScope,
     gameLaunchConfigGame: ref(initialGame),
     workspaceRightOpen: ref(true),
     saveManager: { loadGameLaunchToolsResult },

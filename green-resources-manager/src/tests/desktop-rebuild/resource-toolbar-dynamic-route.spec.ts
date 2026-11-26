@@ -33,7 +33,7 @@ const boundary = await vi.hoisted(async () => {
 
 import { loadDynamicRoutes } from '../../router'
 import { pageConfigLoader } from '../../configs/pages/PageConfigLoader'
-import GenericResourceView from '../../components/GenericResourceView.vue'
+import MyhubResourceView from '../../components/MyhubResourceView.vue'
 import Toolbar from '../../components/Toolbar.vue'
 import ResourcesEditDialog from '../../components/ResourcesEditDialog.vue'
 import saveManager from '../../utils/SaveManager'
@@ -75,13 +75,13 @@ async function openPage(id: string, overrides?: Record<string, unknown>, folderI
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(`/${id}`)
   await router.isReady()
-  const host = folderId ? GenericResourceView : defineComponent({ components: { RouterView }, template: '<RouterView />' })
+  const host = folderId ? MyhubResourceView : defineComponent({ components: { RouterView }, template: '<RouterView />' })
   const wrapper = shallowMount(host, {
     ...(folderId ? { props: { pageConfig: navigation, folderWindowScope: { folderId, pageId: id } } } : {}),
     global: {
       plugins: [createPinia(), router, i18n],
       stubs: {
-        RouterView: false, ResourceView: false, GenericResourceView: false,
+        RouterView: false, ResourceView: false, MyhubResourceView: false,
         AdaptiveWorkspaceShell: { template: '<div><slot name="main" /></div>' },
         LibraryPageFrame: { template: '<div><slot /></div>' },
         BaseView: false, GameToolbar: false, Toolbar: false,
@@ -122,7 +122,7 @@ describe('resource toolbar on actual dynamic routes', () => {
       if (populated) boundary.rows[id] = [{ id: 'synthetic-resource', name: 'Synthetic resource', resourceType: id === 'anime-series' ? 'videoFolder' : pageConfigLoader.getPageConfig(id)!.resourceTypes[0] }]
       const wrapper = await openPage(id)
       assertControls(wrapper, id)
-      expect(wrapper.findComponent(GenericResourceView).vm.items).toHaveLength(populated ? 1 : 0)
+      expect(wrapper.findComponent(MyhubResourceView).vm.items).toHaveLength(populated ? 1 : 0)
     })
   }
   it.each(['novels', 'single-image'])('opens and cancels Add, searches and sorts in %s without saving', async id => {
@@ -139,16 +139,16 @@ describe('resource toolbar on actual dynamic routes', () => {
     expect(dialog.props('visible')).toBe(false)
     const toolbar = wrapper.findComponent(Toolbar)
     await toolbar.find('input[type="text"]').setValue('Beta')
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems).toHaveLength(1)
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems).toHaveLength(1)
     await toolbar.find('input[type="text"]').setValue('')
     await toolbar.find('select').setValue('name-desc')
-    expect(wrapper.findComponent(GenericResourceView).vm.sortBy).toBe('name-desc')
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems[0].name.value).toBe('Beta')
+    expect(wrapper.findComponent(MyhubResourceView).vm.sortBy).toBe('name-desc')
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems[0].name.value).toBe('Beta')
     expect(boundary.api.sqliteSavePageResources).not.toHaveBeenCalled()
   })
   it('routes restored import through the existing coordinator and preserves folder targeting', async () => {
     const wrapper = await openPage('novels')
-    const grv = wrapper.findComponent(GenericResourceView)
+    const grv = wrapper.findComponent(MyhubResourceView)
     const open = vi.spyOn(grv.vm.batchImportCoordinator, 'openForResourcePage').mockResolvedValue(undefined)
     const label = pageConfigLoader.getPageConfig('novels')!.toolbarConfig.items.find(item => item.action === 'showBatchImportDialog')!.label!
     await button(wrapper, label).trigger('click')
@@ -189,7 +189,7 @@ describe('resource toolbar on actual dynamic routes', () => {
     const toolbar = wrapper.findComponent(Toolbar)
     expect(toolbar.props('sortOptions')).toEqual([{ id: 'name-desc', label: 'Override order' }])
     await toolbar.find('select').setValue('name-desc')
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
   })
   it('does not invent a comparator for an unknown label-only sort ID', async () => {
     boundary.rows.novels = [{ id: 'b', name: 'Beta', resourceType: 'novel' }, { id: 'a', name: 'Alpha', resourceType: 'novel' }]
@@ -197,7 +197,7 @@ describe('resource toolbar on actual dynamic routes', () => {
       toolbarConfig: { items: [{ type: 'sort' }], sortOptions: [{ id: 'unknown-order', label: 'Unknown order' }] },
     })
     await wrapper.findComponent(Toolbar).find('select').setValue('unknown-order')
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
   })
   it('preserves explicit empty toolbar-local sort options', async () => {
     const wrapper = await openPage('novels', { toolbarConfig: { items: [], sortOptions: [] } })
@@ -215,7 +215,7 @@ describe('resource toolbar on actual dynamic routes', () => {
     expect(toolbar.props('items').filter((item: { action?: string }) => item.action === 'toggleGridList')).toHaveLength(1)
     expect(toolbar.text()).not.toContain('添加小说')
     await button(wrapper, 'Custom list').trigger('click')
-    expect(wrapper.findComponent(GenericResourceView).vm.viewMode).toBe('list')
+    expect(wrapper.findComponent(MyhubResourceView).vm.viewMode).toBe('list')
   })
   it('uses the registered custom page JSON rather than the shared resource-type defaults', async () => {
     await pageConfigLoader.ready()
@@ -233,15 +233,15 @@ describe('resource toolbar on actual dynamic routes', () => {
     expect(toolbar.text()).not.toContain('添加小说')
     expect(toolbar.props('sortOptions')).toEqual([{ id: 'custom-name-desc', label: 'Custom title order' }])
     await toolbar.find('select').setValue('custom-name-desc')
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
     expect(boundary.api.sqliteSavePageResources).not.toHaveBeenCalled()
     expect(toolbar.props('pageType')).toBe(custom.id)
     custom.sortOptions[0].field = 'readProgress'
     await flushPromises()
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Alpha', 'Beta'])
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Alpha', 'Beta'])
     custom.sortOptions[0].order = 'asc'
     await flushPromises()
-    expect(wrapper.findComponent(GenericResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
+    expect(wrapper.findComponent(MyhubResourceView).vm.filteredItems.map(item => item.name.value)).toEqual(['Beta', 'Alpha'])
   })
   it('uses reactive sort-only definitions without replacing the canonical filter owner', async () => {
     await pageConfigLoader.ready()

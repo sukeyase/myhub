@@ -411,7 +411,7 @@ describe('GenericResourceView mount smoke', () => {
       getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
     }
 
-    const GRV = (await import('../components/GenericResourceView.vue')).default
+    const GRV = (await import('../components/MyhubResourceView.vue')).default
 
     const pinia = createPinia()
     setActivePinia(pinia)

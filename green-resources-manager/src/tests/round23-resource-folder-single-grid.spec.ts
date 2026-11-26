@@ -599,7 +599,7 @@ beforeAll(async () => {
     Object.assign(window, { electronAPI: makeGrvApi() })
     const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
     await PageConfigLoader.getInstance().ready()
-    await import('../components/GenericResourceView.vue')
+    await import('../components/MyhubResourceView.vue')
   } finally {
     if (apiDescriptor) Object.defineProperty(window, 'electronAPI', apiDescriptor)
     else delete window.electronAPI
@@ -620,7 +620,7 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   await loader.ready()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -791,7 +791,8 @@ describe('GenericResourceView 生产接线（Round 23D 阶段一第一步）', (
 // Part E：源码所有权与接线守卫
 // ============================================================================
 describe('GenericResourceView 接线源码守卫（Round 23D 阶段一第一步）', () => {
-  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
+  const setupSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
 
   it('中央网格分支经 ResourceLibraryCollection 承载', () => {
     expect(grvSource).toContain('<ResourceLibraryCollection')
@@ -837,8 +838,8 @@ describe('GenericResourceView 接线源码守卫（Round 23D 阶段一第一步�
   })
 
   it('列表模式与网格/列表切换入口接线（真实 handler 引用）', () => {
-    expect(grvSource).toContain("action: 'toggleGridList'")
-    expect(grvSource).toContain("action: 'toggleViewMode'")
+    expect(setupSource).toContain("action: 'toggleGridList'")
+    expect(setupSource).toContain("action: 'toggleViewMode'")
   })
 })
 // ============================================================================

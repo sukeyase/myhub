@@ -185,6 +185,7 @@ import { dispatchAudioPlaybackConfirmed } from '../utils/audioPlaybackConfirmati
 import { resolveResourceAvailability } from '../services/ResourceAvailabilityService'
 import { getInsertDriveDialogCoordinator } from '../services/InsertDriveDialogCoordinator'
 import { getInsertDriveDialog } from '../services/dialogRegistry'
+import { onRendererEvent } from '../services/rendererEventBus'
 
 export default {
   name: 'GlobalAudioPlayer',
@@ -226,7 +227,7 @@ export default {
       playbackProgressPendingOwner: null,
       playbackProgressTerminalOwners: [],
       playbackReset: 0,
-      listeners: []
+      rendererEventUnsubscribers: []
     }
   },
   computed: {
@@ -1284,16 +1285,14 @@ export default {
       audioElement.volume = this.volume
     }
 
-    this.listeners = [
-      { event: 'global-play-audio', handler: (event) => this.playAudio(event.detail) },
-      { event: 'global-add-to-playlist', handler: (event) => this.addToPlaylist(event.detail) },
-      { event: 'global-clear-playlist', handler: () => this.clearPlaylist() },
-      { event: 'audio-player-layout-changed', handler: (event) => { this.layoutRevision++; this.playerLayout = event.detail === 'bottom' ? 'bottom' : 'mainbar' } }
+    this.rendererEventUnsubscribers = [
+      onRendererEvent('global-play-audio', (audio) => this.playAudio(audio)),
+      onRendererEvent('global-add-to-playlist', (audio) => this.addToPlaylist(audio)),
+      onRendererEvent('audio-player-layout-changed', (layout) => {
+        this.layoutRevision++
+        this.playerLayout = layout
+      }),
     ]
-
-    this.listeners.forEach(({ event, handler }) => {
-      window.addEventListener(event, handler)
-    })
 
     this._layoutAlive = true
     this.$nextTick(() => {
@@ -1329,9 +1328,8 @@ export default {
     document.removeEventListener('pointerdown', this.onOutsidePointer)
     document.removeEventListener('focusin', this.onOutsideFocus)
     window.removeEventListener('pagehide', this.onWindowPageHide)
-    this.listeners.forEach(({ event, handler }) => {
-      window.removeEventListener(event, handler)
-    })
+    this.rendererEventUnsubscribers.forEach((unsubscribe) => unsubscribe())
+    this.rendererEventUnsubscribers = []
 
     const audioElement = this.$refs.audioElement
     if (audioElement) {

@@ -242,7 +242,7 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   await loader.ready()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -647,7 +647,7 @@ describe('配置来源与源码门禁（Round 23D 阶段二第二个内部步骤
   it('D04: 不存在第二份 pageId-label-icon/resourceTypes 映射', () => {
     const helper = readFileSync(resolve(process.cwd(), 'src/components/resource-library/typeCapsuleScopes.ts'), 'utf8')
     const bar = readFileSync(resolve(process.cwd(), 'src/components/resource-library/TypeCapsuleBar.vue'), 'utf8')
-    const grv = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const grv = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(helper).not.toContain('DEFAULT_TRUSTED_RESOURCE_PAGES')
     expect(bar).not.toContain('DEFAULT_TRUSTED_RESOURCE_PAGES')
     expect(grv).not.toContain('DEFAULT_TRUSTED_RESOURCE_PAGES')

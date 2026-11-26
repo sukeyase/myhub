@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { NodeTypes, parse as parseTemplate, type ElementNode, type TemplateChildNode } from '@vue/compiler-dom'
 import { compileStyle, parse as parseSfc } from '@vue/compiler-sfc'
 import * as postcss from 'postcss'
@@ -11,8 +11,14 @@ function readSource(...parts: string[]): string {
 }
 
 const mediaCardPath = resolve(process.cwd(), 'src/components/MediaCard.vue')
+const mediaCardStylesPath = resolve(process.cwd(), 'src/styles/components/media-card.scss')
+const resourceCardPath = resolve(process.cwd(), 'src/components/media-card/ResourceLibraryMediaCard.vue')
+const aggregateCardPath = resolve(process.cwd(), 'src/components/media-card/AggregateReadOnlyMediaCard.vue')
 const funTagPath = resolve(process.cwd(), 'src/components/common/AppTag.vue')
 const mediaCardSource = readFileSync(mediaCardPath, 'utf8')
+const mediaCardStylesSource = readFileSync(mediaCardStylesPath, 'utf8')
+const resourceCardSource = readFileSync(resourceCardPath, 'utf8')
+const aggregateCardSource = readFileSync(aggregateCardPath, 'utf8')
 const funTagSource = readFileSync(funTagPath, 'utf8')
 const appearanceSource = readSource('composables', 'useAppearance.ts')
 const tokenCssPath = resolve(process.cwd(), 'src/styles/base/tokens.css')
@@ -23,6 +29,16 @@ const surfaceMaterialCss = postcss.parse(compileString(surfaceMaterialSource).cs
 const mediaCardSfc = parseSfc(mediaCardSource, { filename: mediaCardPath })
 if (mediaCardSfc.errors.length > 0) {
   throw new Error('MediaCard SFC parse failed: ' + String(mediaCardSfc.errors[0]))
+}
+
+const resourceCardSfc = parseSfc(resourceCardSource, { filename: resourceCardPath })
+if (resourceCardSfc.errors.length > 0) {
+  throw new Error('Resource library MediaCard SFC parse failed: ' + String(resourceCardSfc.errors[0]))
+}
+
+const aggregateCardSfc = parseSfc(aggregateCardSource, { filename: aggregateCardPath })
+if (aggregateCardSfc.errors.length > 0) {
+  throw new Error('Aggregate read-only MediaCard SFC parse failed: ' + String(aggregateCardSfc.errors[0]))
 }
 
 const funTagSfc = parseSfc(funTagSource, { filename: funTagPath })
@@ -40,10 +56,13 @@ function compileScopedSfcStyle(
   if (!style) throw new Error(filename + ' scoped style is missing')
 
   const preprocessLang = supportedPreprocessLang(style.lang, filename)
+  const styleSource = style.src
+    ? readFileSync(resolve(dirname(filename), style.src), 'utf8')
+    : style.content
   const compiled = compileStyle({
     filename,
     id: scopeId,
-    source: style.content,
+    source: styleSource,
     scoped: true,
     preprocessLang,
   })
@@ -60,12 +79,16 @@ function supportedPreprocessLang(lang: string | undefined, filename: string): 's
   throw new Error(filename + ' uses unsupported SFC style language: ' + lang)
 }
 
-const mediaCardScopeId = 'media-card-font-role-contract'
+const mediaCardScopeAttribute = '[data-myhub-media-card]'
 const funTagScopeId = 'fun-tag-font-role-contract'
-const mediaCardCompiled = compileScopedSfcStyle(mediaCardSource, mediaCardPath, mediaCardScopeId)
+const mediaCardCompiled = {
+  root: postcss.parse(compileString(mediaCardStylesSource).css, { from: mediaCardStylesPath }),
+}
 const funTagCompiled = compileScopedSfcStyle(funTagSource, funTagPath, funTagScopeId)
 const tokenRoot = postcss.parse(tokenCssSource, { from: tokenCssPath })
 const mediaTemplateRoot = parseTemplate(mediaCardSfc.descriptor.template?.content ?? '')
+const resourceTemplateRoot = parseTemplate(resourceCardSfc.descriptor.template?.content ?? '')
+const aggregateTemplateRoot = parseTemplate(aggregateCardSfc.descriptor.template?.content ?? '')
 
 function findRule(
   root: postcss.Root,
@@ -186,7 +209,7 @@ function scopedClass(className: string, scopeId: string): string {
 }
 
 function roleRule(className: string): postcss.Rule {
-  const selector = scopedClass(className, mediaCardScopeId)
+  const selector = mediaCardScopeAttribute + ' .' + className
   const rules: postcss.Rule[] = []
   mediaCardCompiled.root.walkRules(rule => {
     if (
@@ -285,16 +308,16 @@ describe('MediaCard card-scale typography contract', () => {
       mediaCardCompiled.root,
       selector => selector.includes('.media-tag-clickable')
         && selector.includes('.fun-tag')
-        && selector.includes('[data-v-' + mediaCardScopeId + ']'),
-      'compiled scoped selector for the actionable FunTag consumer',
+        && selector.includes(mediaCardScopeAttribute),
+      'compiled card selector for the actionable FunTag consumer',
     )
     const staticTagRule = findRule(
       mediaCardCompiled.root,
       selector => selector.includes('.media-tags')
         && selector.includes('>')
         && selector.endsWith('.fun-tag')
-        && selector.includes('[data-v-' + mediaCardScopeId + ']'),
-      'compiled scoped selector for the passive FunTag consumer',
+        && selector.includes(mediaCardScopeAttribute),
+      'compiled card selector for the passive FunTag consumer',
     )
     for (const [rule, role, context] of [
       [clickableTagRule, titleFontRole, 'actionable FunTag'],
@@ -310,17 +333,22 @@ describe('MediaCard card-scale typography contract', () => {
   })
 
   it('uses the same title and Tag roles in ordinary and aggregate-readonly card branches', () => {
-    const elements = collectElements(mediaTemplateRoot.children)
-    const title = elements.find(node => hasClass(node, 'media-title'))
-    expect(title, 'the shared MediaCard title element').toBeDefined()
-    expect(directiveExpression(title!, 'if')).toContain('aggregateReadOnly')
-    expect(roleRule('media-title').selector).toContain(scopedClass('media-title', mediaCardScopeId))
+    const resourceElements = collectElements(resourceTemplateRoot.children)
+    const aggregateElements = collectElements(aggregateTemplateRoot.children)
+    const title = resourceElements.find(node => hasClass(node, 'media-title'))
+    expect(title, 'the resource-library title element').toBeDefined()
+    expect(directiveExpression(title!, 'if')).toContain('card.scale >= 30')
+    const aggregateTitle = aggregateElements.find(node => hasClass(node, 'media-title'))
+    expect(aggregateTitle, 'the aggregate title element').toBeDefined()
+    expect(directiveExpression(aggregateTitle!, 'if')).toBeUndefined()
+    expect(roleRule('media-title').selector).toBe(mediaCardScopeAttribute + ' .media-title')
 
-    const tagGroups = elements.filter(node => hasClass(node, 'media-tags'))
-    const ordinaryTags = tagGroups.find(node =>
-      directiveExpression(node, 'if') === 'displayTags.length > 0 && scale >= 40')
-    const aggregateTags = tagGroups.find(node =>
-      directiveExpression(node, 'if') === 'aggregateReadOnly && displayTags.length > 0')
+    const resourceTagGroups = resourceElements.filter(node => hasClass(node, 'media-tags'))
+    const aggregateTagGroups = aggregateElements.filter(node => hasClass(node, 'media-tags'))
+    const ordinaryTags = resourceTagGroups.find(node =>
+      directiveExpression(node, 'if') === 'card.tags.length > 0 && card.scale >= 40')
+    const aggregateTags = aggregateTagGroups.find(node =>
+      directiveExpression(node, 'if') === 'card.tags.length > 0')
     expect(ordinaryTags, 'ordinary card Tag group').toBeDefined()
     expect(aggregateTags, 'aggregate-readonly Tag group').toBeDefined()
 
@@ -337,7 +365,7 @@ describe('MediaCard card-scale typography contract', () => {
       mediaCardCompiled.root,
       selector => selector.includes('.media-tag-clickable')
         && selector.includes('.fun-tag')
-        && selector.includes('[data-v-' + mediaCardScopeId + ']'),
+        && selector.includes(mediaCardScopeAttribute),
       'MediaCard actionable FunTag override',
     )
     const passiveSelectorRule = findRule(
@@ -345,7 +373,7 @@ describe('MediaCard card-scale typography contract', () => {
       selector => selector.includes('.media-tags')
         && selector.includes('>')
         && selector.endsWith('.fun-tag')
-        && selector.includes('[data-v-' + mediaCardScopeId + ']'),
+        && selector.includes(mediaCardScopeAttribute),
       'MediaCard passive FunTag override',
     )
     const funTagRootRule = findRule(
@@ -360,7 +388,8 @@ describe('MediaCard card-scale typography contract', () => {
     )
     expect(declarationValue(funTagRootRule, 'font-size')).toBe('var(--font-size-sm)')
     expect(funTagTextRule.nodes?.some(node => node.type === 'decl' && node.prop === 'font-size')).toBe(false)
-    expect(mediaCardSource).toContain('<fun-tag')
+    expect(resourceCardSource).toContain('<fun-tag')
+    expect(aggregateCardSource).toContain('<fun-tag')
     expect(funTagSource).toContain('class="fun-tag__text"')
 
     for (const override of [actionableSelectorRule, passiveSelectorRule]) {

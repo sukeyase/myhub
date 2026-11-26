@@ -5,6 +5,7 @@ import { compileStyle, parse } from '@vue/compiler-sfc'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import PersonalizationSettings from '../components/settings/PersonalizationSettings.vue'
+import { onRendererEvent } from '../services/rendererEventBus'
 import en from '../locales/en/settings.json'
 import zhCN from '../locales/zh-CN/settings.json'
 import zhTW from '../locales/zh-TW/settings.json'
@@ -13,9 +14,11 @@ import ja from '../locales/ja/settings.json'
 vi.mock('../utils/NotificationService', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 const locales = { en, 'zh-CN': zhCN, 'zh-TW': zhTW, ja }
 const wrappers: VueWrapper[] = []
+const rendererEventCleanups: Array<() => void> = []
 const originalApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
 afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+  rendererEventCleanups.splice(0).forEach(unsubscribe => unsubscribe())
   if (originalApi) Object.defineProperty(window, 'electronAPI', originalApi)
   else Reflect.deleteProperty(window, 'electronAPI')
   vi.restoreAllMocks()
@@ -79,7 +82,11 @@ describe('Personalization-only layout and copy', () => {
     const { wrapper, settings, i18n } = setup()
     await flushPromises()
     const [title, subtitle] = wrapper.findAll('input')
-    const dispatchEvent = vi.spyOn(window, 'dispatchEvent')
+    const events: Array<{ type: string; detail: unknown }> = []
+    rendererEventCleanups.push(
+      onRendererEvent('custom-app-title-changed', detail => events.push({ type: 'custom-app-title-changed', detail })),
+      onRendererEvent('custom-app-subtitle-changed', detail => events.push({ type: 'custom-app-subtitle-changed', detail })),
+    )
     expect(title.element.value).toBe(settings.customAppTitle)
     expect(subtitle.element.value).toBe(settings.customAppSubtitle)
     for (const locale of Object.keys(locales)) {
@@ -98,16 +105,17 @@ describe('Personalization-only layout and copy', () => {
       expect(title.element.value).toBe('New personal title')
       expect(subtitle.element.value).toBe('New personal subtitle')
     }
-    expect(dispatchEvent).not.toHaveBeenCalled()
+    expect(events).toEqual([])
     await title.trigger('blur')
     await subtitle.trigger('blur')
     expect(wrapper.emitted('update:settings')).toEqual([
       [{ key: 'customAppTitle', value: 'New personal title' }],
       [{ key: 'customAppSubtitle', value: 'New personal subtitle' }],
     ])
-    expect(dispatchEvent).toHaveBeenCalledTimes(2)
-    expect(dispatchEvent.mock.calls[0][0]).toMatchObject({ type: 'custom-app-title-changed', detail: { title: 'New personal title' } })
-    expect(dispatchEvent.mock.calls[1][0]).toMatchObject({ type: 'custom-app-subtitle-changed', detail: { subtitle: 'New personal subtitle' } })
+    expect(events).toEqual([
+      { type: 'custom-app-title-changed', detail: { title: 'New personal title' } },
+      { type: 'custom-app-subtitle-changed', detail: { subtitle: 'New personal subtitle' } },
+    ])
     expect(settings.customAppTitle).toBe('My unchanged title')
     await wrapper.setProps({ settings: { ...settings, customAppTitle: 'New personal title', customAppSubtitle: 'New personal subtitle' } })
     expect(title.element.value).toBe('New personal title')

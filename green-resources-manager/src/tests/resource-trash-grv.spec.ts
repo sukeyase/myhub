@@ -305,7 +305,7 @@ function createTestI18n() {
   })
 }
 
-let GenericResourceView: typeof import('../components/GenericResourceView.vue')['default']
+let GenericResourceView: typeof import('../components/MyhubResourceView.vue')['default']
 function readPageConfig(path: string) {
   if (path === 'configs/pages/pageOrder.json') return { success: true, data: PAGE_ORDER }
   const config = PAGE_FILES[path]
@@ -476,7 +476,7 @@ beforeAll(async () => {
     value: { readJsonFile: async (path: string) => readPageConfig(path) },
   })
   try {
-    GenericResourceView = (await import('../components/GenericResourceView.vue')).default
+    GenericResourceView = (await import('../components/MyhubResourceView.vue')).default
     const { pageConfigLoader } = await import('../configs/pages/PageConfigLoader.ts')
     await pageConfigLoader.ready()
   } finally {

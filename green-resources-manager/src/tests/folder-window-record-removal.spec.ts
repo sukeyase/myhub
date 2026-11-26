@@ -1,19 +1,17 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { toRaw } from 'vue'
+import { computed, defineComponent, ref, toRaw } from 'vue'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
+import { useMyhubResourceWriteScope } from '../components/myhub-resource-view/useMyhubResourceWriteScope'
 
-const text = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-const script = text.slice(text.indexOf('<script lang="ts">') + '<script lang="ts">'.length, text.indexOf('</script>'))
-const source = ts.createSourceFile('GRV.ts', script, ts.ScriptTarget.Latest, true)
+const text = readFileSync('src/components/MyhubResourceViewSetup.ts', 'utf8')
+const source = ts.createSourceFile('MyhubResourceViewSetup.ts', text, ts.ScriptTarget.Latest, true)
 const snippets = new Map<string, string>()
 const extractedVariables = new Set([
-  'batchSaveScopeVersion',
-  'captureBatchSaveScope',
-  'isBatchSaveScopeCurrent',
   'enqueueResourceViewWrite',
   'pageWrites',
   'persistPageScope',
@@ -28,22 +26,45 @@ function visit(node: ts.Node) {
   ts.forEachChild(node, visit)
 }
 visit(source)
-if (snippets.size !== 11) throw new Error('actual GRV deletion seam missing')
+if (snippets.size !== 8) throw new Error('actual GRV deletion seam missing')
+
+const writeScopeOwners: Array<{ unmount(): void }> = []
+afterEach(() => {
+  for (const owner of writeScopeOwners.splice(0)) owner.unmount()
+})
 
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r }); return { promise, resolve } }
 function fixture() {
   const a = { id: 'a', resourceType: 'game', name: 'original', getSaveData() { return { id: this.id, resourceType: this.resourceType, name: this.name } } }
   const b = { ...a, id: 'b' }
-  const items = { value: [a, b] }
+  const items = ref([a, b])
   const records = new Map([['a', a.getSaveData()], ['b', b.getSaveData()]])
   const api = {
     sqliteSaveResource: vi.fn(async (_type: string, data: ReturnType<typeof a.getSaveData>) => { records.set(data.id, data); return { ok: true } }),
     sqliteDeleteResource: vi.fn(async (_type: string, id: string) => { records.delete(id); return { ok: true } }),
   }
-  const code = "let batchSaveScopeVersion=0; let batchSaveDisposed=false; let resourceViewSaveTail=null; const batchSaveScopeKey={value:'folder-fixture'}; " + snippets.get('sameResourceObjectReference') + "; const menuRemoveTargets=" + snippets.get('menuRemoveTargets') + "; const captureBatchSaveScope=" + snippets.get('captureBatchSaveScope') + "; const isBatchSaveScopeCurrent=" + snippets.get('isBatchSaveScopeCurrent') + "; const enqueueResourceViewWrite=" + snippets.get('enqueueResourceViewWrite') + "; const scopedSaver=" + snippets.get('scopedSaver') + "; const persistPageScope=" + snippets.get('persistPageScope') + "; const pageWrites=" + snippets.get('pageWrites') + "; const saveData=" + snippets.get('saveData') + "; const onDelete=" + snippets.get('onDelete') + "; ({scopedSaver,onDelete})"
+  const scopeOwner = mount(defineComponent({
+    setup() {
+      return {
+        writeScope: useMyhubResourceWriteScope({
+          items,
+          isFolderWindow: computed(() => true),
+          currentPageId: computed(() => 'games'),
+          pageConfigId: () => 'games',
+          resourceTypeProp: () => 'Game',
+          folderWindowScope: () => ({ folderId: 'folder-fixture', pageId: 'games' }),
+          onScopeChanged: () => {},
+        }),
+      }
+    },
+    template: '<div />',
+  }))
+  writeScopeOwners.push(scopeOwner)
+  const code = "let resourceViewSaveTail=null; const batchSaveScopeKey=writeScope.batchSaveScopeKey; " + snippets.get('sameResourceObjectReference') + "; const menuRemoveTargets=" + snippets.get('menuRemoveTargets') + "; const captureBatchSaveScope=writeScope.captureBatchSaveScope; const isBatchSaveScopeCurrent=writeScope.isBatchSaveScopeCurrent; const enqueueResourceViewWrite=" + snippets.get('enqueueResourceViewWrite') + "; const scopedSaver=" + snippets.get('scopedSaver') + "; const persistPageScope=" + snippets.get('persistPageScope') + "; const pageWrites=" + snippets.get('pageWrites') + "; const saveData=" + snippets.get('saveData') + "; const onDelete=" + snippets.get('onDelete') + "; ({scopedSaver,onDelete})"
   const compiled = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const runtime: { scopedSaver: ReturnType<typeof createScopedResourceSaver>; onDelete: (id: string) => Promise<void> } = runInNewContext(compiled, {
     createScopedResourceSaver, createPendingWriteExitOwner, toRaw, items, isFolderWindow: { value: true }, resourceType: { value: 'game' }, window: { electronAPI: api },
+    writeScope: scopeOwner.vm.writeScope,
     BaseResources: { extractPrimitiveValue: (value: unknown) => value },
   })
   runtime.scopedSaver.initSnapshots(items.value)

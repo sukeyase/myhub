@@ -1,0 +1,662 @@
+.generic-resource-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.grv-media-card--non-terminable :deep(.media-overlay) {
+  display: none;
+}
+
+// Keep the scope and disclosure together; no second query or panel state.
+.grv-scope-controls {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  width: 100%;
+  min-width: 0;
+}
+
+.grv-scope-controls :deep(.type-capsule-bar) {
+  flex: 0 1 auto;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary) {
+  flex: 1 1 14rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+// Active heading, clear action and chips share available width, while the
+// disclosure and its candidates keep their own full-width region below.
+.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle)) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle) .resource-filter-summary__heading) {
+  display: contents;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__conditions) {
+  flex: 1 1 auto;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle) .resource-filter-summary__tag-options) {
+  flex: 1 0 100%;
+}
+
+// Retain the accessible section name without an empty visual heading row.
+.grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__heading) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__conditions) {
+  display: none;
+}
+
+.generic-resource-workspace :deep(.library-page-frame__categories) {
+  margin: 0;
+  padding: var(--spacing-sm) var(--workspace-gutter, 1.25rem);
+  overflow: visible;
+}
+
+// The toolbar already groups actions by purpose. Let those groups share a row
+// whenever their real content fits instead of forcing three rows below 800px.
+.generic-resource-workspace :deep(.grm-desktop-toolbar__grid) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-sm);
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__group--primary),
+.generic-resource-workspace :deep(.grm-desktop-toolbar__group--secondary) {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  max-width: 100%;
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__group--search) {
+  flex: 1 1 12rem;
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__search) {
+  max-width: none;
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__layout) {
+  margin-inline-end: 0;
+}
+
+.generic-resource-workspace :deep(.app-page-header__text) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-sm);
+}
+
+.generic-resource-workspace :deep(.app-page-header__desc) {
+  margin: 0;
+}
+
+// Match the shell's themed overlay close control without adding a close owner.
+.grv-right-context-close {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 max(2.75rem, 44px);
+  width: max(2.75rem, 44px);
+  height: max(2.75rem, 44px);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  // State changes are immediate, including when reduced motion is requested.
+  transition: none;
+}
+
+.grv-right-context-close:hover {
+  border-color: var(--border-color-strong);
+  background: var(--bg-input-hover);
+  color: var(--text-primary);
+}
+
+.grv-right-context-close:focus-visible {
+  outline: 0.1875rem solid var(--color-primary);
+  outline-offset: 0.125rem;
+}
+
+// Round 5B-Fix 2：右侧面板空态（未选择资源时打开右侧面板的占位）
+.grv-right-panel-empty {
+  padding: var(--spacing-xl);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+  user-select: none;
+}
+
+// Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区）高度贯通
+.generic-resource-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.generic-resource-workspace.adaptive-workspace-shell {
+  --workspace-gap: clamp(0.5rem, 1vw, 0.75rem);
+}
+
+@media (max-width: 50rem) {
+  .generic-resource-workspace.adaptive-workspace-shell {
+    --workspace-gap: 0.5rem;
+  }
+}
+
+.generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.generic-resource-workspace :deep(.library-page-frame) {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-xl);
+}
+
+.generic-resource-workspace :deep(.library-page-frame)::before,
+.grv-left-column::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.generic-resource-workspace.adaptive-workspace-shell :deep(.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay)) {
+  position: relative;
+  border-radius: var(--radius-xl);
+}
+
+.generic-resource-workspace.adaptive-workspace-shell :deep(.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.generic-resource-workspace :deep(.adaptive-workspace-shell__panel--left) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.generic-resource-workspace :deep(.library-page-frame__body),
+.generic-resource-workspace :deep(.library-page-frame__main) {
+  height: 100%;
+}
+
+// 左栏保持一个共享 panel，但树和筛选器各自拥有清晰、局部的滚动边界。
+.grv-left-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0.5rem;
+  border-radius: var(--radius-xl);
+}
+
+.grv-left-column :deep(.resource-library-folder-tree) {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.grv-left-column :deep(.grm-desktop-filter) {
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 42%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state)) {
+  flex: 0 0 auto;
+}
+
+.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state) .resource-library-folder-tree__state) {
+  min-height: 44px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  line-height: var(--line-height-base);
+  white-space: normal;
+}
+
+.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state) + .grm-desktop-filter) {
+  flex: 1 1 auto;
+  max-height: none;
+}
+
+// resource-content 是现有 drop zone 宿主；只在资源工作区根下收敛高度和滚动。
+.resource-content {
+  flex: 1 1 auto;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--spacing-sm) clamp(var(--spacing-md), 2vw, var(--spacing-xl));
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-page) 88%, var(--bg-card));
+  cursor: default;
+
+  &:hover {
+    background: color-mix(in srgb, var(--bg-page) 82%, var(--bg-card));
+  }
+
+  &.drag-over {
+    position: relative;
+    border: 2px dashed var(--color-primary);
+    background: var(--color-primary-soft);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    &::after {
+      content: '松开鼠标添加资源';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 2;
+      max-width: calc(100% - 2rem);
+      padding: var(--spacing-sm) var(--spacing-lg);
+      border-radius: var(--radius-md);
+      background: var(--color-primary);
+      color: var(--text-on-accent, var(--bg-card));
+      font-size: var(--font-size-md);
+      font-weight: var(--font-weight-semibold);
+      pointer-events: none;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+  }
+}
+
+.generic-resource-workspace :deep(.base-view),
+.generic-resource-workspace :deep(.base-view-content),
+.generic-resource-workspace :deep(.content-wrapper) {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.generic-resource-workspace :deep(.base-view-content),
+.generic-resource-workspace :deep(.content-wrapper) {
+  overflow: hidden;
+}
+
+@media (max-height: 640px) {
+  .generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .generic-resource-workspace :deep(.library-page-frame) {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.library-page-frame__body),
+  .generic-resource-workspace :deep(.library-page-frame__main) {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.base-view),
+  .generic-resource-workspace :deep(.base-view-content),
+  .generic-resource-workspace :deep(.content-wrapper) {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .resource-content) {
+    flex: 0 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  // Let the empty state size the area while keeping the drop target underneath it.
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .resource-content:has(+ .fun-empty-state)) {
+    position: absolute;
+    inset: 0;
+  }
+
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state) {
+    position: relative;
+    inset: auto;
+  }
+
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state .base-view-empty-state-illustration) {
+    inline-size: clamp(4rem, 14vh, 7rem);
+  }
+}
+
+// FunGrid / 资源集合网格拖拽状态样式（Round 23D 阶段一：中央网格经 ResourceLibraryCollection 承载，
+// 拖拽时仍以 is-dragging 类保持原 FunGrid 视觉）
+:deep(.fun-grid.is-dragging),
+:deep(.resource-collection.is-dragging) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+// 空网格占位
+.empty-grid {
+  min-height: 200px;
+
+  &.is-dragging {
+    opacity: 0.5;
+  }
+}
+
+/* The reader shells own their modal boundary and layout. */
+.novel-reader-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal, 1050) + 10);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: clamp(8px, 2vw, 16px);
+  background: var(--bg-overlay);
+}
+
+.novel-reader-content {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(100%, 76rem);
+  height: min(100%, 58rem);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--reader-accent-line);
+  border-radius: var(--radius-xl);
+  background: var(--reader-chrome);
+  color: var(--text-primary);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-lg));
+}
+
+.novel-reader-content--text {
+  max-width: 1100px;
+  max-height: 900px;
+}
+
+.reader-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px var(--reader-inset);
+  border-block-end: 1px solid var(--reader-accent-line);
+  background: var(--reader-chrome);
+}
+
+.reader-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.reader-title h3,
+.reader-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-author {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+}
+
+.reader-controls { flex: none; }
+
+.btn-close-reader {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--control-min-block-size);
+  height: var(--control-min-block-size);
+  padding: 0;
+  border: 1px solid var(--reader-line);
+  border-radius: var(--radius-md);
+  background: var(--reader-group);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.btn-close-reader:hover { background: var(--action-secondary-hover); border-color: var(--color-primary); }
+.btn-close-reader:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.btn-close-reader .btn-icon { display: inline-flex; line-height: 1; }
+
+.reader-close-error {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px var(--reader-inset);
+  border-block-end: 1px solid var(--reader-line);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reader-content,
+.reader-content-wrapper,
+.reader-content-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.reader-content,
+.reader-content-wrapper { flex: 1 1 auto; }
+
+.reader-content-wrapper {
+  grid-template-columns: clamp(10.5rem, 24%, 16rem) minmax(0, 1fr);
+}
+
+.ebook-reader-v2-content { background: var(--reader-stage); }
+
+.chapter-navigation-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--reader-inset) 0 var(--reader-inset) var(--reader-inset);
+  overflow: hidden;
+  border: 1px solid var(--reader-line);
+  border-radius: var(--radius-md);
+  background: var(--reader-chrome);
+}
+
+.chapter-nav-header {
+  flex: none;
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--reader-line);
+}
+
+.chapter-nav-header h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
+}
+
+@media (max-width: 42rem) {
+  .reader-content-wrapper {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(5rem, 25%) minmax(0, 1fr);
+  }
+  .chapter-navigation-sidebar {
+    margin: var(--reader-inset) var(--reader-inset) 0;
+  }
+}
+
+@media (max-height: 479px) {
+  .novel-reader-content--text .reader-content--text {
+    display: flex;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .novel-reader-content--text .reader-content--text :deep(.text-reader) {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .novel-reader-content--text .reader-content--text :deep(.text-content) {
+    flex: 0 0 auto;
+    min-height: 16rem;
+    overflow: visible;
+  }
+}
+
+/* Shared modal and action components own the sheet and controls. */
+.resource-terminate-dialog__question {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.resource-terminate-dialog__warning {
+  margin: var(--spacing-md) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+}
+
+/* 文件夹卡片样式（第8阶段） */
+.folder-card {
+  border: 2px dashed var(--border-color);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--bg-secondary);
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 120px;
+}
+.folder-card:hover {
+  border-color: var(--accent-color);
+  box-shadow: 0 4px 12px var(--shadow-medium);
+}
+.folder-card-icon {
+  font-size: 2rem;
+  text-align: center;
+}
+.folder-card-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  text-align: center;
+}
+.folder-card-desc {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.folder-meta-tag {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.folder-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.folder-tag {
+  background: var(--accent-color);
+  color: var(--action-accent-fg);
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.folder-card-count {
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  margin-top: 4px;
+}

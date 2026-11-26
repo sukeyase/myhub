@@ -260,7 +260,7 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
   return { pageConfigLoader: mockSingleton, default: mockSingleton, getPageConfigById: vi.fn() }
 })
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 
 const STUBS: Record<string, any> = {
   BaseView: { template: '<div class="base-view-stub"><slot /></div>' },

@@ -267,6 +267,7 @@ import type { HomeGroupMemberSelection } from '../composables/useHomeContextGrou
 import type { HomeAvailabilityStatus } from '../components/home/HomeAvailabilityBadge.vue'
 import type { StorageBinding } from '../types/storageBinding'
 import type { ResourceAvailabilityProbeInput } from '../types/resourceAvailability'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 /** 首页经统一选链打开右栏的“资源实体”（全部为真实组合导出的类型，非虚构 interface）。 */
 type HomeResourceEntryItem = HomeRecentEntry | HomeFavoriteEntry | HomeContinueReadingEntry | HomeRecentPlayEntry
@@ -1098,7 +1099,7 @@ export default {
     },
     // 第21阶段 Round 3：首页批量导入快捷入口——打开全局 BatchImportDialog
     openBatchImport() {
-      window.dispatchEvent(new CustomEvent('home-open-batch-import'))
+      emitRendererEvent('home-open-batch-import', undefined)
     },
     /**
      * 推荐命中进入统一选择链并打开右栏引导态，不再执行旧页面导航。

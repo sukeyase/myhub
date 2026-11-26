@@ -155,6 +155,7 @@ import i18n from '../locales'
 import FunLoading from '../fun-ui/feedback/Loading/FunLoading.vue'
 import AppIcon from './common/AppIcon.vue'
 import AppSearchField from './common/AppSearchField.vue'
+import { onRendererEvent } from '../services/rendererEventBus'
 
 export default {
   name: 'FilterSidebar',
@@ -203,6 +204,7 @@ export default {
   data() {
     return {
       disguiseModeState: false, // 伪装模式状态
+      _disguiseModeUnsubscribe: null,
       tagQuery: ''
     }
   },
@@ -305,13 +307,15 @@ export default {
     // 监听 storage 事件以响应设置变化
     window.addEventListener('storage', this.handleStorageChange)
     
-    // 监听自定义事件
-    window.addEventListener('disguise-mode-changed', this.updateDisguiseModeState)
+    this._disguiseModeUnsubscribe = onRendererEvent('disguise-mode-changed', () => {
+      this.updateDisguiseModeState()
+    })
   },
   beforeUnmount() {
     // 清理事件监听器
     window.removeEventListener('storage', this.handleStorageChange)
-    window.removeEventListener('disguise-mode-changed', this.updateDisguiseModeState)
+    this._disguiseModeUnsubscribe?.()
+    this._disguiseModeUnsubscribe = null
   }
 }
 </script>

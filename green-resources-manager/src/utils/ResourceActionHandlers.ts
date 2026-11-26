@@ -25,6 +25,7 @@ import type { ComicPagesResult, ComicViewerLease } from '../composables/useComic
 import type { ResourceOpenWithChoice, ResourceOpenWithKind } from '../types/resourceOpenWith'
 import { isResourceOpenWithChoice, isResourceOpenWithTransportDenial, openResourceWith } from './resourceOpenWith'
 import { normalizeMediaResourceIdentity } from './mediaResourceIdentity'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 // ============================================================================
 // Phase 11: ActionExecutionResult — every handler must return this
@@ -1048,6 +1049,21 @@ function actionList(resource: OpenableResource, name: string): string[] {
   return Array.isArray(value) ? value : []
 }
 
+function actionString(resource: OpenableResource, name: string): string {
+  const value = actionField(resource, name)
+  return typeof value === 'string' ? value : ''
+}
+
+function actionNumber(resource: OpenableResource, name: string): number {
+  const value = actionField(resource, name)
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return 0
+}
+
 async function appendAcknowledgedVisit(resource: OpenableResource, context: ActionHandlerContext) {
   const id = actionField(resource, 'id')
   if (!id || !context.updateResource) return
@@ -1061,7 +1077,7 @@ async function appendAcknowledgedVisit(resource: OpenableResource, context: Acti
 
 /** Play through the shared player. Count a visit only after that request is confirmed. */
 export const playAudioHandler: ActionHandler = async (resource, context, resolvedPath) => {
-  const name = actionField(resource, 'name')
+  const name = actionString(resource, 'name')
   try {
     const filePath = preservedActionPath(resource, resolvedPath)
     if (!filePath) {
@@ -1072,29 +1088,31 @@ export const playAudioHandler: ActionHandler = async (resource, context, resolve
 
     const visited = actionList(resource, 'visitedSessions')
     const activityRequestId = `audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const rawId = actionField(resource, 'id')
+    const id = typeof rawId === 'string' || typeof rawId === 'number' ? rawId : undefined
     const audio = {
-      id: actionField(resource, 'id'),
+      id,
       name,
       filePath,
       resourcePath: filePath,
-      artist: actionField(resource, 'artist') || '',
-      duration: actionField(resource, 'duration') || 0,
+      artist: actionString(resource, 'artist'),
+      duration: actionNumber(resource, 'duration'),
       playCount: visited.length,
       lastPlayed: visited[visited.length - 1],
       firstPlayed: visited[0] || null,
-      coverPath: actionField(resource, 'coverPath') || '',
+      coverPath: actionString(resource, 'coverPath'),
       tags: actionList(resource, 'tags'),
       actors: actionList(resource, 'actors'),
-      description: actionField(resource, 'description') || '',
-      addedDate: actionField(resource, 'addedDate') || '',
-      rating: actionField(resource, 'rating') || 0,
-      comment: actionField(resource, 'comment') || '',
-      isFavorite: actionField(resource, 'isFavorite') || false,
+      description: actionString(resource, 'description'),
+      addedDate: actionString(resource, 'addedDate'),
+      rating: actionNumber(resource, 'rating'),
+      comment: actionString(resource, 'comment'),
+      isFavorite: actionField(resource, 'isFavorite') === true,
       activityRequestId,
     }
 
     const confirmation = waitForAudioPlaybackConfirmation(activityRequestId, 5000)
-    window.dispatchEvent(new CustomEvent('global-play-audio', { detail: audio }))
+    emitRendererEvent('global-play-audio', audio)
     if (!await confirmation) return { ok: false, code: 'PLAY_TIMEOUT' }
     if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
 

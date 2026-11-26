@@ -16,6 +16,7 @@
 <script lang="ts">
 import { useBasicSettingsExit } from '../../composables/useBasicSettingsExit'
 import i18n from '../../locales'
+import { emitRendererEvent } from '../../services/rendererEventBus'
 import SettingSelect from './SettingSelect.vue'
 
 export default {
@@ -34,7 +35,9 @@ export default {
     updateSetting(key: string, value: any) {
       if (!this.acceptsSettingsInput()) return
       this.$emit('update:settings', { key, value })
-      if (key === 'audioPlayerLayout') window.dispatchEvent(new CustomEvent('audio-player-layout-changed', { detail: value }))
+      if (key === 'audioPlayerLayout') {
+        emitRendererEvent('audio-player-layout-changed', value === 'bottom' ? 'bottom' : 'mainbar')
+      }
     }
   }
 }

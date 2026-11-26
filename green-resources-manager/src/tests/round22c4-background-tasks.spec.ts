@@ -667,6 +667,7 @@ interface AppMountContext {
   w: VueWrapper
   router: Router
   vm: AppVm
+  rendererEventBus: typeof import('../services/rendererEventBus')
 }
 
 interface MountOptions {
@@ -677,6 +678,7 @@ interface MountOptions {
 async function mountApp(opts: MountOptions = {}): Promise<AppMountContext> {
   installElectronApi()
   vi.resetModules()
+  const rendererEventBus = await import('../services/rendererEventBus')
   const { default: App } = await import('../App.vue')
   const i18n = (await import('../locales')).default
   const { setLanguage } = await import('../locales')
@@ -742,7 +744,7 @@ async function mountApp(opts: MountOptions = {}): Promise<AppMountContext> {
       expect(vm.isLoading).toBe(false)
     }, { timeout: 5000, interval: 20 })
   }
-  return { w, router, vm }
+  return { w, router, vm, rendererEventBus }
 }
 describe('App.vue 集成：自动备份后台任务（要求 20/21/22）', () => {
   beforeEach(() => {
@@ -756,44 +758,41 @@ describe('App.vue 集成：自动备份后台任务（要求 20/21/22）', () =>
 
   it('主窗口启动走 backgroundTasks 薄入口：enabled=true 且 interval 缺失时按默认 5 启动 timer', async () => {
     const setIntervalSpy = vi.spyOn(window, 'setInterval')
-    const addListenerSpy = vi.spyOn(window, 'addEventListener')
-    const { w, vm } = await mountApp({ settings: { autoBackupEnabled: true } })
+    const { w, vm, rendererEventBus } = await mountApp({ settings: { autoBackupEnabled: true } })
     expect(vm.backgroundTasks.state.autoBackupInterval).toBe(5)
     expect(vm.backgroundTasks.state.autoBackupTimer).not.toBeNull()
     const backupIntervals = setIntervalSpy.mock.calls.filter((call) => call[1] === 300000)
     expect(backupIntervals.length).toBe(1)
-    const backupListeners = addListenerSpy.mock.calls.filter((call) => call[0] === 'auto-backup-interval-changed')
-    expect(backupListeners.length).toBe(1)
+    rendererEventBus.emitRendererEvent('auto-backup-interval-changed', { interval: 2 })
+    expect(vm.backgroundTasks.state.autoBackupInterval).toBe(2)
+    expect(vm.backgroundTasks.state.autoBackupTimer).not.toBeNull()
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 120000)).toHaveLength(1)
     w.unmount()
   })
 
   it('folder-window 不加载设置、不注册 listener、不启动 timer', async () => {
     const setIntervalSpy = vi.spyOn(window, 'setInterval')
-    const addListenerSpy = vi.spyOn(window, 'addEventListener')
-    const { w, vm } = await mountApp({ folderWindow: true })
+    const { w, vm, rendererEventBus } = await mountApp({ folderWindow: true })
     expect(vm.backgroundTasks.state.autoBackupInterval).toBe(0)
     expect(vm.backgroundTasks.state.autoBackupTimer).toBeNull()
     const backupIntervals = setIntervalSpy.mock.calls.filter((call) => call[1] === 300000)
     expect(backupIntervals.length).toBe(0)
-    const backupListeners = addListenerSpy.mock.calls.filter((call) => call[0] === 'auto-backup-interval-changed')
-    expect(backupListeners.length).toBe(0)
+    rendererEventBus.emitRendererEvent('auto-backup-interval-changed', { interval: 2 })
+    expect(vm.backgroundTasks.state.autoBackupInterval).toBe(0)
     w.unmount()
   })
 
   it('卸载后 timer 与 listener 均被清理（dispose 使用同一函数引用）', async () => {
     const setIntervalSpy = vi.spyOn(window, 'setInterval')
     const clearIntervalSpy = vi.spyOn(window, 'clearInterval')
-    const addListenerSpy = vi.spyOn(window, 'addEventListener')
-    const removeListenerSpy = vi.spyOn(window, 'removeEventListener')
-    const { w, vm } = await mountApp({ settings: { autoBackupEnabled: true } })
+    const { w, vm, rendererEventBus } = await mountApp({ settings: { autoBackupEnabled: true } })
     expect(vm.backgroundTasks.state.autoBackupTimer).not.toBeNull()
-    const backupAdds = addListenerSpy.mock.calls.filter((call) => call[0] === 'auto-backup-interval-changed')
-    expect(backupAdds.length).toBe(1)
+    rendererEventBus.emitRendererEvent('auto-backup-interval-changed', { interval: 2 })
+    expect(vm.backgroundTasks.state.autoBackupInterval).toBe(2)
     w.unmount()
     await nextTick()
-    const backupRemoves = removeListenerSpy.mock.calls.filter((call) => call[0] === 'auto-backup-interval-changed')
-    expect(backupRemoves.length).toBe(1)
-    expect(backupRemoves[0][1]).toBe(backupAdds[0][1])
+    rendererEventBus.emitRendererEvent('auto-backup-interval-changed', { interval: 3 })
+    expect(vm.backgroundTasks.state.autoBackupInterval).toBe(2)
     expect(clearIntervalSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
     expect(vm.backgroundTasks.state.autoBackupTimer).toBeNull()
   })
@@ -841,7 +840,8 @@ describe('源码所有权门禁（要求 23/24/25）', () => {
     expect(tasksSource).toContain('settings.autoBackupInterval || DEFAULT_AUTO_BACKUP_INTERVAL')
     expect(tasksSource).toContain('settings?.maxBackupCount || DEFAULT_MAX_BACKUP_COUNT')
     expect(tasksSource).toContain('state.autoBackupInterval * 60 * 1000')
-    expect(tasksSource).toContain('eventHost.removeEventListener(AUTO_BACKUP_INTERVAL_CHANGED_EVENT, onAutoBackupIntervalChanged)')
+    expect(tasksSource).toContain("onRendererEvent('auto-backup-interval-changed', onAutoBackupIntervalChanged)")
+    expect(tasksSource).toContain('unsubscribeRendererEvent?.()')
   })
 
   it('应用使用时长跟踪已收敛到 useAppUsageTracking（Round 22C5 新边界）', () => {

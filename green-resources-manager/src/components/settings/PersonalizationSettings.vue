@@ -65,6 +65,7 @@ import SettingFilePicker from './SettingFilePicker.vue'
 import SettingInput from './SettingInput.vue'
 import SettingSelect from './SettingSelect.vue'
 import { resolveRuntimeThemeBackground, themePackForAppearance } from '../../utils/themeRuntime'
+import { emitRendererEvent } from '../../services/rendererEventBus'
 
 type ExitResult = { ok: true } | { ok: false; code: string }
 type PickerExitOwner = {
@@ -231,9 +232,7 @@ export default {
       const value = this.localCustomAppTitle || ''
       this.updateSetting('customAppTitle', value)
       try {
-        window.dispatchEvent(new CustomEvent('custom-app-title-changed', {
-          detail: { title: value }
-        }))
+        emitRendererEvent('custom-app-title-changed', { title: value })
       } catch {
         // A window event failure must not block the settings update or its feedback.
       }
@@ -248,9 +247,7 @@ export default {
       const value = this.localCustomAppSubtitle || ''
       this.updateSetting('customAppSubtitle', value)
       try {
-        window.dispatchEvent(new CustomEvent('custom-app-subtitle-changed', {
-          detail: { subtitle: value }
-        }))
+        emitRendererEvent('custom-app-subtitle-changed', { subtitle: value })
       } catch {
         // A window event failure must not block the settings update or its feedback.
       }

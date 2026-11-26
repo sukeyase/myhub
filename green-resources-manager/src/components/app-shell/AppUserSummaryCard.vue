@@ -42,6 +42,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AdaptiveThemeIcon from '../theme-icons/SidebarThemeIcon.vue'
 import saveManager from '../../utils/SaveManager.ts'
 import type { SidebarFooterItem } from './types'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 /** 只渲染真实 footer 导航与版本，不伪造容量、等级、用户名或主题统计。 */
 const props = defineProps<{
@@ -68,6 +69,7 @@ const savedAvatarDataUrl = ref('')
 const hasUsersEntry = computed(() => props.footerNavItems.some((item) => item.id === 'users'))
 let isConsumerActive = true
 let reloadGeneration = 0
+let unsubscribeUserProfileSaved: (() => void) | null = null
 
 async function reloadSavedAvatar(): Promise<void> {
   if (!isConsumerActive || !hasUsersEntry.value) return
@@ -99,14 +101,15 @@ watch(hasUsersEntry, (hasUsers) => {
 })
 
 onMounted(() => {
-  window.addEventListener('grm:user-profile-saved', handleUserProfileSaved)
+  unsubscribeUserProfileSaved = onRendererEvent('grm:user-profile-saved', handleUserProfileSaved)
   if (hasUsersEntry.value) void reloadSavedAvatar()
 })
 
 onBeforeUnmount(() => {
   isConsumerActive = false
   reloadGeneration += 1
-  window.removeEventListener('grm:user-profile-saved', handleUserProfileSaved)
+  unsubscribeUserProfileSaved?.()
+  unsubscribeUserProfileSaved = null
 })
 
 defineEmits<{

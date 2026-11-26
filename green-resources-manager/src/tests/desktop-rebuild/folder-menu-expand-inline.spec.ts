@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { defineComponent, nextTick, toRaw } from 'vue'
-import type GenericResourceViewComponent from '../../components/GenericResourceView.vue'
+import type GenericResourceViewComponent from '../../components/MyhubResourceView.vue'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../../configs/batchImportResourceMap'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import BaseView from '../../components/BaseView.vue'
@@ -250,7 +250,7 @@ async function mountGrv(options: {
   }
   Object.assign(window, { electronAPI: api })
 
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../../components/MyhubResourceView.vue')
   const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
   await pageConfigLoader.ready()
   const router = createRouter({

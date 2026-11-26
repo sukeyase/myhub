@@ -320,7 +320,7 @@ const ownedControls: OwnedControl[] = []
 const queuedSaveResponses: OwnedDeferred<boolean>[] = []
 const ownedApps: Array<{ app: App; host: HTMLDivElement }> = []
 const ownedUnhandledListeners: EventListener[] = []
-const ownedWindowListeners: Array<{ name: string; listener: EventListener }> = []
+const ownedRendererEventCleanups: Array<() => void> = []
 const externalSaveSnapshots: unknown[] = []
 const pageUpdateEvents: Event[] = []
 const notificationCalls: NotificationCall[] = []
@@ -560,10 +560,11 @@ function observeUnhandledRejections(): void {
   window.addEventListener('unhandledrejection', listener)
 }
 
-function installPageUpdateObserver(): void {
-  const listener: EventListener = (event) => pageUpdateEvents.push(event)
-  ownedWindowListeners.push({ name: 'custom-pages-updated', listener })
-  window.addEventListener('custom-pages-updated', listener)
+async function installPageUpdateObserver(): Promise<void> {
+  const { onRendererEvent } = await import('../../services/rendererEventBus')
+  ownedRendererEventCleanups.push(onRendererEvent('custom-pages-updated', () => {
+    pageUpdateEvents.push(new Event('custom-pages-updated'))
+  }))
 }
 
 function queueWriteDeferred(path: string, deferred: OwnedDeferred<WriteResult>): void {
@@ -793,7 +794,7 @@ beforeEach(async () => {
   queuedSaveResponses.splice(0)
   ownedApps.splice(0)
   ownedUnhandledListeners.splice(0)
-  ownedWindowListeners.splice(0)
+  ownedRendererEventCleanups.splice(0).forEach((unsubscribe) => unsubscribe())
   externalSaveSnapshots.splice(0)
   pageUpdateEvents.splice(0)
   notificationCalls.splice(0)
@@ -817,7 +818,7 @@ beforeEach(async () => {
   installMatchMedia()
   installWindowAlert()
   observeUnhandledRejections()
-  installPageUpdateObserver()
+  await installPageUpdateObserver()
 
   const loaderModule = await import('../../configs/pages/PageConfigLoader')
   pageConfigLoader = loaderModule.pageConfigLoader
@@ -896,8 +897,8 @@ afterEach(async () => {
   } catch (error) {
     cleanupErrors.push(error)
   } finally {
-    for (const owned of ownedWindowListeners.splice(0)) {
-      try { window.removeEventListener(owned.name, owned.listener) } catch (error) { cleanupErrors.push(error) }
+    for (const unsubscribe of ownedRendererEventCleanups.splice(0)) {
+      try { unsubscribe() } catch (error) { cleanupErrors.push(error) }
     }
     for (const listener of ownedUnhandledListeners.splice(0)) {
       try { window.removeEventListener('unhandledrejection', listener) } catch (error) { cleanupErrors.push(error) }

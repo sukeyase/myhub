@@ -390,7 +390,7 @@ async function mountGrv(fixture: OwnedFixture, options: GrvOptions): Promise<Mou
   await loader.ready()
   const batchImport = await import('../../composables/useBatchImportCoordinator')
   batchImport.__resetCoordinatorForTest()
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../../components/MyhubResourceView.vue')
 
   const pinia = createPinia()
   setActivePinia(pinia)

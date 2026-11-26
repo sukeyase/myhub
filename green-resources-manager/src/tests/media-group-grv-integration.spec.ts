@@ -53,7 +53,7 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
 
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import ResourceLibraryGroupSection from '../components/resource-library/ResourceLibraryGroupSection.vue'
 
 const STUBS: Record<string, any> = {

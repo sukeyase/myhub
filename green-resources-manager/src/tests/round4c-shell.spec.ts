@@ -275,7 +275,7 @@ describe('Round 4C 动态资源页共享外壳', () => {
   }
 
   let i18n: typeof import('../locales')['default']
-  let GenericResourceView: typeof import('../components/GenericResourceView.vue')['default']
+  let GenericResourceView: typeof import('../components/MyhubResourceView.vue')['default']
 
   beforeEach(async () => {
     vi.resetModules()
@@ -319,7 +319,7 @@ describe('Round 4C 动态资源页共享外壳', () => {
     }
     ;(window as any).electronAPI = gapi
     setActivePinia(createPinia())
-    GenericResourceView = (await import('../components/GenericResourceView.vue')).default
+    GenericResourceView = (await import('../components/MyhubResourceView.vue')).default
   })
 
   async function mountGenericResourceView(pageConfig: any, resourceType: string) {
@@ -516,7 +516,7 @@ describe('Round 4C App.vue 页头所有权（设置页 + 动态资源页）', ()
     // App routes load real resource/settings views lazily. Prepare their cold
     // module graphs here too, so route assertions do not depend on suite order.
     await import('../pages/SettingsView.vue')
-    await import('../components/GenericResourceView.vue')
+    await import('../components/MyhubResourceView.vue')
     const { default: App } = await import('../App.vue')
     const i18n = (await import('../locales')).default
     const { setLanguage } = await import('../locales')

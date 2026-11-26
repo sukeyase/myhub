@@ -55,7 +55,7 @@ vi.mock('../utils/NotificationService.ts', () => ({
 
 import notify from '../utils/NotificationService.ts'
 // 模块级静态加载：冷加载移出 it 计时（vi.mock 已被提升，上方 mock 依然生效）
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 
 const MEDIACARD_STUB = {
   template: '<div class="media-card-stub" @click.stop="$emit(\'click\', item)" />',

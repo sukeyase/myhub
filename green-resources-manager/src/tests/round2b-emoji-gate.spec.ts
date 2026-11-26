@@ -63,7 +63,7 @@ const MODIFIED_VUE = [
   'src/pages/SettingsView.vue',
   'src/components/MediaCard.vue',
   'src/components/DetailPanel.vue',
-  'src/components/GenericResourceView.vue',
+  'src/components/MyhubResourceView.vue',
   'src/components/GlobalAudioPlayer.vue',
   'src/components/BatchImportDialog.vue',
   'src/components/BaseView.vue',

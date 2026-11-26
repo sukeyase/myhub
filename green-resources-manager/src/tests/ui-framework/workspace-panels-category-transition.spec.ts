@@ -658,7 +658,7 @@ beforeAll(async () => {
   try {
     const { PageConfigLoader } = await import('../../configs/pages/PageConfigLoader')
     await PageConfigLoader.getInstance().ready()
-    const { default: view } = await import('../../components/GenericResourceView.vue')
+    const { default: view } = await import('../../components/MyhubResourceView.vue')
     genericResourceView = view
     const workspacePanels = await import('../../composables/useWorkspacePanels')
     resetWorkspacePanelSession = workspacePanels.__resetWorkspacePanelSessionForTest

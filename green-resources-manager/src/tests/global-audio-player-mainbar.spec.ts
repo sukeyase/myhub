@@ -12,6 +12,7 @@ import { parse, compileStyle } from '@vue/compiler-sfc'
 import GlobalAudioPlayer from '../components/GlobalAudioPlayer.vue'
 import AudioSettings from '../components/settings/AudioSettings.vue'
 import i18n from '../locales'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 const loadSettings = vi.hoisted(() => vi.fn())
 vi.mock('../utils/SaveManager', () => ({ default: { loadSettings, loadUserProfile: vi.fn().mockResolvedValue({}) } }))
@@ -83,8 +84,8 @@ describe('compact mainbar player', () => {
     const media = wrapper.get('audio').element
     const pause = vi.spyOn(media, 'pause'); const load = vi.spyOn(media, 'load')
     media.currentTime = 37; media.volume = .42
-    for (const layout of ['bottom', 'mainbar', 'bottom', 'mainbar']) {
-      window.dispatchEvent(new CustomEvent('audio-player-layout-changed', { detail: layout })); await nextTick()
+    for (const layout of ['bottom', 'mainbar', 'bottom', 'mainbar'] as const) {
+      emitRendererEvent('audio-player-layout-changed', layout); await nextTick()
       expect(wrapper.get('audio').element).toBe(media)
       expect(media.currentTime).toBe(37); expect(media.volume).toBe(.42)
       expect(wrapper.vm.playlist).toHaveLength(2); expect(wrapper.vm.currentAudio.id).toBe('one')
@@ -118,7 +119,7 @@ describe('compact mainbar player', () => {
     wrapper.unmount(); let finish!: (settings: any) => void
     loadSettings.mockImplementation(() => new Promise(resolve => { finish = resolve }))
     wrapper = mount(GlobalAudioPlayer, { attachTo: document.body, props: { mainbarTarget: '#test-mainbar' } })
-    window.dispatchEvent(new CustomEvent('audio-player-layout-changed', { detail: 'bottom' }))
+    emitRendererEvent('audio-player-layout-changed', 'bottom')
     finish({ audioPlayerLayout: 'mainbar' }); await flushPromises()
     expect(wrapper.vm.playerLayout).toBe('bottom')
   })

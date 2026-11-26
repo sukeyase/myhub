@@ -83,7 +83,7 @@ vi.mock('../utils/audioPlaybackConfirmation', () => ({
   createAudioConfirmationListener: vi.fn(),
 }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 
 const STUBS: Record<string, any> = {
   teleport: true,

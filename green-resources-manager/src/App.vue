@@ -271,6 +271,7 @@ import pluginManager from './utils/PluginManager.ts'
 import pluginNavigationManager from './utils/PluginNavigationManager.ts'
 import { unlockAchievement } from './utils/achievementUtils'
 import { useGameRunningStore } from './stores/game-running'
+import { onRendererEvent } from './services/rendererEventBus'
 
 type PluginViewConfig = {
   title: string
@@ -362,6 +363,7 @@ export default {
       // 插件导航项
       pluginNavigationItems: [], // 插件注册的导航项
       handlePluginNavigationUpdate: null as (() => void) | null, // 插件导航项更新事件处理器
+      rendererEventUnsubscribers: [] as Array<() => void>,
       // 插件视图
       pluginView: {
         visible: false,
@@ -475,16 +477,8 @@ export default {
       _categoryRegistryReloadGeneration: 0,
       // 第21阶段 Round 3：唯一批量导入协调器（侧边栏/首页/资源页三入口复用）
       batchImportCoordinator: useBatchImportCoordinator(),
-      // 稳定引用的事件处理器（用于 removeEventListener）
-      _homeOpenBatchImportHandler: null as ((() => void) | null),
-      _appearanceChangedHandler: null as (((event: CustomEvent) => void) | null),
       // 第23阶段 B2：窗口级 IPC/事件监听稳定引用（用于卸载时精确对称清理）
       _pluginShowCustomViewHandler: null as ((event: CustomEvent) => void) | null,
-      _customAppTitleChangedHandler: null as ((event: CustomEvent) => void) | null,
-      _customAppSubtitleChangedHandler: null as ((event: CustomEvent) => void) | null,
-      _backgroundImageChangedHandler: null as ((event: CustomEvent) => void) | null,
-      _safetyKeyChangedHandler: null as ((event: CustomEvent) => void) | null,
-      _customPagesUpdatedHandler: null as (() => void) | null,
       _safetyKeyTriggeredUnsubscribe: null as (() => void) | null,
       _sidebarEscapeHandler: null as ((event: KeyboardEvent) => void) | null,
       _navigationOverlayFocusCleanup: null as (() => void) | null,
@@ -1753,10 +1747,9 @@ export default {
       }
     },
     subscribeBackgroundChanges() {
-      this._backgroundImageChangedHandler = async (event: CustomEvent) => {
-        await this.applyBackgroundImage(event.detail?.path || '')
-      }
-      window.addEventListener('background-image-changed', this._backgroundImageChangedHandler as EventListener)
+      this.rendererEventUnsubscribers.push(onRendererEvent('background-image-changed', async (detail) => {
+        await this.applyBackgroundImage(detail?.path || '')
+      }))
     },
   },
   created() {
@@ -1795,15 +1788,14 @@ export default {
     this._exitNavigationGuard = this.$router.beforeEach(() => !this.applicationExitBlocked)
     // Keep themed navigation assets in sync with the appearance singleton.
     // Register before init(), because init() broadcasts the resolved theme immediately.
-    this._appearanceChangedHandler = (event: CustomEvent) => {
-      const themeId = event?.detail?.themeId
+    this.rendererEventUnsubscribers.push(onRendererEvent('appearance-changed', (detail) => {
+      const themeId = detail?.themeId
       if (typeof themeId === 'string') {
         // 主题切换后重置失败标志，允许新的主题 App mark 生效
         this.themeAppMarkFailed = false
         this.theme = themeId
       }
-    }
-    window.addEventListener('appearance-changed', this._appearanceChangedHandler as EventListener)
+    }))
 
     if ((this.$route.meta as any)?.isFolderWindow !== true) this.isMainRenderer = true
 
@@ -2012,41 +2004,30 @@ export default {
     }
     window.addEventListener('plugin-show-custom-view', this._pluginShowCustomViewHandler as EventListener)
     
-    // 监听自定义标题变化事件（稳定实例字段引用，卸载时对称移除）
-    this._customAppTitleChangedHandler = (event: CustomEvent) => {
-      const { title } = event.detail
+    this.rendererEventUnsubscribers.push(onRendererEvent('custom-app-title-changed', ({ title }) => {
       this.customAppTitle = title || ''
-    }
-    window.addEventListener('custom-app-title-changed', this._customAppTitleChangedHandler as EventListener)
+    }))
     
-    // 监听自定义副标题变化事件（稳定实例字段引用，卸载时对称移除）
-    this._customAppSubtitleChangedHandler = (event: CustomEvent) => {
-      const { subtitle } = event.detail
+    this.rendererEventUnsubscribers.push(onRendererEvent('custom-app-subtitle-changed', ({ subtitle }) => {
       this.customAppSubtitle = subtitle || ''
-    }
-    window.addEventListener('custom-app-subtitle-changed', this._customAppSubtitleChangedHandler as EventListener)
+    }))
     
     // 第21阶段 Round 3：首页批量导入快捷入口 → 转调 GlobalBatchImportHost.openBatchImport()。
     // home-open-batch-import 监听所有权（ACCEPT-040 锁定）仍保留在 App.vue，只做一行动作转发；
     // 目标页构造/buildBatchImportTargetPages 已迁入宿主。
-    this._homeOpenBatchImportHandler = () => {
+    this.rendererEventUnsubscribers.push(onRendererEvent('home-open-batch-import', () => {
       this.openSidebarBatchImport()
-    }
-    window.addEventListener('home-open-batch-import', this._homeOpenBatchImportHandler)
+    }))
 
-    // 监听安全键设置变化事件（稳定实例字段引用，卸载时对称移除）
-    this._safetyKeyChangedHandler = async (event: CustomEvent) => {
-      const { enabled, url } = event.detail
+    this.rendererEventUnsubscribers.push(onRendererEvent('safety-key-changed', ({ enabled, url }) => {
       this.safetyKeyEnabled = enabled
       this.safetyKeyUrl = url || ''
-    }
-    window.addEventListener('safety-key-changed', this._safetyKeyChangedHandler as EventListener)
+    }))
     
-    // 监听页面管理变更（设置页新增/隐藏/排序后刷新导航；稳定实例字段引用，卸载时对称移除）
-    this._customPagesUpdatedHandler = () => {
+    // 监听页面管理变更，刷新导航。
+    this.rendererEventUnsubscribers.push(onRendererEvent('custom-pages-updated', () => {
       this.reloadCustomPages()
-    }
-    window.addEventListener('custom-pages-updated', this._customPagesUpdatedHandler)
+    }))
     
     // 监听安全键触发事件（来自主进程；保存真实 preload 返回的退订函数，卸载时精确退订）
     if (window.electronAPI && window.electronAPI.onSafetyKeyTriggered) {
@@ -2080,6 +2061,9 @@ export default {
     this.pluginViewMountGeneration += 1
     this.pluginViewMountOwner = null
     this.rendererMounted = false
+    this.rendererEventUnsubscribers.splice(0).forEach((unsubscribe) => {
+      try { unsubscribe() } catch (_) {}
+    })
     this._gameRunningStore?.disconnect(this)
     this._gameRunningStore = null
     this._exitNavigationGuard?.()
@@ -2103,10 +2087,6 @@ export default {
     this.backgroundTasks.dispose()
     // 第21阶段 Round 1：释放 appearance 监听（matchMedia 移除，防泄漏）
     try { appearanceManager.dispose() } catch (_) {}
-    if (this._appearanceChangedHandler) {
-      window.removeEventListener('appearance-changed', this._appearanceChangedHandler as EventListener)
-      this._appearanceChangedHandler = null
-    }
     this._categoryRegistryOverlayAlive = false
     this._categoryRegistryOverlayGeneration += 1
     this._categoryRegistryReloadGeneration += 1
@@ -2140,35 +2120,10 @@ export default {
     if (this.handlePluginNavigationUpdate) {
       window.removeEventListener('plugin-navigation-updated', this.handlePluginNavigationUpdate)
     }
-    // 第21阶段 Round 3：移除首页批量导入事件监听
-    if (this._homeOpenBatchImportHandler) {
-      window.removeEventListener('home-open-batch-import', this._homeOpenBatchImportHandler)
-      this._homeOpenBatchImportHandler = null
-    }
-    // 第23阶段 B2：窗口级监听对称清理（6 个 window 事件 + 1 个 IPC 退订；均用挂载时同一稳定引用）
+    // 第23阶段 B2：公开插件 DOM 监听与 IPC 退订保持稳定引用。
     if (this._pluginShowCustomViewHandler) {
       window.removeEventListener('plugin-show-custom-view', this._pluginShowCustomViewHandler as EventListener)
       this._pluginShowCustomViewHandler = null
-    }
-    if (this._customAppTitleChangedHandler) {
-      window.removeEventListener('custom-app-title-changed', this._customAppTitleChangedHandler as EventListener)
-      this._customAppTitleChangedHandler = null
-    }
-    if (this._customAppSubtitleChangedHandler) {
-      window.removeEventListener('custom-app-subtitle-changed', this._customAppSubtitleChangedHandler as EventListener)
-      this._customAppSubtitleChangedHandler = null
-    }
-    if (this._backgroundImageChangedHandler) {
-      window.removeEventListener('background-image-changed', this._backgroundImageChangedHandler as EventListener)
-      this._backgroundImageChangedHandler = null
-    }
-    if (this._safetyKeyChangedHandler) {
-      window.removeEventListener('safety-key-changed', this._safetyKeyChangedHandler as EventListener)
-      this._safetyKeyChangedHandler = null
-    }
-    if (this._customPagesUpdatedHandler) {
-      window.removeEventListener('custom-pages-updated', this._customPagesUpdatedHandler)
-      this._customPagesUpdatedHandler = null
     }
     // 安全键触发事件：调用真实 preload 返回的退订函数（精确 removeListener，恰一次）
     if (this._safetyKeyTriggeredUnsubscribe) {

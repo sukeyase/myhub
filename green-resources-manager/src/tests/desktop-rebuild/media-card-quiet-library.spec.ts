@@ -3,6 +3,8 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import postcss from 'postcss'
+import { compileString } from 'sass'
 import MediaCard from '../../components/MediaCard.vue'
 import FunCard from '../../fun-ui/data-display/Card/FunCard.vue'
 import i18n, { setLanguage } from '../../locales'
@@ -51,6 +53,22 @@ describe('quiet library card interaction contracts', () => {
     expect(wrapper.emitted('click')).toBeUndefined()
     expect(wrapper.emitted('action')).toBeUndefined()
   })
+  it('keeps the exhausted cover fallback before library controls in reading order', async () => {
+    const wrapper = card({ resourceLibrarySummaryOnly: true, isMultiSelectMode: true, isSelected: true })
+    const image = wrapper.get('.media-image img').element
+    await wrapper.get('.media-image img').trigger('error')
+    await wrapper.get('.media-image img').trigger('error')
+    await wrapper.get('.media-image img').trigger('error')
+
+    const children = Array.from(wrapper.get('.media-image').element.children)
+    const readingOrder = children.map(child => {
+      if (child === image) return 'cover'
+      if (child.classList.contains('resource-library-cover-fallback')) return 'fallback'
+      if (child.classList.contains('multi-select-checkbox')) return 'control'
+      return child.tagName.toLowerCase()
+    })
+    expect(readingOrder).toEqual(['cover', 'fallback', 'control'])
+  })
   it('does not let nested action or tag keys activate the card', async () => {
     const wrapper = card({ tagsClickable: true })
     const tag = wrapper.find('.media-tag-clickable')
@@ -92,15 +110,25 @@ describe('quiet library card interaction contracts', () => {
 describe('quiet library visual safety contracts', () => {
   it('scopes semantic tokens to the pilot, retains full covers and bounds long titles', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/MediaCard.vue'), 'utf8')
+    const styles = readFileSync(resolve(process.cwd(), 'src/styles/components/media-card.scss'), 'utf8')
     const tokens = readFileSync(resolve(process.cwd(), 'src/styles/components/media-card-tokens.css'), 'utf8')
     expect(source).toContain('<style scoped src="../styles/components/media-card-tokens.css">')
+    expect(source).toContain("import '../styles/components/media-card.scss'")
+    expect(styles).toContain('[data-myhub-media-card]')
     expect(tokens).toContain('.media-card--resource-library')
     expect(tokens).toContain('--resource-card-cover-fit: contain')
     expect(tokens).toContain('--resource-card-title-lines: 2')
-    expect(source).toContain('object-fit: var(--resource-card-cover-fit, contain)')
-    expect(source).toContain('@media (hover: none)')
-    expect(source).toContain('@media (forced-colors: active)')
-    expect(source).toContain('@media (prefers-reduced-motion: reduce)')
+    expect(styles).toContain('object-fit: var(--resource-card-cover-fit, contain)')
+    expect(styles).toContain('@media (hover: none)')
+    expect(styles).toContain('@media (forced-colors: active)')
+    expect(styles).toContain('@media (prefers-reduced-motion: reduce)')
+
+    const selectors: string[] = []
+    postcss.parse(compileString(styles).css).walkRules(rule => {
+      selectors.push(...rule.selectors)
+    })
+    expect(selectors.length).toBeGreaterThan(0)
+    expect(selectors.every(selector => selector.includes('[data-myhub-media-card]'))).toBe(true)
   })
 })
 

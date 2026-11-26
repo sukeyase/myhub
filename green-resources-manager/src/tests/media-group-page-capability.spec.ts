@@ -31,7 +31,7 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
 })
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import Toolbar from '../components/Toolbar.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
 import notify from '../utils/NotificationService'

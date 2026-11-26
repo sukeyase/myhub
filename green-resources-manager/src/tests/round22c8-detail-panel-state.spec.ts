@@ -757,7 +757,7 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   const saveManagerModule = await import('../utils/SaveManager')
   fixture.resetSettings = () => saveManagerModule.default.__resetSettingsSaveStateForTest()
   saveManagerModule.default.__resetSettingsSaveStateForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -1006,7 +1006,8 @@ describe('真实 GRV 集成：详情打开/关闭与右栏单向契约（要求 
 // Part E：源码所有权门禁（要求 22~28）
 // ============================================================================
 describe('源码所有权门禁（Round 22C8）', () => {
-  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
+  const actionSource = readFileSync(resolve(process.cwd(), 'src/components/myhub-resource-view/useMyhubResourceActionDispatch.ts'), 'utf8')
   const crudSource = readFileSync(resolve(process.cwd(), 'src/composables/useResourceCRUD.ts'), 'utf8')
   const pageSource = readFileSync(resolve(process.cwd(), 'src/composables/createResourcePage.ts'), 'utf8')
   const controllerSource = readFileSync(resolve(process.cwd(), 'src/composables/useDetailPanelState.ts'), 'utf8')
@@ -1062,7 +1063,7 @@ describe('源码所有权门禁（Round 22C8）', () => {
   it('28: StorageBinding/ResourceActionHandlers/resolvedPath 守卫不降低', () => {
     expect(controllerSource).not.toMatch(/resolvedPath|StorageBinding|ResourceActionHandlers/i)
     expect(grvSource).toContain("import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'")
-    expect(grvSource).toContain('closeDetail: () => {')
+    expect(actionSource).toContain('closeDetail: () => {')
     expect(crudSource).not.toMatch(/resolvedPath|StorageBinding/i)
   })
 

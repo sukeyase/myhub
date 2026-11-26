@@ -1,7 +1,7 @@
 /**
  * genericResourceFolderAction — GenericResourceView folder entry helper
  *
- * 从 GenericResourceView.vue 的 case 'folder': 中抽取。
+ * 从 MyhubResourceView.vue 的 case 'folder': 中抽取。
  * 验证并打开文件所在文件夹或文件夹本身，通过 executeGuardedResourceAction 守卫。
  *
  * resolvedPath 仅用于本次 shell API 调用，禁止写回 item、模型或数据库。

@@ -24,7 +24,7 @@
  *   本批不执行、不修改，仅在此记录其与 wrapper 的调用差异。
  *
  * 生产源码证据位置（本批白名单内，只读引用）：
- * - green-resources-manager/src/components/GenericResourceView.vue:4-15
+ * - green-resources-manager/src/components/MyhubResourceView.vue:4-15
  *   （真实 shell 接线：:right-open="workspaceRightVisible"、:overlay-close-rail="true"、
  *   @update:right-open="onRightPanelToggle"）
  * - 同上 :247-279（右 slot 接收 shell 提供的 closePanel；ResourceContextPanel #actions 内
@@ -295,7 +295,7 @@ async function mountGrvAt(width: number, options: { pageData?: unknown[]; apiOve
   await loader.ready()
   const coordinator = await import('../composables/useBatchImportCoordinator')
   coordinator.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -361,7 +361,7 @@ beforeAll(async () => {
   try {
     const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
     await PageConfigLoader.getInstance().ready()
-    await import('../components/GenericResourceView.vue')
+    await import('../components/MyhubResourceView.vue')
   } finally {
     vi.unstubAllGlobals()
   }
@@ -782,7 +782,7 @@ describe('共享组件默认 overlayCloseRail=false 兼容行为', () => {
   })
 
   it('GRV 是显式 opt-in 消费者（源码证据），浮层关闭行只在 opt-in 且对应浮层打开时渲染', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const source = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(source).toContain(':right-open="workspaceRightVisible"')
     expect(source).toContain(':overlay-close-rail="true"')
     expect(source).toContain('@update:right-open="onRightPanelToggle"')

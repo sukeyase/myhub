@@ -10,6 +10,7 @@ import { useRecommendations } from '../../composables/useRecommendations'
 import { useFolderRecommendation } from '../../composables/useFolderRecommendation'
 import FolderTreeChildren from '../../components/FolderTreeChildren.vue'
 import type { RecommendationContext, RecommendationResult } from '../../types/recommendation'
+import { emitRendererEvent } from '../../services/rendererEventBus'
 
 const originalLanguage = getCurrentLanguage()
 let recommendQueryMock: ReturnType<typeof vi.fn>
@@ -217,8 +218,8 @@ describe('FolderTreeChildren 真实挂载 — toggle + slot', () => {
   }, 10000)
 })
 
-// ------- recommendations-toggled -------
-describe('recommendations-toggled 消费', () => {
+// ------- typed recommendations-toggled -------
+describe('recommendations-toggled typed signal consumption', () => {
   it('enabled=false → disable', async () => {
     const ctx = ref<RecommendationContext | null>({ kind: 'home' })
     const w = mount(defineComponent({
@@ -227,7 +228,7 @@ describe('recommendations-toggled 消费', () => {
     }))
     await flushPromises()
     recommendQueryMock.mockClear()
-    window.dispatchEvent(new CustomEvent('recommendations-toggled', { detail: { enabled: false } }))
+    emitRendererEvent('recommendations-toggled', { enabled: false })
     await flushPromises()
     const rec = (w.vm as any).rec
     expect(rec.state.disabled).toBe(true)
@@ -243,7 +244,7 @@ describe('recommendations-toggled 消费', () => {
     }))
     w.unmount()
     recommendQueryMock.mockClear()
-    window.dispatchEvent(new CustomEvent('recommendations-toggled', { detail: { enabled: true } }))
+    emitRendererEvent('recommendations-toggled', { enabled: true })
     await flushPromises()
     expect(recommendQueryMock).not.toHaveBeenCalled()
   })

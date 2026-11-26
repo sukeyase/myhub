@@ -103,7 +103,7 @@ describe('Shared action palette', () => {
     }
   })
   it('keeps multi-selection dashed border on the same functional primary as the selection outline', () => {
-    const card = read('components/MediaCard.vue')
+    const card = read('styles/components/media-card.scss')
     const selected = card.match(/\.media-card\[data-type\]\.media-card--resource-library-multi-selected\s*\{([^}]+)\}/)?.[1]
     expect(selected).toBeDefined()
     expect(selected).toContain('border: 2px dashed var(--media-card-accent)')

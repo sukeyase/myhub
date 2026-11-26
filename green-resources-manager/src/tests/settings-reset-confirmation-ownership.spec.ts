@@ -77,6 +77,7 @@ import SettingsView from '../pages/SettingsView.vue'
 import confirmService from '../utils/ConfirmService'
 import notify from '../utils/NotificationService'
 import saveManager from '../utils/SaveManager'
+import { onRendererEvent } from '../services/rendererEventBus'
 
 const OWNED_BACKGROUND_PATH = 'memory://settings-reset/owned-background'
 const THEME_STORAGE_KEY = 'butter-manager-theme'
@@ -97,6 +98,7 @@ let confirmSpy: any
 let saveSettingsSpy: any
 let savedSettings: Array<Record<string, any>> = []
 let ownWindowListeners: Array<{ type: string; listener: EventListener }> = []
+let ownRendererEventUnsubscribers: Array<() => void> = []
 let originalElectronApiDescriptor: PropertyDescriptor | undefined
 let originalMatchMediaDescriptor: PropertyDescriptor | undefined
 let originalAttributes: AttributeSnapshot = []
@@ -231,6 +233,12 @@ function listenForWindowEvent(type: string): Event[] {
   return events
 }
 
+function listenForAppearanceEvent(): unknown[] {
+  const events: unknown[] = []
+  ownRendererEventUnsubscribers.push(onRendererEvent('appearance-changed', detail => events.push(detail)))
+  return events
+}
+
 function resetButton(): any {
   if (!wrapper) throw new Error('SettingsView is not mounted')
 
@@ -255,6 +263,7 @@ beforeEach(async () => {
   originalLanguageStorage = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
   originalThemeStorage = window.localStorage.getItem(THEME_STORAGE_KEY)
   ownWindowListeners = []
+  ownRendererEventUnsubscribers = []
   savedSettings = []
   wrapper = undefined
   router = undefined
@@ -333,6 +342,7 @@ afterEach(async () => {
     for (const { type, listener } of ownWindowListeners.splice(0)) {
       window.removeEventListener(type, listener)
     }
+    for (const unsubscribe of ownRendererEventUnsubscribers.splice(0)) unsubscribe()
 
     try {
       if (originalAppearance) restoreAppearanceSnapshot(originalAppearance)
@@ -367,7 +377,7 @@ describe('设置重置确认所有权', () => {
   })
 
   it('keeps the approved reset defaults and appearance save contract', async () => {
-    const appearanceEvents = listenForWindowEvent('appearance-changed')
+    const appearanceEvents = listenForAppearanceEvent()
     const backgroundEvents = listenForWindowEvent('background-image-changed')
     confirmSpy?.mockResolvedValue(true)
 
@@ -400,7 +410,7 @@ describe('设置重置确认所有权', () => {
     const settingsBefore = clone((wrapper!.vm as any).settings)
     const appearanceBefore = appearanceManager.getAppearance()
     const attributesBefore = snapshotRootAttributes()
-    const appearanceEvents = listenForWindowEvent('appearance-changed')
+    const appearanceEvents = listenForAppearanceEvent()
     const backgroundEvents = listenForWindowEvent('background-image-changed')
     confirmSpy?.mockResolvedValue(false)
 

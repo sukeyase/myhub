@@ -206,7 +206,7 @@ function makeLifecycleFaultPlugin(
   let hasThrown = false
 
   const targetRoot = (instance: ComponentPublicInstance): boolean => (
-    instance.$options.name === 'GenericResourceView'
+    instance.$options.name === 'MyhubResourceView'
   )
   const faultHook = function (this: ComponentPublicInstance): void {
     if (!targetRoot(this)) return
@@ -997,7 +997,7 @@ beforeAll(async () => {
     const batchImport = await import('../../composables/useBatchImportCoordinator')
     resetBatchImportCoordinator = batchImport.__resetCoordinatorForTest
     resetBatchImportCoordinator()
-    const { default: view } = await import('../../components/GenericResourceView.vue')
+    const { default: view } = await import('../../components/MyhubResourceView.vue')
     GenericResourceViewComponent = view
     const workspacePanels = await import('../../composables/useWorkspacePanels')
     resetWorkspacePanelSession = workspacePanels.__resetWorkspacePanelSessionForTest

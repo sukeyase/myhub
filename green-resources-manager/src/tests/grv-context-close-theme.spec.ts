@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import postcss from 'postcss'
+import { compileString } from 'sass'
 
-const source = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-const styles = source.slice(source.indexOf('<style scoped'))
+const styles = compileString(readFileSync('src/components/myhub-resource-view/MyhubResourceView.scss', 'utf8')).css
 // Exercise production declarations; Happy DOM does not load SFC styles.
 const closeRules = styles.match(/\.grv-right-context-close(?::[\w-]+)?\s*\{[^}]*\}/g) ?? []
 const tokens = ['base/tokens.css', 'themes/abd.css', 'themes/dark.css']

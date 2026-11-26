@@ -6,11 +6,11 @@
  *  - 文件夹窗口有详情、无推荐且不发推荐查询；
  *  - 普通资源页同一资源的推荐只投影到右栏，并发出当前资源上下文；
  *  - 目标 mount 测试中 Vue warning 视为失败；
- *  - 静态契约：GenericResourceView.vue 不再出现 console.log / console.debug。
+ *  - 静态契约：MyhubResourceView.vue 不再出现 console.log / console.debug。
  * 数据层 / SaveManager / IPC / 网络全部 mock；不访问真实 SaveData / database.db。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
@@ -109,7 +109,7 @@ vi.mock('../utils/CoverManager.ts', () => ({
   },
 }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 
 const STUBS: Record<string, any> = {
   BaseView: { template: '<div class="base-view-stub"><slot /></div>', props: ['items', 'filteredItems', 'folders', 'emptyStateConfig', 'toolbarConfig', 'contextMenuItems', 'paginationConfig', 'sortBy', 'searchQuery', 'scale', 'showLayoutControl', 'isMultiSelectMode', 'hasVisibleContent'], emits: ['update:scale', 'empty-state-action', 'add-item', 'add-folder', 'button-click', 'sort-changed', 'search-query-changed', 'sort-by-changed', 'context-menu-click', 'page-change', 'toggle-multi-select'] },
@@ -590,13 +590,22 @@ describe('Round 5B-Fix 5 — 文件夹窗口详情推荐隔离（真实 mount）
 })
 
 describe('Round 5B-Fix 5 — GenericResourceView 日志清理静态契约', () => {
-  it('GenericResourceView.vue 不再出现 console.log / console.debug', () => {
-    const src = readFileSync(join(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  it('MyhubResourceView.vue 不再出现 console.log / console.debug', () => {
+    const componentRoot = join(process.cwd(), 'src/components')
+    const domainRoot = join(componentRoot, 'myhub-resource-view')
+    const src = [
+      readFileSync(join(componentRoot, 'MyhubResourceView.vue'), 'utf8'),
+      readFileSync(join(componentRoot, 'MyhubResourceViewSetup.ts'), 'utf8'),
+      ...readdirSync(domainRoot)
+        .filter(file => file.endsWith('.ts'))
+        .map(file => readFileSync(join(domainRoot, file), 'utf8')),
+    ].join('\n')
     expect(src).not.toMatch(/console\.(log|debug)\s*\(/)
   })
 
   it('文件夹窗口隔离由两个 nullable context 与右栏详情推荐投影保护', () => {
-    const grv = readFileSync(join(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const grv = readFileSync(join(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
+    const template = readFileSync(join(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     const contextContent = readFileSync(join(process.cwd(), 'src/components/resource-library/ResourceLibraryContextContent.vue'), 'utf8')
     const detailContext = sourceSection(
       grv,
@@ -614,7 +623,7 @@ describe('Round 5B-Fix 5 — GenericResourceView 日志清理静态契约', () =
       'watch(rightContextOwner',
     )
     const rightSlot = sourceSection(
-      grv,
+      template,
       '<template #right="{ closePanel }">',
       '</AdaptiveWorkspaceShell>',
     )

@@ -289,6 +289,7 @@ import type {
   DatabaseSnapshotRestoreResult,
 } from '../../types/databaseSnapshot'
 import FunShortcutInput from '../../fun-ui/data-input/ShortcutInput/FunShortcutInput.vue'
+import { emitRendererEvent } from '../../services/rendererEventBus'
 
 type GeneralSettingsExitResult = { ok: true } | { ok: false; code: string }
 type GeneralSettingsExitPhase = 'preparing' | 'ready' | 'failed' | 'committing'
@@ -1141,9 +1142,7 @@ export default {
 
         if (!this.isGeneralSettingsAlive()) return
         try {
-          window.dispatchEvent(new CustomEvent('disguise-mode-changed', {
-            detail: { enabled: requestedValue },
-          }))
+          emitRendererEvent('disguise-mode-changed', { enabled: requestedValue })
         } catch (error) {
           console.error('触发伪装模式变化事件失败:', error)
         }
@@ -1199,12 +1198,10 @@ export default {
 
         if (!this.isGeneralSettingsAlive()) return
         try {
-          window.dispatchEvent(new CustomEvent('safety-key-changed', {
-            detail: {
-              enabled: requestedValue,
-              url: this.settings.safetyKeyUrl,
-            },
-          }))
+          emitRendererEvent('safety-key-changed', {
+            enabled: requestedValue,
+            url: this.settings.safetyKeyUrl,
+          })
         } catch (error) {
           console.error('触发安全键变化事件失败:', error)
         }
@@ -1255,9 +1252,7 @@ export default {
         if (!this.isGeneralSettingsAlive()) return
         if (enabled) {
           try {
-            window.dispatchEvent(new CustomEvent('safety-key-changed', {
-              detail: { enabled, url: newUrl },
-            }))
+            emitRendererEvent('safety-key-changed', { enabled, url: newUrl })
           } catch (error) {
             console.error('触发安全键URL变化事件失败:', error)
           }
@@ -1367,7 +1362,7 @@ export default {
         : 0
       this.updateSetting('autoBackupEnabled', enabled)
       if (interval !== currentInterval) this.updateSetting('autoBackupInterval', interval)
-      window.dispatchEvent(new CustomEvent('auto-backup-interval-changed', { detail: { interval } }))
+      emitRendererEvent('auto-backup-interval-changed', { interval })
       notify.success(
         this.t(enabled ? 'settings.general.autoBackupEnabled' : 'settings.general.autoBackupDisabled'),
         enabled ? this.t('settings.general.autoBackupIntervalSet', { interval })
@@ -1378,9 +1373,9 @@ export default {
     onAutoBackupIntervalChange(interval: number) {
       if (!this.canAdmitGeneralSettingsIntent() || !Number.isFinite(interval) || interval < 5) return
       this.updateSetting('autoBackupInterval', interval)
-      window.dispatchEvent(new CustomEvent('auto-backup-interval-changed', {
-        detail: { interval: this.settings.autoBackupEnabled ? interval : 0 }
-      }))
+      emitRendererEvent('auto-backup-interval-changed', {
+        interval: this.settings.autoBackupEnabled ? interval : 0,
+      })
       notify.success(this.t('settings.general.autoBackupIntervalUpdated'), this.t('settings.general.autoBackupIntervalSet', { interval }))
     },
 

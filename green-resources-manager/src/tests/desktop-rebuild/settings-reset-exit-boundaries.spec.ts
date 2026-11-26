@@ -11,6 +11,7 @@ import FunConfirmDialog from '../../fun-ui/feedback/ConfirmDialog/FunConfirmDial
 import confirmService from '../../utils/ConfirmService'
 import notificationService from '../../utils/NotificationService'
 import saveManager from '../../utils/SaveManager'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 type ExitResult = { ok: true } | { ok: false; code: string }
 type PromiseSettlement =
@@ -105,6 +106,7 @@ let ownedControls: DeferredControl[] = []
 let queuedSaveResponses: Deferred<boolean>[] = []
 let ownedProbes: ProbeObserver[] = []
 let ownedWindowListeners: Array<{ target: EventTarget; type: string; listener: EventListener }> = []
+let ownedRendererEventUnsubscribers: Array<() => void> = []
 let externalSaveRecords: ExternalSaveRecord[] = []
 let notificationCalls: NotificationCall[] = []
 let autoSaveFeedback: AutoSaveFeedback[] = []
@@ -506,12 +508,9 @@ function observeUnhandledRejections(): void {
 }
 
 function observeAppearanceChanges(): void {
-  const listener: EventListener = (event) => {
-    const detail = (event as CustomEvent).detail
+  ownedRendererEventUnsubscribers.push(onRendererEvent('appearance-changed', (detail) => {
     appearanceEvents.push(cloneReactiveSnapshot(detail))
-  }
-  ownedWindowListeners.push({ target: window, type: 'appearance-changed', listener })
-  window.addEventListener('appearance-changed', listener)
+  }))
 }
 
 function createOwnedHost(owner: string, kind: 'settings' | 'confirm'): HTMLDivElement {
@@ -1057,6 +1056,7 @@ beforeEach(async () => {
   queuedSaveResponses = []
   ownedProbes = []
   ownedWindowListeners = []
+  ownedRendererEventUnsubscribers = []
   externalSaveRecords = []
   notificationCalls = []
   autoSaveFeedback = []
@@ -1121,6 +1121,7 @@ afterEach(async () => {
     }
   }
   ownedWindowListeners = []
+  for (const unsubscribe of ownedRendererEventUnsubscribers.splice(0)) unsubscribe()
 
   const restorationSteps: Array<{ label: string; run(): void }> = [
     { label: 'restore spies', run: () => vi.restoreAllMocks() },

@@ -48,7 +48,7 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
 
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import NotificationService from '../utils/NotificationService'
 
 const originalLanguage = getCurrentLanguage()
@@ -520,7 +520,12 @@ async function mountGrv(apiOverrides: Record<string, unknown> = {}): Promise<{ w
 
 describe('Part B｜GenericResourceView 资源组主视图接线', () => {
   it('B01 GRV 仍只有一个 useMediaGroups 调用与一套订阅（源码扫描）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const owners = [
+      'src/components/MyhubResourceViewSetup.ts',
+      'src/components/myhub-resource-view/useMyhubMediaGroupActions.ts',
+      'src/components/myhub-resource-view/useMyhubMediaGroupReadProjection.ts',
+    ].map(path => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    const src = owners.join('\n')
     expect((src.match(/useMediaGroups\(\)/g) || []).length).toBe(1)
     expect((src.match(/mg\.subscribe\(/g) || []).length).toBe(1)
   })
@@ -608,11 +613,13 @@ describe('Part B｜GenericResourceView 资源组主视图接线', () => {
   })
 
   it('B07 步骤④仅进入安全动作事件适配，仍未进入可用性探测（静态门禁）', () => {
-    const grv = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const grv = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
+    const page = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     const gs = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceLibraryGroupSection.vue'), 'utf8')
+    const pageOwners = `${page}\n${grv}`
     expect(grv).toContain('useResourceLibraryActions(')
-    expect(grv).not.toContain('useResourceAvailabilityProbe(')
-    expect(grv).not.toContain('<AvailabilityHint')
+    expect(pageOwners).not.toContain('useResourceAvailabilityProbe(')
+    expect(page).not.toContain('<AvailabilityHint')
     expect(gs).not.toContain('useResourceLibraryActions(')
     expect(gs).not.toContain('useResourceAvailabilityProbe(')
     expect(gs).not.toContain('AvailabilityHint')

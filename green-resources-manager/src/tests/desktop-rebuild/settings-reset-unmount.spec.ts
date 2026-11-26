@@ -12,6 +12,7 @@ import SettingsView from '../../pages/SettingsView.vue'
 import confirmService from '../../utils/ConfirmService'
 import notificationService from '../../utils/NotificationService'
 import saveManager from '../../utils/SaveManager'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 type SettingsSnapshot = Record<string, unknown>
 type FeedbackMethod = 'success' | 'error' | 'warning' | 'info' | 'toast' | 'autoSaveSettings'
@@ -54,6 +55,7 @@ const LANGUAGE_STORAGE_KEY = 'app-language'
 let mountedViews: MountedSettingsView[] = []
 let ownedDeferreds: BooleanDeferred[] = []
 let ownedWindowListeners: OwnedWindowListener[] = []
+let ownedRendererEventUnsubscribers: Array<() => void> = []
 let settingsFixtureForLoad: SettingsSnapshot = {}
 let saveSnapshots: SettingsSnapshot[] = []
 let settingsSavedEvents: SettingsSnapshot[] = []
@@ -62,7 +64,7 @@ let confirmationResponses: Array<() => Promise<boolean>> = []
 let saveResponses: Array<() => Promise<boolean>> = []
 let confirmationCallCount = 0
 let autoStartRequests: boolean[] = []
-let appearanceEvents: Event[] = []
+let appearanceEvents: unknown[] = []
 let backgroundEvents: Event[] = []
 let electronApi: ReturnType<typeof createElectronApiMock> | undefined
 let originalElectronApiDescriptor: PropertyDescriptor | undefined
@@ -225,7 +227,8 @@ function listenForWindowEvent(type: string): Event[] {
 }
 
 function observeAppearanceEvents(): void {
-  appearanceEvents = listenForWindowEvent('appearance-changed')
+  appearanceEvents = []
+  ownedRendererEventUnsubscribers.push(onRendererEvent('appearance-changed', detail => appearanceEvents.push(detail)))
   backgroundEvents = listenForWindowEvent('background-image-changed')
 }
 
@@ -411,6 +414,7 @@ beforeEach(() => {
   mountedViews = []
   ownedDeferreds = []
   ownedWindowListeners = []
+  ownedRendererEventUnsubscribers = []
   saveSnapshots = []
   settingsSavedEvents = []
   feedbackCalls = []
@@ -494,6 +498,7 @@ afterEach(async () => {
     for (const { type, listener } of ownedWindowListeners.splice(0)) {
       window.removeEventListener(type, listener)
     }
+    for (const unsubscribe of ownedRendererEventUnsubscribers.splice(0)) unsubscribe()
 
     try {
       vi.restoreAllMocks()

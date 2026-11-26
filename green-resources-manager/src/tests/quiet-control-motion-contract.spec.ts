@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { compileStyle, parse } from '@vue/compiler-sfc'
 import postcss from 'postcss'
+import { compileString } from 'sass'
 import { describe, expect, it } from 'vitest'
 
 // Source-level motion contracts; native rendering and frame timing are separate checks.
@@ -44,6 +45,7 @@ function mediaDeclarations(css: postcss.Root, selector: string) {
 
 const player = component('GlobalAudioPlayer.vue')
 const card = component('MediaCard.vue')
+const cardStyles = postcss.parse(compileString(readFileSync(resolve('src/styles/components/media-card.scss'), 'utf8')).css)
 const detail = component('DetailPanel.vue')
 const settingInput = component('settings/SettingInput.vue')
 const settingSelectSource = readFileSync(resolve('src/components/settings/SettingSelect.vue'), 'utf8')
@@ -54,7 +56,7 @@ describe('Quiet progress and control feedback', () => {
   it.each([
     ['audio progress', player.css, '.progress-fill'],
     ['audio volume', player.css, '.volume-fill'],
-    ['resource progress', card.css, '.progress-fill'],
+    ['resource progress', cardStyles, '[data-myhub-media-card] .progress-fill'],
   ] as const)('%s updates without width interpolation', (_name, css, selector) => {
     const style = declarations(css, selector)
     expect(style.transition).toBeUndefined()

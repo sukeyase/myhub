@@ -305,7 +305,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
   vi.resetModules()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -998,7 +998,9 @@ describe('权威身份门禁（要求 8）', () => {
 // Part C：源码门禁（计算/提交分离、唯一批次执行器、类型逃逸自扫描）
 // ============================================================================
 describe('源码门禁', () => {
-  const grvSource = readFileSync(resolve(__dirname, '../components/GenericResourceView.vue'), 'utf-8')
+  const setupSource = readFileSync(resolve(__dirname, '../components/MyhubResourceViewSetup.ts'), 'utf-8')
+  const enrichmentJobsSource = readFileSync(resolve(__dirname, '../components/myhub-resource-view/useMyhubEnrichmentJobs.ts'), 'utf-8')
+  const enrichmentLifecycleSource = `${setupSource}\n${enrichmentJobsSource}`
   const sizeServiceSource = readFileSync(resolve(__dirname, '../utils/ResourceSizeService.ts'), 'utf-8')
   const enrichmentSource = readFileSync(resolve(__dirname, '../composables/useResourceEnrichment.ts'), 'utf-8')
   const thisTestSource = readFileSync(resolve(__dirname, 'round22-resource-enrichment-lifecycle.spec.ts'), 'utf-8')
@@ -1019,20 +1021,20 @@ describe('源码门禁', () => {
 
   it('C2: GRV 六类富集作业唯一执行器 + 卸载 dispose + 保存门禁', () => {
     // 唯一批次执行器：定义 + onMounted 调用 + watcher 调用
-    expect(grvSource.match(/runEnrichmentBatch\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
+    expect(enrichmentLifecycleSource.match(/runEnrichmentBatch\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
     // onBeforeUnmount 使富集批次失效
-    expect(grvSource.includes('enrichment.dispose()')).toBe(true)
+    expect(setupSource.includes('enrichment.dispose()')).toBe(true)
     // 旧的无门禁串行触发模式已移除
-    expect(/await checkFileExistence\(\)\s*\n\s*await calculateResourceSizes\(\)/.test(grvSource)).toBe(false)
+    expect(/await checkFileExistence\(\)\s*\n\s*await calculateResourceSizes\(\)/.test(enrichmentLifecycleSource)).toBe(false)
     // 三类会保存的富集作业：saveData 前必须仍是当前有效批次
-    expect(grvSource.match(/updatedCount > 0 && enrichment\.isCurrent\(gen\)/g)?.length ?? 0).toBe(3)
+    expect(enrichmentJobsSource.match(/updatedCount > 0 && enrichment\.isCurrent\(gen\)/g)?.length ?? 0).toBe(3)
     // 音频 single-flight 为 probeKey → Promise（跨批次复用），不再是简单 Set
-    expect(grvSource.includes('const audioDurationInFlight = new Map<string, Promise<number>>()')).toBe(true)
-    const checkStart = grvSource.indexOf('const checkFileExistenceGated =')
-    const nextJobStart = grvSource.indexOf('const checkFileExistence =', checkStart)
+    expect(setupSource.includes('const audioDurationInFlight = new Map<string, Promise<number>>()')).toBe(true)
+    const checkStart = enrichmentJobsSource.indexOf('const checkFileExistenceGated =')
+    const nextJobStart = enrichmentJobsSource.indexOf('const checkFileExistence =', checkStart)
     expect(checkStart).toBeGreaterThanOrEqual(0)
     expect(nextJobStart).toBeGreaterThan(checkStart)
-    const availabilityJob = grvSource.slice(checkStart, nextJobStart)
+    const availabilityJob = enrichmentJobsSource.slice(checkStart, nextJobStart)
     expect(availabilityJob.match(/setFileExists\(/g)).toHaveLength(1)
     expect(availabilityJob).toMatch(/enrichment\.commit\(gen,[^\n]*\{\s*if[\s\S]*?setFileExists\(current, exists\)/)
   })

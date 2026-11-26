@@ -511,7 +511,7 @@ describe('GenericResourceView integration', () => {
     // 重置 coordinator 单例，GRV 挂载时注册进新实例
     const cm = await import('../composables/useBatchImportCoordinator')
     cm.__resetCoordinatorForTest()
-    const GRV = (await import('../components/GenericResourceView.vue')).default
+    const GRV = (await import('../components/MyhubResourceView.vue')).default
     const pinia = createPinia(); setActivePinia(pinia)
     const i18n2 = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
     const props: any = { resourceType }
@@ -1334,7 +1334,7 @@ describe('真实 Router + GenericResourceView 集成（不挂载 App.vue；navig
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'home', component: { template: '<div class="home-stub" />' } },
-        { path: '/games', name: 'games', component: () => import('../components/GenericResourceView.vue') },
+        { path: '/games', name: 'games', component: () => import('../components/MyhubResourceView.vue') },
       ],
     })
     const { mount } = await import('@vue/test-utils')

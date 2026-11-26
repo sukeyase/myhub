@@ -137,7 +137,7 @@ import CategoryResourceView from '../pages/CategoryResourceView.vue'
 import DatabaseView from '../pages/DatabaseView.vue'
 import RecentView from '../pages/RecentView.vue'
 import HomeView from '../pages/HomeView.vue'
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 
 let wrappers: VueWrapper[] = []
 

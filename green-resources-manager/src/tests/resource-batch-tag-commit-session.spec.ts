@@ -1089,7 +1089,7 @@ beforeAll(async () => {
     const batchImport = await import('../composables/useBatchImportCoordinator')
     resetBatchImportCoordinator = batchImport.__resetCoordinatorForTest
     resetBatchImportCoordinator()
-    const { default: view } = await import('../components/GenericResourceView.vue')
+    const { default: view } = await import('../components/MyhubResourceView.vue')
     GenericResourceViewComponent = view
     const workspacePanels = await import('../composables/useWorkspacePanels')
     resetWorkspacePanelSession = workspacePanels.__resetWorkspacePanelSessionForTest
@@ -1447,7 +1447,7 @@ describe('resource batch Tag write session: public GenericResourceView flow', ()
   it('Q01 serializes two public saveGames calls and preserves both acknowledged payloads', async () => {
     await withOwnedFixture(async (fixture) => {
       const workspace = await mountWorkspace(fixture)
-      const resourceView = workspace.wrapper.findComponent({ name: 'GenericResourceView' })
+      const resourceView = workspace.wrapper.findComponent({ name: 'MyhubResourceView' })
       if (!resourceView.exists()) throw new Error('The mounted GenericResourceView was not found')
       const publicVm: unknown = resourceView.vm
       if (!isRecord(publicVm) || typeof publicVm.saveGames !== 'function') {
@@ -1539,7 +1539,7 @@ describe('resource batch Tag write session: public GenericResourceView flow', ()
   it('Q02 rejects the first false acknowledgement and continues the queued second save', async () => {
     await withOwnedFixture(async (fixture) => {
       const workspace = await mountWorkspace(fixture)
-      const resourceView = workspace.wrapper.findComponent({ name: 'GenericResourceView' })
+      const resourceView = workspace.wrapper.findComponent({ name: 'MyhubResourceView' })
       if (!resourceView.exists()) throw new Error('The mounted GenericResourceView was not found')
       const publicVm: unknown = resourceView.vm
       if (!isRecord(publicVm) || typeof publicVm.saveGames !== 'function') {
@@ -1632,7 +1632,7 @@ describe('resource batch Tag write session: public GenericResourceView flow', ()
   it('Q03 acknowledges the sent save after unmount and rejects the queued save without a native call', async () => {
     await withOwnedFixture(async (fixture) => {
       const workspace = await mountWorkspace(fixture)
-      const resourceView = workspace.wrapper.findComponent({ name: 'GenericResourceView' })
+      const resourceView = workspace.wrapper.findComponent({ name: 'MyhubResourceView' })
       if (!resourceView.exists()) throw new Error('The mounted GenericResourceView was not found')
       const publicVm: unknown = resourceView.vm
       if (!isRecord(publicVm) || typeof publicVm.saveGames !== 'function') {

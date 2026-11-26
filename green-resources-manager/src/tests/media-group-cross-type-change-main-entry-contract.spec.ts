@@ -51,7 +51,7 @@ vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
 }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import ResourceLibraryGroupSection from '../components/resource-library/ResourceLibraryGroupSection.vue'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 

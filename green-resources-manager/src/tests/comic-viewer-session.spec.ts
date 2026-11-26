@@ -778,7 +778,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
   vi.resetModules()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -836,7 +836,7 @@ function track<T extends VueWrapper>(w: T): T {
 
 beforeAll(async () => {
   // Warm Vite's renderer transform before timing any individual behavior case.
-  await import('../components/GenericResourceView.vue')
+  await import('../components/MyhubResourceView.vue')
 }, 15000)
 
 beforeEach(() => {
@@ -1542,7 +1542,7 @@ describe('真实 GRV / ResourceActionHandlers 集成（要求 21~30）', () => {
 // Part C：源码所有权门禁（要求 31~35）
 // ============================================================================
 describe('源码所有权门禁（PLAN-030）', () => {
-  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
   const sessionSource = readFileSync(resolve(process.cwd(), 'src/composables/useComicViewerSession.ts'), 'utf8')
   const selfSource = readFileSync(resolve(process.cwd(), 'src/tests/comic-viewer-session.spec.ts'), 'utf8')
 

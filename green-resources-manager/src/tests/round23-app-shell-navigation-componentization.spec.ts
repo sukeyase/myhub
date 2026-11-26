@@ -1797,8 +1797,8 @@ describe('Round 23D 阶段四步骤一：资源库 App 一级导航', () => {
     expect(routerSource).toContain("component: () => import('../pages/ResourceView.vue')")
     expect(routerSource).toContain("name: 'folder-window'")
     expect(routerSource).toContain("component: () => import('../pages/FolderWindowPage.vue')")
-    expect(resourceViewSource).toContain('GenericResourceView')
-    expect(folderWindowSource).toContain('GenericResourceView')
+    expect(resourceViewSource).toContain('MyhubResourceView')
+    expect(folderWindowSource).toContain('MyhubResourceView')
   })
 })
 

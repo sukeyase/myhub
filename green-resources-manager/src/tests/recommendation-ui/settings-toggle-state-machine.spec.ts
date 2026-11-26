@@ -9,6 +9,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import i18n, { setLanguage, getCurrentLanguage } from '../../locales'
 import saveManager from '../../utils/SaveManager'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 const originalLanguage = getCurrentLanguage()
 
@@ -114,8 +115,7 @@ describe('toggle 持久化与回滚', () => {
 describe('广播', () => {
   it('finalize 后广播 recommendations-toggled', async () => {
     const events: boolean[] = []
-    const h = (e: Event) => events.push((e as CustomEvent).detail.enabled)
-    window.addEventListener('recommendations-toggled', h)
+    const unsubscribe = onRendererEvent('recommendations-toggled', ({ enabled }) => events.push(enabled))
     const { w } = await mountSettings()
     const vm = w.vm as any
     vm.recCommittedEnabled = false
@@ -124,7 +124,7 @@ describe('广播', () => {
     await vm.finalizeRecommendationsToggle(99)
     await flushPromises()
     expect(events).toContain(false)
-    window.removeEventListener('recommendations-toggled', h)
+    unsubscribe()
     w.unmount()
   })
 })
@@ -249,12 +249,11 @@ describe('初始化零副作用', () => {
   it('mounted 不调用 saveSettings、不广播', async () => {
     const spy = vi.spyOn(saveManager, 'saveSettings')
     const events: boolean[] = []
-    const h = (e: Event) => events.push((e as CustomEvent).detail.enabled)
-    window.addEventListener('recommendations-toggled', h)
+    const unsubscribe = onRendererEvent('recommendations-toggled', ({ enabled }) => events.push(enabled))
     const { w } = await mountSettings()
     expect(spy).not.toHaveBeenCalled()
     expect(events).toHaveLength(0)
-    window.removeEventListener('recommendations-toggled', h)
+    unsubscribe()
     w.unmount()
   })
 })

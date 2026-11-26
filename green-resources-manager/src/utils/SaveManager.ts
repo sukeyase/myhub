@@ -1,5 +1,6 @@
 import { validateGameLaunchTools } from './gameLaunchTools'
 import type { GameLaunchTools, GameLaunchToolsErrorCode } from '../types/gameLaunchTools'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 export type GameLaunchToolsReadResult = { ok: true; value: GameLaunchTools | null } | { ok: false; code: GameLaunchToolsErrorCode | 'GAME_LAUNCH_TOOLS_READ_FAILED' }
 export interface WorkspaceLayoutPreference {
@@ -511,7 +512,7 @@ class SaveManager {
     try {
       const snapshot = jsonCopy(profile)
       if ((await api()?.sqliteSaveUser(snapshot))?.ok !== true) return false
-      try { window.dispatchEvent(new CustomEvent('grm:user-profile-saved')) } catch { /* A listener cannot revoke persistence. */ }
+      try { emitRendererEvent('grm:user-profile-saved', undefined) } catch { /* A listener cannot revoke persistence. */ }
       return true
     } catch { return false }
   }

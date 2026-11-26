@@ -189,7 +189,7 @@ beforeAll(async () => {
     fixture.assertOpen()
     await PageConfigLoader.getInstance().ready()
     fixture.assertOpen()
-    await import('../components/GenericResourceView.vue')
+    await import('../components/MyhubResourceView.vue')
   } finally {
     try { await fixture.close() } finally { vi.resetModules() }
   }
@@ -206,7 +206,7 @@ async function mountGenericResourceView() {
   setLanguage('zh-CN')
   Object.assign(window, { electronAPI: makeElectronApi() })
   setActivePinia(createPinia())
-  const { default: GenericResourceView } = await import('../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../components/MyhubResourceView.vue')
   fixture.assertOpen()
   const router = createRouter({
     history: createMemoryHistory(),

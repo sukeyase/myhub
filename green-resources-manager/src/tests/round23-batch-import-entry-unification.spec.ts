@@ -733,32 +733,66 @@ describe('23B-01｜重复打开幂等与单一遮罩', () => {
 // 4/5/12/13. 资源页与文件夹入口使用同一 coordinator（GRV 只读核对，不修改生产文件）
 // ============================================================================
 describe('23B-01｜资源页与文件夹入口（GenericResourceView 只读核对）', () => {
-  const grv = read('src/components/GenericResourceView.vue')
+  const grv = read('src/components/MyhubResourceView.vue')
+  const setup = read('src/components/MyhubResourceViewSetup.ts')
+  const folderCoordinator = read('src/components/myhub-resource-view/useMyhubFolderCoordinator.ts')
 
   it('资源页工具栏入口已经调用同一 coordinator（useBatchImportCoordinator 单例 + openForResourcePage）', () => {
-    expect(grv).toContain('useBatchImportCoordinator()')
-    const singleCalls = (grv.match(/useBatchImportCoordinator\(\)/g) || []).length
-    expect(singleCalls, 'GRV 应只创建一个 coordinator 来源').toBe(1)
-    expect(grv).toContain("item.action === 'showBatchImportDialog'")
-    expect(grv).toContain('batchImportCoordinator.openForResourcePage(')
+    expect(setup).toContain('useBatchImportCoordinator()')
+    const singleCalls = (setup.match(/useBatchImportCoordinator\(\)/g) || []).length
+    expect(singleCalls, 'Setup owner 应只创建一个 coordinator 来源').toBe(1)
+    const handlerStart = setup.indexOf('const handleButtonClick = async (item: any) =>')
+    const handlerEnd = setup.indexOf('// 关闭书签导入对话框', handlerStart)
+    expect(handlerStart).toBeGreaterThanOrEqual(0)
+    expect(handlerEnd).toBeGreaterThan(handlerStart)
+    const toolbarHandler = setup.slice(handlerStart, handlerEnd)
+    expect(toolbarHandler).toContain("item.action === 'showBatchImportDialog'")
+    expect(toolbarHandler.match(/batchImportCoordinator\.openForResourcePage\(/g) || []).toHaveLength(1)
+    expect(toolbarHandler).toContain('const folderTarget = resolveImportFolderTarget()')
+    expect(toolbarHandler).toContain('targetFolderContext: folderTarget')
+    expect(toolbarHandler).toContain('mgPageId: pageId')
+    expect(toolbarHandler).toContain('onCleanup: () => { pendingFolderContext.value = null }')
     expect(grv).not.toContain('import BatchImportDialog')
     expect(grv).not.toContain('useBatchImport(')
   })
 
-  it('文件夹导入入口已经调用同一 coordinator 并保留 folder context', () => {
-    const callCount = (grv.match(/batchImportCoordinator\.openForResourcePage\(/g) || []).length
-    expect(callCount).toBeGreaterThanOrEqual(3)
-    expect(grv).toContain('targetFolderContext: { targetFolderId:')
-    expect(grv).toContain('syncFolderTags:')
-    expect(grv).toContain('folderTags:')
-    expect(grv).toContain('pageId:')
-    expect(grv).toContain('resourceType:')
-    expect(grv).toContain('mgPageId:')
+  it('展开文件夹导入入口委托 coordinator 并保留当前 folder context', () => {
+    const handlerStart = setup.indexOf('function handleExpandedFolderImport(folderId: string)')
+    const handlerEnd = setup.indexOf('// Phase 9: clear pending folder context from all exit paths', handlerStart)
+    expect(handlerStart).toBeGreaterThanOrEqual(0)
+    expect(handlerEnd).toBeGreaterThan(handlerStart)
+    const handler = setup.slice(handlerStart, handlerEnd)
+    expect(handler.match(/batchImportCoordinator\.openForResourcePage\(/g) || []).toHaveLength(1)
+    expect(handler).toContain('const capturedFolderId = pendingFolderContext.value?.folderId')
+    expect(handler).toContain('pageId: currentPageId.value || pageConfig.value?.id || \'\'')
+    expect(handler).toContain('resourceType: resourceType.value')
+    expect(handler).toContain('targetFolderContext: pendingFolderContext.value')
+    expect(handler).toContain('targetFolderId: capturedFolderId')
+    expect(handler).toContain('syncFolderTags: pendingFolderContext.value.syncTags')
+    expect(handler).toContain('folderTags: pendingFolderContext.value.folderTags')
+    expect(handler).toContain('mgPageId: currentPageId.value')
+  })
+
+  it('新建文件夹后的导入入口保留 folder context 并委托 coordinator', () => {
+    const addBranchStart = folderCoordinator.indexOf("if (dialogMode === 'add')")
+    const editBranchStart = folderCoordinator.indexOf('} else if (editFolderId)', addBranchStart)
+    expect(addBranchStart).toBeGreaterThanOrEqual(0)
+    expect(editBranchStart).toBeGreaterThan(addBranchStart)
+    const addBranch = folderCoordinator.slice(addBranchStart, editBranchStart)
+    expect(addBranch.match(/batchImportCoordinator\.openForResourcePage\(/g) || []).toHaveLength(1)
+    expect(addBranch).toContain('if (result && isDialogCurrent())')
+    expect(addBranch).toContain('const capturedFolderId = result.id')
+    expect(addBranch).toContain('const capturedFolderTags = result.tags || []')
+    expect(addBranch).toContain('targetFolderContext: {')
+    expect(addBranch).toContain('targetFolderId: capturedFolderId')
+    expect(addBranch).toContain('syncFolderTags: syncTags')
+    expect(addBranch).toContain('folderTags: capturedFolderTags')
+    expect(addBranch).toContain('mgPageId: currentPageId.value')
   })
 
   it('资源页入口不会错误进入全局目标分类选择（不使用 openFromGlobal）', () => {
-    expect(grv).not.toContain('openFromGlobal(')
-    expect(grv).not.toContain('onTargetPageSelected(')
+    expect(setup).not.toContain('openFromGlobal(')
+    expect(setup).not.toContain('onTargetPageSelected(')
   })
 
   it('coordinator 的 openForResourcePage 保留 pageId / resourceType / folder context 不被全局入口覆盖', async () => {
@@ -869,14 +903,17 @@ describe('23B-01｜冻结文件零修改门禁（源码不变式）', () => {
     expect(app).not.toContain('batch-import-overlay')
     expect(app).not.toContain('_setupBatchImportModal')
     expect(app).not.toContain('batchImportEscHandler')
-    expect(app.split("addEventListener('home-open-batch-import'").length - 1).toBe(1)
-    expect(app.split("removeEventListener('home-open-batch-import'").length - 1).toBe(1)
+    expect(app.split("onRendererEvent('home-open-batch-import'").length - 1).toBe(1)
+    expect(app).toContain('rendererEventUnsubscribers.splice(0)')
   })
 
-  it('GenericResourceView 仍使用单一 coordinator 来源（未复制/未改架构）', () => {
-    const grv = read('src/components/GenericResourceView.vue')
-    expect(grv).toContain('const batchImportCoordinator = useBatchImportCoordinator()')
-    expect(grv).not.toContain('openFromGlobal(')
+  it('GenericResourceViewSetup 仍使用单一 coordinator 来源（未复制/未改架构）', () => {
+    const setup = read('src/components/MyhubResourceViewSetup.ts')
+    const grv = read('src/components/MyhubResourceView.vue')
+    expect(setup).toContain('const batchImportCoordinator = useBatchImportCoordinator()')
+    expect((setup.match(/useBatchImportCoordinator\(\)/g) || []).length).toBe(1)
+    expect(setup).not.toContain('openFromGlobal(')
+    expect(grv).not.toContain('useBatchImportCoordinator(')
   })
 
   it('useBatchImportCoordinator 状态机契约未被改变（单例 / 锁定语义 / 上下文保留）', () => {

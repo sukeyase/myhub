@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import saveManager from '../../utils/SaveManager.ts'
+import { onRendererEvent } from '../../services/rendererEventBus'
 import {
   useAppUsageTracking,
   type AppUsageTrackingApi,
@@ -52,7 +53,7 @@ const activeSaveGates = new Set<DeferredSave>()
 const activeOperations = new Set<Promise<unknown>>()
 const activeTrackings: AppUsageTrackingApi[] = []
 let priorElectronApiDescriptor: PropertyDescriptor | undefined
-let profileSavedListener: EventListener | null = null
+let profileSavedUnsubscribe: (() => void) | null = null
 let profileSavedEventCount = 0
 
 function cloneProfile(profile: UserProfile): UserProfile {
@@ -208,8 +209,7 @@ beforeEach(() => {
   }
 
   profileSavedEventCount = 0
-  profileSavedListener = () => { profileSavedEventCount += 1 }
-  window.addEventListener('grm:user-profile-saved', profileSavedListener)
+  profileSavedUnsubscribe = onRendererEvent('grm:user-profile-saved', () => { profileSavedEventCount += 1 })
 
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(FIXED_NOW))
@@ -225,9 +225,7 @@ afterEach(async () => {
   const settlements = await Promise.allSettled(Array.from(activeOperations))
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
 
-  if (profileSavedListener) {
-    window.removeEventListener('grm:user-profile-saved', profileSavedListener)
-  }
+  profileSavedUnsubscribe?.()
   if (priorElectronApiDescriptor) {
     Object.defineProperty(window, 'electronAPI', priorElectronApiDescriptor)
   } else {
@@ -240,7 +238,7 @@ afterEach(async () => {
   activeOperations.clear()
   activeTrackings.length = 0
   priorElectronApiDescriptor = undefined
-  profileSavedListener = null
+  profileSavedUnsubscribe = null
 
   if (settlements.some((settlement) => settlement.status === 'rejected')) {
     throw new Error('A usage lifecycle operation rejected while the synthetic fixture was draining')

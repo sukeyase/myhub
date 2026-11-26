@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import i18n, { setLanguage } from '../locales'
 import MediaCard from '../components/MediaCard.vue'
 import FunCard from '../fun-ui/data-display/Card/FunCard.vue'
@@ -266,6 +267,47 @@ describe('MediaCard 聚合只读入口', () => {
     expect(card.classes()).not.toContain('media-card--aggregate-readonly-multi-selected')
   })
 
+  it('切换到只读资源库复合模式保留调用方根属性、焦点和详情态，同时禁用写入动作', async () => {
+    const item = makeItem()
+    const { wrapper } = mountCard({
+      item,
+      resourceLibraryPresentation: true,
+      isDetailSelected: true,
+      isMultiSelectMode: true,
+      isSelected: true,
+      role: 'article',
+      tabindex: -1,
+      'aria-label': 'Caller title',
+    })
+    const libraryRoot = wrapper.get('.media-card').element as HTMLElement
+    libraryRoot.focus()
+    expect(document.activeElement).toBe(libraryRoot)
+
+    await wrapper.setProps({ aggregateReadOnly: true })
+    await nextTick()
+    const readonlyRoot = wrapper.get('.media-card')
+    expect(readonlyRoot.element).not.toBe(libraryRoot)
+    expect(document.activeElement).toBe(readonlyRoot.element)
+    expect(readonlyRoot.attributes()).toMatchObject({
+      role: 'article',
+      tabindex: '-1',
+      'aria-label': 'Caller title',
+      'aria-current': 'true',
+    })
+    expect(readonlyRoot.classes()).toContain('media-card--resource-library')
+    expect(readonlyRoot.classes()).toContain('media-card--aggregate-readonly-detail-selected')
+    expect(readonlyRoot.find('.resource-library-action').exists()).toBe(false)
+    expect(readonlyRoot.find('.multi-select-checkbox').exists()).toBe(false)
+
+    await readonlyRoot.trigger('click')
+    const contextEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    readonlyRoot.element.dispatchEvent(contextEvent)
+    expect(wrapper.emitted('click')).toEqual([[item]])
+    expect(wrapper.emitted('contextmenu')).toBeUndefined()
+    expect(wrapper.emitted('action')).toBeUndefined()
+    expect(wrapper.emitted('toggle-select')).toBeUndefined()
+  })
+
   it('readonly 封面沿现有有限回退显示当前资源类型主题占位', async () => {
     const { wrapper } = mountCard({
       aggregateReadOnly: true,
@@ -280,6 +322,37 @@ describe('MediaCard 聚合只读入口', () => {
 
     expect(wrapper.find('.resource-library-cover-fallback').exists()).toBe(true)
     expect(wrapper.find('.resource-library-cover-fallback').attributes('aria-label')).toBeTruthy()
+  })
+
+  it('accepts errors from the active detached image and ignores a connected replaced image', async () => {
+    const { wrapper } = mountCard({
+      resourceLibraryPresentation: true,
+      item: makeItem({ id: 'cover-owner-old', coverPath: 'file:///owned-fixture-old-cover.png' }),
+    })
+    const vm = wrapper.vm as any
+    const oldImage = wrapper.get('.media-image img').element as HTMLImageElement
+    const oldOwner = vm.$refs.resourceLibraryCardRenderer
+    const oldKey = oldOwner.card.coverKey
+    oldImage.remove()
+
+    for (let index = 0; index < 3; index += 1) {
+      vm.handleImageError({ image: oldImage, key: oldKey, owner: oldOwner })
+    }
+    await nextTick()
+    expect(oldImage.isConnected).toBe(false)
+    expect(oldImage.dataset.coverFallbackStep).toBe('end')
+    expect(wrapper.find('.resource-library-cover-fallback').exists()).toBe(true)
+
+    const coverFrame = wrapper.get('.media-image').element
+    coverFrame.insertBefore(oldImage, coverFrame.firstChild)
+    await wrapper.setProps({ item: makeItem({ id: 'cover-owner-new', coverPath: 'file:///owned-fixture-new-cover.png' }) })
+    const newOwner = vm.$refs.resourceLibraryCardRenderer
+    const currentImage = wrapper.get('.media-image img').element as HTMLImageElement
+    document.body.appendChild(oldImage)
+    expect(oldImage.isConnected).toBe(true)
+    vm.handleImageError({ image: oldImage, key: oldKey, owner: newOwner })
+    expect(currentImage.dataset.coverFallbackStep).toBeUndefined()
+    expect(vm.resourceLibraryCoverFallbackVisible).toBe(false)
   })
 
   it('readonly 初始挂载不建运行 store、不启定时器或探测；切换模式会取消旧延迟任务', async () => {

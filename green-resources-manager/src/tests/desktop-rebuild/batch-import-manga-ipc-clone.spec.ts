@@ -128,7 +128,7 @@ async function mountMangaPage(
 
   const coordinatorModule = await import('../../composables/useBatchImportCoordinator')
   coordinatorModule.__resetCoordinatorForTest()
-  const GenericResourceView = (await import('../../components/GenericResourceView.vue')).default
+  const GenericResourceView = (await import('../../components/MyhubResourceView.vue')).default
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })

@@ -1,22 +1,35 @@
 <template>
+  <AggregateReadOnlyMediaCard
+    v-if="aggregateReadOnly"
+    ref="aggregateCardRenderer"
+    v-bind="$attrs"
+    :card="aggregateCardModel"
+    @click="$emit('click', $event)"
+    @contextmenu="handleCardContextMenu"
+    @tag-click="handleVariantTagClick"
+    @cover-error="handleImageError"
+  />
+  <ResourceLibraryMediaCard
+    v-else-if="resourceLibraryPresentation"
+    ref="resourceLibraryCardRenderer"
+    v-bind="$attrs"
+    :card="resourceLibraryCardModel"
+    @click="$emit('click', $event)"
+    @contextmenu="handleCardContextMenu"
+    @action="emitResourceAction"
+    @toggle-select="$emit('toggle-select')"
+    @tag-click="handleVariantTagClick"
+    @group-badge-click="handleGroupBadgeClick"
+    @cover-error="handleImageError"
+  />
   <fun-card
+    ref="cardRoot"
+    v-else
+    v-bind="$attrs"
     class="media-card"
-    :class="[
-      aggregateReadOnly ? '' : ratingBorderClass,
-      {
-        'selected': !aggregateReadOnly && isSelected,
-        'media-card--resource-library': resourceLibraryPresentation,
-        'media-card--resource-library-detail-selected': resourceLibraryPresentation && !aggregateReadOnly && isDetailSelected,
-        'media-card--resource-library-multi-selected': resourceLibraryPresentation && !aggregateReadOnly && isMultiSelectMode && isSelected,
-        'media-card--aggregate-readonly': aggregateReadOnly,
-        'media-card--aggregate-readonly-detail-selected': aggregateReadOnly && isDetailSelected,
-      },
-    ]"
+    data-myhub-media-card
+    :class="[ratingBorderClass, { selected: isSelected }]"
     :data-type="type"
-    :role="aggregateReadOnly || resourceLibraryPresentation ? 'group' : undefined"
-    :tabindex="aggregateReadOnly || resourceLibraryPresentation ? 0 : undefined"
-    :aria-label="aggregateReadOnly ? (aggregateCardAccessibleLabel || undefined) : (resourceLibraryPresentation ? (cardTitle || displayName) : undefined)"
-    :aria-current="resourceLibraryPresentation && isDetailSelected ? 'true' : undefined"
     :style="{ '--card-scale': scale / 100 }"
     :bordered="false"
     :shadow="false"
@@ -26,85 +39,73 @@
     @keydown="handleCardKeydown"
     @dragstart.prevent
   >
-    <div class="media-image" :class="{ 'media-image--default-cover': resourceLibraryDefaultCover }">
-      <img
-        :key="mediaCoverKey()"
-        ref="resourceLibraryCoverImage"
-        :src="resolveImage(coverImagePath)"
-        :alt="itemName"
-        loading="lazy"
-        draggable="false"
-        @error="handleImageError"
-      >
-      <div
-        v-if="usesResourceLibraryCoverFallback
-          && resourceLibraryCoverFallbackVisible
-          && resourceLibraryCoverFallbackKey === mediaCoverKey()"
-        class="resource-library-cover-fallback"
-        role="img"
-        :aria-label="resourceCoverFallbackLabel"
-      >
-        <AppIcon :name="resolveIconKey(type)" decorative size="28" />
-        <span>{{ resourceCoverFallbackLabel }}</span>
-      </div>
-      <!-- 多选框 -->
-      <div v-if="!aggregateReadOnly && isMultiSelectMode" class="multi-select-checkbox">
-        <input 
-          type="checkbox" 
-          :checked="isSelected"
-          :aria-label="resourceLibraryPresentation ? (cardTitle || displayName) : undefined"
-          @change="resourceLibraryPresentation && $emit('toggle-select')"
-          @click.stop
-        >
-      </div>
-      <!-- 动态徽章 -->
-      <div v-if="!aggregateReadOnly && badgeText && scale >= 30 && !(resourceLibraryPresentation && resourceLibrarySummaryOnly)" class="media-badge">
-        {{ badgeText }}
-      </div>
-      <!-- 左上角标识容器（文件丢失 + 压缩包） -->
-      <div v-if="!aggregateReadOnly && (showFileError || showArchiveIcon)" class="top-left-indicators">
-        <!-- 文件不存在错误图标 -->
-        <div v-if="showFileError" class="file-error-icon" title="本地文件不存在">
-          <AppIcon name="warning" decorative size="16" />
+    <MediaCardCover
+      :default-cover="resourceLibraryDefaultCover"
+      :cover-key="mediaCoverKey()"
+      :source="resolveImage(coverImagePath)"
+      :alt="itemName"
+      :fallback-enabled="usesResourceLibraryCoverFallback"
+      :fallback-visible="resourceLibraryCoverFallbackVisible"
+      :fallback-key="resourceLibraryCoverFallbackKey"
+      :fallback-label="resourceCoverFallbackLabel"
+      :cover-icon="resolveIconKey(type)"
+      @cover-error="handleLegacyCoverError"
+    >
+      <template #default="{ coverKey, coverImageAttributes, handleCoverError }">
+        <img
+          :key="coverKey"
+          v-bind="coverImageAttributes"
+          ref="resourceLibraryCoverImage"
+          @error="event => handleCoverError(event, coverKey)"
+        />
+      </template>
+      <template #overlay>
+        <!-- 多选框 -->
+        <div v-if="isMultiSelectMode" class="multi-select-checkbox">
+          <input
+            type="checkbox"
+            :checked="isSelected"
+            @click.stop
+          >
         </div>
-        <!-- 压缩包标识 -->
-        <div v-if="showArchiveIcon" class="archive-icon" title="压缩包文件">
-          <AppIcon name="other" decorative size="16" />
+        <!-- 动态徽章 -->
+        <MediaCardBadge v-if="badgeText && scale >= 30">
+          {{ badgeText }}
+        </MediaCardBadge>
+        <!-- 左上角标识容器（文件丢失 + 压缩包） -->
+        <div v-if="showFileError || showArchiveIcon" class="top-left-indicators">
+          <!-- 文件不存在错误图标 -->
+          <div v-if="showFileError" class="file-error-icon" title="本地文件不存在">
+            <AppIcon name="warning" decorative size="16" />
+          </div>
+          <!-- 压缩包标识 -->
+          <div v-if="showArchiveIcon" class="archive-icon" title="压缩包文件">
+            <AppIcon name="other" decorative size="16" />
+          </div>
         </div>
-      </div>
-      <!-- 文件夹标识 -->
-      <div v-if="!aggregateReadOnly && type === 'folder'" class="folder-indicator" title="文件夹">
-        <AppIcon name="folder" decorative size="16" />
-      </div>
-      <!-- Phase 16: 媒体组标识 -->
-      <div v-if="!aggregateReadOnly && groupBadge" class="group-badge" :title="groupBadge" @click.stop="handleGroupBadgeClick">
-        <AppIcon name="link" decorative size="14" />
-      </div>
-      <!-- 收藏标识 -->
-      <div v-if="!aggregateReadOnly && itemIsFavorite && !isMultiSelectMode" class="favorite-indicator" title="已收藏">
-        <AppIcon name="star-filled" decorative size="16" />
-      </div>
-      <div class="media-overlay" v-if="!aggregateReadOnly && showActionButton && !isMultiSelectMode && !(resourceLibraryPresentation && resourceLibrarySummaryOnly)">
-        <button
-          v-if="resourceLibraryPresentation"
-          type="button"
-          class="action-button resource-library-action"
-          :aria-label="resourceActionAriaLabel"
-          @click.stop="emitResourceAction"
-          @keydown.enter.stop.prevent="emitResourceAction"
-          @keydown.space.stop.prevent="emitResourceAction"
-        >
-          <span class="action-icon"><AppIcon :name="resolveIconKey(actionIcon)" decorative size="18" /></span>
-        </button>
-        <div v-else class="action-button" @click.stop="$emit('action', item)">
-          <span class="action-icon"><AppIcon :name="resolveIconKey(actionIcon)" decorative size="18" /></span>
+        <!-- 文件夹标识 -->
+        <div v-if="type === 'folder'" class="folder-indicator" title="文件夹">
+          <AppIcon name="folder" decorative size="16" />
         </div>
-      </div>
-    </div>
-    <div class="media-info" :class="{ 'media-info--with-menu': hasResourceMenu }">
-      <h3 class="media-title" v-if="aggregateReadOnly || scale >= 30 || (cardDisplayConfig?.showExeIcon && exeIcon && scale >= 20)">
+        <!-- Phase 16: 媒体组标识 -->
+        <div v-if="groupBadge" class="group-badge" :title="groupBadge" @click.stop="handleGroupBadgeClick">
+          <AppIcon name="link" decorative size="14" />
+        </div>
+        <!-- 收藏标识 -->
+        <div v-if="itemIsFavorite && !isMultiSelectMode" class="favorite-indicator" title="已收藏">
+          <AppIcon name="star-filled" decorative size="16" />
+        </div>
+        <div class="media-overlay" v-if="showActionButton && !isMultiSelectMode">
+          <div class="action-button" @click.stop="$emit('action', item)">
+            <span class="action-icon"><AppIcon :name="resolveIconKey(actionIcon)" decorative size="18" /></span>
+          </div>
+        </div>
+      </template>
+    </MediaCardCover>
+    <div class="media-info">
+      <h3 class="media-title" v-if="scale >= 30 || (cardDisplayConfig?.showExeIcon && exeIcon && scale >= 20)">
         <img 
-          v-if="!aggregateReadOnly && cardDisplayConfig?.showExeIcon && exeIcon && scale >= 20"
+          v-if="cardDisplayConfig?.showExeIcon && exeIcon && scale >= 20"
           :src="exeIcon" 
           class="exe-icon"
           alt=""
@@ -112,34 +113,11 @@
           draggable="false"
         >
         <span
-          v-if="aggregateReadOnly || scale >= 30"
-          :class="{ 'media-title-text': aggregateReadOnly }"
-          :title="aggregateReadOnly ? aggregateCardTitle : (resourceLibraryPresentation ? (cardTitle || displayName) : undefined)"
-          :style="aggregateReadOnly ? undefined : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }"
-        >{{ aggregateReadOnly ? aggregateCardTitle : (cardTitle || displayName) }}</span>
+          v-if="scale >= 30"
+          :style="{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }"
+        >{{ cardTitle || displayName }}</span>
       </h3>
-      <button
-        v-if="hasResourceMenu"
-        type="button"
-        class="resource-library-more"
-        aria-haspopup="menu"
-        aria-expanded="false"
-        :aria-label="resourceMenuLabel"
-        :title="resourceMenuLabel"
-        @click.stop="handleCardContextMenu"
-      >
-        <AppIcon name="more" decorative size="18" />
-      </button>
-
-      <div v-if="resourceLibraryPresentation && !aggregateReadOnly && (!resourceLibrarySummaryOnly || showFileError)" class="resource-library-meta" data-testid="resource-library-meta">
-        <span v-if="!resourceLibrarySummaryOnly" class="resource-library-type">{{ resourceLibraryTypeLabel }}</span>
-        <span v-if="!resourceLibrarySummaryOnly && resourceLibraryMeta" class="resource-library-meta-value">{{ resourceLibraryMeta }}</span>
-        <span v-if="showFileError" class="resource-library-availability">{{ resourceUnavailableLabel }}</span>
-      </div>
-      <p v-if="aggregateReadOnly && aggregateTypeCaption" class="aggregate-type-label" data-testid="aggregate-type-label">
-        {{ aggregateTypeCaption }}
-      </p>
-      <template v-if="!resourceLibrarySummaryOnly && !aggregateReadOnly">
+      <template v-if="!resourceLibrarySummaryOnly">
         <!-- 配置驱动的通用信息显示 -->
         <!-- 副标题 -->
         <!-- 如果是数组，用标签显示 -->
@@ -229,22 +207,6 @@
           </template>
         </div>
       </template>
-      <div class="media-tags" v-if="aggregateReadOnly && displayTags.length > 0">
-        <template v-for="(tag, tagIndex) in displayTags.slice(0, maxDisplayTags)" :key="tagIndex + '::' + tag">
-          <span
-            class="media-tag-clickable"
-            role="button"
-            tabindex="0"
-            :aria-label="tagAriaLabel(originalTagAt(tagIndex))"
-            @click.stop.prevent="emitTagClick(tagIndex, $event)"
-            @keydown.enter.stop.prevent="emitTagClick(tagIndex, $event)"
-            @keydown.space.stop.prevent="emitTagClick(tagIndex, $event)"
-          >
-            <fun-tag :text="tag" />
-          </span>
-        </template>
-        <span v-if="displayTags.length > maxDisplayTags" class="media-tag-more">+{{ displayTags.length - maxDisplayTags }}</span>
-      </div>
     </div>
   </fun-card>
 </template>
@@ -270,6 +232,11 @@ import coverManager from '../utils/CoverManager.ts'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack, getThemePackRef } from '../composables/themeAssets/useThemeAssets'
+import MediaCardCover from './media-card/MediaCardCover.vue'
+import MediaCardBadge from './media-card/MediaCardBadge.vue'
+import ResourceLibraryMediaCard from './media-card/ResourceLibraryMediaCard.vue'
+import AggregateReadOnlyMediaCard from './media-card/AggregateReadOnlyMediaCard.vue'
+import '../styles/components/media-card.scss'
 
 function isResolvedCoverSource(value) {
   return /^(?:https?:\/\/|data:|file:|archive:\/\/)/.test(value)
@@ -309,7 +276,14 @@ function readExeIconResult(result) {
 
 export default {
   name: 'MediaCard',
-  components: { AppIcon },
+  components: {
+    AppIcon,
+    MediaCardCover,
+    MediaCardBadge,
+    ResourceLibraryMediaCard,
+    AggregateReadOnlyMediaCard,
+  },
+  inheritAttrs: false,
   props: {
     item: {
       type: Object,
@@ -420,10 +394,95 @@ export default {
       _releaseThemeLease: null, // 主题资产租约 disposer（created acquire / beforeUnmount release）
       legacySideEffectTimers: new Set(),
       legacySideEffectGeneration: 0,
-      legacySideEffectsDisposed: false
+      legacySideEffectsDisposed: false,
+      focusedCardRootBeforeUpdate: null,
     }
   },
   computed: {
+    aggregateCardModel() {
+      const tags = this.displayTags.slice(0, this.maxDisplayTags)
+      const coverKey = this.mediaCoverKey()
+      const typeCaption = this.aggregateTypeCaption
+      return {
+        item: this.item,
+        type: this.type,
+        scale: this.scale,
+        title: this.aggregateCardTitle,
+        accessibleLabel: this.aggregateCardAccessibleLabel,
+        typeCaption,
+        resourceLibraryPresentation: this.resourceLibraryPresentation,
+        isDetailSelected: this.isDetailSelected,
+        defaultCover: this.resourceLibraryDefaultCover,
+        coverKey,
+        coverSource: this.resolveImage(this.coverImagePath),
+        coverAlt: this.itemName,
+        coverFallbackVisible: this.resourceLibraryCoverFallbackVisible,
+        coverFallbackKey: this.resourceLibraryCoverFallbackKey,
+        coverFallbackLabel: this.resourceCoverFallbackLabel,
+        coverIcon: resolveIconKey(this.type),
+        tags,
+        originalTags: this.cardPresentation.tags,
+        tagOverflow: Math.max(0, this.displayTags.length - tags.length),
+        tagAriaLabels: tags.map((_, index) => this.tagAriaLabel(this.originalTagAt(index))),
+      }
+    },
+    resourceLibraryCardModel() {
+      const title = this.cardTitle || this.displayName
+      const canRenderTags = !this.resourceLibrarySummaryOnly && this.scale >= 40
+      const tags = canRenderTags ? this.displayTags : []
+      const coverKey = this.mediaCoverKey()
+      return {
+        item: this.item,
+        type: this.type,
+        scale: this.scale,
+        title,
+        accessibleLabel: title,
+        ratingBorderClass: this.ratingBorderClass,
+        isSelected: this.isSelected,
+        isDetailSelected: this.isDetailSelected,
+        isMultiSelectMode: this.isMultiSelectMode,
+        summaryOnly: this.resourceLibrarySummaryOnly,
+        defaultCover: this.resourceLibraryDefaultCover,
+        coverKey,
+        coverSource: this.resolveImage(this.coverImagePath),
+        coverAlt: this.itemName,
+        coverFallbackVisible: this.resourceLibraryCoverFallbackVisible,
+        coverFallbackKey: this.resourceLibraryCoverFallbackKey,
+        coverFallbackLabel: this.resourceCoverFallbackLabel,
+        coverIcon: resolveIconKey(this.type),
+        badgeText: this.badgeText,
+        showFileError: this.showFileError,
+        showArchiveIcon: this.showArchiveIcon,
+        typeLabel: this.resourceLibraryTypeLabel,
+        meta: this.resourceLibraryMeta,
+        unavailableLabel: this.resourceUnavailableLabel,
+        isFavorite: this.itemIsFavorite,
+        groupBadge: this.groupBadge,
+        showActionButton: this.showActionButton,
+        actionIcon: resolveIconKey(this.actionIcon),
+        resourceActionAriaLabel: this.resourceActionAriaLabel,
+        hasResourceMenu: this.hasResourceMenu,
+        resourceMenuLabel: this.resourceMenuLabel,
+        showExeIcon: Boolean(this.cardDisplayConfig?.showExeIcon),
+        exeIcon: this.exeIcon,
+        subtitle: this.cardSubtitle,
+        extra: this.cardExtra,
+        description: this.cardDescription,
+        tags,
+        originalTags: this.cardPresentation.tags,
+        maxTags: this.maxDisplayTags,
+        tagsClickable: this.tagsClickable,
+        tagAriaLabels: canRenderTags ? tags.map((_, index) => this.tagAriaLabel(this.originalTagAt(index))) : [],
+        specialItems: this.cardSpecialItems,
+        progress: this.cardProgress,
+        progressValue: this.cardProgressValue,
+        progressText: this.cardProgressText,
+        stats: this.cardStats,
+        isRunning: this.isRunning,
+        sessionDuration: this.sessionDuration,
+        formatPlayTime,
+      }
+    },
     aggregateTypeCaption() {
       return typeof this.aggregateTypeLabel === 'string' ? this.aggregateTypeLabel.trim() : ''
     },
@@ -438,6 +497,11 @@ export default {
     },
     usesResourceLibraryCoverFallback() {
       return this.resourceLibraryPresentation || this.aggregateReadOnly
+    },
+    activeCardRenderer() {
+      if (this.aggregateReadOnly) return 'aggregate-readonly'
+      if (this.resourceLibraryPresentation) return 'resource-library'
+      return 'legacy'
     },
     resourceLibraryTypeLabel() {
       const typeKeys = {
@@ -842,6 +906,7 @@ export default {
     /** Phase 14: 取原始标签（伪装模式下 displayTags 是伪装文本，契约按真实数据 emit 原始 tag） */
     originalTagAt(index) {
       const tags = this.cardPresentation.tags
+      if (!Array.isArray(tags) || !Number.isInteger(index) || index < 0 || index >= tags.length) return ''
       const original = Array.isArray(tags) ? tags[index] : undefined
       if (typeof original === 'string') return original
       const shown = this.displayTags[index]
@@ -855,6 +920,9 @@ export default {
       }
       const tag = this.originalTagAt(index)
       if (tag) this.$emit('tag-click', tag)
+    },
+    handleVariantTagClick(index, event) {
+      this.emitTagClick(index, event)
     },
     handleCardClick() {
       if (this.aggregateReadOnly) {
@@ -894,6 +962,33 @@ export default {
       }
       if (this.aggregateReadOnly) return
       this.$emit('action', this.item)
+    },
+    getCardRootElement(refValue) {
+      const element = refValue?.$el || refValue
+      return element?.nodeType === 1 ? element : null
+    },
+    getActiveCardRootRef() {
+      if (this.activeCardRenderer === 'aggregate-readonly') return this.$refs.aggregateCardRenderer
+      if (this.activeCardRenderer === 'resource-library') return this.$refs.resourceLibraryCardRenderer
+      return this.$refs.cardRoot
+    },
+    getActiveCoverIdentity() {
+      if (this.activeCardRenderer === 'aggregate-readonly') {
+        const owner = this.$refs.aggregateCardRenderer
+        return { owner, image: owner?.$refs?.coverImage, key: owner?.card?.coverKey }
+      }
+      if (this.activeCardRenderer === 'resource-library') {
+        const owner = this.$refs.resourceLibraryCardRenderer
+        return { owner, image: owner?.$refs?.coverImage, key: owner?.card?.coverKey }
+      }
+      return {
+        owner: this,
+        image: this.getResourceLibraryCoverImage(),
+        key: this.mediaCoverKey(),
+      }
+    },
+    handleLegacyCoverError(event) {
+      this.handleImageError({ ...event, owner: this })
     },
     formatPlayTime,
     // 加载 exe 图标（使用全局缓存避免重复加载）
@@ -1070,13 +1165,17 @@ export default {
     },
     handleImageError(event) {
       // 有限回退状态机：用户封面失败 → 当前主题封面 → ./cover-placeholder.svg → 隐藏终止
-      const img = event?.currentTarget || event?.target
+      const coverEvent = event && typeof event === 'object' && 'image' in event ? event : null
+      const img = coverEvent?.image || event?.currentTarget || event?.target
       if (!img) return
+      const activeCover = this.getActiveCoverIdentity()
+      if (activeCover.image !== img) return
+      if (coverEvent && (coverEvent.owner !== activeCover.owner || coverEvent.key !== activeCover.key)) return
       if (this.usesResourceLibraryCoverFallback) {
-        const currentImage = this.getResourceLibraryCoverImage()
         const currentKey = this.mediaCoverKey()
-        // 旧 key 或已移除的图片元素晚到 error 时，不得污染当前资源的终态。
-        if (img !== currentImage) return
+        // Element identity is the ownership check: detached active images remain valid,
+        // while replaced images cannot advance the current fallback FSM.
+        if (activeCover.key !== currentKey) return
         if (this.resourceLibraryCoverFallbackImage !== img || this.resourceLibraryCoverFallbackKey !== currentKey) {
           this.resourceLibraryCoverFallbackVisible = false
           this.resourceLibraryCoverFallbackImage = img
@@ -1276,6 +1375,19 @@ export default {
     // 如果资源正在运行且配置了运行状态显示，启动定时器实时更新会话时长显示
     if (!this.aggregateReadOnly) this.startLegacyCardSideEffects()
   },
+  beforeUpdate() {
+    if (typeof document === 'undefined') return
+    const previousRootRef = this.$refs.cardRoot || this.$refs.aggregateCardRenderer || this.$refs.resourceLibraryCardRenderer
+    const previousRoot = this.getCardRootElement(previousRootRef)
+    this.focusedCardRootBeforeUpdate = previousRoot && document.activeElement === previousRoot ? previousRoot : null
+  },
+  updated() {
+    const previousRoot = this.focusedCardRootBeforeUpdate
+    this.focusedCardRootBeforeUpdate = null
+    if (!previousRoot) return
+    const currentRoot = this.getCardRootElement(this.getActiveCardRootRef())
+    if (currentRoot && currentRoot !== previousRoot) currentRoot.focus?.()
+  },
   beforeUnmount() {
     this.legacySideEffectsDisposed = true
     this.retireDisguiseRequests()
@@ -1358,834 +1470,5 @@ export default {
   }
 }
 </script>
-
-<style lang="scss" scoped>
-.media-card[data-type] {
-  --media-card-surface: var(--bg-card, var(--bg-secondary, #ffffff));
-  --media-card-cover-surface: var(--bg-popover, var(--bg-tertiary, #f1f5f9));
-  --media-card-border: var(--border-color, #dbe3ec);
-  --media-card-accent: var(--color-primary, var(--accent-color, #3976cf));
-  --media-card-accent-soft: var(--color-primary-soft, rgba(57, 118, 207, 0.14));
-  --media-card-radius: var(--radius-xl, 12px);
-  --media-card-cover-ratio: 16 / 9;
-  --media-card-cover-frame-inset: 0px;
-  --media-card-cover-frame-width: 0px;
-  --media-card-cover-frame-color: transparent;
-  --media-card-cover-frame-radius: var(--media-card-radius);
-
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: visible;
-  box-sizing: border-box;
-  padding: 0 !important;
-  color: var(--text-primary);
-  background: var(--media-card-surface);
-  border: 1px solid var(--media-card-border);
-  border-radius: var(--media-card-radius);
-  cursor: pointer;
-  transition:
-    transform var(--transition-fast, 150ms) ease-out,
-    border-color var(--transition-fast, 150ms) ease-out,
-    background-color var(--transition-fast, 150ms) ease-out;
-}
-
-/* Quiet library pilot: semantic tokens and a stable outline preserve theme identity. */
-.media-card[data-type].media-card--resource-library {
-  --media-card-cover-surface: var(--resource-card-preview-surface);
-  border-radius: var(--resource-card-radius, var(--media-card-radius));
-  transition:
-    border-color var(--resource-card-motion, 140ms) ease-out,
-    background-color var(--resource-card-motion, 140ms) ease-out;
-}
-
-.media-card[data-type].media-card--resource-library:hover {
-  transform: none;
-}
-
-/* A keeps a crisp, cool library card; B uses a paper mat and a taller cover window;
-   D gets a fine sky-colored frame around the artwork. All colors come from theme tokens. */
-[data-theme="a"] .media-card[data-type].media-card--resource-library,
-[data-theme="a"] .media-card[data-type].media-card--aggregate-readonly {
-  --media-card-radius: var(--radius-xl, 12px);
-  --media-card-cover-ratio: 16 / 9;
-}
-
-[data-theme="b"] .media-card[data-type].media-card--resource-library,
-[data-theme="b"] .media-card[data-type].media-card--aggregate-readonly {
-  --media-card-radius: calc(var(--radius-xl, 12px) + 4px);
-  --media-card-cover-ratio: 4 / 3;
-  --media-card-cover-frame-inset: var(--spacing-xs, 4px);
-  --media-card-cover-frame-width: 1px;
-  --media-card-cover-frame-color: color-mix(in srgb, var(--color-accent, #c48d73) 36%, var(--border-color));
-  --media-card-cover-frame-radius: var(--radius-lg, 8px);
-}
-
-[data-theme="d"] .media-card[data-type].media-card--resource-library,
-[data-theme="d"] .media-card[data-type].media-card--aggregate-readonly {
-  --media-card-radius: calc(var(--radius-xl, 12px) + 2px);
-  --media-card-cover-ratio: 16 / 9;
-  --media-card-cover-frame-width: 1px;
-  --media-card-cover-frame-color: color-mix(in srgb, var(--color-primary, #4b86df) 32%, var(--border-color));
-}
-
-/* The media root remains unclipped so keyboard focus and selected outlines stay visible. */
-.media-card[data-type]:hover {
-  transform: translateY(-1px);
-  border-block-color: var(--border-color-strong, var(--media-card-accent));
-  border-inline-end-color: var(--border-color-strong, var(--media-card-accent));
-}
-
-.media-card[data-type].selected {
-  border-width: 2px;
-  border-color: var(--media-card-accent);
-}
-
-.media-card[data-type].media-card--resource-library-detail-selected,
-.media-card[data-type].media-card--aggregate-readonly-detail-selected {
-  border: 2px solid var(--media-card-accent);
-  outline: 1px solid var(--media-card-accent-soft);
-  outline-offset: -4px;
-}
-
-.media-card[data-type].media-card--resource-library-multi-selected {
-  border: 2px dashed var(--media-card-accent);
-}
-
-.media-card[data-type].rating-border-5 {
-  border-inline-start: 4px solid var(--warning-color, #b7791f);
-}
-
-.media-card[data-type].rating-border-4 {
-  border-inline-start: 4px solid var(--color-accent, #9670a8);
-}
-
-.media-card[data-type].rating-border-3 {
-  border-inline-start: 4px solid var(--danger-color, #b42318);
-}
-
-.media-card[data-type].rating-border-2 {
-  border-inline-start: 4px solid var(--success-color, #2f855a);
-}
-
-.media-card[data-type].rating-border-1 {
-  border-inline-start: 4px solid var(--color-primary, var(--media-card-accent));
-}
-
-/* Rating remains a slim inset rail, without changing the pilot's box geometry. */
-.media-card[data-type].media-card--resource-library[class*="rating-border-"] {
-  border-inline-start-width: 1px;
-  box-shadow: inset 3px 0 0 var(--resource-card-rating-color, transparent);
-}
-
-.media-card--resource-library.rating-border-5 { --resource-card-rating-color: var(--warning-color, #b7791f); }
-.media-card--resource-library.rating-border-4 { --resource-card-rating-color: var(--color-accent, #9670a8); }
-.media-card--resource-library.rating-border-3 { --resource-card-rating-color: var(--danger-color, #b42318); }
-.media-card--resource-library.rating-border-2 { --resource-card-rating-color: var(--success-color, #2f855a); }
-.media-card--resource-library.rating-border-1 { --resource-card-rating-color: var(--color-primary, var(--media-card-accent)); }
-
-/* Selection never changes the cover or caption dimensions. Multi-select also has a checkbox. */
-.media-card[data-type].media-card--resource-library.selected,
-.media-card[data-type].media-card--resource-library-detail-selected,
-.media-card[data-type].media-card--resource-library-multi-selected {
-  border-width: 1px;
-  outline: 2px solid var(--media-card-accent);
-  outline-offset: 1px;
-}
-
-.media-card[data-type].media-card--resource-library-multi-selected {
-  outline-style: dashed;
-  outline-color: var(--media-card-accent);
-}
-
-.media-card[data-type]:focus-visible {
-  z-index: 2;
-  outline: 3px solid var(--media-card-accent);
-  outline-offset: 3px;
-}
-
-.media-image {
-  position: relative;
-  display: block;
-  flex: 0 0 auto;
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--media-card-cover-surface);
-  border-top-left-radius: calc(var(--media-card-radius) - 1px);
-  border-top-right-radius: calc(var(--media-card-radius) - 1px);
-}
-
-.media-card[data-type="image"] .media-image {
-  aspect-ratio: 4 / 3;
-}
-
-.media-image img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: center;
-}
-
-.media-card[data-type="video"] .media-image img,
-.media-card[data-type="novel"] .media-image img {
-  object-fit: cover;
-}
-
-.media-card--resource-library .media-image,
-.media-card--aggregate-readonly .media-image {
-  aspect-ratio: var(--media-card-cover-ratio, 16 / 9);
-}
-
-.media-card--resource-library .media-image img {
-  object-fit: var(--resource-card-cover-fit, contain);
-}
-
-.media-card--aggregate-readonly .media-image img {
-  object-fit: cover;
-}
-
-.media-card--resource-library[data-type="image"] .media-image img,
-.media-card--aggregate-readonly[data-type="image"] .media-image img {
-  object-fit: contain;
-}
-
-// 默认主题占位素材完整呈现；优先级高于 video/novel 的真实封面裁切规则。
-.media-card[data-type] .media-image.media-image--default-cover img {
-  object-fit: contain;
-}
-
-.media-card[data-type].media-card--resource-library .media-image.media-image--default-cover img,
-.media-card[data-type].media-card--aggregate-readonly .media-image.media-image--default-cover img {
-  object-fit: contain;
-}
-
-.media-card--resource-library .media-image::after,
-.media-card--aggregate-readonly .media-image::after {
-  position: absolute;
-  inset: var(--media-card-cover-frame-inset, 0);
-  z-index: 2;
-  border: var(--media-card-cover-frame-width, 0) solid var(--media-card-cover-frame-color, transparent);
-  border-radius: var(--media-card-cover-frame-radius, var(--media-card-radius));
-  pointer-events: none;
-  content: "";
-}
-
-.resource-library-cover-fallback {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-xs, 4px);
-  box-sizing: border-box;
-  padding: var(--spacing-sm, 8px);
-  color: var(--text-tertiary);
-  background: var(--media-card-cover-surface);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-  text-align: center;
-}
-
-.media-info {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: max(6px, calc(var(--spacing-md, 12px) * var(--card-scale, 1)));
-}
-
-.media-card--resource-library .media-info,
-.media-card--aggregate-readonly .media-info {
-  flex: 0 0 auto;
-  min-height: 0;
-  padding-block: var(--spacing-sm, 8px);
-  padding-inline: var(--spacing-md, 12px);
-}
-
-/* A short caption takes one line; optional metadata adds only its own space. */
-.media-card--resource-library .media-info > :last-child,
-.media-card--aggregate-readonly .media-info > :last-child {
-  margin-bottom: 0;
-}
-
-.media-card--resource-library .media-info:empty,
-.media-card--aggregate-readonly .media-info:empty {
-  display: none;
-}
-
-.media-title {
-  display: flex;
-  align-items: flex-start;
-  gap: max(4px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1)));
-  min-width: 0;
-  margin: 0 0 max(4px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1)));
-  color: var(--text-primary);
-  font-size: max(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)));
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.media-card--resource-library .media-info--with-menu {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--spacing-xs, 4px);
-  align-items: center;
-  padding-block: var(--spacing-2xs, 2px);
-}
-
-.media-info--with-menu > .media-title {
-  grid-area: 1 / 1;
-  margin-block-end: 0;
-}
-
-.media-info--with-menu > :not(.media-title, .resource-library-more) {
-  grid-column: 1 / -1;
-}
-
-.resource-library-more {
-  grid-area: 1 / 2;
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  inline-size: 2rem;
-  block-size: 2rem;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 4px);
-  background: transparent;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.resource-library-more:hover,
-.resource-library-more[aria-expanded="true"] {
-  background: var(--action-secondary-hover);
-}
-
-.resource-library-more:focus-visible {
-  outline: 2px solid var(--media-card-accent);
-  outline-offset: -2px;
-}
-
-@media (forced-colors: active) {
-  .resource-library-more:focus-visible {
-    outline-color: Highlight;
-  }
-}
-
-/* Caption typography is a content role, independent of local material. */
-.media-card--resource-library .media-info > .media-title,
-.media-card--aggregate-readonly .media-info > .media-title {
-  font-size: clamp(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)), calc(var(--font-size-base, 0.875rem) * 1.15));
-}
-
-.exe-icon {
-  display: var(--show-icon, block);
-  flex: 0 0 auto;
-  width: max(16px, calc(20px * var(--card-scale, 1)));
-  height: max(16px, calc(20px * var(--card-scale, 1)));
-  object-fit: contain;
-}
-
-.media-card--aggregate-readonly .media-title {
-  display: block;
-  overflow: visible;
-  white-space: normal;
-  text-overflow: clip;
-  -webkit-line-clamp: unset;
-  line-clamp: unset;
-}
-
-.media-card--aggregate-readonly .media-title > .media-title-text {
-  display: block;
-  min-width: 0;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  white-space: normal !important;
-  text-overflow: clip;
-}
-
-.media-card--resource-library .media-title > span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--resource-card-title-lines, 2);
-  line-clamp: var(--resource-card-title-lines, 2);
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal !important;
-}
-
-.resource-library-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: max(4px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1)));
-  min-width: 0;
-  margin: max(4px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1))) 0
-    max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
-  color: var(--text-tertiary);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-/* Essential metadata uses readable secondary text rather than decorative tertiary text. */
-.media-card--resource-library .resource-library-meta {
-  color: var(--resource-card-meta-color, var(--text-secondary));
-  font-size: max(0.75rem, calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-}
-
-/* Keep supporting copy readable in the existing dark palette as well as A/B/D. */
-.media-card--resource-library .resource-library-cover-fallback,
-.media-card--resource-library .resource-library-type,
-.media-card--resource-library .media-subtitle,
-.media-card--resource-library .media-tertiary,
-.media-card--resource-library .media-description,
-.media-card--resource-library .stat-item,
-.media-card--resource-library .media-tag-more {
-  color: var(--resource-card-meta-color, var(--text-secondary));
-}
-
-.media-card--resource-library .resource-library-availability {
-  color: var(--text-primary);
-  font-weight: var(--font-weight-medium, 500);
-}
-
-.resource-library-type,
-.resource-library-meta-value,
-.resource-library-availability {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.resource-library-type {
-  color: var(--text-secondary);
-  font-weight: var(--font-weight-medium, 500);
-}
-
-.resource-library-meta-value::before,
-.resource-library-availability::before {
-  margin-inline-end: var(--spacing-xs, 4px);
-  color: var(--border-color-strong, var(--media-card-accent));
-  content: "·";
-}
-
-.resource-library-availability {
-  color: var(--danger-color, #b42318);
-}
-
-.aggregate-type-label {
-  margin: max(4px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1))) 0
-    max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
-  color: var(--text-secondary);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  font-weight: var(--font-weight-medium, 500);
-  line-height: 1.5;
-}
-
-.media-subtitle,
-.media-tertiary,
-.media-description {
-  min-width: 0;
-  margin: 0 0 max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
-  color: var(--text-secondary);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.media-subtitle,
-.media-tertiary {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.media-tertiary {
-  color: var(--text-tertiary);
-  font-style: italic;
-}
-
-.media-description {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--text-tertiary);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.media-tags {
-  display: var(--show-stats, flex);
-  flex-wrap: wrap;
-  align-items: center;
-  gap: max(3px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1)));
-  min-width: 0;
-  margin-block-end: max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
-}
-
-.media-tag-clickable {
-  display: inline-flex;
-  max-width: 100%;
-  border-radius: var(--radius-sm, 4px);
-  font-size: max(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-  cursor: pointer;
-}
-
-.media-tag-clickable:focus-visible {
-  outline: 2px solid var(--media-card-accent);
-  outline-offset: 2px;
-}
-
-.media-tags > :deep(.fun-tag) {
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.media-tag-clickable :deep(.fun-tag) {
-  font-size: max(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.media-tag-more {
-  padding: max(2px, calc(2px * var(--card-scale, 1)))
-    max(5px, calc(6px * var(--card-scale, 1)));
-  border: 1px solid var(--media-card-border);
-  border-radius: 999px;
-  color: var(--text-tertiary);
-  background: var(--bg-tertiary, var(--media-card-cover-surface));
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.media-actors {
-  margin-block-end: max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
-  color: var(--text-secondary);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.actors-label,
-.stat-label,
-.play-time-label {
-  color: var(--text-tertiary);
-  font-weight: var(--font-weight-medium, 500);
-}
-
-.actors-label,
-.play-time-label {
-  margin-inline-end: var(--spacing-xs, 4px);
-}
-
-.actors-list,
-.watch-count,
-.play-count {
-  color: var(--text-primary);
-}
-
-.actors-more {
-  color: var(--text-tertiary);
-  font-style: italic;
-}
-
-.media-stats,
-.media-meta {
-  display: var(--show-stats, flex);
-  flex-direction: column;
-  gap: max(3px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1)));
-  min-width: 0;
-}
-
-.stat-item,
-.meta-item {
-  min-width: 0;
-  color: var(--text-tertiary);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.running-status {
-  color: var(--success-color, #2f855a);
-  font-weight: 600;
-}
-
-.running-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.running-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs, 4px);
-}
-
-.running-icon {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.running-text {
-  letter-spacing: 0.01em;
-}
-
-.session-time,
-.last-read,
-.last-watched,
-.last-played {
-  color: var(--text-tertiary);
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  line-height: 1.5;
-}
-
-.progress-bar {
-  width: 100%;
-  height: max(3px, calc(4px * var(--card-scale, 1)));
-  margin-block-end: max(4px, calc(6px * var(--card-scale, 1)));
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--bg-tertiary, var(--media-card-cover-surface));
-}
-
-.progress-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-primary, var(--accent-color, #3976cf));
-}
-
-.stats-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-xs, 4px);
-  min-width: 0;
-}
-
-.media-meta {
-  margin-block-start: max(4px, calc(var(--spacing-xs, 4px) * var(--card-scale, 1)));
-}
-
-.top-left-indicators {
-  position: absolute;
-  top: max(6px, calc(8px * var(--card-scale, 1)));
-  left: max(6px, calc(8px * var(--card-scale, 1)));
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: max(3px, calc(4px * var(--card-scale, 1)));
-}
-
-.file-error-icon,
-.archive-icon {
-  display: grid;
-  place-items: center;
-  width: max(28px, calc(32px * var(--card-scale, 1)));
-  height: max(28px, calc(32px * var(--card-scale, 1)));
-  box-sizing: border-box;
-  flex: 0 0 auto;
-  border: 1px solid var(--media-card-border);
-  border-radius: 50%;
-  background: var(--media-card-surface);
-}
-
-.file-error-icon {
-  border-color: color-mix(in srgb, var(--danger-color, #b42318) 38%, var(--media-card-border));
-  color: var(--danger-color, #b42318);
-}
-
-.archive-icon {
-  border-color: color-mix(in srgb, var(--media-card-accent) 38%, var(--media-card-border));
-  color: var(--media-card-accent);
-}
-
-.multi-select-checkbox,
-.favorite-indicator {
-  position: absolute;
-  top: max(6px, calc(8px * var(--card-scale, 1)));
-  right: max(6px, calc(8px * var(--card-scale, 1)));
-  z-index: 12;
-  display: grid;
-  place-items: center;
-  width: max(32px, calc(36px * var(--card-scale, 1)));
-  height: max(32px, calc(36px * var(--card-scale, 1)));
-  box-sizing: border-box;
-  border: 1px solid var(--media-card-border);
-  border-radius: 50%;
-  background: var(--media-card-surface);
-}
-
-.multi-select-checkbox input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--media-card-accent);
-  cursor: pointer;
-}
-
-.media-card--resource-library .multi-select-checkbox input {
-  width: 24px;
-  height: 24px;
-}
-
-.favorite-indicator {
-  color: var(--warning-color, #a66b18);
-}
-
-.group-badge {
-  position: absolute;
-  top: max(6px, calc(8px * var(--card-scale, 1)));
-  right: 48px;
-  z-index: 12;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  box-sizing: border-box;
-  border: 1px solid var(--media-card-border);
-  border-radius: var(--radius-md, 8px);
-  color: var(--media-card-accent);
-  background: var(--media-card-surface);
-  cursor: pointer;
-}
-
-.folder-indicator {
-  position: absolute;
-  bottom: max(6px, calc(8px * var(--card-scale, 1)));
-  left: max(6px, calc(8px * var(--card-scale, 1)));
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  width: max(32px, calc(36px * var(--card-scale, 1)));
-  height: max(32px, calc(36px * var(--card-scale, 1)));
-  box-sizing: border-box;
-  border: 1px solid var(--media-card-border);
-  border-radius: var(--radius-md, 8px);
-  color: var(--media-card-accent);
-  background: var(--media-card-surface);
-}
-
-.media-badge {
-  position: absolute;
-  right: max(6px, calc(8px * var(--card-scale, 1)));
-  bottom: max(6px, calc(8px * var(--card-scale, 1)));
-  z-index: 10;
-  max-width: calc(100% - 16px);
-  overflow: hidden;
-  padding: max(3px, calc(4px * var(--card-scale, 1)))
-    max(6px, calc(8px * var(--card-scale, 1)));
-  border: 1px solid var(--media-card-border);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  background: var(--media-card-surface);
-  font-family: inherit;
-  font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
-  font-weight: 500;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.media-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--transition-fast, 150ms) ease-out;
-}
-
-.media-card[data-type]:hover .media-overlay,
-.media-card[data-type]:focus-within .media-overlay {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.action-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: max(44px, calc(48px * var(--card-scale, 1)));
-  height: max(44px, calc(48px * var(--card-scale, 1)));
-  box-sizing: border-box;
-  padding: 0;
-  border: 1px solid var(--color-primary, var(--media-card-accent));
-  border-radius: 50%;
-  color: var(--text-on-accent, #ffffff);
-  background: var(--color-primary, var(--media-card-accent));
-  font: inherit;
-  cursor: pointer;
-  transition: background-color var(--transition-fast, 150ms) ease-out;
-}
-
-.media-card--resource-library .action-button {
-  color: var(--text-on-accent, var(--text-inverse, #ffffff));
-}
-
-.action-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.action-button:hover {
-  background: var(--color-primary-hover, var(--accent-hover, var(--media-card-accent)));
-}
-
-.action-button:focus-visible {
-  outline: 2px solid var(--media-card-accent);
-  outline-offset: 3px;
-}
-
-/* Touch/no-hover users retain the same visible action as pointer and keyboard users. */
-@media (hover: none) {
-  .media-card--resource-library .media-overlay {
-    opacity: 1;
-    pointer-events: auto;
-    align-items: flex-end;
-    justify-content: flex-end;
-    padding: var(--spacing-sm, 8px);
-    box-sizing: border-box;
-  }
-}
-
-@media (forced-colors: active) {
-  .media-card[data-type].media-card--resource-library:focus-visible,
-  .media-card[data-type].media-card--resource-library-detail-selected,
-  .media-card[data-type].media-card--resource-library-multi-selected {
-    outline-color: Highlight;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .media-card[data-type],
-  .media-image img,
-  .media-overlay,
-  .progress-fill {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
-
-  .media-card[data-type]:hover {
-    transform: none;
-  }
-}
-</style>
 
 <style scoped src="../styles/components/media-card-tokens.css"></style>

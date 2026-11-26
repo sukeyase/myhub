@@ -217,9 +217,9 @@ describe('resource detail editorial hierarchy', () => {
 // This is not an Electron integration test; native opening is checked separately.
 describe('detail primary action dispatch', () => {
   it.each(['open', 'play', 'read', 'read-v2', 'visit', 'launch'])('%s reaches the shared action owner once', key => {
-    const source = readFileSync('src/components/GenericResourceView.vue', 'utf8')
+    const source = readFileSync('src/components/MyhubResourceViewSetup.ts', 'utf8')
     const start = source.indexOf('const handleDetailActionImpl =')
-    const end = source.indexOf('const confirmScraperUpdate', start)
+    const end = source.indexOf('const openResourceEdit', start)
     const code = transpileModule(source.slice(start, end), {}).outputText
     const owner = vi.fn().mockReturnValue('delegated')
     const dispatcher = new Function('handleResourceAction', code + '; return handleDetailActionImpl;')(owner)

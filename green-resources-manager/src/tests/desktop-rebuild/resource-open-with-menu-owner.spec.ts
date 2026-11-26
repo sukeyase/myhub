@@ -233,7 +233,7 @@ async function mountWebsiteLibrary(options: {
   }
   Object.assign(window, { electronAPI: api })
 
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../../components/MyhubResourceView.vue')
   const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
   await pageConfigLoader.ready()
   const router = createRouter({

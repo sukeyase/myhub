@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
 import GeneralSettings from '../../components/settings/GeneralSettings.vue'
 import i18n from '../../locales'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 type SafetyKeyResult = {
   success: boolean
@@ -186,12 +187,10 @@ function deferredSafetyKey(): DeferredSafetyKey {
 
 function listenForSafetyKeyChanged(): SafetyKeyChangedDetail[] {
   const events: SafetyKeyChangedDetail[] = []
-  const listener: EventListener = (event) => {
-    const detail = (event as CustomEvent<SafetyKeyChangedDetail>).detail
+  const unsubscribe = onRendererEvent('safety-key-changed', (detail) => {
     events.push({ enabled: detail.enabled, url: detail.url })
-  }
-  window.addEventListener('safety-key-changed', listener)
-  ownedEventListenerCleanups.push(() => window.removeEventListener('safety-key-changed', listener))
+  })
+  ownedEventListenerCleanups.push(unsubscribe)
   return events
 }
 

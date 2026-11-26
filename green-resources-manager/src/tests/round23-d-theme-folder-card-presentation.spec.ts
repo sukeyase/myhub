@@ -524,7 +524,7 @@ async function mountRealGrvFolderEntry(
     Object.assign(window, { electronAPI: api })
     setActivePinia(createPinia())
 
-    const { default: GenericResourceView } = await awaitFolderFixtureBoundary(owner, import('../components/GenericResourceView.vue'))
+    const { default: GenericResourceView } = await awaitFolderFixtureBoundary(owner, import('../components/MyhubResourceView.vue'))
     const { pageConfigLoader } = await awaitFolderFixtureBoundary(owner, import('../configs/pages/PageConfigLoader.ts'))
     onPageConfigLoaderLoaded?.(pageConfigLoader)
     await awaitFolderFixtureBoundary(owner, pageConfigLoader.ready())

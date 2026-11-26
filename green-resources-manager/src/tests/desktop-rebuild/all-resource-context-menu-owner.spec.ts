@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useGameRunningStore } from '../../stores/game-running'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
-import { defineComponent, nextTick, toRaw } from 'vue'
+import { computed, defineComponent, nextTick, ref, toRaw } from 'vue'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../../configs/batchImportResourceMap'
 import { Game } from '../../configs/resources/game.ts'
 import { Software } from '../../configs/resources/soft.ts'
@@ -22,6 +22,8 @@ import i18n from '../../locales'
 import * as ResourceActionHandlers from '../../utils/ResourceActionHandlers'
 import * as screenshotPaths from '../../composables/game/useGameScreenshot'
 import coverManager from '../../utils/CoverManager.ts'
+import type { ResourceFilterResult } from '../../composables/useResourceFilter'
+import type { FilterItem } from '../../types/filter'
 
 type ResourceTypeKey = 'Game' | 'Software' | 'Image' | 'SingleImage' | 'Video' | 'Novel' | 'Website' | 'Audio' | 'Other' | 'Anime' | 'AudioFolder'
 
@@ -302,7 +304,7 @@ async function mountGrv(options: FixtureOptions = {}) {
   if (options.modernSession) api.launchGameSession = vi.fn()
   Object.assign(window, { electronAPI: api })
 
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../../components/MyhubResourceView.vue')
   const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
   await pageConfigLoader.ready()
   const currentPage = PAGE_CONFIGS[type]
@@ -1667,23 +1669,63 @@ describe('Q101 captured action host boundaries', () => {
   })
 
   it('routes filter commands only to the current composable and rejects malformed keys', async () => {
-    const { default: component } = await import('../../components/GenericResourceView.vue')
+    const { default: component } = await import('../../components/MyhubResourceView.vue')
+    const { useMyhubFilterBridge } = await import('../../components/myhub-resource-view/useMyhubFilterBridge')
     const include = vi.fn()
     const wrongOwner = vi.fn()
     const publish = vi.fn()
+    const filteredItems = computed<unknown[]>(() => [])
+    const filterComposable = {
+      filteredItems,
+      filteredGames: filteredItems,
+      filterStates: {
+        tags: {
+          selected: ref<string[]>([]),
+          excluded: ref<string[]>([]),
+          items: ref<FilterItem[]>([]),
+        },
+      },
+      extractAllFilters: vi.fn(),
+      extractAvailabilityFilters: vi.fn(),
+      getFilterData: vi.fn(() => ({ filters: [] })),
+      stopLocaleWatch: vi.fn(),
+      filterByTags: include,
+    } satisfies ResourceFilterResult<unknown>
+    const bridgeOwner = defineComponent({
+      setup() {
+        return {
+          filterBridgeActions: useMyhubFilterBridge({
+            emit: publish,
+            getFilters: () => filterComposable,
+            canAcceptInput: () => true,
+            router: () => undefined,
+            hasRouterContext: () => false,
+            isFolderWindow: () => false,
+            currentPageId: () => 'games',
+          }),
+        }
+      },
+      template: '<div />',
+    })
+    const bridgeWrapper = mount(bridgeOwner)
     const host = {
-      filterComposable: { filterStates: { tags: {} }, filterByTags: include, getFilterData: () => ({ current: true }) },
+      filterComposable,
       canAcceptResourceFilterInput: () => true,
-      filterByTags: wrongOwner, publishFilterData: publish,
-      updateFilterData() { component.methods!.updateFilterData.call(this as never) },
+      filterByTags: wrongOwner,
+      filterBridgeActions: bridgeWrapper.vm.filterBridgeActions,
     }
-    component.methods!.handleFilterEvent.call(host as never, 'filter-select', { filterKey: 'tags', itemName: 'tag-a' })
-    expect(include).toHaveBeenCalledWith('tag-a')
-    expect(wrongOwner).not.toHaveBeenCalled()
-    for (const payload of [null, 17, {}, { filterKey: 17 }, { filterKey: '__proto__', itemName: 'x' }, { filterKey: 'tags' }]) {
-      expect(() => component.methods!.handleFilterEvent.call(host as never, 'filter-select', payload)).not.toThrow()
+    try {
+      component.methods!.handleFilterEvent.call(host as never, 'filter-select', { filterKey: 'tags', itemName: 'tag-a' })
+      expect(include).toHaveBeenCalledWith('tag-a')
+      expect(wrongOwner).not.toHaveBeenCalled()
+      for (const payload of [null, 17, {}, { filterKey: 17 }, { filterKey: '__proto__', itemName: 'x' }, { filterKey: 'tags' }]) {
+        expect(() => component.methods!.handleFilterEvent.call(host as never, 'filter-select', payload)).not.toThrow()
+      }
+      expect(include).toHaveBeenCalledTimes(1)
+      expect(filterComposable.getFilterData).toHaveBeenCalledTimes(1)
+      expect(publish).toHaveBeenCalledWith('filter-data-updated', { filters: [] })
+    } finally {
+      bridgeWrapper.unmount()
     }
-    expect(include).toHaveBeenCalledTimes(1)
-    expect(publish).toHaveBeenCalledWith({ current: true })
   })
 })

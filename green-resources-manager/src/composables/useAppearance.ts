@@ -18,6 +18,7 @@
  */
 
 import { computed, ref } from 'vue'
+import { emitRendererEvent, onRendererEvent } from '../services/rendererEventBus'
 
 import {
   type CategoryCardStyle,
@@ -244,9 +245,11 @@ class AppearanceManager {
 
     // 广播（§6.2-3 / §10.2-3）
     try {
-      window.dispatchEvent(new CustomEvent('appearance-changed', {
-        detail: { appearance: this.getAppearance(), themeId, resolvedTheme: this.resolvedTheme },
-      }))
+      emitRendererEvent('appearance-changed', {
+        appearance: this.getAppearance(),
+        themeId,
+        resolvedTheme: this.resolvedTheme,
+      })
     } catch { /* 非浏览器环境忽略 */ }
     return true
   }
@@ -285,9 +288,7 @@ class AppearanceManager {
     let compatPath = ''
     if (source === 'user' && path) compatPath = path
     try {
-      window.dispatchEvent(new CustomEvent('background-image-changed', {
-        detail: { path: compatPath, source },
-      }))
+      emitRendererEvent('background-image-changed', { path: compatPath, source })
     } catch { /* 忽略 */ }
   }
 
@@ -458,13 +459,11 @@ class AppearanceManager {
         else root.style.removeProperty('--theme-character-image')
       }
       try {
-        window.dispatchEvent(new CustomEvent('appearance-changed', {
-          detail: {
-            appearance: this.getAppearance(),
-            themeId: current.themeId,
-            resolvedTheme: this.resolvedTheme,
-          },
-        }))
+        emitRendererEvent('appearance-changed', {
+          appearance: this.getAppearance(),
+          themeId: current.themeId,
+          resolvedTheme: this.resolvedTheme,
+        })
       } catch { /* 忽略 */ }
     }
     this.mediaListener = handler
@@ -490,12 +489,8 @@ class AppearanceManager {
   }
 
   /** 监听外观变更；返回取消订阅函数 */
-  onAppearanceChanged(cb: (detail: { appearance: AppearanceSettings | null; themeId: string; resolvedTheme: ResolvedTheme }) => void): () => void {
-    const handler = (e: Event) => {
-      cb((e as CustomEvent).detail)
-    }
-    window.addEventListener('appearance-changed', handler)
-    return () => window.removeEventListener('appearance-changed', handler)
+  onAppearanceChanged(cb: (detail: { appearance: AppearanceSettings | null; themeId: string; resolvedTheme: ResolvedTheme } | null) => void): () => void {
+    return onRendererEvent('appearance-changed', cb)
   }
 
   /** 释放所有监听（防泄漏；beforeUnmount/dispose 时调用） */

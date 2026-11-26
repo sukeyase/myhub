@@ -10,8 +10,9 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { compileStyle, parse } from '@vue/compiler-sfc'
+import { parse } from '@vue/compiler-sfc'
 import postcss, { type Rule } from 'postcss'
+import { compileString } from 'sass'
 import i18n, { setLanguage } from '../locales'
 import MediaCard from '../components/MediaCard.vue'
 import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
@@ -19,27 +20,20 @@ import { __resetThemeAssetsForTest } from '../composables/themeAssets/useThemeAs
 import { ResourceField } from '@resources/base/ResourceField.ts'
 
 const mediaCardPath = resolve(process.cwd(), 'src/components/MediaCard.vue')
-const mediaCardScopeId = 'media-card-presentation-r2'
-const mediaCardScopeAttribute = '[data-v-media-card-presentation-r2]'
+const mediaCardStylesPath = resolve(process.cwd(), 'src/styles/components/media-card.scss')
+const mediaCardScopeAttribute = '[data-myhub-media-card]'
 
 function compileMediaCardRules(): Rule[] {
   const source = readFileSync(mediaCardPath, 'utf8')
   const parsed = parse(source, { filename: mediaCardPath })
   expect(parsed.errors).toEqual([])
-
-  const style = parsed.descriptor.styles[0]
-  if (!style) throw new Error('MediaCard SFC must contain its production style block')
-  if (style.lang !== 'scss') throw new Error('MediaCard production style must remain SCSS')
-
-  const compiled = compileStyle({
-    filename: mediaCardPath,
-    id: mediaCardScopeId,
-    source: style.content,
-    scoped: style.scoped,
-    preprocessLang: style.lang,
+  expect(source).toContain("import '../styles/components/media-card.scss'")
+  const styleSource = readFileSync(mediaCardStylesPath, 'utf8')
+  expect(styleSource).toContain(mediaCardScopeAttribute)
+  const compiled = compileString(styleSource, {
+    url: new URL('file:///' + mediaCardStylesPath.replace(/\\/g, '/')),
   })
-  expect(compiled.errors).toEqual([])
-  return postcss.parse(compiled.code).nodes.filter((node): node is Rule => node.type === 'rule')
+  return postcss.parse(compiled.css).nodes.filter((node): node is Rule => node.type === 'rule')
 }
 
 function findCompiledSelector(rules: Rule[], selector: string): { rule: Rule; selector: string } {
@@ -47,7 +41,7 @@ function findCompiledSelector(rules: Rule[], selector: string): { rule: Rule; se
     .map(item => item.trim())
     .filter(item => stripMediaCardScopeAttribute(item) === selector)
     .map(item => ({ rule, selector: item })))
-  expect(matches, 'compiled scoped SFC selector: ' + selector).toHaveLength(1)
+  expect(matches, 'compiled MediaCard stylesheet selector: ' + selector).toHaveLength(1)
   return matches[0]!
 }
 
@@ -61,7 +55,7 @@ function declaration(rule: Rule, property: string): { value: string; important: 
 }
 
 function stripMediaCardScopeAttribute(selector: string): string {
-  return selector.split(mediaCardScopeAttribute).join('')
+  return selector.split(mediaCardScopeAttribute).join('').replace(/\s+/g, ' ').trim()
 }
 
 const FUN_CARD_STUB = {
@@ -387,7 +381,7 @@ describe('MediaCard D 主题资源库表现', () => {
 
 describe('GRV 主集合 MediaCard 真实接线', () => {
   it('主集合与类型化文件夹行保留 D 表现、详情及统一安全动作回调', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const source = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     const itemSlotStart = source.indexOf('<template #item="{ item }">')
     const supplementalStart = source.indexOf('<template #supplemental>', itemSlotStart)
     expect(itemSlotStart).toBeGreaterThanOrEqual(0)

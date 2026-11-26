@@ -36,8 +36,8 @@ describe('selective reading and window glass composition', () => {
       'backdrop-filter': 'var(--grv-workbench-filter, none)',
       '-webkit-backdrop-filter': 'var(--grv-workbench-filter, none)',
     })
-    const viewSource = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-    expect(viewSource).toMatch(/\.grv-left-column::before[\s\S]*?pointer-events:\s*none/)
+    const viewStyles = readFileSync('src/components/myhub-resource-view/MyhubResourceView.scss', 'utf8')
+    expect(viewStyles).toMatch(/\.grv-left-column::before[\s\S]*?pointer-events:\s*none/)
     expect(blurred.some(rule =>
       rule.selector.trim().endsWith('.generic-resource-workspace.adaptive-workspace-shell'),
     )).toBe(false)
@@ -214,8 +214,8 @@ describe('selective reading and window glass composition', () => {
     expect(props(caption)).not.toHaveProperty('backdrop-filter')
     const titleOverrides = find('> .media-info > .media-title').filter(rule => 'font-size' in props(rule))
     expect(titleOverrides).toEqual([])
-    const mediaCard = readFileSync('src/components/MediaCard.vue', 'utf8')
-    expect(mediaCard).toContain('font-size: clamp(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)), calc(var(--font-size-base, 0.875rem) * 1.15));')
+    const mediaCard = readFileSync('src/styles/components/media-card.scss', 'utf8')
+    expect(mediaCard).toMatch(/font-size:\s*clamp\(var\(--font-size-sm,\s*0\.75rem\),\s*(?:calc\()?var\(--font-size-base,\s*0\.875rem\)\s*\*\s*var\(--card-scale,\s*1\)(?:\))?,\s*(?:calc\()?var\(--font-size-base,\s*0\.875rem\)\s*\*\s*1\.15(?:\))?\);/)
     const colors = rules.filter(rule => 'color' in props(rule))
     expect(colors).toHaveLength(2)
     expect(colors[0].selector).toContain('[data-background-source=theme]')
@@ -400,7 +400,7 @@ describe('resource workbench local module composition', () => {
   )
 
   it('keeps the AdaptiveWorkspaceShell root layout-only and removes its module material role', () => {
-    const source = readFileSync('src/components/GenericResourceView.vue', 'utf8')
+    const source = readFileSync('src/components/MyhubResourceView.vue', 'utf8')
     const shell = source.match(/<AdaptiveWorkspaceShell\b[^>]*>/)?.[0] ?? ''
     const viewRoot = source.match(/<div ref="workspaceRoot"[^>]*>/)?.[0] ?? ''
     expect(shell).toContain('class="generic-resource-workspace"')
@@ -452,8 +452,9 @@ describe('resource workbench local module composition', () => {
       '-webkit-backdrop-filter': 'none',
     })
     expect(nestedCards.selector).not.toMatch(/img|resource-cover/)
-    const viewSource = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-    expect(viewSource).toMatch(/\.grv-left-column::before[\s\S]*?pointer-events:\s*none/)
+    const viewSource = readFileSync('src/components/MyhubResourceView.vue', 'utf8')
+    const viewStyles = readFileSync('src/components/myhub-resource-view/MyhubResourceView.scss', 'utf8')
+    expect(viewStyles).toMatch(/\.grv-left-column::before[\s\S]*?pointer-events:\s*none/)
     const rightSlotStart = viewSource.indexOf('<template #right="{ closePanel }">')
     const rightSlotEnd = viewSource.indexOf('</AdaptiveWorkspaceShell>', rightSlotStart)
     const rightSlot = viewSource.slice(rightSlotStart, rightSlotEnd)

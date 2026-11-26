@@ -28,7 +28,7 @@ export interface ResourcePageOptions<T> {
   
   // 右键菜单
   contextMenuItems: ContextMenuItem[]
-  contextMenuHandlers: Record<string, (item: T) => void | Promise<void>>
+  contextMenuHandlers: Record<string, (item: T) => unknown | Promise<unknown>>
   
   // 空状态配置
   emptyState: {

@@ -247,7 +247,7 @@ async function mountWebsiteLibrary(options: {
   }
   Object.assign(window, { electronAPI: api })
 
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { default: GenericResourceView } = await import('../../components/MyhubResourceView.vue')
   const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
   requireCurrentFixture()
   await pageConfigLoader.ready()
@@ -331,7 +331,7 @@ async function mountWebsiteLibrary(options: {
 
 beforeAll(async () => {
   // Load the page module once. Each fixture still loads config with its own preload API.
-  await import('../../components/GenericResourceView.vue')
+  await import('../../components/MyhubResourceView.vue')
 })
 
 beforeEach(() => {

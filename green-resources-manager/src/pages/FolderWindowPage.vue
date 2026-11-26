@@ -24,10 +24,10 @@
         </button>
       </div>
 
-      <GenericResourceView
+      <MyhubResourceView
         v-if="!workspaceContext || workspaceTabState"
         :key="scope.folderId"
-        ref="genericResourceViewRef"
+        ref="myhubResourceViewRef"
         :page-config="pageConfig"
         :folder-window-scope="scope"
         :workspace-tab-state="workspaceTabState"
@@ -48,7 +48,7 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getPageExitOwners as collectPageExitOwners } from '../composables/useApplicationExit'
-import GenericResourceView from '../components/GenericResourceView.vue'
+import MyhubResourceView from '../components/MyhubResourceView.vue'
 import FolderBreadcrumb from '../components/FolderBreadcrumb.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import { FOLDER_ALLOWED_PAGE_IDS } from '../constants/folderConstants'
@@ -62,7 +62,7 @@ type WorkspacePanelsExitOwner = Pick<
   ReturnType<typeof useWorkspacePanels>,
   'prepareExit' | 'abortExit' | 'commitExit'
 >
-type GenericResourceViewHandle = {
+type MyhubResourceViewHandle = {
   readonly folderWindowScope?: Readonly<{ folderId: string; pageId: string }> | null
   captureWorkspaceTabState?: () => WorkspaceTabStateSnapshot
   getTextReaderExitOwner?: () => TextReaderExitOwner | null
@@ -88,7 +88,7 @@ const TAB_ID_RE = /^[a-z0-9-]{1,128}$/
 const loadError = ref<string | null>(null)
 const scope = ref<{ folderId: string; pageId: string } | null>(null)
 const workspaceTabState = ref<WorkspaceTabStateSnapshot | null>(null)
-const genericResourceViewRef = ref<GenericResourceViewHandle | null>(null)
+const myhubResourceViewRef = ref<MyhubResourceViewHandle | null>(null)
 const pageConfig = ref<any>(null)
 const currentFolder = ref<any>(null)
 const ancestors = ref<any[]>([])
@@ -290,7 +290,7 @@ function handleBreadcrumbNavigate(folderId: string | null) {
 async function captureWorkspaceTabState(): Promise<{ success: boolean; error?: string }> {
   const context = workspaceContext.value
   if (!context) return { success: true }
-  const state = genericResourceViewRef.value?.captureWorkspaceTabState?.()
+  const state = myhubResourceViewRef.value?.captureWorkspaceTabState?.()
   if (!state) return { success: false, error: 'FOLDER_TAB_STATE_UNAVAILABLE' }
   try {
     const result = await api()?.captureFolderTabState?.({ tabId: context.tabId, state })
@@ -376,7 +376,7 @@ watch(() => [route.params.folderId, route.query.pageId, route.query.workspaceTab
     loading.value = false
     return
   }
-  if (workspaceContext.value && genericResourceViewRef.value && !loadError.value) {
+  if (workspaceContext.value && myhubResourceViewRef.value && !loadError.value) {
     const captured = await captureWorkspaceTabState()
     if (!captured.success) { loadError.value = t('common.folders.tree.loadFailed'); loading.value = false; return }
   }
@@ -392,7 +392,7 @@ function parseRoute() {
   return { ok: true, folderId: fid, pageId: pid.trim() }
 }
 
-function getCurrentGenericResourceView(): GenericResourceViewHandle | null {
+function getCurrentMyhubResourceView(): MyhubResourceViewHandle | null {
   if (disposed || loading.value || loadError.value !== null || !scope.value || !pageConfig.value) return null
 
   const routeFolderId = route.params?.folderId
@@ -407,7 +407,7 @@ function getCurrentGenericResourceView(): GenericResourceViewHandle | null {
     parsedRoute.pageId !== currentScope.pageId
   ) return null
 
-  const child = genericResourceViewRef.value
+  const child = myhubResourceViewRef.value
   const childScope = child?.folderWindowScope
   if (
     !child ||
@@ -420,7 +420,7 @@ function getCurrentGenericResourceView(): GenericResourceViewHandle | null {
 }
 
 function getTextReaderExitOwner(): TextReaderExitOwner | null {
-  const child = getCurrentGenericResourceView()
+  const child = getCurrentMyhubResourceView()
   if (!child || typeof child.getTextReaderExitOwner !== 'function') return null
 
   const owner = child.getTextReaderExitOwner()
@@ -435,7 +435,7 @@ function getTextReaderExitOwner(): TextReaderExitOwner | null {
 }
 
 function getWorkspacePanelsExitOwner(): WorkspacePanelsExitOwner | null {
-  const child = getCurrentGenericResourceView()
+  const child = getCurrentMyhubResourceView()
   if (!child || typeof child.getWorkspacePanelsExitOwner !== 'function') return null
 
   const owner = child.getWorkspacePanelsExitOwner()
@@ -449,7 +449,7 @@ function getWorkspacePanelsExitOwner(): WorkspacePanelsExitOwner | null {
   return owner
 }
 
-function getPageExitOwners() { return collectPageExitOwners(getCurrentGenericResourceView()) }
+function getPageExitOwners() { return collectPageExitOwners(getCurrentMyhubResourceView()) }
 defineExpose({ captureWorkspaceTabState, getTextReaderExitOwner, getWorkspacePanelsExitOwner, getPageExitOwners })
 
 onBeforeUnmount(() => {

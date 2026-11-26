@@ -21,7 +21,7 @@ import { createI18n } from 'vue-i18n'
 import { compileStyle, parse as parseSfc } from '@vue/compiler-sfc'
 import * as postcss from 'postcss'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import ResourceLibraryFolderTree from '../components/resource-library/ResourceLibraryFolderTree.vue'
 import { useResourceLibraryFolderTree, type FolderTreeSearchRow, type ResourceFolderTreeRow } from '../composables/useResourceLibraryFolderTree'
 import type { TreeNodeState, TreeChildrenCache } from '../composables/useFolderTree'
@@ -530,7 +530,7 @@ async function mountGrv2(opts: Grv2MountOptions): Promise<Grv2MountResult> {
   await loader.ready()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -702,9 +702,12 @@ describe('GenericResourceView 左栏文件夹树/面包屑/树搜索接线（Rou
 // Part D：源码守卫（左栏唯一布局、无 activeRange/第二套折叠、无新增 IPC listener/加载）
 // ---------------------------------------------------------------------------
 describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）', () => {
-  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
+  const setupSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
   const treeSource = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceLibraryFolderTree.vue'), 'utf8')
   const composableSource = readFileSync(resolve(process.cwd(), 'src/composables/useResourceLibraryFolderTree.ts'), 'utf8')
+  const folderStateSource = readFileSync(resolve(process.cwd(), 'src/components/myhub-resource-view/useMyhubFolderState.ts'), 'utf8')
+  const folderCoordinatorSource = readFileSync(resolve(process.cwd(), 'src/components/myhub-resource-view/useMyhubFolderCoordinator.ts'), 'utf8')
   const testSource = readFileSync(resolve(process.cwd(), 'src/tests/round23-resource-folder-tree-breadcrumb-search.spec.ts'), 'utf8')
 
   it('D01: 左栏在同一纵向列同时挂载文件夹树与筛选器，且树在上方', () => {
@@ -718,12 +721,12 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
   })
 
   it('D02: 未引入 activeRange 或第二套左栏折叠状态', () => {
-    expect(grvSource).not.toMatch(/activeRange/)
+    expect(`${grvSource}\n${setupSource}`).not.toMatch(/activeRange/)
     // Responsive visibility is derived from the existing owner, never a second mutable state.
     expect(grvSource).toContain(':left-open="workspaceLeftVisible"')
-    expect(grvSource).toMatch(/const workspaceLeftVisible = computed\(\(\) => workspaceBothOverlay\.value[\s\S]*?: workspaceLeftOpen\.value\)/)
-    expect(grvSource).not.toMatch(/workspaceLeftVisible\s*=\s*(?:ref|reactive)\(/)
-    expect(grvSource).toContain('leftOpen: workspaceLeftOpen')
+    expect(setupSource).toMatch(/const workspaceLeftVisible = computed\(\(\) => workspaceBothOverlay\.value[\s\S]*?: workspaceLeftOpen\.value\)/)
+    expect(setupSource).not.toMatch(/workspaceLeftVisible\s*=\s*(?:ref|reactive)\(/)
+    expect(setupSource).toContain('leftOpen: workspaceLeftOpen')
   })
 
   it('D03: 新增组件与 composable 未注册任何 IPC listener / 未调用 folderList / folderChildren / folderTreeSearch / folderTreeChildren', () => {
@@ -739,7 +742,7 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
     const cssAnywhere = 'overflow-wrap' + ': anywhere'
     expect(FORBIDDEN_TYPE_PATTERNS.some((re) => re.test(actualAny))).toBe(true)
     expect(FORBIDDEN_TYPE_PATTERNS.some((re) => re.test(cssAnywhere))).toBe(false)
-    for (const src of [treeSource, composableSource, testSource]) {
+    for (const src of [treeSource, composableSource, folderStateSource, folderCoordinatorSource, testSource]) {
       const typeSource = typeRelevantSource(src)
       for (const re of FORBIDDEN_TYPE_PATTERNS) {
         expect(typeSource).not.toMatch(re)
@@ -761,9 +764,9 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
 
   it('D06: 树操作事件不触碰主搜索/排序/分页/筛选（GRV 回调不写 searchQuery/sortBy/page 状态）', () => {
     // handleResourceFolderTreeSearch 只调用 folderTree.doSearch / exitSearch，不写 GRV 主搜索状态。
-    const fnIdx = grvSource.indexOf('function handleResourceFolderTreeSearch')
+    const fnIdx = setupSource.indexOf('function handleResourceFolderTreeSearch')
     expect(fnIdx).toBeGreaterThan(-1)
-    const fnBlock = grvSource.slice(fnIdx, fnIdx + 500)
+    const fnBlock = setupSource.slice(fnIdx, fnIdx + 500)
     expect(fnBlock).not.toContain('searchQuery.value =')
     expect(fnBlock).not.toContain('sortBy.value =')
     expect(fnBlock).toContain('folderTree.exitSearch')
@@ -771,20 +774,23 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
 
   it('D07: 窄窗无页面级横向滚动预防（左栏/树/筛选溢出不外溢）', () => {
     // Parse the SFC styles and match the ordinary selector, not the preceding ::before rule.
-    const filename = resolve(process.cwd(), 'src/components/GenericResourceView.vue')
+    const filename = resolve(process.cwd(), 'src/components/MyhubResourceView.vue')
+    const stylesheet = readFileSync(resolve(process.cwd(), 'src/components/myhub-resource-view/MyhubResourceView.scss'), 'utf8')
     const parsed = parseSfc(grvSource, { filename })
     expect(parsed.errors).toHaveLength(0)
     const leftColumnRules: postcss.Rule[] = []
     parsed.descriptor.styles.forEach((style, index) => {
+      const stylePath = style.src ? resolve(dirname(filename), style.src) : filename
+      const styleSource = style.src ? readFileSync(stylePath, 'utf8') : style.content
       const compiled = compileStyle({
-        filename,
+        filename: stylePath,
         id: `data-v-grv-left-column-contract-${index}`,
-        source: style.content,
+        source: styleSource,
         scoped: style.scoped,
         ...(style.lang === 'scss' ? { preprocessLang: 'scss' as const } : {}),
       })
       expect(compiled.errors).toHaveLength(0)
-      const root = postcss.parse(compiled.code, { from: filename })
+      const root = postcss.parse(compiled.code, { from: stylePath })
       root.walkRules(rule => {
         const selector = rule.selector.replace(/\[data-v-[^\]]+\]/g, '').replace(/\s+/g, ' ').trim()
         if (selector === '.grv-left-column') leftColumnRules.push(rule)
@@ -800,16 +806,14 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
     expect(leftColumnProperties.get('overflow')).toBe('hidden')
     expect(treeSource).toMatch(/overflow-x:\s*hidden/)
     expect(treeSource).toMatch(/min-width:\s*0/)
-    expect(grvSource).toContain('scrollbar-gutter: stable;')
+    expect(stylesheet).toContain('scrollbar-gutter: stable;')
     expect(treeSource).toContain('--tree-row-height: 2.75rem;')
     expect(treeSource).toContain('--tree-control-size: 2.75rem;')
     expect(treeSource).toContain('scrollbar-gutter: stable;')
     expect(treeSource).toContain('border-inline-start: 0;')
   })
 
-  it('D08: 完整改动代码文件类型逃逸扫描（覆盖本轮组件、composable、测试；GRV 本轮未改动）', () => {
-    // 本轮改动/未跟踪代码文件 = 组件 + composable + 本轮测试。GenericResourceView.vue 本轮未改动
-    // （事件类型无需同步），其历史断言为前几轮既有，不含本轮新增逃逸。
+  it('D08: folder and resource tree owners keep guarded TypeScript contracts', () => {
     for (const src of [treeSource, composableSource, testSource]) {
       const typeSource = typeRelevantSource(src)
       for (const re of FORBIDDEN_TYPE_PATTERNS) {

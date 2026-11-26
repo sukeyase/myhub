@@ -4,6 +4,7 @@ import GeneralSettings from '../../components/settings/GeneralSettings.vue'
 import GameSettings from '../../components/settings/GameSettings.vue'
 import SettingFilePicker from '../../components/settings/SettingFilePicker.vue'
 import notify from '../../utils/NotificationService'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 vi.mock('../../utils/NotificationService', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../../utils/SaveManager', () => ({ default: { setDataDirectory: vi.fn() } }))
@@ -13,17 +14,22 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(
 describe('native setting form adapters', () => {
   it('enables backup with one consistent interval before parent props refresh', () => {
     const updates: unknown[] = []
-    const dispatch = vi.spyOn(window, 'dispatchEvent')
+    const published: Array<{ interval: number }> = []
+    const unsubscribe = onRendererEvent('auto-backup-interval-changed', detail => published.push(detail))
     const owner = {
       settings: { autoBackupEnabled: false, autoBackupInterval: 0 },
       canAdmitGeneralSettingsIntent: () => true,
       updateSetting: (key: string, value: unknown) => updates.push({ key, value }),
       t: (key: string, args?: unknown) => args ? JSON.stringify(args) : key,
     }
-    GeneralSettings.methods!.onAutoBackupEnabledChange.call(owner as never, true)
-    expect(updates).toEqual([{ key: 'autoBackupEnabled', value: true }, { key: 'autoBackupInterval', value: 5 }])
-    expect((dispatch.mock.calls[0][0] as CustomEvent).detail).toEqual({ interval: 5 })
-    expect(notify.success).toHaveBeenCalledWith('settings.general.autoBackupEnabled', '{"interval":5}')
+    try {
+      GeneralSettings.methods!.onAutoBackupEnabledChange.call(owner as never, true)
+      expect(updates).toEqual([{ key: 'autoBackupEnabled', value: true }, { key: 'autoBackupInterval', value: 5 }])
+      expect(published).toEqual([{ interval: 5 }])
+      expect(notify.success).toHaveBeenCalledWith('settings.general.autoBackupEnabled', '{"interval":5}')
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('rejects malformed child picker paths before requesting a settings save', () => {

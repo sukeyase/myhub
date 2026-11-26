@@ -49,7 +49,7 @@ let listenerAttempted = false
 let leaseGeneration = 0
 
 /** 稳定函数引用：一次创建，永不更换（满足「重复挂载不得重复注册」） */
-function handleAppearance(detail: { themeId?: unknown }): void {
+function handleAppearance(detail: { themeId?: unknown } | null): void {
   const pack = themePackForAppearance(detail?.themeId)
   if (pack !== themePack.value) themePack.value = pack
 }

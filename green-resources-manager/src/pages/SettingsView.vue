@@ -191,6 +191,7 @@ import {
 import { resolveTextReaderAppearance } from '../utils/textReaderAppearance'
 import { projectSettingsFormMedia } from '../models/settingsFormHydration'
 import packageJson from '../../package.json'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 const DEFAULT_MAX_BACKUP_COUNT = 5
 const DEFAULT_AUTO_BACKUP_INTERVAL = 5
@@ -1075,7 +1076,7 @@ export default {
     handlePagesUpdated() {
       if (!this.settingsViewAlive) return
       // 通知 App.vue 重新加载 pages/navItems（避免 window.location.reload 导致离开设置页面）
-      window.dispatchEvent(new CustomEvent('custom-pages-updated'))
+      emitRendererEvent('custom-pages-updated', undefined)
       notify.toast('success', '页面已更新', '页面配置已保存，导航将自动刷新')
     },
     
@@ -1595,9 +1596,7 @@ export default {
         const finalEnabled = this.recCommittedEnabled
         if (finalEnabled !== this.recLastBroadcastEnabled) {
           this.recLastBroadcastEnabled = finalEnabled
-          window.dispatchEvent(new CustomEvent('recommendations-toggled', {
-            detail: { enabled: finalEnabled },
-          }))
+          emitRendererEvent('recommendations-toggled', { enabled: finalEnabled })
         }
       } finally {
         this.recFinalizePendingCount--
@@ -1675,7 +1674,7 @@ export default {
           // 自动保存重置后的设置
           const saved = await this.autoSave()
           if (this.settingsViewAlive && saved) {
-            window.dispatchEvent(new CustomEvent('audio-player-layout-changed', { detail: 'mainbar' }))
+            emitRendererEvent('audio-player-layout-changed', 'mainbar')
             // 仅在默认设置保存成功后显示重置成功通知
             notify.success('设置已重置', '所有设置已恢复为默认值')
           }

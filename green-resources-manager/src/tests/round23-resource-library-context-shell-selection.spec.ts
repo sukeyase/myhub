@@ -691,7 +691,7 @@ async function mountGrv(opts: GrvMountOptions = {}, diagnostic?: ContextClickDia
   leaveContextClickPhase(diagnostic, phase)
 
   phase = enterContextClickPhase(diagnostic, 'mountGrv.grv-import')
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   leaveContextClickPhase(diagnostic, phase)
 
   phase = enterContextClickPhase(diagnostic, 'mountGrv.router-setup')
@@ -912,7 +912,7 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
     expect(declarations(shell, '.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel--overlay')).toMatchObject({
       background: 'var(--bg-card)', 'box-shadow': 'var(--shadow-lg)',
     })
-    expect(declarations('src/components/GenericResourceView.vue', '.generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel)')).toMatchObject({
+    expect(declarations('src/components/myhub-resource-view/MyhubResourceView.scss', '.generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel)')).toMatchObject({
       border: '0', padding: '0', background: 'transparent', 'box-shadow': 'none', 'backdrop-filter': 'none',
     })
     w.unmount()
@@ -1400,24 +1400,26 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
   })
 
   it('B09 action/tag-click 回到现有 GRV 回调（源码绑定）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(src).toContain('@action="handleDetailAction"')
     expect(src).toContain('@tag-click="handleTagClick"')
     expect(src).toContain('@close="closeDetail"')
     expect(grvScriptOf()).toContain('const handleDetailActionImpl = (actionKey: string, item: any) =>')
-    expect(grvScriptOf()).toContain('const handleTagClick = (tag: string) =>')
+    expect(grvScriptOf()).toContain('handleTagClick,')
+    const filterBridgeSource = readFileSync(resolve(process.cwd(), 'src/components/myhub-resource-view/useMyhubFilterBridge.ts'), 'utf8')
+    expect(filterBridgeSource).toContain('const handleTagClick = (tag: string) =>')
   })
 
   it('B10 收藏入口继续调用现有 handleToggleFavorite/updateResource（源码绑定）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(src).toContain(':on-update-resource="updateResource"')
     expect(src).toContain(':on-toggle-favorite="handleToggleFavorite"')
-    expect(src).toContain('const handleToggleFavorite = (item: any) => toggleFavoriteService(item)')
-    expect(src).toContain('updateResource: resourcePage.updateResource')
+    expect(grvScriptOf()).toContain('const handleToggleFavorite = (item: any) => toggleFavoriteService(item)')
+    expect(grvScriptOf()).toContain('updateResource: resourcePage.updateResource')
   })
 
   it('B11 group-member-select 回到统一资源选择链（源码绑定 + 组件级载荷已验）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(src).toContain('@group-member-select="handleContextGroupMemberSelect"')
     expect(grvScriptOf()).toContain('function handleContextGroupMemberSelect(selection: HomeGroupMemberSelection): void')
     expect(grvScriptOf()).toContain('selectMediaGroupResource(selection.resource, selection.reference.pageId)')
@@ -1428,20 +1430,20 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
   })
 
   it('B12 folder-open 回到真实文件夹窗口入口（源码绑定 + 组件级 crumb 已验）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(src).toContain('@folder-open="handleContextFolderOpen"')
     expect(grvScriptOf()).toContain('function handleContextFolderOpen(crumb: HomeContextFolderCrumb): void')
     expect(grvScriptOf()).toContain('handleResourceFolderTreeOpenWindow(crumb.id)')
   })
 
   it('B13 图片/漫画预览与 Anime folderVideos 详情仍在（#extra 透传源码）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(src).toContain('AlbumPagesGrid')
     expect(src).toContain('FolderVideosGrid')
   })
 
   it('B14 现有推荐不因右栏壳接线消失（#extra 透传源码；不迁移推荐状态）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(src).toContain('RecommendationSection')
     expect(scriptOf(ResourceLibraryContextContentSrc())).not.toContain('useRecommendations(')
   })
@@ -1452,10 +1454,7 @@ function ResourceLibraryContextContentSrc(): string {
   return readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceLibraryContextContent.vue'), 'utf8')
 }
 function grvScriptOf(): string {
-  const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
-  const at = src.split('<script lang="ts">')[1]
-  if (at === undefined || at === '') return ''
-  return at.split('</script>')[0]
+  return readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
 }
 function scriptOf(src: string): string {
   const a = src.split('<script setup lang="ts">')[1]
@@ -1501,7 +1500,7 @@ describe('Part C｜安全门禁', () => {
 
   it('C02 新增/修改文件仅限本轮白名单（组件 + GRV + 测试）', () => {
     const compSrc = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceLibraryContextContent.vue'), 'utf8')
-    const grvSrc = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const grvSrc = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     const testSrc = readFileSync(resolve(process.cwd(), 'src/tests/round23-resource-library-context-shell-selection.spec.ts'), 'utf8')
     expect(compSrc.length).toBeGreaterThan(0)
     expect(grvSrc).toContain('ResourceLibraryContextContent')

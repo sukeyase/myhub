@@ -60,8 +60,9 @@ describe('App shell integration contract', () => {
   })
 
   it('synchronizes navigation icon themes and removes the listener', () => {
-    expect(source).toContain("window.addEventListener('appearance-changed', this._appearanceChangedHandler as EventListener)")
-    expect(source).toContain("window.removeEventListener('appearance-changed', this._appearanceChangedHandler as EventListener)")
+    expect(source).toContain("onRendererEvent('appearance-changed'")
+    expect(source).toContain('this.rendererEventUnsubscribers.push')
+    expect(source).toContain('this.rendererEventUnsubscribers.splice(0)')
     // Round 5B：主题切换同时重置 App mark 失败标志，再更新 this.theme（原契约保留）
     expect(source).toContain("this.themeAppMarkFailed = false")
     expect(source).toContain('this.theme = themeId')

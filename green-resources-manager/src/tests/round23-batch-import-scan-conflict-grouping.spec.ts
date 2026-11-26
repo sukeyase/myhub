@@ -854,7 +854,7 @@ describe('23B-02｜冻结文件源不变式（静态门禁）', () => {
   it('16. App.vue / GlobalBatchImportHost / GenericResourceView / coordinator / BatchImportService 未引入本阶段新组件', () => {
     const appSrc = readFileSync(resolve(SRC, 'App.vue'), 'utf8')
     const hostSrc = readFileSync(resolve(SRC, 'components/app-shell/GlobalBatchImportHost.vue'), 'utf8')
-    const grvSrc = readFileSync(resolve(SRC, 'components/GenericResourceView.vue'), 'utf8')
+    const grvSrc = readFileSync(resolve(SRC, 'components/MyhubResourceView.vue'), 'utf8')
     const coSrc = readFileSync(resolve(SRC, 'composables/useBatchImportCoordinator.ts'), 'utf8')
     const svcSrc = readFileSync(resolve(SRC, 'services/BatchImportService.ts'), 'utf8')
     expect(appSrc).not.toContain('batch-import/BatchImportScanStep')

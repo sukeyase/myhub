@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import saveManager from '../../utils/SaveManager.ts'
+import { onRendererEvent } from '../../services/rendererEventBus'
 
 interface UserProfile {
   name: string
@@ -40,7 +41,7 @@ const OLDER_LOGIN = '2026-10-08T12:00:00.000Z'
 const activeSaveGates = new Set<DeferredSave>()
 const activeOperations = new Set<Promise<unknown>>()
 let priorElectronApiDescriptor: PropertyDescriptor | undefined
-let profileSavedListener: EventListener | null = null
+let profileSavedUnsubscribe: (() => void) | null = null
 let profileSavedEventCount = 0
 
 function jsonCopy<T>(value: T): T {
@@ -198,8 +199,8 @@ async function cleanupOwnedState(): Promise<void> {
     await attemptCleanup(errors, () => Promise.resolve())
   }
 
-  if (profileSavedListener) {
-    await attemptCleanup(errors, () => window.removeEventListener('grm:user-profile-saved', profileSavedListener as EventListener))
+  if (profileSavedUnsubscribe) {
+    await attemptCleanup(errors, () => profileSavedUnsubscribe?.())
   }
   await attemptCleanup(errors, () => {
     if (priorElectronApiDescriptor) {
@@ -214,7 +215,7 @@ async function cleanupOwnedState(): Promise<void> {
   activeSaveGates.clear()
   activeOperations.clear()
   priorElectronApiDescriptor = undefined
-  profileSavedListener = null
+  profileSavedUnsubscribe = null
 
   if (errors.length > 0) throw cleanupFailure(errors)
 }
@@ -226,8 +227,7 @@ beforeEach(() => {
   }
 
   profileSavedEventCount = 0
-  profileSavedListener = () => { profileSavedEventCount += 1 }
-  window.addEventListener('grm:user-profile-saved', profileSavedListener)
+  profileSavedUnsubscribe = onRendererEvent('grm:user-profile-saved', () => { profileSavedEventCount += 1 })
 
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(FIXED_NOW))

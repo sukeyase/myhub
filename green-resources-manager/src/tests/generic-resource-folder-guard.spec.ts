@@ -2,7 +2,7 @@
  * GenericResourceView folder entry guard tests — 8 tests
  *
  * 测试真实生产模块 src/utils/genericResourceFolderAction.ts。
- * GenericResourceView.vue 的 case 'folder': 实际调用此函数。
+ * MyhubResourceView.vue 的 case 'folder': 实际调用此函数。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 

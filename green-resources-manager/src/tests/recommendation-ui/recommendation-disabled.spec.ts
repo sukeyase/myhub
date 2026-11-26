@@ -10,6 +10,7 @@ import i18n, { setLanguage, getCurrentLanguage } from '../../locales'
 import saveManager from '../../utils/SaveManager'
 import { useRecommendations } from '../../composables/useRecommendations'
 import { inspectUnifiedDeepLink } from '../../utils/recommendationDeepLink'
+import { emitRendererEvent, onRendererEvent } from '../../services/rendererEventBus'
 import type { RecommendationResult } from '../../types/recommendation'
 
 const originalLanguage = getCurrentLanguage()
@@ -74,13 +75,12 @@ describe('设置持久化与广播', () => {
     expect(saveMock.mock.calls[0][0].recommendations.enabled).toBe(false)
   })
 
-  it('recommendations-toggled CustomEvent 携带 enabled 值', () => {
+  it('recommendations-toggled typed signal carries enabled value', () => {
     let received: boolean | null = null
-    const handler = (e: Event) => { received = (e as CustomEvent).detail.enabled }
-    window.addEventListener('recommendations-toggled', handler)
-    window.dispatchEvent(new CustomEvent('recommendations-toggled', { detail: { enabled: false } }))
+    const unsubscribe = onRendererEvent('recommendations-toggled', ({ enabled }) => { received = enabled })
+    emitRendererEvent('recommendations-toggled', { enabled: false })
     expect(received).toBe(false)
-    window.removeEventListener('recommendations-toggled', handler)
+    unsubscribe()
   })
 })
 

@@ -4,7 +4,7 @@ import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { defineComponent, h, nextTick, type PropType } from 'vue'
-import GenericResourceView from '../../components/GenericResourceView.vue'
+import GenericResourceView from '../../components/MyhubResourceView.vue'
 import BookmarkImportDialog from '../../components/BookmarkImportDialog.vue'
 import { Website } from '../../configs/resources/website'
 import { SingleImage } from '../../configs/resources/singleImage'
@@ -105,6 +105,8 @@ const TEST_STUBS = {
   BaseView: DefaultSlotStub,
   ResourceLibraryCollection: ResourceLibraryCollectionSlot,
   MediaCard: false,
+  ResourceLibraryMediaCard: false,
+  MediaCardCover: false,
   FunCard: DefaultSlotStub,
   'fun-card': DefaultSlotStub,
 }

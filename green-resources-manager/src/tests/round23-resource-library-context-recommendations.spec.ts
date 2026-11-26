@@ -399,7 +399,7 @@ async function mountGrv(opts: { pageData?: unknown[]; folderWindowScope?: unknow
   await loader.ready()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const messages = opts.useRealMessages
@@ -451,7 +451,7 @@ describe('Part B｜GenericResourceView 详情推荐反馈链 + 隔离', () => {
     try {
       const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
       await PageConfigLoader.getInstance().ready()
-      await import('../components/GenericResourceView.vue')
+      await import('../components/MyhubResourceView.vue')
     } finally {
       vi.unstubAllGlobals()
     }
@@ -620,10 +620,10 @@ function compScript(): string {
   return (src.split('<script setup lang="ts">')[1] || '').split('</script>')[0]
 }
 /** GRV 本轮新增的详情推荐投影行（推荐 props + typed events，均在 <template>）。
-    注：GenericResourceView.vue 整体含前序已验收的既有类型断言/模板，故只扫描本轮新增的
+    注：MyhubResourceView.vue 整体含前序已验收的既有类型断言/模板，故只扫描本轮新增的
     推荐投影片段（模板绑定，非 TypeScript），断言不含任何禁止类型逃逸写法。 */
 function grvRecommendationFragment(): string {
-  const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const src = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
   const lines = src.split('\n')
   let frag = ''
   let started = false
@@ -659,9 +659,10 @@ describe('Part C｜安全门禁', () => {
   })
 
   it('C03 GenericResourceView 仍为 detailRecommendations 唯一 owner（只经推荐投影 props 注入）', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
-    expect(src).toContain('const detailRecommendations = useRecommendations({')
-    expect(src).toContain(':recommendation-hits="detailRecommendations.state.hits"')
-    expect(src).toContain('@dismiss="setFeedbackSource(\'detail\'); handleRecDismiss($event)"')
+    const setupSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
+    const templateSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
+    expect(setupSource).toContain('const detailRecommendations = useRecommendations({')
+    expect(templateSource).toContain(':recommendation-hits="detailRecommendations.state.hits"')
+    expect(templateSource).toContain('@dismiss="setFeedbackSource(\'detail\'); handleRecDismiss($event)"')
   })
 })

@@ -140,11 +140,10 @@ describe('Round 23A-17：App 壳层全局对话框宿主与启动遮罩组件化
     expect(phaseWatcherCalls.filter(name => batchImportOwnershipNames.includes(name))).toEqual([])
   })
 
-  it('home-open-batch-import 监听所有权仍在 App.vue，注册与注销各一次（ACCEPT-040 不迁移）', () => {
-    const addCount = appSource.split("addEventListener('home-open-batch-import'").length - 1
-    const removeCount = appSource.split("removeEventListener('home-open-batch-import'").length - 1
-    expect(addCount).toBe(1)
-    expect(removeCount).toBe(1)
+  it('home-open-batch-import subscription ownership remains in App.vue (ACCEPT-040)', () => {
+    const subscriptionCount = appSource.split("onRendererEvent('home-open-batch-import'").length - 1
+    expect(subscriptionCount).toBe(1)
+    expect(appSource).toContain('rendererEventUnsubscribers.splice(0)')
   })
 
   it('GlobalBatchImportHost 拥有目标页构造、确认处理、phase watcher、焦点治理与 ESC 的唯一所有权', () => {

@@ -4,8 +4,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { compileStyle, parse } from '@vue/compiler-sfc'
+import { parse } from '@vue/compiler-sfc'
 import postcss, { type Rule } from 'postcss'
+import { compileString } from 'sass'
 import i18n, { setLanguage } from '../../locales'
 import MediaCard from '../../components/MediaCard.vue'
 import FunCard from '../../fun-ui/data-display/Card/FunCard.vue'
@@ -23,8 +24,8 @@ type ThemePack = 'a' | 'b' | 'd'
 type ResourceItem = Record<string, unknown>
 
 const mediaCardPath = resolve(process.cwd(), 'src/components/MediaCard.vue')
-const scopeId = 'media-card-default-cover-fit-r1'
-const scopeAttribute = `[data-v-${scopeId}]`
+const mediaCardStylesPath = resolve(process.cwd(), 'src/styles/components/media-card.scss')
+const scopeAttribute = '[data-myhub-media-card]'
 const genericDefaultSelector = '.media-card[data-type] .media-image.media-image--default-cover img'
 const baseImageSelector = '.media-image img'
 
@@ -211,21 +212,13 @@ function compileObjectFitRules(): Rule[] {
   const source = readFileSync(mediaCardPath, 'utf8')
   const parsed = parse(source, { filename: mediaCardPath })
   expect(parsed.errors).toEqual([])
-
-  const style = parsed.descriptor.styles.find(block => block.lang === 'scss')
-  if (!style) throw new Error('MediaCard must retain its production SCSS style block')
-  if (style.lang !== 'scss') throw new Error('MediaCard production style must remain SCSS')
-  const compiled = compileStyle({
-    filename: mediaCardPath,
-    id: scopeId,
-    source: style.content,
-    scoped: style.scoped,
-    preprocessLang: 'scss',
-  })
-  expect(compiled.errors).toEqual([])
+  expect(source).toContain("import '../styles/components/media-card.scss'")
+  const styleSource = readFileSync(mediaCardStylesPath, 'utf8')
+  expect(styleSource).toContain('[data-myhub-media-card]')
+  const compiled = compileString(styleSource, { url: new URL('file:///' + mediaCardStylesPath.replace(/\\/g, '/')) })
 
   const rules: Rule[] = []
-  postcss.parse(compiled.code).walkRules(rule => {
+  postcss.parse(compiled.css).walkRules(rule => {
     let appliesObjectFit = false
     rule.walkDecls('object-fit', () => {
       appliesObjectFit = true
@@ -236,7 +229,7 @@ function compileObjectFitRules(): Rule[] {
 }
 
 function stripScopeAttribute(selector: string): string {
-  return selector.split(scopeAttribute).join('')
+  return selector.split(scopeAttribute).join('').replace(/\s+/g, ' ').trim()
 }
 
 function findCompiledSelector(rules: Rule[], selector: string): { rule: Rule; selector: string } {
@@ -394,7 +387,7 @@ describe('MediaCard default cover fit', () => {
     expect(real.find('.media-image').classes()).not.toContain('media-image--default-cover')
   })
 
-  it('compiled scoped CSS lets only the default marker override typed cover rules', () => {
+  it('root-scoped CSS lets only the default marker override typed cover rules', () => {
     const rules = compileObjectFitRules()
     const genericDefault = findCompiledSelector(rules, genericDefaultSelector)
     expect(declaration(genericDefault.rule, 'object-fit')).toBe('contain')

@@ -2,7 +2,7 @@
  * 第23阶段 23A-15 — App 壳层死筛选镜像与全局筛选事件桥清理。
  *
  * 目标：证明 App.vue 与 ResourceView.vue 删除的筛选壳层镜像/全局窗口事件桥是死代码，
- * 且删除后 GenericResourceView.vue 的页面内本地筛选链（FilterSidebar + pageFilterData +
+ * 且删除后 MyhubResourceView.vue 的页面内本地筛选链（FilterSidebar + pageFilterData +
  * dispatchFilterSelect/Exclude/Clear → handleFilterEvent）保持真实工作。
  *
  * 覆盖（对应任务要求 1～14）：
@@ -14,7 +14,8 @@
  *   5. ResourceView.vue 不再注册上述四个 window 事件；
  *   6. ResourceView.vue 不再向上 emit filter-data-updated；
  *   7. ResourceView.vue 卸载不遗留筛选事件监听（其源码不含任何 addEventListener/removeEventListener）；
- *   8. GenericResourceView.vue 保留页面内本地筛选链，且不含被删除的窗口事件桥；
+ *   8. MyhubResourceView.vue 模板保留筛选控件与公开输入事件；MyhubResourceViewSetup.ts
+ *      持有 FilterSidebar 注册、筛选状态/桥接 action 与 mounted 初始化；typed bridge 仍可调用；
  *   9. GenericResourceView 页面内筛选选择/排除/清除经 handleFilterEvent 仍可调用；
  *  10. 页面初始挂载仍生成筛选数据（mounted → extractAllFilters + updateFilterData → publishFilterData，
  *      使 pageFilterLoading 由 true → false）；
@@ -26,7 +27,7 @@
  *
  * 全部只访问 mock electronAPI / 内存路由 / 内存，不访问真实 SaveData。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
@@ -52,7 +53,9 @@ vi.mock('../utils/NotificationService.ts', () => ({
 
 const APP_SRC = 'src/App.vue'
 const RESOURCE_VIEW_SRC = 'src/components/ResourceView.vue'
-const GRV_SRC = 'src/components/GenericResourceView.vue'
+const GRV_SRC = 'src/components/MyhubResourceView.vue'
+const GRV_SETUP_SRC = 'src/components/MyhubResourceViewSetup.ts'
+const FILTER_BRIDGE_SRC = 'src/components/myhub-resource-view/useMyhubFilterBridge.ts'
 
 // 禁止的类型逃逸标记（本测试所有源码守卫使用统一判定）
 const FORBIDDEN_PATTERNS = ['@ts-ignore', '@ts-nocheck', 'as unknown as', 'unknown as']
@@ -166,8 +169,8 @@ describe('ResourceView.vue 全局筛选事件桥已删除且仍透传 pageConfig
     expect(src).not.toContain('expose')
   })
 
-  it('仍透传 pageConfig 到 GenericResourceView 并按 pageConfig.id 键控重挂载', () => {
-    expect(src).toContain('GenericResourceView')
+  it('仍透传 pageConfig 到 MyhubResourceView 并按 pageConfig.id 键控重挂载', () => {
+    expect(src).toContain('MyhubResourceView')
     expect(src).toContain(':page-config="pageConfig"')
     expect(src).toContain(':key="pageConfig.id"')
   })
@@ -180,37 +183,61 @@ describe('ResourceView.vue 全局筛选事件桥已删除且仍透传 pageConfig
 })
 
 // ============================================================================
-// 3. GenericResourceView.vue：本地筛选链保留、不含被删除的窗口事件桥
+// 3. MyhubResourceView 模板、Setup owner 与 typed bridge 分别保留各自职责
 // ============================================================================
-describe('GenericResourceView.vue 页面内本地筛选链保留且不含窗口事件桥', () => {
-  it('8. 保留 FilterSidebar 导入与注册、pageFilterData/pageFilterLoading 本地状态与 dispatchFilterX 链', () => {
+describe('MyhubResourceView 页面内筛选链按当前 owner 保留且不含窗口事件桥', () => {
+  it('8. SFC 模板仍渲染 FilterSidebar 并保留公开 props / 事件绑定', () => {
     const src = readSource(GRV_SRC)
-    expect(src).toContain("import FilterSidebar from './FilterSidebar.vue'")
-    expect(src).toContain('FilterSidebar,')
+    expect(src).toContain('<FilterSidebar')
+    expect(src).toContain(':filters="pageFilterData.filters"')
+    expect(src).toContain(':is-loading="pageFilterLoading"')
+    expect(src).toContain(':scope-key="filterPresentationScopeKey"')
     expect(src).toContain('@filter-select="dispatchFilterSelect"')
     expect(src).toContain('@filter-exclude="dispatchFilterExclude"')
     expect(src).toContain('@filter-clear="dispatchFilterClear"')
-    expect(src).toContain('pageFilterData')
-    expect(src).toContain('pageFilterLoading')
-    expect(src).toContain('const dispatchFilterSelect')
-    expect(src).toContain('const dispatchFilterExclude')
-    expect(src).toContain('const dispatchFilterClear')
-    expect(src).toContain("typeof proxy.handleFilterEvent === 'function'")
-    expect(src).toContain('handleFilterEvent(event, data)')
-    expect(src).toContain("case 'filter-select'")
-    expect(src).toContain("case 'filter-exclude'")
-    expect(src).toContain("case 'filter-clear'")
   })
 
-  it('8b. GRV 不含被删除的 window 筛选事件桥（不注册/不派发四个自定义事件）', () => {
-    const src = readSource(GRV_SRC)
-    expect(src).not.toContain("window.addEventListener('filter-")
-    expect(src).not.toContain("window.dispatchEvent(new CustomEvent('filter-")
-    expect(src).not.toContain("new CustomEvent('filter-request-update'")
+  it('8b. Setup owner 注册 FilterSidebar 并公开本地筛选状态与真实桥接 actions', () => {
+    const setup = readSource(GRV_SETUP_SRC)
+    expect(setup).toContain("import FilterSidebar from './FilterSidebar.vue'")
+    expect(setup).toContain('FilterSidebar,')
+    expect(setup).toContain("import { useMyhubFilterBridge }")
+    expect(setup).toContain('const resourceFilterBridge = useMyhubFilterBridge({')
+    expect(setup).toContain('pageFilterData,')
+    expect(setup).toContain('dispatchFilterSelect,')
+    expect(setup).toContain('dispatchFilterExclude,')
+    expect(setup).toContain('dispatchFilterClear,')
+    expect(setup).toContain('filterBridgeActions: {')
+    expect(setup).toContain('updateFilterData: resourceFilterBridge.updateFilterData')
+    expect(setup).toContain('handleFilterEvent: resourceFilterBridge.handleFilterEvent')
   })
 
-  it('11. GRV mounted 仍重新 extractAllFilters + updateFilterData（页面切换后由当前 GRV 初始化）', () => {
-    const src = readSource(GRV_SRC)
+  it('8c. typed filter bridge owns the mirror, validates event input, and forwards each filter branch', () => {
+    const bridge = readSource(FILTER_BRIDGE_SRC)
+    expect(bridge).toContain("export type MyhubFilterEvent = 'filter-select' | 'filter-exclude' | 'filter-clear'")
+    expect(bridge).toContain('export interface MyhubFilterBridgeOptions<T>')
+    expect(bridge).toContain('const pageFilterData')
+    expect(bridge).toContain('const pageFilterLoading')
+    expect(bridge).toContain("handleFilterEvent('filter-select', payload)")
+    expect(bridge).toContain("handleFilterEvent('filter-exclude', payload)")
+    expect(bridge).toContain("handleFilterEvent('filter-clear', filterKey)")
+    expect(bridge).toContain('filterBy${suffix}')
+    expect(bridge).toContain('excludeBy${suffix}')
+    expect(bridge).toContain('clear${suffix}Filter')
+    expect(bridge).not.toContain('getCurrentInstance')
+  })
+
+  it('8d. SFC 与 Setup 不依赖已删除的 window 筛选事件桥', () => {
+    const sources = [readSource(GRV_SRC), readSource(GRV_SETUP_SRC)]
+    for (const src of sources) {
+      expect(src).not.toContain("window.addEventListener('filter-")
+      expect(src).not.toContain("window.dispatchEvent(new CustomEvent('filter-")
+      expect(src).not.toContain("new CustomEvent('filter-request-update'")
+    }
+  })
+
+  it('11. Setup mounted 仍重新 extractAllFilters + updateFilterData（页面切换后由当前 GRV 初始化）', () => {
+    const src = readSource(GRV_SETUP_SRC)
     expect(src).toContain('async mounted()')
     expect(src).toContain('this.extractAllFilters()')
     expect(src).toContain('this.updateFilterData()')
@@ -468,6 +495,13 @@ describe('GenericResourceView 页面内筛选仍真实工作（真实挂载）',
     }
   }
 
+  beforeAll(async () => {
+    // Warm the exact real component graph before fixture module resets. The reset
+    // still exercises a fresh component import; this keeps the first public mount
+    // within Vitest's default per-test budget without extending that budget.
+    await import('../components/MyhubResourceView.vue')
+  })
+
   beforeEach(() => {
     originalElectronApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
     if (!baselineDescriptorCaptured) {
@@ -646,7 +680,7 @@ describe('GenericResourceView 页面内筛选仍真实工作（真实挂载）',
       const componentResult = await observeAsyncFixtureStage(
         attempt,
         'grv_module_import',
-        () => import('../components/GenericResourceView.vue'),
+        () => import('../components/MyhubResourceView.vue'),
       )
       if (reportCancelledFixtureStage(componentResult, fixtureStartedAt)) return null
       const GenericResourceView = componentResult.value.default

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PageConfig } from '../../types/page'
 import ResourceView from '../../components/ResourceView.vue'
 import ResourceLibraryRoute from '../../components/resource-library/ResourceLibraryRoute.vue'
-vi.mock('../../components/GenericResourceView.vue', () => ({ default: {
+vi.mock('../../components/MyhubResourceView.vue', () => ({ default: {
   props: ['pageConfig'], setup(_props: unknown, { expose }: { expose: (value: unknown) => void }) {
     const owner = { prepareExit: () => Promise.resolve({ ok: true }), abortExit: () => ({ ok: true }) }
     expose({ getPageExitOwners: () => [owner] }); return () => null

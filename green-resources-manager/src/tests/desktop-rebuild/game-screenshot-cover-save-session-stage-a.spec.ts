@@ -836,7 +836,7 @@ beforeAll(async () => {
     resetBatchImportCoordinator()
     const workspacePanels = await import('../../composables/useWorkspacePanels')
     resetWorkspacePanelSession = workspacePanels.__resetWorkspacePanelSessionForTest
-    const { default: view } = await import('../../components/GenericResourceView.vue')
+    const { default: view } = await import('../../components/MyhubResourceView.vue')
     GenericResourceViewComponent = view
   } finally {
     if (previousElectronApi) Object.defineProperty(window, 'electronAPI', previousElectronApi)

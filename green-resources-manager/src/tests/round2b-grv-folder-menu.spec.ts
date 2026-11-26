@@ -12,7 +12,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import i18n from '../locales'
 // Component loading belongs to suite collection, outside the interaction timeout.
 // Runtime stubs still preserve the real folder-menu handler and its payload.
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 
 vi.mock('../configs/pages/PageConfigLoader', () => {
   const gamesConfig = {

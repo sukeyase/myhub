@@ -18,6 +18,7 @@ import saveManager from '../utils/SaveManager'
 import i18n from '../locales'
 import notify from '../utils/NotificationService'
 import { feedbackService } from './recommendationFeedbackService'
+import { onRendererEvent } from '../services/rendererEventBus'
 
 const RETRY_DELAY_MS = 3000
 
@@ -210,9 +211,8 @@ export function useRecommendations(options: UseRecommendationsOptions) {
     },
   )
 
-  // recommendations-toggled event listener (same function ref for add/remove)
-  const onToggled = (e: Event) => {
-    const enabled = (e as CustomEvent).detail?.enabled
+  // Renderer settings publishes an explicit boolean with one owned subscription.
+  const stopToggled = onRendererEvent('recommendations-toggled', ({ enabled }) => {
     if (enabled === false) {
       disable()
     } else if (enabled === true) {
@@ -221,15 +221,14 @@ export function useRecommendations(options: UseRecommendationsOptions) {
         refresh()
       }
     }
-  }
-  window.addEventListener('recommendations-toggled', onToggled)
+  })
 
   onBeforeUnmount(() => {
     disposed = true
     state.operationId = null
     clearRetryTimer()
     if (stopWatch) stopWatch()
-    window.removeEventListener('recommendations-toggled', onToggled)
+    stopToggled()
   })
 
   return { state, refresh, disable }

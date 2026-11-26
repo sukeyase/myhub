@@ -91,7 +91,7 @@ interface ScraperMatch {
 const props = withDefaults(defineProps<{
   visible?: boolean
   matches?: ScraperMatch[]
-  currentItem?: Record<string, unknown> | null
+  currentItem?: object | null
 }>(), {
   visible: false,
   matches: () => [],
@@ -138,7 +138,7 @@ const updateEntries = computed(() => {
   const entries = []
   for (const [key, value] of Object.entries(data)) {
     if (excludedKeys.has(key) || isEmpty(value)) continue
-    const field = currentItem[key]
+    const field = Reflect.get(currentItem, key)
     const current = field && typeof field === 'object' && 'value' in field ? field.value : field
     if (isEmpty(current)) entries.push({ key, value })
   }

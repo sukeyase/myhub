@@ -4,7 +4,6 @@ import {
   computed,
   defineComponent,
   h,
-  onBeforeUnmount,
   reactive,
   ref,
   shallowRef,
@@ -26,6 +25,7 @@ import i18n from '../locales'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
+import { useMyhubResourceWriteScope } from '../components/myhub-resource-view/useMyhubResourceWriteScope'
 
 type MemoryRecord = Record<string, unknown>
 type SaveResponse = { ok: boolean }
@@ -149,16 +149,9 @@ function literalConfig(): GameLaunchConfig {
   }
 }
 
-const productionText = readFileSync('src/components/GenericResourceView.vue', 'utf8')
-const scriptOpen = '<script lang="ts">'
-const scriptStart = productionText.indexOf(scriptOpen) + scriptOpen.length
-const scriptEnd = productionText.indexOf('</script>', scriptStart)
-if (scriptStart < scriptOpen.length || scriptEnd < scriptStart) {
-  throw new Error('GenericResourceView script seam is missing')
-}
-const productionScript = productionText.slice(scriptStart, scriptEnd)
+const productionScript = readFileSync('src/components/MyhubResourceViewSetup.ts', 'utf8')
 const productionSource = ts.createSourceFile(
-  'GenericResourceView.game-launch-lifecycle-seam.ts',
+  'MyhubResourceViewSetup.game-launch-lifecycle-seam.ts',
   productionScript,
   ts.ScriptTarget.Latest,
   true,
@@ -169,9 +162,6 @@ const requiredProductionNames = [
   'resourceType',
   'pageConfig',
   'currentPageId',
-  'batchSaveScopeKey',
-  'captureBatchSaveScope',
-  'isBatchSaveScopeCurrent',
   'scopedSaver',
   'enqueueResourceViewWrite',
   'pageWrites',
@@ -189,9 +179,16 @@ const requiredProductionNames = [
   'retryGameLaunchToolsRead',
 ] as const
 const productionSnippets = new Map<string, string>()
-let scopeWatchRegistration = ''
 let toolsReadWatchRegistration = ''
-let productionUnmountRegistration = ''
+const writeScopeText = readFileSync('src/components/myhub-resource-view/useMyhubResourceWriteScope.ts', 'utf8')
+const writeScopeSource = ts.createSourceFile(
+  'useMyhubResourceWriteScope.lifecycle-owner.ts',
+  writeScopeText,
+  ts.ScriptTarget.Latest,
+  true,
+)
+let writeScopeWatchRegistration = ''
+let writeScopeUnmountRegistration = ''
 
 function isNamedCall(node: ts.CallExpression, name: string): boolean {
   return ts.isIdentifier(node.expression) && node.expression.text === name
@@ -210,9 +207,6 @@ function collectProductionSeams(node: ts.Node): void {
 
   if (ts.isCallExpression(node) && isNamedCall(node, 'watch')) {
     const source = node.arguments[0]
-    if (source && ts.isIdentifier(source) && source.text === 'batchSaveScopeKey') {
-      scopeWatchRegistration = node.getText(productionSource)
-    }
     if (source && ts.isArrayLiteralExpression(source)) {
       const names = source.elements.map(element => element.getText(productionSource))
       if (
@@ -226,14 +220,26 @@ function collectProductionSeams(node: ts.Node): void {
     }
   }
 
-  if (ts.isCallExpression(node) && isNamedCall(node, 'onBeforeUnmount')) {
-    const registration = node.getText(productionSource)
-    if (registration.includes('batchSaveDisposed = true')) productionUnmountRegistration = registration
-  }
-
   ts.forEachChild(node, collectProductionSeams)
 }
 collectProductionSeams(productionSource)
+
+function collectWriteScopeLifecycle(node: ts.Node): void {
+  if (ts.isCallExpression(node) && isNamedCall(node, 'watch')) {
+    const source = node.arguments[0]
+    if (source && ts.isIdentifier(source) && source.text === 'batchSaveScopeKey') {
+      writeScopeWatchRegistration = node.getText(writeScopeSource)
+    }
+  }
+  if (ts.isCallExpression(node) && isNamedCall(node, 'onBeforeUnmount')) {
+    const handler = node.arguments[0]
+    if (handler && ts.isIdentifier(handler) && handler.text === 'dispose') {
+      writeScopeUnmountRegistration = node.getText(writeScopeSource)
+    }
+  }
+  ts.forEachChild(node, collectWriteScopeLifecycle)
+}
+collectWriteScopeLifecycle(writeScopeSource)
 
 function productionSnippet(name: (typeof requiredProductionNames)[number]): string {
   const snippet = productionSnippets.get(name)
@@ -243,11 +249,12 @@ function productionSnippet(name: (typeof requiredProductionNames)[number]): stri
 
 if (
   productionSnippets.size !== requiredProductionNames.length ||
-  !scopeWatchRegistration ||
   !toolsReadWatchRegistration ||
-  !productionUnmountRegistration
+  !productionScript.includes('useMyhubResourceWriteScope({') ||
+  !writeScopeWatchRegistration ||
+  !writeScopeUnmountRegistration
 ) {
-  throw new Error('GenericResourceView production watcher/lifecycle seam is incomplete')
+  throw new Error('MyhubResourceView production watcher/lifecycle seam is incomplete')
 }
 
 function isRuntimeControls(value: unknown): value is RuntimeControls {
@@ -385,9 +392,16 @@ function createFixture(options: { initialGame?: Game; folderWindow?: boolean } =
 }
 
 function createProductionRuntime(fixture: Fixture): ProductionRuntime {
+  const writeScope = useMyhubResourceWriteScope({
+    items: fixture.items,
+    isFolderWindow: computed(() => fixture.isFolderWindow.value),
+    currentPageId: computed(() => fixture.props.pageConfig.id || ''),
+    pageConfigId: () => fixture.props.pageConfig?.id ?? '',
+    resourceTypeProp: () => fixture.props.resourceType,
+    folderWindowScope: () => fixture.props.folderWindowScope,
+    onScopeChanged: () => {},
+  })
   const code = [
-    'let batchSaveScopeVersion=0',
-    'let batchSaveDisposed=false',
     'let folderDialogDisposed=false',
     'let resourceViewSaveTail=null',
     'let gameLaunchToolsReadAttempt=0',
@@ -404,9 +418,9 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
     'const resourceType=' + productionSnippet('resourceType'),
     'const pageConfig=' + productionSnippet('pageConfig'),
     'const currentPageId=' + productionSnippet('currentPageId'),
-    'const batchSaveScopeKey=' + productionSnippet('batchSaveScopeKey'),
-    'const captureBatchSaveScope=' + productionSnippet('captureBatchSaveScope'),
-    'const isBatchSaveScopeCurrent=' + productionSnippet('isBatchSaveScopeCurrent'),
+    'const batchSaveScopeKey=writeScope.batchSaveScopeKey',
+    'const captureBatchSaveScope=writeScope.captureBatchSaveScope',
+    'const isBatchSaveScopeCurrent=writeScope.isBatchSaveScopeCurrent',
     'const scopedSaver=' + productionSnippet('scopedSaver'),
     'const persistPageScope=' + productionSnippet('persistPageScope'),
     'const pageWrites=' + productionSnippet('pageWrites'),
@@ -423,9 +437,7 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
     'const readGameLaunchToolsFor=' + productionSnippet('readGameLaunchToolsFor'),
     'const retryGameLaunchToolsRead=' + productionSnippet('retryGameLaunchToolsRead'),
     'const controls={selectGame(game){detailPanel.selectedItem.value=game},setRightOpen(open){workspaceRightOpen.value=open},setPageConfig(config){props.pageConfig=config},setItems(next){items.value=next}}',
-    scopeWatchRegistration,
     toolsReadWatchRegistration,
-    productionUnmountRegistration,
     '({scopedSaver,saveData,saveGameLaunchConfig,retryGameLaunchToolsRead,gameLaunchConfigGame,currentPageId,workspaceRightOpen,gameLaunchToolsReadStatus,gameLaunchToolsReadValue,gameLaunchToolsEditorValue,controls})',
   ].join(';\n')
   const compiled = ts.transpileModule(code, {
@@ -443,7 +455,7 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
     resourceOpenWithDialogOperation: shallowRef(null),
     reactive,
     watch,
-    onBeforeUnmount,
+    writeScope,
     items: fixture.items,
     props: fixture.props,
     pageConfigLoader: fixture.pageConfigLoader,

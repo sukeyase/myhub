@@ -45,9 +45,9 @@ vi.mock('../utils/PageConfigManager', () => {
 })
 
 // Stub heavy child components
-vi.mock('../components/GenericResourceView.vue', () => ({
+vi.mock('../components/MyhubResourceView.vue', () => ({
   default: {
-    name: 'GenericResourceView',
+    name: 'MyhubResourceView',
     template: '<div class="grv-stub"><slot/></div>',
     props: ['pageConfig', 'folderWindowScope'],
   },

@@ -12,7 +12,7 @@ import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { nextTick } from 'vue'
-import GenericResourceView from '../../components/GenericResourceView.vue'
+import GenericResourceView from '../../components/MyhubResourceView.vue'
 import readingZhCN from '../../locales/zh-CN/reading.json'
 import type {
   BuildTextIndexResult,

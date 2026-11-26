@@ -151,7 +151,7 @@ describe('ResourceFolderCard', () => {
 // ============================================================================
 describe('handleFolderCardContextMenu', () => {
   let fn: Function
-  beforeAll(async () => { const m = await import('../components/GenericResourceView.vue'); fn = (m.default as any).methods.handleFolderCardContextMenu })
+  beforeAll(async () => { const m = await import('../components/MyhubResourceView.vue'); fn = (m.default as any).methods.handleFolderCardContextMenu })
   it('forwards to BaseView.showContextMenuHandler', () => {
     const spy = { showContextMenuHandler: vi.fn() }
     fn.call({ $refs: { baseView: spy } }, { event: { clientX: 10 }, folder: { id: 'f' }, menuItems: [{ key: 'k' }] })
@@ -358,7 +358,7 @@ describe('useResourceFolderActions', () => {
 // ============================================================================
 describe('GenericResourceView.handleContextMenu', () => {
   let fn: Function
-  beforeAll(async () => { const m = await import('../components/GenericResourceView.vue'); fn = (m.default as any).methods.handleContextMenu })
+  beforeAll(async () => { const m = await import('../components/MyhubResourceView.vue'); fn = (m.default as any).methods.handleContextMenu })
   it('multiSelect → batch items only', () => { const s = { showContextMenuHandler: vi.fn() }; fn.call({ isMultiSelectMode: true, $refs: { baseView: s }, ResourceClass: Game }, { preventDefault: vi.fn() }, { id: 'r', parentFolderId: { value: null } }); const k = s.showContextMenuHandler.mock.calls[0][2].map((i: any) => i.key); expect(k).toContain('batchAddTag'); expect(k).not.toContain('assignToFolder') })
   function makeGameResource(parentFolderId: string | null): Game {
     const resource = new Game()
@@ -378,7 +378,7 @@ describe('GenericResourceView.handleContextMenu', () => {
 
 describe('Phase 10: GenericResourceView context menu key handling', () => {
   it('handleContextMenuClickWrapper is set up in component', async () => {
-    const m = await import('../components/GenericResourceView.vue')
+    const m = await import('../components/MyhubResourceView.vue')
     // Verify the component is defined and the setup function exists
     const setup = (m.default as any).setup
     expect(setup).toBeDefined()
@@ -386,7 +386,7 @@ describe('Phase 10: GenericResourceView context menu key handling', () => {
   })
 
   it('handleFolderCardContextMenu forwards expandFolderInline from ResourceFolderCard', async () => {
-    const m = await import('../components/GenericResourceView.vue')
+    const m = await import('../components/MyhubResourceView.vue')
     const fn = (m.default as any).methods.handleFolderCardContextMenu
     expect(fn).toBeDefined()
     const spy = { showContextMenuHandler: vi.fn() }

@@ -516,7 +516,7 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   await loader.ready()
   const cm = await import('../composables/useBatchImportCoordinator')
   cm.__resetCoordinatorForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -583,7 +583,7 @@ describe('真实 GRV 集成：资源集合加载走新入口（要求 16~19）',
     vi.resetModules()
     const { pageConfigLoader } = await import('../configs/pages/PageConfigLoader')
     await pageConfigLoader.ready()
-    await import('../components/GenericResourceView.vue')
+    await import('../components/MyhubResourceView.vue')
     await pageConfigLoader.ready()
     delete window.electronAPI
     vi.resetModules()
@@ -747,7 +747,7 @@ describe('真实 GRV 集成：资源集合加载走新入口（要求 16~19）',
 // Part C：源码所有权门禁（要求 20）
 // ============================================================================
 describe('源码所有权门禁（Round 22C6）', () => {
-  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
   const collectionSource = readFileSync(resolve(process.cwd(), 'src/composables/useResourceCollection.ts'), 'utf8')
 
   it('20a: GRV 不再保留原 loadData 方法体（资源读取/水合/提交已迁移）', () => {

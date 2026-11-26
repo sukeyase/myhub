@@ -7,7 +7,7 @@ export interface ContextMenuItem {
 }
 
 export interface ContextMenuHandler {
-  [key: string]: (item: any) => void | Promise<void>
+  [key: string]: (item: any) => unknown | Promise<unknown>
 }
 
 export function useResourceContextMenu(handlers: ContextMenuHandler) {

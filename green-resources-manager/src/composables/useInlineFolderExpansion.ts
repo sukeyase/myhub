@@ -1,7 +1,7 @@
 /**
  * useInlineFolderExpansion — Phase 10
  *
- * Extracted from GenericResourceView.vue so the expansion state machine
+ * Extracted from MyhubResourceView.vue so the expansion state machine
  * can be tested with real production code (not copied algorithms).
  *
  * Dependencies are injected via options so tests can supply mocks.

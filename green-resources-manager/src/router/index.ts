@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory, type RouterHistory, RouteRecordRaw } from 'vue-router'
 import type { PageConfig } from '../types/page'
 import pageConfigManager from '../utils/PageConfigManager'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 // 固定页面路由
 const fixedRoutes: RouteRecordRaw[] = [
@@ -273,9 +274,7 @@ export async function createAppRouter(routerHistory?: RouterHistory) {
     if (to.meta?.skipLastView) return
     // 保存到 localStorage 或通过事件通知 App.vue
     if (to.name && to.name !== 'home') {
-      window.dispatchEvent(new CustomEvent('route-changed', {
-        detail: { routeName: to.name }
-      }))
+    emitRendererEvent('route-changed', { routeName: to.name })
     }
   })
 

@@ -22,12 +22,13 @@
  * - saveManager：最小接口（仅 loadSettings / backupEntireSaveData）
  * - notifier：最小通知接口（仅 success / error）
  * - timerHost：setInterval/clearInterval（可注入；生产默认 window）
- * - eventHost：addEventListener/removeEventListener（可注入；生产默认 window）
+ * - eventHost：可注入的 legacy test host；生产默认使用 rendererEventBus
  * - now()：返回当前时间的 getter（可注入以稳定测试 lastBackupTime）
  *
  * 使用时长跟踪、文件丢失检测、缩放提示、安全键等其他后台任务不在本域，继续留在 App.vue。
  */
 import { reactive } from 'vue'
+import { onRendererEvent } from '../services/rendererEventBus'
 
 /** 自动备份设置中 autoBackupInterval 缺失/为 0 时的默认值（分钟）。 */
 export const DEFAULT_AUTO_BACKUP_INTERVAL = 5
@@ -73,7 +74,7 @@ export interface BackgroundTasksIntervalDetail {
   interval?: number
 }
 
-/** 事件 host 所需最小接口（listener 接收 CustomEvent）。 */
+/** Legacy event host seam retained for focused tests. */
 export interface BackgroundTasksEventHost {
   addEventListener(type: string, listener: (event: CustomEvent<BackgroundTasksIntervalDetail>) => void): void
   removeEventListener(type: string, listener: (event: CustomEvent<BackgroundTasksIntervalDetail>) => void): void
@@ -138,10 +139,6 @@ function defaultTimerHost(): BackgroundTasksTimerHost | null {
   return typeof window !== 'undefined' ? window : null
 }
 
-function defaultEventHost(): BackgroundTasksEventHost | null {
-  return typeof window !== 'undefined' ? window : null
-}
-
 function defaultNow(): Date {
   return new Date()
 }
@@ -164,7 +161,7 @@ function errorMessage(error: unknown): string {
 export function useBackgroundTasks(deps: BackgroundTasksDeps): BackgroundTasksApi {
   const { saveManager, notifier } = deps
   const timerHost = deps.timerHost ?? defaultTimerHost()
-  const eventHost = deps.eventHost ?? defaultEventHost()
+  const eventHost = deps.eventHost
   const now = deps.now ?? defaultNow
 
   const state = reactive<BackgroundTasksState>({
@@ -174,6 +171,7 @@ export function useBackgroundTasks(deps: BackgroundTasksDeps): BackgroundTasksAp
   })
 
   let listenerRegistered = false
+  let unsubscribeRendererEvent: (() => void) | null = null
   /** dispose/reactivation remains a reusable lifecycle until commitExit succeeds. */
   let lifecycleActive = true
   let generation = 0
@@ -240,15 +238,19 @@ export function useBackgroundTasks(deps: BackgroundTasksDeps): BackgroundTasksAp
     }, intervalMs)
   }
 
-  function onAutoBackupIntervalChanged(event: CustomEvent<BackgroundTasksIntervalDetail>): void {
+  function onAutoBackupIntervalChanged(detail: BackgroundTasksIntervalDetail): void {
     if (!lifecycleActive || exitCommitted) return
-    const interval = event.detail.interval || 0
+    const interval = detail.interval || 0
     intervalEventRevision += 1
     if (interval <= 0) latestDisabledIntervalEventRevision = intervalEventRevision
     state.autoBackupInterval = interval
     schedulingRequested = interval > 0
     console.log('自动备份时间间隔已更新:', state.autoBackupInterval, '分钟')
     reconcileTimer()
+  }
+
+  function onAutoBackupIntervalChangedEvent(event: CustomEvent<BackgroundTasksIntervalDetail>): void {
+    onAutoBackupIntervalChanged(event.detail)
   }
 
   function loadAutoBackupSettings(): Promise<void> {
@@ -358,8 +360,12 @@ export function useBackgroundTasks(deps: BackgroundTasksDeps): BackgroundTasksAp
       lifecycleActive = true
       generation += 1
     }
-    if (listenerRegistered || !eventHost) return
-    eventHost.addEventListener(AUTO_BACKUP_INTERVAL_CHANGED_EVENT, onAutoBackupIntervalChanged)
+    if (listenerRegistered) return
+    if (eventHost) {
+      eventHost.addEventListener(AUTO_BACKUP_INTERVAL_CHANGED_EVENT, onAutoBackupIntervalChangedEvent)
+    } else {
+      unsubscribeRendererEvent = onRendererEvent('auto-backup-interval-changed', onAutoBackupIntervalChanged)
+    }
     listenerRegistered = true
   }
 
@@ -370,7 +376,11 @@ export function useBackgroundTasks(deps: BackgroundTasksDeps): BackgroundTasksAp
     schedulingRequested = false
     stopTimerHandle()
     if (listenerRegistered && eventHost) {
-      eventHost.removeEventListener(AUTO_BACKUP_INTERVAL_CHANGED_EVENT, onAutoBackupIntervalChanged)
+      eventHost.removeEventListener(AUTO_BACKUP_INTERVAL_CHANGED_EVENT, onAutoBackupIntervalChangedEvent)
+      listenerRegistered = false
+    } else if (listenerRegistered) {
+      unsubscribeRendererEvent?.()
+      unsubscribeRendererEvent = null
       listenerRegistered = false
     }
   }

@@ -21,6 +21,7 @@ import appearanceManager from '../composables/useAppearance.ts'
 import notify from '../utils/NotificationService.ts'
 import App from '../App.vue'
 import SettingsView from '../pages/SettingsView.vue'
+import { emitRendererEvent, onRendererEvent } from '../services/rendererEventBus'
 
 const originalLanguage = getCurrentLanguage()
 
@@ -42,7 +43,7 @@ let originalElectronApiDescriptor: PropertyDescriptor | undefined
 let originalNotificationState: { toastComponent: any; isInitialized: boolean } | undefined
 const mountedWrappers: Array<{ wrapper: { unmount: () => void }; host: HTMLElement }> = []
 const ownedMountHosts: HTMLElement[] = []
-const ownedWindowListeners: Array<{ type: string; listener: EventListener }> = []
+const ownedRendererEventCleanups: Array<() => void> = []
 
 function installElectronApiMocks() {
   const unsubscribe = vi.fn()
@@ -174,11 +175,6 @@ function unmountOwned(wrapper: { unmount: () => void }) {
   }
 }
 
-function addOwnedWindowListener(type: string, listener: EventListener) {
-  window.addEventListener(type, listener)
-  ownedWindowListeners.push({ type, listener })
-}
-
 async function mountAppFromStoredSettings() {
   appearanceManager.__resetForTest()
   const router = await makeRouter()
@@ -283,9 +279,7 @@ afterEach(() => {
     }
   } finally {
     for (const host of ownedMountHosts.splice(0).reverse()) host.remove()
-    for (const { type, listener } of ownedWindowListeners.splice(0)) {
-      window.removeEventListener(type, listener)
-    }
+    for (const unsubscribe of ownedRendererEventCleanups.splice(0)) unsubscribe()
     if (originalElectronApiDescriptor) {
       Object.defineProperty(window, 'electronAPI', originalElectronApiDescriptor)
     } else {
@@ -324,14 +318,12 @@ describe('个性化名称事件与保存链', () => {
     const app = await mountAppFromStoredSettings()
     let settings = await mountSettingsViewFromStoredSettings()
 
-    const titleChanged = vi.fn((_event: Event) => {})
-    addOwnedWindowListener('custom-app-title-changed', titleChanged)
+    const titleChanged = vi.fn((_detail: { title: string }) => {})
+    ownedRendererEventCleanups.push(onRendererEvent('custom-app-title-changed', titleChanged))
 
     await updateTitle(settings, '我的私人书库')
     await app.vm.$nextTick()
-    expect(titleChanged).toHaveBeenLastCalledWith(expect.objectContaining({
-      detail: { title: '我的私人书库' },
-    }))
+    expect(titleChanged).toHaveBeenLastCalledWith({ title: '我的私人书库' })
     expectBrandAccessibleName(app, '我的私人书库')
 
     const showToast = vi.fn().mockReturnValue({ id: 'owned-auto-save-toast' })
@@ -380,9 +372,7 @@ describe('个性化名称事件与保存链', () => {
     const app = await mountAppFromStoredSettings()
     const unsafeTitle = '<img src=x onerror=alert(1)>'
 
-    window.dispatchEvent(new CustomEvent('custom-app-title-changed', {
-      detail: { title: unsafeTitle },
-    }))
+    emitRendererEvent('custom-app-title-changed', { title: unsafeTitle })
     await app.vm.$nextTick()
 
     const markButton = app.get('button.grm-desktop-brand__mark-button')

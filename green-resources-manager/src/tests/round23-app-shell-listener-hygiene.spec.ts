@@ -235,7 +235,7 @@ function makeTabGetAllResponse(projection: WorkspaceTabProjection, success = tru
 
 interface ElectronApiMock {
   sqliteSaveSettings: (settings: unknown) => Promise<{ ok: boolean }>
-  sqliteGetSettings: () => Promise<{ ok: boolean; settings?: { theme?: string } }>
+  sqliteGetSettings: () => Promise<{ ok: boolean; settings?: { theme?: string; backgroundImagePath?: string } }>
   sqliteGetUser: () => Promise<{ ok: boolean; user?: { name?: string } }>
   getAppVersion: () => Promise<string>
   ensureDirectory: (dirPath: string) => Promise<{ success: boolean }>
@@ -415,14 +415,9 @@ const APP_NAV_NAMES = [
   'single-image', 'software', 'videos', 'websites', 'category-detail',
 ]
 
-// 本轮治理的 6 个 window 事件（D～I 项；K 项为 onSafetyKeyTriggered IPC）
+// Public plugin view remains a DOM boundary; private app signals use rendererEventBus.
 const WINDOW_EVENTS = [
   'plugin-show-custom-view',
-  'custom-app-title-changed',
-  'custom-app-subtitle-changed',
-  'background-image-changed',
-  'safety-key-changed',
-  'custom-pages-updated',
 ] as const
 
 interface ListenerHygieneVm {
@@ -436,14 +431,8 @@ interface ListenerHygieneVm {
   safetyKeyEnabled: boolean
   theme: string
   _pluginShowCustomViewHandler: ((event: CustomEvent) => void) | null
-  _customAppTitleChangedHandler: ((event: CustomEvent) => void) | null
-  _customAppSubtitleChangedHandler: ((event: CustomEvent) => void) | null
-  _backgroundImageChangedHandler: ((event: CustomEvent) => void) | null
-  _safetyKeyChangedHandler: ((event: CustomEvent) => void) | null
-  _customPagesUpdatedHandler: (() => void) | null
   _safetyKeyTriggeredUnsubscribe: (() => void) | null
-  _appearanceChangedHandler: ((event: CustomEvent) => void) | null
-  _homeOpenBatchImportHandler: (() => void) | null
+  rendererEventUnsubscribers: Array<() => void>
   _sidebarEscapeHandler: ((event: KeyboardEvent) => void) | null
   handlePluginNavigationUpdate: (() => void) | null
   activeTabIsHome: boolean
@@ -458,6 +447,7 @@ interface AppMountContext {
   vm: ComponentPublicInstance & ListenerHygieneVm
   api: ElectronApiMock
   router: Router
+  rendererEventBus: typeof import('../services/rendererEventBus')
   owned: OwnedAppMount
 }
 
@@ -868,6 +858,12 @@ async function mountApp(opts: {
   try {
     document.body.append(host)
     const api = installElectronApi()
+    if (opts.backgroundImagePath) {
+      vi.mocked(api.sqliteGetSettings).mockResolvedValue({
+        ok: true,
+        settings: { theme: 'auto', backgroundImagePath: opts.backgroundImagePath },
+      })
+    }
     owned.previousPiniaModule = previousPiniaModule
     owned.previousActivePinia = previousActivePinia
     vi.resetModules()
@@ -877,6 +873,9 @@ async function mountApp(opts: {
     const localeModule = await import('../locales')
     owned.localeModule = localeModule
     activeLocaleModule = localeModule
+    // Import the bus after resetModules and before App so the fixture publishes
+    // on the same module singleton used by the mounted renderer.
+    const rendererEventBus = await import('../services/rendererEventBus')
     const { default: App } = await import('../App.vue')
     const i18n = localeModule.default
     const saveManager = (await import('../utils/SaveManager')).default
@@ -918,7 +917,7 @@ async function mountApp(opts: {
     await flushPromises()
     const vm = w.vm as ComponentPublicInstance & ListenerHygieneVm
     if (opts.waitForStartup === false) {
-      return { w, vm, api, router, owned }
+      return { w, vm, api, router, rendererEventBus, owned }
     }
     if (opts.folderWindow) {
       await vi.waitFor(() => { expect(vm.isLoading).toBe(false) }, { timeout: 5000, interval: 20 })
@@ -928,7 +927,7 @@ async function mountApp(opts: {
         expect(vm.isLoading).toBe(false)
       }, { timeout: 5000, interval: 20 })
     }
-    return { w, vm, api, router, owned }
+    return { w, vm, api, router, rendererEventBus, owned }
   } catch (error) {
     const failures: FixtureFailure[] = []
     rememberFailure(failures, 'App fixture setup', error)
@@ -1041,7 +1040,7 @@ describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 
     expect(vm.backgroundImageUrl).toBe('')
   })
 
-  ownedFixtureIt('mount 后 6 个 window 事件各 addEventListener 恰一次，且监听器 === vm 稳定字段引用', async () => {
+  ownedFixtureIt('mount keeps the public plugin DOM listener and owns private signals through the typed bus', async () => {
     const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')
     const { w, vm, api } = await mountApp()
 
@@ -1052,13 +1051,9 @@ describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 
       const adds = addCallsFor(addSpy, ev)
       expect(adds.length).toBe(1)
     }
-    // 注册使用的就是实例字段本身（同一引用）
+    // Public plugin event keeps the same instance-owned listener.
     expect(addCallsFor(addSpy, 'plugin-show-custom-view')[0][1]).toBe(vm._pluginShowCustomViewHandler)
-    expect(addCallsFor(addSpy, 'custom-app-title-changed')[0][1]).toBe(vm._customAppTitleChangedHandler)
-    expect(addCallsFor(addSpy, 'custom-app-subtitle-changed')[0][1]).toBe(vm._customAppSubtitleChangedHandler)
-    expect(addCallsFor(addSpy, 'background-image-changed')[0][1]).toBe(vm._backgroundImageChangedHandler)
-    expect(addCallsFor(addSpy, 'safety-key-changed')[0][1]).toBe(vm._safetyKeyChangedHandler)
-    expect(addCallsFor(addSpy, 'custom-pages-updated')[0][1]).toBe(vm._customPagesUpdatedHandler)
+    expect(vm.rendererEventUnsubscribers).toHaveLength(7)
 
     // onSafetyKeyTriggered：恰一次，返回的退订函数被保存
     await unmountOwnedApp(w)
@@ -1182,7 +1177,7 @@ describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 
     expect(vm.tabProjection.revision).toBe(revisionBeforeUnmount)
   })
 
-  ownedFixtureIt('源码静态断言：7 个事件名无内联箭头注册，plugin-show-custom-view 转为实例字段；无 removeAllListeners', () => {
+  ownedFixtureIt('source keeps plugin DOM boundaries and routes private app signals through the typed bus', () => {
     const appSource = readFileSync(resolve(__dirname, '../App.vue'), 'utf8')
     for (const ev of WINDOW_EVENTS) {
       expect(appSource).not.toContain("addEventListener('" + ev + "', (")
@@ -1190,14 +1185,16 @@ describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 
     }
     expect(appSource).toContain("this._safetyKeyTriggeredUnsubscribe = window.electronAPI.onSafetyKeyTriggered(")
     expect(appSource).toContain("this._pluginShowCustomViewHandler = (event: CustomEvent)")
-    expect(appSource).toContain("this._customAppTitleChangedHandler = (event: CustomEvent)")
-    expect(appSource).toContain("this._customAppSubtitleChangedHandler = (event: CustomEvent)")
-    expect(appSource).toContain("this._backgroundImageChangedHandler = async (event: CustomEvent)")
-    expect(appSource).toContain("this._safetyKeyChangedHandler = async (event: CustomEvent)")
-    expect(appSource).toContain("this._customPagesUpdatedHandler = () =>")
+    for (const eventName of [
+      'custom-app-title-changed', 'custom-app-subtitle-changed', 'background-image-changed',
+      'safety-key-changed', 'custom-pages-updated', 'home-open-batch-import', 'appearance-changed',
+    ]) {
+      expect(appSource).toContain(`onRendererEvent('${eventName}'`)
+    }
+    expect(appSource).toContain('this.rendererEventUnsubscribers.splice(0)')
     expect(appSource).toContain("this._safetyKeyTriggeredUnsubscribe = window.electronAPI.onSafetyKeyTriggered(")
     expect(appSource).not.toContain('removeAllListeners')
-    // beforeUnmount 对称清理：6 个 window 监听 + 1 个 IPC 退订
+    // beforeUnmount symmetrically clears the public DOM listener and typed subscriptions.
     for (const ev of WINDOW_EVENTS) {
       expect(appSource).toContain("window.removeEventListener('" + ev + "', this._")
     }
@@ -1209,7 +1206,7 @@ describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 
 // 2. beforeUnmount：6 个 window 监听各精确 removeEventListener 一次；退订恰一次并置 null
 // ============================================================================
 describe('卸载对称清理：精确移除自身监听，退订恰一次并置 null', () => {
-  ownedFixtureIt('unmount 对 6 个 window 事件各 removeEventListener 恰一次，且与挂载时同一引用', async () => {
+  ownedFixtureIt('unmount removes the public plugin DOM listener and all renderer subscriptions', async () => {
     const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')
     const removeSpy = ownSpyOn(vi.spyOn(window, 'removeEventListener'), 'window.removeEventListener')
     const { w } = await mountApp()
@@ -1228,7 +1225,7 @@ describe('卸载对称清理：精确移除自身监听，退订恰一次并置 
     expect(appSourceHasRemoveAllListeners()).toBe(false)
   })
 
-  ownedFixtureIt('unmount 后 _safetyKeyTriggeredUnsubscribe 恰调用一次并置 null；window 事件字段全部置 null', async () => {
+  ownedFixtureIt('unmount calls the IPC disposer once and clears the typed renderer subscription set', async () => {
     const { w, vm } = await mountApp()
     const off = vm._safetyKeyTriggeredUnsubscribe!
     const offSpy = safetyKeyOffs[0]
@@ -1240,15 +1237,11 @@ describe('卸载对称清理：精确移除自身监听，退订恰一次并置 
     expect(off).toBe(offSpy)
     expect(vm._safetyKeyTriggeredUnsubscribe).toBeNull()
     expect(vm._pluginShowCustomViewHandler).toBeNull()
-    expect(vm._customAppTitleChangedHandler).toBeNull()
-    expect(vm._customAppSubtitleChangedHandler).toBeNull()
-    expect(vm._backgroundImageChangedHandler).toBeNull()
-    expect(vm._safetyKeyChangedHandler).toBeNull()
-    expect(vm._customPagesUpdatedHandler).toBeNull()
+    expect(vm.rendererEventUnsubscribers).toHaveLength(0)
   })
 
   ownedFixtureIt('卸载后再 dispatch 六个事件：App 状态不再变化', async () => {
-    const { w, vm } = await mountApp()
+    const { w, vm, rendererEventBus } = await mountApp()
     const before = {
       title: vm.customAppTitle,
       subtitle: vm.customAppSubtitle,
@@ -1262,12 +1255,12 @@ describe('卸载对称清理：精确移除自身监听，退订恰一次并置 
     await unmountOwnedApp(w)
     await flushPromises()
 
-    window.dispatchEvent(new CustomEvent('custom-app-title-changed', { detail: { title: 'X' } }))
-    window.dispatchEvent(new CustomEvent('custom-app-subtitle-changed', { detail: { subtitle: 'Y' } }))
-    window.dispatchEvent(new CustomEvent('background-image-changed', { detail: { path: 'Z:/bg.png' } }))
-    window.dispatchEvent(new CustomEvent('safety-key-changed', { detail: { enabled: true, url: 'https://x' } }))
+    rendererEventBus.emitRendererEvent('custom-app-title-changed', { title: 'X' })
+    rendererEventBus.emitRendererEvent('custom-app-subtitle-changed', { subtitle: 'Y' })
+    rendererEventBus.emitRendererEvent('background-image-changed', { path: 'Z:/bg.png', source: 'user' })
+    rendererEventBus.emitRendererEvent('safety-key-changed', { enabled: true, url: 'https://x' })
     window.dispatchEvent(new CustomEvent('plugin-show-custom-view', { detail: { title: 'P', content: 'C' } }))
-    window.dispatchEvent(new CustomEvent('custom-pages-updated'))
+    rendererEventBus.emitRendererEvent('custom-pages-updated', undefined)
     await flushPromises()
 
     expect(vm.customAppTitle).toBe(before.title)
@@ -1304,7 +1297,7 @@ describe('挂载/卸载循环两次：无重复注册', () => {
     }
     // dispatch 一次 → 状态只变化一次（无残留旧监听器叠加）
     const titleBefore = c2.vm.customAppTitle
-    window.dispatchEvent(new CustomEvent('custom-app-title-changed', { detail: { title: '第二次挂载' } }))
+    c2.rendererEventBus.emitRendererEvent('custom-app-title-changed', { title: '第二次挂载' })
     await flushPromises()
     expect(c2.vm.customAppTitle).toBe('第二次挂载')
     expect(c2.vm.customAppTitle).not.toBe(titleBefore)
@@ -1315,7 +1308,7 @@ describe('挂载/卸载循环两次：无重复注册', () => {
       expect(removeCallsFor(removeSpy, ev).length).toBe(2)
     }
     // 全部卸载后再 dispatch：状态不再变化
-    window.dispatchEvent(new CustomEvent('custom-app-title-changed', { detail: { title: '卸载后' } }))
+    c2.rendererEventBus.emitRendererEvent('custom-app-title-changed', { title: '卸载后' })
     await flushPromises()
     expect(c2.vm.customAppTitle).toBe('第二次挂载')
   })
@@ -1325,14 +1318,14 @@ describe('挂载/卸载循环两次：无重复注册', () => {
 // 4. 不误删其他订阅者
 // ============================================================================
 describe('不误删其他订阅者', () => {
-  ownedFixtureIt('App 卸载只移除自身 window 监听；外部订阅者仍收到事件', async () => {
+  ownedFixtureIt('App unmount removes only its own typed listener; another bus subscriber still receives the event', async () => {
     const external = vi.fn()
-    window.addEventListener('custom-app-title-changed', external)
-    registerOwnedCleanup('external custom-app-title-changed listener', () => window.removeEventListener('custom-app-title-changed', external))
-    const { w, vm } = await mountApp()
+    const { w, vm, rendererEventBus } = await mountApp()
+    const unsubscribeExternal = rendererEventBus.onRendererEvent('custom-app-title-changed', external)
+    registerOwnedCleanup('external custom-app-title-changed subscription', unsubscribeExternal)
     await unmountOwnedApp(w)
 
-    window.dispatchEvent(new CustomEvent('custom-app-title-changed', { detail: { title: '外部' } }))
+    rendererEventBus.emitRendererEvent('custom-app-title-changed', { title: '外部' })
     expect(external).toHaveBeenCalledTimes(1)
     expect(vm.customAppTitle).not.toBe('外部')
   })
@@ -1387,6 +1380,32 @@ describe('folder-window 路径边界', () => {
 // 6. 既有稳定引用监听回归抽样（设计 §8.6.6）
 // ============================================================================
 describe('既有稳定引用监听回归抽样', () => {
+  ownedFixtureIt('legacy background and appearance events with null detail safely clear or no-op', async () => {
+    const { w, vm } = await mountApp()
+    vm.backgroundImagePath = 'memory://stale-background.png'
+    vm.backgroundImageUrl = 'data:image/png;base64,STALE'
+    vm.theme = 'preserved-theme'
+    const unhandledRejections: unknown[] = []
+    const onUnhandledRejection = (reason: unknown) => unhandledRejections.push(reason)
+    process.on('unhandledRejection', onUnhandledRejection)
+
+    try {
+      window.dispatchEvent(new CustomEvent('background-image-changed'))
+      window.dispatchEvent(new CustomEvent('appearance-changed'))
+      await flushPromises()
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection)
+    }
+
+    expect(vm.backgroundImagePath).toBe('')
+    expect(vm.backgroundImageUrl).toBe('')
+    expect(vm.theme).toBe('preserved-theme')
+    expect(unhandledRejections).toEqual([])
+
+    await unmountOwnedApp(w)
+  })
+
   ownedFixtureIt('appearance-changed：挂载注册一次、dispatch 生效、卸载精确移除', async () => {
     const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')
     const removeSpy = ownSpyOn(vi.spyOn(window, 'removeEventListener'), 'window.removeEventListener')
@@ -1400,19 +1419,18 @@ describe('既有稳定引用监听回归抽样', () => {
     await unmountOwnedApp(w)
     await flushPromises()
     expect(removeCallsFor(removeSpy, 'appearance-changed').length).toBe(1)
-    expect(vm._appearanceChangedHandler).toBeNull()
+    expect(vm.rendererEventUnsubscribers).toHaveLength(0)
   })
 
-  ownedFixtureIt('plugin-navigation-updated / home-open-batch-import：注册与移除各一次，dispatch 行为不回归', async () => {
+  ownedFixtureIt('plugin navigation stays a DOM boundary and home import has one typed subscription', async () => {
     const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')
     const removeSpy = ownSpyOn(vi.spyOn(window, 'removeEventListener'), 'window.removeEventListener')
     const { w, vm } = await mountApp()
 
     expect(addCallsFor(addSpy, 'plugin-navigation-updated').length).toBe(1)
     expect(addCallsFor(addSpy, 'home-open-batch-import').length).toBe(1)
-    // 稳定引用：注册的监听器 === vm 字段
+    // Plugin listener remains instance-owned; home import is routed through the bus.
     expect(addCallsFor(addSpy, 'plugin-navigation-updated')[0][1]).toBe(vm.handlePluginNavigationUpdate)
-    expect(addCallsFor(addSpy, 'home-open-batch-import')[0][1]).toBe(vm._homeOpenBatchImportHandler)
 
     // plugin-navigation-updated dispatch 不抛错（行为不回归）
     expect(() => { window.dispatchEvent(new CustomEvent('plugin-navigation-updated')) }).not.toThrow()
@@ -1427,8 +1445,9 @@ describe('既有稳定引用监听回归抽样', () => {
     await unmountOwnedApp(w)
     await flushPromises()
     expect(removeCallsFor(removeSpy, 'plugin-navigation-updated').length).toBe(1)
+    // The reference-counted compatibility ingress is released with App's subscription.
     expect(removeCallsFor(removeSpy, 'home-open-batch-import').length).toBe(1)
-    expect(vm._homeOpenBatchImportHandler).toBeNull()
+    expect(vm.rendererEventUnsubscribers).toHaveLength(0)
   })
 
   ownedFixtureIt('ESC（document keydown）：注册与移除各一次，行为不回归', async () => {

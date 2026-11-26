@@ -3,8 +3,9 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { compileStyle, parse } from '@vue/compiler-sfc'
+import { parse } from '@vue/compiler-sfc'
 import postcss, { type Rule } from 'postcss'
+import { compileString } from 'sass'
 import i18n, { setLanguage } from '../locales'
 import MediaCard from '../components/MediaCard.vue'
 import FunCard from '../fun-ui/data-display/Card/FunCard.vue'
@@ -19,27 +20,20 @@ vi.mock('../composables/game/useGameScreenshot', () => ({
 type ResourceItem = Record<string, unknown>
 
 const mediaCardPath = resolve(process.cwd(), 'src/components/MediaCard.vue')
-const mediaCardScopeId = 'media-card-cascade-r2'
-const mediaCardScopeAttribute = '[data-v-media-card-cascade-r2]'
+const mediaCardStylesPath = resolve(process.cwd(), 'src/styles/components/media-card.scss')
+const mediaCardScopeAttribute = '[data-myhub-media-card]'
 
 function compileMediaCardRules(): Rule[] {
   const source = readFileSync(mediaCardPath, 'utf8')
   const parsed = parse(source, { filename: mediaCardPath })
   expect(parsed.errors).toEqual([])
-
-  const style = parsed.descriptor.styles[0]
-  if (!style) throw new Error('MediaCard SFC must contain its production style block')
-  if (style.lang !== 'scss') throw new Error('MediaCard production style must remain SCSS')
-
-  const compiled = compileStyle({
-    filename: mediaCardPath,
-    id: mediaCardScopeId,
-    source: style.content,
-    scoped: style.scoped,
-    preprocessLang: style.lang,
+  expect(source).toContain("import '../styles/components/media-card.scss'")
+  const styleSource = readFileSync(mediaCardStylesPath, 'utf8')
+  expect(styleSource).toContain(mediaCardScopeAttribute)
+  const compiled = compileString(styleSource, {
+    url: new URL('file:///' + mediaCardStylesPath.replace(/\\/g, '/')),
   })
-  expect(compiled.errors).toEqual([])
-  return postcss.parse(compiled.code).nodes.filter((node): node is Rule => node.type === 'rule')
+  return postcss.parse(compiled.css).nodes.filter((node): node is Rule => node.type === 'rule')
 }
 
 function findCompiledSelector(rules: Rule[], selector: string): { rule: Rule; selector: string } {
@@ -47,7 +41,7 @@ function findCompiledSelector(rules: Rule[], selector: string): { rule: Rule; se
     .map(item => item.trim())
     .filter(item => stripMediaCardScopeAttribute(item) === selector)
     .map(item => ({ rule, selector: item })))
-  expect(matches, 'compiled scoped SFC selector: ' + selector).toHaveLength(1)
+  expect(matches, 'compiled MediaCard stylesheet selector: ' + selector).toHaveLength(1)
   return matches[0]!
 }
 
@@ -66,7 +60,7 @@ function declaration(rule: Rule, property: string): { value: string; important: 
 }
 
 function stripMediaCardScopeAttribute(selector: string): string {
-  return selector.split(mediaCardScopeAttribute).join('')
+  return selector.split(mediaCardScopeAttribute).join('').replace(/\s+/g, ' ').trim()
 }
 
 function specificity(selector: string): [number, number, number] {
@@ -521,12 +515,12 @@ describe('Electron MediaCard 聚合只读兼容', () => {
   })
 
   it('GRV两个真实MediaCard摘要入口通过真实消费者保留名称、封面、不可用、选择与点击', async () => {
-    const genericResourceViewPath = resolve(process.cwd(), 'src/components/GenericResourceView.vue')
-    const parsed = parse(readFileSync(genericResourceViewPath, 'utf8'), { filename: genericResourceViewPath })
+    const resourceViewPath = resolve(process.cwd(), 'src/components/MyhubResourceView.vue')
+    const parsed = parse(readFileSync(resourceViewPath, 'utf8'), { filename: resourceViewPath })
     expect(parsed.errors).toEqual([])
 
     const templateAst = parsed.descriptor.template?.ast as unknown as SfcTemplateNode | undefined
-    if (!templateAst) throw new Error('GenericResourceView must retain its parsed Vue template AST')
+    if (!templateAst) throw new Error('MyhubResourceView must retain its parsed Vue template AST')
     const mediaCardNodes = collectMediaCardTemplateNodes(templateAst)
     expect(mediaCardNodes).toHaveLength(2)
 

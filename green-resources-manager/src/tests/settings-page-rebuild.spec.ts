@@ -9,6 +9,7 @@ import SettingsView from '../pages/SettingsView.vue'
 import GlobalAudioPlayer from '../components/GlobalAudioPlayer.vue'
 import AudioSettings from '../components/settings/AudioSettings.vue'
 import confirmService from '../utils/ConfirmService'
+import { onRendererEvent } from '../services/rendererEventBus'
 
 const categoryIds = [
   'general',
@@ -289,8 +290,7 @@ describe('audio layout reset integration', () => {
   it('does not broadcast a late reset result after the settings owner unmounts', async () => {
     const settings = await mountSettings(1178)
     const events: string[] = []
-    const listener = (event: Event) => events.push((event as CustomEvent).detail)
-    window.addEventListener('audio-player-layout-changed', listener)
+    const unsubscribe = onRendererEvent('audio-player-layout-changed', layout => events.push(layout))
     try {
       vi.spyOn(confirmService, 'confirm').mockResolvedValue(true)
       let finish!: (result: boolean) => void
@@ -301,6 +301,6 @@ describe('audio layout reset integration', () => {
       unmountTracked(settings)
       finish(true); await resetting; await flushPromises()
       expect(events).toEqual([])
-    } finally { window.removeEventListener('audio-player-layout-changed', listener) }
+    } finally { unsubscribe() }
   })
 })

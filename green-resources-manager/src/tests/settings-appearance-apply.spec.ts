@@ -23,6 +23,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import i18n, { setLanguage, getCurrentLanguage } from '../locales'
 import saveManager from '../utils/SaveManager'
 import { DEFAULT_APPEARANCE } from '../models/appearance'
+import { onRendererEvent } from '../services/rendererEventBus'
 import appearanceManager from '../composables/useAppearance'
 
 const originalLanguage = getCurrentLanguage()
@@ -200,7 +201,7 @@ describe('非法更新零副作用', () => {
     const fontBefore = document.documentElement.style.fontSize
     const events: any[] = []
     const handler = (e: Event) => events.push((e as CustomEvent).detail)
-    window.addEventListener('appearance-changed', handler)
+    const unsubscribeAppearance = onRendererEvent('appearance-changed', detail => events.push(detail))
     window.addEventListener('background-image-changed', handler)
 
     // 非法枚举 / 非法类型 / 非法路径 / 危险键
@@ -222,7 +223,7 @@ describe('非法更新零副作用', () => {
     // 未触发保存与任何事件
     expect(saveSpy).not.toHaveBeenCalled()
     expect(events).toHaveLength(0)
-    window.removeEventListener('appearance-changed', handler)
+    unsubscribeAppearance()
     window.removeEventListener('background-image-changed', handler)
     w.unmount()
   })

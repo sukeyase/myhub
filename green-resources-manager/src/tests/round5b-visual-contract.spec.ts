@@ -32,7 +32,7 @@ const R5B_FILES = [
   'src/pages/DatabaseView.vue',
   'src/pages/RecentView.vue',
   'src/components/BaseView.vue',
-  'src/components/GenericResourceView.vue',
+  'src/components/MyhubResourceView.vue',
   'src/App.vue',
 ]
 
@@ -323,7 +323,7 @@ describe('Round 5B — 修改文件卫生', () => {
     // 有既有 saveManager 引用的文件（GenericResourceView / RecentView 为历史代码），
     // 不适用全文件 SaveManager 检查；DB 写操作检查仍适用于全部文件。
     const legacySaveManagerFiles = new Set([
-      'src/components/GenericResourceView.vue',
+      'src/components/MyhubResourceView.vue',
       'src/pages/RecentView.vue',
       'src/App.vue', // 主入口既有 saveManager 调用（初始化/设置读写），非本轮引入
     ])
@@ -335,7 +335,7 @@ describe('Round 5B — 修改文件卫生', () => {
       expect(src, `${rel} 不应访问数据库`).not.toMatch(/database\.db|INSERT INTO|UPDATE .* SET|DELETE FROM/)
     }
     // GenericResourceView 本轮新增的 emptyStateKind 接线不触碰 SaveManager / 数据库
-    const grv = read('src/components/GenericResourceView.vue')
+    const grv = read('src/components/MyhubResourceView.vue')
     const kindBlock = grv.slice(grv.indexOf('const emptyStateKind'), grv.indexOf('const emptyStateKind') + 900)
     expect(kindBlock).not.toMatch(/saveManager|database|INSERT|UPDATE|DELETE/)
   })

@@ -1,784 +1,3 @@
-<template>
-  <div ref="workspaceRoot" class="generic-resource-view">
-    <!-- Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区；窄窗覆盖弹出/隐藏） -->
-    <AdaptiveWorkspaceShell
-      class="generic-resource-workspace"
-      :left-open="workspaceLeftVisible"
-      :right-open="workspaceRightVisible"
-      :layout-pressure="workspaceLayoutPressure"
-      @update:host-width="setWorkspaceHostWidth"
-      @viewport-mode="setWorkspaceViewportMode"
-      :overlay-close-rail="true"
-      left-label="筛选"
-      right-label="资源详情"
-      @update:left-open="onWorkspaceLeftToggle"
-      @update:right-open="onRightPanelToggle"
-    >
-      <template #header>
-        <AppPageHeader
-          :title="pageHeaderTitle"
-          :description="pageHeaderDescription"
-          :icon="pageHeaderIcon"
-        />
-      </template>
-
-      <!-- 左辅助区：同一纵向弹性列。上方为专用文件夹树列（面包屑/树搜索随树状态），下方为既有筛选器。
-           两者同时挂载，不做二选一切换；无范围二选一切换状态、无第二套折叠状态；整个左栏仍仅由 workspaceLeftOpen 控制。 -->
-      <template #left>
-        <div class="grv-left-column">
-          <ResourceLibraryFolderTree
-            :rows="resourceFolderTreeRows"
-            :breadcrumb="resourceFolderBreadcrumb"
-            :search-active="resourceFolderSearchActive"
-            :search-rows="resourceFolderSearchRows"
-            :search-loading="resourceFolderSearchLoading"
-            :search-truncated="resourceFolderSearchTruncated"
-            :search-skipped-invalid="resourceFolderSearchSkippedInvalid"
-            :page-label="pageHeaderTitle"
-            :aria-label="pageHeaderTitle"
-            :tree-label="resourceFolderTreeLabel"
-            @toggle="handleResourceFolderTreeToggle"
-            @navigate="handleResourceFolderTreeNavigate"
-            @search="handleResourceFolderTreeSearch"
-            @open-window="resourceLibraryActions.onFolderTreeOpenWindow"
-            @open-tab="resourceLibraryActions.onFolderTreeOpenTab"
-            @contextmenu="resourceLibraryActions.onFolderCardContextMenu"
-            @search-hit-click="handleResourceFolderTreeSearchHitClick"
-          />
-          <FilterSidebar
-            :filters="pageFilterData.filters"
-            :is-loading="pageFilterLoading"
-            :scope-key="filterPresentationScopeKey"
-            :scope-label="pageHeaderTitle"
-            :presentation="filterPresentation"
-            :show-tag-filter="false"
-            @filter-select="dispatchFilterSelect"
-            @filter-exclude="dispatchFilterExclude"
-            @filter-clear="dispatchFilterClear"
-          />
-        </div>
-      </template>
-
-      <!-- 主内容区：个人媒体库页框 + 资源画廊网格 -->
-      <template #main>
-        <LibraryPageFrame>
-          <!-- Round 23D 阶段二（第二个内部步骤）：类型范围胶囊。仅十类类型页显示；
-              文件夹独立窗口（isFolderWindow）绝不显示类型胶囊（showTypeCapsule 门禁）。 -->
-          <template #categories>
-            <div class="grv-scope-controls">
-              <TypeCapsuleBar
-                v-if="showTypeCapsule"
-                :current-scope="typeCapsuleCurrentScope"
-                :scopes="typeCapsuleScopes"
-                :compact="true"
-                aria-label="资源类型范围"
-                @navigate="handleTypeCapsuleNavigate"
-              />
-              <ResourceFilterSummary
-                :filters="pageFilterData.filters"
-                :scope-key="filterPresentationScopeKey"
-                :presentation="filterPresentation"
-                :show-tag-options="true"
-                :collapsible-tag-options="true"
-                :is-loading="pageFilterLoading"
-                @filter-select="dispatchFilterSelect"
-                @filter-exclude="dispatchFilterExclude"
-                @filter-clear="dispatchFilterClear"
-              />
-            </div>
-          </template>
-          <BaseView
-      ref="baseView"
-      :items="items"
-      :filtered-items="filteredItems"
-      :empty-state-kind="emptyStateKind"
-      :empty-state-config="scopedEmptyStateConfig"
-      :toolbar-config="toolbarConfig" 
-      :context-menu-items="contextMenuItems"
-      :pagination-config="paginationConfig" 
-      :sort-by="sortBy" 
-      :search-query="searchQuery"
-      :scale="scale" 
-      :show-layout-control="true"
-      :is-multi-select-mode="isMultiSelectMode"
-      :has-visible-content="mountCollection || viewMode === 'groups'"
-      :folders="folders"
-      @update:scale="updateScale"
-      @empty-state-action="handleEmptyStateAction" 
-      @add-item="resourceLibraryActions.onAddItem"
-      @add-folder="resourceLibraryActions.onAddFolder"
-      @button-click="handleButtonClick"
-      @sort-changed="handleSortChanged"
-      @search-query-changed="handleSearchQueryChanged" 
-      @sort-by-changed="handleSortByChanged"
-      @context-menu-click="resourceLibraryActions.onContextMenuClick"
-      @page-change="handlePageChange"
-      @toggle-multi-select="toggleMultiSelectMode">
-      
-    <!-- 主内容区域 -->
-    <div 
-      class="resource-content"
-      :class="{ 'drag-over': isDragOver }"
-      @drop="handleDragDrop"
-      @dragover="handleDragOver"
-      @dragenter="handleDragEnter"
-      @dragleave="handleDragLeave"
-    >
-      <!-- Round 23D 阶段一（第一个内部步骤）：资源与文件夹经同一集合壳同网格共存。
-           资源先于文件夹；supplemental 槽投影现有文件夹组（卡片 + 递归子 + 推荐）。 -->
-      <ResourceLibraryCollection
-        v-if="(viewMode === 'grid' || viewMode === 'list') && mountCollection"
-        :view-mode="collectionViewMode"
-        :items="paginatedItems"
-        :item-key="resourceItemKey"
-        :has-visible-folders="hasVisibleFolders"
-        :scale="scale"
-        :base-width="displayLayoutBaseWidth"
-        :min-scaled-width="displayLayoutMinWidth"
-        :max-scaled-width="displayLayoutMaxWidth"
-        :custom-layout-style="customLayoutStyle"
-        :class="{ 'is-dragging': isDragOver }"
-      >
-        <template #item="{ item }">
-          <MediaCard
-            :key="item.id?.value || item.id"
-            :ref="element => setGameProcessBindingCardElement(item, element)"
-            :class="{ 'grv-media-card--non-terminable': shouldHideGameForceStopCardAction(item) }"
-            :item="item"
-            :type="(resourceType || 'game').toLowerCase()"
-            :is-electron-environment="isElectronEnvironment"
-            :file-exists="getFileExists(item)"
-            :scale="scale"
-            :is-running="isResourceRunning(item)"
-            :is-multi-select-mode="isMultiSelectMode"
-            :is-selected="isItemSelected(item)"
-            :is-detail-selected="showDetailDialog && selectedItem === item"
-            :tags-clickable="true"
-            :resource-library-presentation="true"
-            :resource-library-meta="getResourceLibraryCardMeta(item)"
-            show-resource-menu
-            @click="showDetail(item)"
-            @contextmenu.prevent="resourceLibraryActions.onResourceContextMenu($event, item)"
-            @action="resourceLibraryActions.onResourceAction"
-            @toggle-select="toggleSelectItem(item)"
-            @tag-click="handleTagClick"
-            :resource-library-summary-only="true"
-          />
-        </template>
-        <template #supplemental>
-          <!-- 文件夹卡片 + 原位展开区（第8阶段 + 第10阶段）
-               Phase 12: "仅看收藏"激活时整体隐藏分类文件夹卡（容器不可收藏） -->
-          <template v-if="!favoritesFilterActive">
-          <template v-for="folder in folders" :key="'folder-group-' + folder.id">
-            <div class="resource-collection__item" role="listitem">
-              <ExpandableResourceFolderCard
-                :folder="folder"
-                :child-count="folderChildCounts[folder.id] || 0"
-                :scale="scale"
-                :is-expanded="folderTree.isExpanded(folder.id)"
-                :resource-library-presentation="true"
-                @click="resourceLibraryActions.onFolderClick(folder)"
-                @contextmenu="resourceLibraryActions.onFolderCardContextMenu"
-              />
-            </div>
-            <!-- Phase 15: nested tree children（递归子级也作为列表项承载，保证 role=list 的直接子级均为 listitem） -->
-            <div v-if="folderTree.isExpanded(folder.id)" class="resource-collection__item" role="listitem">
-              <FolderTreeChildren
-                :page-id="currentPageId"
-                :parent-folder-id="folder.id"
-                :expanded-ids="folderTree.expandedIds.value"
-                :node-states="folderTree.nodeStates"
-                :children-cache="folderTree.childrenCache.value"
-                :resource-library-presentation="true"
-                @toggle="(fid: string) => handleFolderRecToggle(fid)"
-                @folder-contextmenu="resourceLibraryActions.onFolderCardContextMenu"
-                @resource-click="handleFolderTreeResourceAction"
-              >
-                <template #resource-card="{ resource }">
-                  <MediaCard
-                    :ref="element => setGameProcessBindingCardElement(getFolderTreeResourceInstance(resource) || resource, element)"
-                    :class="{ 'grv-media-card--non-terminable': shouldHideGameForceStopCardAction(getFolderTreeResourceInstance(resource) || resource) }"
-                    :item="getFolderTreeResourceInstance(resource) || resource"
-                    :type="getFolderTreeMediaCardType(resource)"
-                    :scale="scale"
-                    :is-electron-environment="isElectronEnvironment"
-                    :is-multi-select-mode="isMultiSelectMode"
-                    :file-exists="getFileExists(getFolderTreeResourceInstance(resource) || resource)"
-                    :is-running="isResourceRunning(getFolderTreeResourceInstance(resource) || resource)"
-                    :is-selected="isItemSelected(getFolderTreeResourceInstance(resource) || resource)"
-                    :is-detail-selected="showDetailDialog && selectedItem === (getFolderTreeResourceInstance(resource) || resource)"
-                    :tags-clickable="true"
-                    :resource-library-presentation="true"
-                    :resource-library-meta="getFolderTreeResourceMeta(resource)"
-                    :show-resource-menu="Boolean(getFolderTreeResourceInstance(resource))"
-                    @click="handleFolderTreeResourceClick(resource)"
-                    @contextmenu="handleFolderTreeResourceContextMenu($event, resource)"
-                    @action="resourceLibraryActions.onResourceAction"
-                    @toggle-select="toggleFolderTreeResourceSelection(resource)"
-                    @tag-click="handleTagClick"
-                    :resource-library-summary-only="true"
-                  />
-                </template>
-              </FolderTreeChildren>
-            </div>
-          </template>
-          </template>
-        </template>
-      </ResourceLibraryCollection>
-      <!-- Phase 16: Groups mode（Round 23D 阶段三第三个内部步骤：收敛为 ResourceLibraryGroupSection 表现组件） -->
-      <ResourceLibraryGroupSection
-        v-if="viewMode === 'groups'"
-        :groups="mg.groups.value"
-        :ungrouped="mg.pageUngrouped.value"
-        :ungrouped-total="mg.pageUngroupedTotal.value"
-        :resources="groupSectionResources"
-        :loading="mg.loading.value"
-        :load-error="mg.pageUngroupedError.value || mg.loadError.value"
-        :ungrouped-has-more="mg.pageUngroupedHasMore.value"
-        :ungrouped-loading="mg.pageUngroupedLoading.value"
-        @select-group="handleGroupSectionSelect"
-        @group-contextmenu="handleGroupSectionContextMenu"
-        @member-select="handleGroupSectionMemberSelect"
-        @ungrouped-select="handleGroupSectionUngroupedSelect"
-        @load-more="mg.loadMorePageUngrouped(currentPageId)"
-      />
-      <div v-else-if="viewMode === 'grid' || viewMode === 'list'" class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
-      <!-- Phase 16: toolbar view mode toggle button (rendered via toolbarConfig.buttons) -->
-    </div>
-          </BaseView>
-        </LibraryPageFrame>
-      </template>
-
-      <!-- 资源详情优先，其次为当前展开文件夹推荐，最后保留诚实空态。 -->
-      <template #right="{ closePanel }">
-        <!-- 保持单一右栏面板与关闭入口；上下文状态由 GRV 的真实组/详情/文件夹状态推导。 -->
-        <ResourceContextPanel
-          v-if="rightContextOwner !== null"
-          class="grv-right-context-panel"
-          :title="workspaceRightOverlay ? '' : (rightContextOwner === 'group-management' ? (selectedGroup?.displayName?.trim() || $t('common.mediaGroups.openDetail')) : rightContextOwner === 'resource-detail' ? $t('common.mediaGroups.openDetail') : $t('recommendation.generalRecommendation'))"
-          :aria-label="rightContextOwner === 'group-management' ? (selectedGroup?.displayName?.trim() || $t('common.mediaGroups.openDetail')) : rightContextOwner === 'resource-detail' ? $t('common.mediaGroups.openDetail') : $t('recommendation.generalRecommendation')"
-        >
-          <template v-if="!workspaceRightOverlay" #actions>
-            <button
-              type="button"
-              class="grv-right-context-close"
-              :aria-label="$t('common.close')"
-              :title="$t('common.close')"
-              data-testid="grv-right-close"
-              @click="closePanel"
-            >
-              <AppIcon name="close" decorative size="18" />
-            </button>
-          </template>
-          <ResourceLibraryContextContent
-            v-if="rightContextOwner === 'resource-detail'"
-            :selected-item="selectedItem"
-            :detail-panel-type="detailPanelType"
-            :is-running="selectedItem ? isResourceRunning(selectedItem) : false"
-            :can-terminate="!isGameSessionTerminationForbidden(selectedItem)"
-            :visible="workspaceRightOpen"
-            :reference="contextReference"
-            :parent-folder-id="contextParentFolderId"
-            :on-update-resource="updateResource"
-            :on-toggle-favorite="handleToggleFavorite"
-            :game="gameLaunchConfigGame"
-            :launch-tools="gameLaunchToolsEditorValue"
-            :launch-tools-read-status="gameLaunchToolsReadStatus"
-            :on-retry-launch-tools="retryGameLaunchToolsRead"
-            :on-save-game-launch-config="saveGameLaunchConfig"
-            :recommendation-visible="!isFolderWindow"
-            :recommendation-hits="detailRecommendations.state.hits"
-            :recommendation-loading="detailRecommendations.state.loading"
-            :recommendation-disabled="detailRecommendations.state.disabled"
-            :recommendation-error="detailRecommendations.state.error"
-            :recommendation-error-code="detailRecommendations.state.errorCode"
-            :recommendation-limit="4"
-            :recommendation-feedback-enabled="true"
-            @close="closeDetail"
-            @action="handleDetailAction"
-            @tag-click="handleTagClick"
-            @group-member-select="handleContextGroupMemberSelect"
-            @select="handleRecommendationSelect"
-            @folder-open="handleContextFolderOpen"
-            @refresh="detailRecommendations.refresh()"
-            @dismiss="setFeedbackSource('detail'); handleRecDismiss($event)"
-            @reduce-tag="setFeedbackSource('detail'); handleRecReduceTag($event)"
-            @clear-feedback="setFeedbackSource('detail'); handleRecClearFeedback()"
-          >
-            <!-- 图片/漫画预览（Image/Manga 类型） -->
-            <template #extra>
-              <AlbumPagesGrid
-                v-if="shouldShowPreview"
-                :pages="detailPages"
-                :currentPage="detailCurrentPage"
-                :pageSize="detailPageSize"
-                :totalPages="detailTotalPages"
-                :resolveImage="resolveImage"
-                :handleImageError="handleImageError"
-                @page-click="handleDetailPageClick"
-                @page-change="handleDetailPageChange"
-              />
-              <!-- 番剧/文件夹视频列表（Anime 类型，用于替换视频页） -->
-              <FolderVideosGrid
-                v-else-if="isAnimeWithFolderVideos"
-                :videos="selectedItem?.folderVideos || []"
-                :get-thumbnail-url="getThumbnailUrlForFolderVideo"
-                :handle-thumbnail-error="handleFolderVideoThumbnailError"
-                @play-video="playFolderVideo"
-                @open-with="(event, video) => handleFolderVideoOpenWith(event, video)"
-                @generate-thumbnail="generateFolderVideoThumbnail"
-              />
-              <!-- Phase 19 Round 2: 资源详情推荐（设计报告 §2）已迁移：
-                   详情 RecommendationSection 改由 ResourceLibraryContextContent 经推荐投影
-                   props（detailRecommendations.state 只读投影）渲染；GRV 仍唯一持有
-                   detailRecommendations，并通过 typed events 回到本组件既有推荐与反馈链。
-                   Round 5B-Fix 5：文件夹独立窗口绝不渲染详情推荐（!isFolderWindow 门禁随
-                   recommendation-visible 传入 ResourceLibraryContextContent）。 -->
-            </template>
-          </ResourceLibraryContextContent>
-          <MediaGroupDetailPanel
-            v-else-if="rightContextOwner === 'group-management'"
-            :visible="workspaceRightOpen"
-            :group="selectedGroup"
-            presentation="context"
-            @close="showGroupDetailPanel = false"
-            @change-main="handleGroupChangeMain"
-            @add-member="handleGroupAddMember"
-            @remove-member="handleGroupRemoveMember"
-            @dissolve="handleGroupDissolve"
-            @select-member="handleContextGroupMemberSelect"
-          />
-          <RecommendationSection
-            v-else-if="rightContextOwner === 'folder-recommendations' && folderRecommendations && folderRecommendations.state"
-            layout="context"
-            :hits="folderRecommendations.state.hits"
-            :loading="folderRecommendations.state.loading"
-            :disabled="folderRecommendations.state.disabled"
-            :error="folderRecommendations.state.error"
-            :error-code="folderRecommendations.state.errorCode"
-            :limit="4"
-            :feedback-enabled="true"
-            @refresh="folderRecommendations.refresh()"
-            @select="handleRecommendationSelect"
-            @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
-            @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
-            @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
-          />
-        </ResourceContextPanel>
-        <div v-else class="grv-right-panel-empty">{{ $t('common.detail.rightEmptyHint') }}</div>
-      </template>
-    </AdaptiveWorkspaceShell>
-
-    <ResourceOpenWithDialog
-      :visible="showResourceOpenWithDialog"
-      :kind="resourceOpenWithDialogOperation?.kind || 'website'"
-      :resource-label="resourceOpenWithDialogOperation?.resourceLabel || ''"
-      :resource-choice="resourceOpenWithDialogOperation?.resourceChoice ?? null"
-      :temporary-choice="resourceOpenWithDialogOperation?.temporaryChoice ?? null"
-      :initial-notice-key="resourceOpenWithDialogOperation?.resourceChoiceInvalid ? 'settings.openWith.status.invalidChoice' : null"
-      :return-focus-target="resourceOpenWithDialogOperation?.returnFocusTarget ?? null"
-      :busy="resourceOpenWithDialogBusy"
-      :open-error-key="resourceOpenWithDialogErrorKey"
-      @close="closeResourceOpenWithDialog"
-      @open="handleOpenWithDialogChoice"
-      @update-choice="updateResourceOpenWithTemporaryChoice"
-    />
-
-    <GameProcessBindingDialog
-      v-if="gameProcessBindingDialogOperation"
-      :key="gameProcessBindingDialogOperation.key"
-      v-model="showGameProcessBindingDialog"
-      :resource-ref="gameProcessBindingDialogOperation.resourceRef"
-      :session-id="gameProcessBindingDialogOperation.sessionId"
-      :resource-name="gameProcessBindingDialogOperation.resourceName"
-      :return-focus-target="gameProcessBindingDialogOperation.returnFocusTarget"
-      @session="handleGameProcessBindingSession"
-      @close="closeGameProcessBindingDialog"
-    />
-
-    <!-- 添加资源对话框 -->
-    <ResourcesEditDialog
-      :visible="showAddDialog"
-      mode="add"
-      :resource-class="ResourceClass"
-      :is-electron-environment="isElectronEnvironment"
-      :available-tags="allTags"
-      :available-tags-by-field="availableTagsByField"
-      :enable-engine-auto-detect="dialogConfig.enableEngineAutoDetect"
-      :enable-screenshot-cover="dialogConfig.enableScreenshotCover"
-      :enable-randomize-thumbnail="dialogConfig.enableRandomizeThumbnail"
-      :add-title="dialogConfig.addTitle"
-      :edit-title="dialogConfig.editTitle"
-      :add-button-text="dialogConfig.addButtonText"
-      :edit-button-text="dialogConfig.editButtonText"
-      @close="closeAddDialog"
-      @confirm="handleAddConfirm"
-      @randomize-thumbnail="handleRandomizeThumbnail"
-    />
-    
-    <!-- 编辑资源对话框 -->
-    <ResourcesEditDialog
-      :visible="showEditDialog"
-      mode="edit"
-      :resource-class="menuEditResourceClass || ResourceClass"
-      :resource-data="editForm"
-      :is-electron-environment="isElectronEnvironment"
-      :available-tags="allTags"
-      :available-tags-by-field="availableTagsByField"
-      :enable-engine-auto-detect="dialogConfig.enableEngineAutoDetect"
-      :enable-screenshot-cover="dialogConfig.enableScreenshotCover"
-      :enable-randomize-thumbnail="dialogConfig.enableRandomizeThumbnail"
-      :add-title="dialogConfig.addTitle"
-      :edit-title="dialogConfig.editTitle"
-      :add-button-text="dialogConfig.addButtonText"
-      :edit-button-text="dialogConfig.editButtonText"
-      @close="closeEdit"
-      @confirm="handleEditConfirm"
-      @randomize-thumbnail="handleRandomizeThumbnail"
-    />
-    
-    <!-- 漫画/图片查看器（用于 Image/Manga 资源类型） -->
-    <ComicViewer
-      :visible="showComicViewer"
-      :album="currentAlbum"
-      :pages="pages"
-      :initial-page-index="currentPageIndex"
-      @close="closeComicViewer"
-      @page-change="handleComicViewerPageChange"
-    />
-    
-    <!-- Escape page/shell stacking contexts, shared by TXT, PDF and EPUB. -->
-    <Teleport to="body">
-    <!-- 小说阅读器（用于 Novel 资源类型） -->
-    <div v-if="showNovelReader && currentReadingNovel" class="novel-reader-overlay" @click="closeNovelReader">
-      <div
-        ref="novelReaderDialog"
-        class="novel-reader-content reader-workspace"
-        :class="{ 'novel-reader-content--text': isTextNovelReader }"
-        :role="isTextNovelReader ? 'dialog' : undefined"
-        :aria-modal="isTextNovelReader ? 'true' : undefined"
-        :aria-labelledby="isTextNovelReader ? novelReaderTitleId : undefined"
-        :aria-describedby="isTextNovelReader && readerCloseError ? novelReaderCloseErrorId : undefined"
-        :tabindex="isTextNovelReader ? -1 : undefined"
-        @keydown.capture="handleTextReaderEscape"
-        @click.stop
-      >
-        <div class="reader-header">
-          <div class="reader-identity">
-            <span class="reader-identity-mark"><AppIcon :name="isTextNovelReader ? 'novel' : 'file'" decorative size="19" /></span>
-            <div class="reader-title">
-              <h3 class="reader-heading" :id="isTextNovelReader ? novelReaderTitleId : undefined" :title="getNovelName(currentReadingNovel)">{{ getNovelName(currentReadingNovel) }}</h3>
-              <p v-if="getNovelAuthor(currentReadingNovel)" class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
-            </div>
-          </div>
-          <div class="reader-controls">
-            <button class="btn-close-reader" @click="closeNovelReader" title="关闭阅读器" aria-label="关闭阅读器">
-              <span class="btn-icon"><AppIcon name="close" decorative size="14" /></span>
-            </button>
-          </div>
-        </div>
-        <p v-if="isTextNovelReader && readerCloseError" :id="novelReaderCloseErrorId" class="reader-close-error" role="alert" aria-live="assertive">
-          {{ readerCloseError }}
-        </p>
-        <div class="reader-content" :class="{ 'reader-content--text': isTextNovelReader }" ref="readerContent">
-          <!-- PDF 文件使用 PDF 阅读器 -->
-          <PdfReader
-            v-if="getNovelFileType(currentReadingNovel) === 'pdf'"
-            :key="novelReaderSession?.key"
-            :file-path="novelReaderResolvedPath || getNovelFilePath(currentReadingNovel)"
-            :initial-page="getNovelCurrentPage(currentReadingNovel) || 1"
-            @page-changed="novelReaderSession?.onPdfPageChanged"
-          />
-          <!-- 文本格式（统一扩展名契约 TEXT_READER_EXTENSIONS）使用新版分块阅读器 -->
-          <TextReader
-            ref="textReaderRef"
-            :key="novelReaderSession?.key"
-            v-else-if="getNovelFileType(currentReadingNovel) === 'text' && novelReaderResourceRef"
-            :resource-ref="novelReaderResourceRef"
-            :title="getNovelName(currentReadingNovel)"
-            :show-title="false"
-            @close="closeNovelReader"
-          />
-        </div>
-      </div>
-    </div>
-    
-    <!-- EPUB阅读器V2（用于 Novel 资源类型） -->
-    <div v-if="showEbookReaderV2" class="novel-reader-overlay" @click="closeEbookReaderV2">
-      <div
-        ref="ebookReaderDialog"
-        class="novel-reader-content novel-reader-content--epub reader-workspace"
-        role="dialog"
-        aria-modal="true"
-        :aria-labelledby="novelReaderTitleId"
-        :aria-describedby="readerCloseError ? novelReaderCloseErrorId : undefined"
-        tabindex="-1"
-        @keydown.esc="handleEbookReaderEscape"
-        @click.stop
-      >
-        <div class="reader-header">
-          <div class="reader-identity">
-            <span class="reader-identity-mark"><AppIcon name="novel" decorative size="19" /></span>
-            <div class="reader-title">
-              <h3 class="reader-heading" :id="novelReaderTitleId" :title="getNovelNameByPath(ebookReaderV2FilePath)">{{ getNovelNameByPath(ebookReaderV2FilePath) }}</h3>
-            </div>
-          </div>
-          <div class="reader-controls">
-            <button class="btn-close-reader" @click="closeEbookReaderV2" title="关闭阅读器" aria-label="关闭阅读器">
-              <span class="btn-icon"><AppIcon name="close" decorative size="14" /></span>
-            </button>
-          </div>
-        </div>
-        <p v-if="readerCloseError" :id="novelReaderCloseErrorId" class="reader-close-error" role="alert">{{ readerCloseError }}</p>
-        <div class="reader-content-wrapper ebook-reader-v2-content">
-          <!-- 左侧章节导航栏 -->
-          <div class="chapter-navigation-sidebar">
-            <div class="chapter-nav-header">
-              <h4>章节列表</h4>
-            </div>
-            <ContentView
-              :ifShowContent="true"
-              :navigation="ebookNavigation"
-              :bookAvailable="ebookBookAvailable"
-              @jumpTo="handleEbookJumpTo"
-            />
-          </div>
-          <!-- 右侧阅读器 -->
-          <div class="reader-content-main">
-            <EbookReader
-              ref="ebookReaderRef"
-              :key="epubReadingSession?.key"
-              :initial-location="epubReadingSession?.initialLocation || ''"
-              :save-location="epubReadingSession?.saveLocation"
-              :file-path="ebookReaderV2FilePath"
-              @close="closeEbookReaderV2"
-              @reader-escape="handleEbookReaderEscape"
-              @navigation-updated="handleNavigationUpdated"
-              @rendition-ready="handleRenditionReady"
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-    
-    </Teleport>
-
-    <!-- 路径更新确认对话框 -->
-    <PathUpdateDialog
-      :visible="showPathUpdateDialog"
-      v-bind="pathUpdatePresentation"
-      @confirm="confirmPathUpdate"
-      @cancel="closePathUpdateDialog"
-    />
-
-    <!-- 刮削补全对话框 -->
-    <ScraperUpdateDialog
-      :visible="showScraperDialog"
-      :matches="scraperMatches"
-      :current-item="scraperCurrentItem"
-      @confirm="confirmScraperUpdate"
-      @cancel="closeScraperDialog"
-    />
-
-    <!-- 批量增加tag对话框 -->
-    <BatchAddTagDialog
-      :visible="showBatchAddTagDialog"
-      @close="closeBatchAddTagDialog"
-      @confirm="handleBatchAddTagConfirm"
-    />
-
-    <!-- 批量删除tag对话框 -->
-    <BatchDeleteTagDialog
-      :visible="showBatchDeleteTagDialog"
-      @close="closeBatchDeleteTagDialog"
-      @confirm="handleBatchDeleteTagConfirm"
-    />
-
-    <!-- 批量删除确认对话框 -->
-    <BatchDeleteConfirmDialog
-      :visible="showBatchDeleteConfirmDialog"
-      :count="selectedItems.size"
-      @close="closeBatchDeleteConfirmDialog"
-      @confirm="handleBatchDeleteConfirm"
-    />
-
-    <!-- Phase 14: 分类选择器（单资源 / 批量；一次 categoryMembersApply 原子提交） -->
-    <CategoryPickerDialog
-      :visible="categoryPickerVisible"
-      :mode="categoryPickerMode"
-      :members="categoryPickerMembers"
-      :skipped-count="categoryPickerSkipped"
-      @close="closeCategoryPicker"
-      @applied="handleCategoryApplied"
-    />
-    
-    <!-- 强制结束程序确认对话框 -->
-    <Teleport to="body">
-      <div
-        v-if="showTerminateConfirmDialog"
-        ref="terminateDialog"
-        class="resource-terminate-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="强制结束程序"
-        tabindex="-1"
-        @keydown.esc.capture.stop.prevent="closeTerminateConfirmDialog()"
-      >
-        <AppModal
-          :model-value="true"
-          title="强制结束程序"
-          max-width="30rem"
-          @update:model-value="closeTerminateConfirmDialog()"
-        >
-          <p class="resource-terminate-dialog__question">确定要强制结束程序 <strong>{{ terminateResourceName }}</strong> 吗？</p>
-          <p class="resource-terminate-dialog__warning">此操作将立即终止程序进程，未保存的数据可能会丢失。</p>
-          <template #footer>
-            <AppButton type="secondary" class="resource-terminate-dialog__cancel" @click="closeTerminateConfirmDialog()">取消</AppButton>
-            <AppButton type="danger" @click="confirmTerminateGame">确认结束</AppButton>
-          </template>
-        </AppModal>
-      </div>
-    </Teleport>
-  </div>
-
-  <!-- 批量导入由 App.vue 的 BatchImportCoordinator 接管（第21阶段 Round 3） -->
-
-  <!-- 书签导入对话框 -->
-  <BookmarkImportDialog
-    ref="bookmarkImportDialogRef"
-    :visible="showBookmarkImportDialog"
-    @close="closeBookmarkImportDialog"
-    @confirm="handleBookmarkImportConfirm"
-  />
-
-  <!-- Phase 16: 创建媒体组对话框 -->
-  <GroupCreateDialog
-    :visible="showGroupCreateDialog"
-    :create-group="mg.createGroup"
-    :resources="groupSectionResources"
-    :pageId="currentPageId"
-    :ungrouped="mg.ungrouped.value"
-    :has-more="mg.ungroupedHasMore.value"
-    :loading="mg.ungroupedLoading.value"
-    :load-error="mg.loadError.value"
-    @close="showGroupCreateDialog = false"
-    @created="handleGroupCreated"
-    @load-more="mg.loadMoreUngrouped(currentPageId)"
-  />
-
-  <!-- Phase 16: 合并媒体组对话框 -->
-  <GroupMergeConfirmDialog
-    :visible="showGroupMergeDialog"
-    :source-groups="mergeSourceGroups"
-    :target-group="selectedGroup"
-    :submitting="groupMutating"
-    :has-more="mergeHasMore"
-    @close="showGroupMergeDialog = false"
-    @merge="handleGroupMergeConfirm"
-    @load-more="handleMergeLoadMore"
-  />
-
-  <!-- Phase 16: 拆分媒体组对话框 -->
-  <GroupSplitDialog
-    :visible="showGroupSplitDialog"
-    :group="selectedGroup"
-    :submitting="groupMutating"
-    @close="showGroupSplitDialog = false"
-    @split="handleGroupSplitConfirm"
-  />
-
-  <!-- Phase 16: 添加成员选择器 -->
-  <div v-if="showGroupAddMemberPicker" class="grm-dialog-overlay" @mousedown="showGroupAddMemberPicker = false"><div class="grm-dialog" @mousedown.stop role="dialog" aria-modal="true">
-    <div class="grm-dialog-header"><h3>{{ $t('common.mediaGroups.addMember') }}</h3><button class="grm-dialog-close" @click="showGroupAddMemberPicker = false" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="16" /></button></div>
-    <div class="grm-dialog-body">
-      <div v-if="mg.loadError.value" class="grm-error">{{ mg.loadError.value }}</div>
-      <div v-if="mg.ungrouped.value.length === 0 && !mg.loadError.value" class="grm-empty">{{ $t('common.mediaGroups.noCandidates') }}</div>
-      <div v-else-if="mg.ungrouped.value.length > 0" class="grm-member-list">
-        <label v-for="u in mg.ungrouped.value" :key="u.resourceType + '::' + u.resourceId" class="grm-picker-option" :class="{ selected: addMemberSelected === u.resourceType + '::' + u.resourceId }">
-          <input type="radio" :value="u.resourceType + '::' + u.resourceId" v-model="addMemberSelected" @change="onAddMemberSelect(u.resourceType)">
-          <span>{{ u.resourceType }}/{{ u.resourceId }}</span>
-        </label>
-      </div>
-      <select v-if="addMemberSelected" v-model="addMemberRole" class="grm-select">
-        <option v-for="r in addMemberCompatibleRoles" :key="r" :value="r">{{ $t('common.mediaGroups.' + roleKey(r)) }}</option>
-      </select>
-      <div v-if="mg.ungroupedHasMore.value" class="grm-pagination"><button class="grm-btn" :disabled="mg.ungroupedLoading.value" @click="mg.loadMoreUngrouped(currentPageId)">{{ $t('common.mediaGroups.loadMore') }}</button></div>
-    </div>
-    <div class="grm-dialog-footer">
-      <button class="grm-btn" @click="showGroupAddMemberPicker = false">{{ $t('common.cancel') }}</button>
-      <button class="grm-btn grm-btn-primary" :disabled="!addMemberCanConfirm" @click="handleGroupAddMemberConfirm">{{ $t('common.confirm') }}</button>
-    </div>
-  </div></div>
-
-  <!-- Phase 16: 更换主资源选择器 -->
-  <div v-if="showGroupChangeMainPicker" class="grm-dialog-overlay" @mousedown="showGroupChangeMainPicker = false"><div class="grm-dialog" @mousedown.stop role="dialog" aria-modal="true">
-    <div class="grm-dialog-header"><h3>{{ $t('common.mediaGroups.changeMain') }}</h3><button class="grm-dialog-close" @click="showGroupChangeMainPicker = false" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="16" /></button></div>
-    <div class="grm-dialog-body">
-      <div v-if="changeMainCandidates.length === 0" class="grm-empty">{{ $t('common.mediaGroups.noAlternateMainResource') }}</div>
-      <label v-for="m in changeMainCandidates" :key="m.id" class="grm-picker-option" :class="{ selected: changeMainSelected === m.id }">
-        <input type="radio" :value="m.id" v-model="changeMainSelected">
-        <span>{{ m.resourceType }}/{{ m.resourceId }} ({{ m.role }})</span>
-      </label>
-    </div>
-    <div class="grm-dialog-footer">
-      <button class="grm-btn" @click="showGroupChangeMainPicker = false">{{ $t('common.cancel') }}</button>
-      <button class="grm-btn grm-btn-primary" :disabled="!changeMainCanConfirm" @click="handleGroupChangeMainConfirm">{{ $t('common.confirm') }}</button>
-    </div>
-  </div></div>
-
-  <!-- Phase 15: 文件夹编辑对话框 -->
-  <ResourceFolderEditDialog
-    :visible="showFolderDialog"
-    :mode="folderDialogMode"
-    :resource-class="ResourceClass"
-    :folder-data="editingFolder"
-    :is-electron-environment="isElectronEnvironment"
-    :available-tags="allTags"
-    :available-tags-by-field="availableTagsByField"
-    :parent-folder-id="pendingCreateParentFolderId"
-    :parent-folder-name="pendingCreateParentFolderName"
-    :busy="folderDialogSaving"
-    :track-pending-op="(id: string) => folderTree.trackPendingOp(id)"
-    :clear-pending-op="(id: string) => folderTree.clearPendingOp(id)"
-    @close="closeFolderDialog"
-    @confirm="handleFolderConfirm"
-  />
-
-  <!-- Phase 15: 树形文件夹选择器 -->
-  <FolderPickerDialog
-    :visible="showFolderPicker"
-    :busy="folderPickerSaving"
-    :page-id="currentPageId"
-    :show-root-option="pickerShowRootOption"
-    :disabled-folder-ids="pickerDisabledFolderIds"
-    :title="pickerTitle"
-    :descendant-scanning="pickerDescendantScanning"
-    :descendant-error="pickerDescendantError"
-    @close="closeFolderPicker"
-    @select="handlePickerSelect"
-    @create-new="openFolderDialogFromPicker"
-  />
-
-  <!-- Phase 15: 删除确认对话框 -->
-  <FolderDeleteConfirmDialog
-    :visible="showDeleteConfirm"
-    :folder-id="deletingFolder?.id || ''"
-    :is-leaf="deletePreview?.isLeaf || false"
-    :preview="deletePreview"
-    :loading-preview="deletePreviewLoading"
-    :error-msg="deletePreviewError"
-    :confirming="deleteConfirming"
-    @cancel="cancelDelete"
-    @confirm="handleDeleteConfirm"
-  />
-
-  <!-- Phase 16: HTML-based group context menu (i18n) -->
-  <div v-if="showGroupContextMenu" class="group-context-menu" :style="{ position: 'fixed', left: groupContextMenuPos.x + 'px', top: groupContextMenuPos.y + 'px', zIndex: 9999, background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,.15)', padding: '6px 0', minWidth: '180px' }" @click.stop @mouseleave="showGroupContextMenu = false">
-    <div v-for="item in [{l:$t('common.mediaGroups.openDetail'),a:'openDetail'},{l:$t('common.mediaGroups.play'),a:'play'},{l:$t('common.mediaGroups.addMember'),a:'addMember'},{l:$t('common.mediaGroups.changeMain'),a:'changeMain'},{l:$t('common.mediaGroups.merge'),a:'merge'},{l:$t('common.mediaGroups.split'),a:'split'},{type:'sep'},{l:$t('common.mediaGroups.dissolve'),a:'dissolve',danger:true}]" :key="item.a||'sep'" @click="item.a && handleGroupContextAction(item.a)" :style="{padding:'6px 14px',cursor:item.a?'pointer':'default',fontSize:'13px',color:item.danger?'#b91c1c':item.type==='sep'?'transparent':(item.a?'inherit':'transparent'),borderTop:item.type==='sep'?'1px solid rgba(128,128,128,.15)':'none',margin:item.type==='sep'?'3px 0':'0'}">{{ item.type === 'sep' ? '' : item.l }}</div>
-  </div>
-</template>
-
-<script lang="ts">
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
 import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance, nextTick, toRaw } from 'vue'
 import BaseView from './BaseView.vue'
@@ -795,7 +14,6 @@ import ResourceLibraryContextContent from './resource-library/ResourceLibraryCon
 import ResourceLibraryGroupSection from './resource-library/ResourceLibraryGroupSection.vue'
 import TypeCapsuleBar from './resource-library/TypeCapsuleBar.vue'
 import ResourceFilterSummary from './resource-library/ResourceFilterSummary.vue'
-import { createResourceFilterPresentation } from './resource-library/resourceFilterPresentation'
 import { buildTypeCapsuleScopes, typeCapsuleRouteName, type TypeCapsuleScope } from './resource-library/typeCapsuleScopes'
 import FilterSidebar from './FilterSidebar.vue'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
@@ -824,7 +42,6 @@ import { createPendingWriteExitOwner } from '../composables/createPendingWriteEx
 import confirmService from '../utils/ConfirmService'
 import type { PathUpdateInfo, ResourceSortSaveExitOwner } from '../composables/useResourcePage'
 import { useDragAndDrop } from '../composables/useDragAndDrop'
-import { useResourceFolders } from '../composables/useResourceFolders'
 import { useResourceFolderActions } from '../composables/useResourceFolderActions'
 import { useResourceLibraryActions, type FolderContextMenuPayload, type ResourceActionOptions } from '../composables/useResourceLibraryActions'
 import {
@@ -834,7 +51,6 @@ import {
   type ArchiveItem,
   type ArchiveOperationResult,
 } from '../composables/useArchive'
-import { useFolderTree } from '../composables/useFolderTree'
 import { useResourceLibraryFolderTree, type FolderTreeSearchRow } from '../composables/useResourceLibraryFolderTree'
 import FolderTreeChildren from './FolderTreeChildren.vue'
 import FolderBreadcrumb from './FolderBreadcrumb.vue'
@@ -858,11 +74,8 @@ import { Audio } from '@resources/audio.ts'
 import { AudioFolder } from '@resources/audioFolder.ts'
 import { Other } from '@resources/other.ts'
 import { pageConfigLoader, type PageConfig } from '../configs/pages/PageConfigLoader.ts'
-import { executeActionHandler, getActionHandler, type ActionHandlerContext, type ActionExecutionResult, type NovelReaderKind, type NovelReaderProgressPatch } from '../utils/ResourceActionHandlers'
-import { reportResourceActionForAcceptance } from '../utils/resourceActionAcceptanceObservation'
+import type { ActionExecutionResult } from '../utils/ResourceActionHandlers'
 import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
-import { resolveResourceAvailability } from '../services/ResourceAvailabilityService'
-import type { StorageBinding } from '../types/storageBinding'
 import { classifyNovelFile } from '../constants/novelExtensions'
 import { executeResourceFolderAction } from '../utils/genericResourceFolderAction'
 import { recordActivityFromParts } from '../services/ResourceActivityService'
@@ -882,7 +95,7 @@ import type { WorkspaceTabStateSnapshot } from '../types/workspace-tab'
 import { normalizeResourceType, getResourceReferenceFromItem } from '../utils/resourceReference'
 import { isRemoteWebsiteResource } from '../utils/resourceLocalAvailability'
 import type { ResourceReference } from '../types/resourceReference'
-import type { ResourceFolderData } from '../types/ResourceFolder'
+import type { FolderWindowScope, ResourceFolderData } from '../types/ResourceFolder'
 import type { HomeContextFolderCrumb } from '../composables/useHomeContextFolder'
 import type { HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
 import { categoryMemberRefFromItem, categoryMemberRefsFromItems } from '../utils/categoryMemberRef'
@@ -899,7 +112,7 @@ import type {
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import notify from '../utils/NotificationService.ts'
 import saveManager from '../utils/SaveManager.ts'
-import { calculateAndUpdateResourceSize, calculateResourceSizesBatch, updateResourceSize } from '../utils/ResourceSizeService.ts'
+import { calculateAndUpdateResourceSize, updateResourceSize } from '../utils/ResourceSizeService.ts'
 import { getGameScreenshotFolderPath, useGameScreenshot } from '../composables/game/useGameScreenshot'
 // Phase 19 Round 2: 推荐界面 + 深链
 import RecommendationSection from '../components/recommendation/RecommendationSection.vue'
@@ -910,9 +123,21 @@ import { hydrateFolder } from '../composables/useFolderHydration'
 import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } from '../composables/recommendationFeedbackOwner'
 import type { RecommendationContext, RecommendationHit } from '../types/recommendation'
 import { useResourceFilter } from '../composables/useResourceFilter'
+import { useMyhubFilterBridge } from './myhub-resource-view/useMyhubFilterBridge'
+import { useMyhubResourceWriteScope } from './myhub-resource-view/useMyhubResourceWriteScope'
+import { getBatchSaveErrorMessage, useMyhubBulkActions } from './myhub-resource-view/useMyhubBulkActions'
+import { useMyhubMediaGroupActions } from './myhub-resource-view/useMyhubMediaGroupActions'
+import { useMyhubMediaGroupReadProjection } from './myhub-resource-view/useMyhubMediaGroupReadProjection'
+import { useMyhubFolderState } from './myhub-resource-view/useMyhubFolderState'
+import { useMyhubFolderCoordinator } from './myhub-resource-view/useMyhubFolderCoordinator'
+import { useMyhubScraper } from './myhub-resource-view/useMyhubScraper'
+import { useMyhubResourceActionDispatch, type MyhubExecutableMenuActionSnapshot, type MyhubNovelActionSourceCapture, type MyhubResourceMenuMutationTarget, type MyhubResourceOpenWithActionSnapshot } from './myhub-resource-view/useMyhubResourceActionDispatch'
+import { useMyhubReaderSessions, type MyhubNovelReaderSourceSession } from './myhub-resource-view/useMyhubReaderSessions'
+import { useMyhubEnrichmentJobs } from './myhub-resource-view/useMyhubEnrichmentJobs'
+import { emitRendererEvent } from '../services/rendererEventBus'
 import { useResourceCollection } from '../composables/useResourceCollection'
 import { buildCategoryLocation } from '../utils/categoryRoute'
-import { readMediaResourceRows, hydrateMediaResource, mediaResourceKey, type HydratedMemberResource } from '../utils/mediaResourceHydration'
+import { readMediaResourceRows, hydrateMediaResource, mediaResourceKey } from '../utils/mediaResourceHydration'
 import { useDetailPanelState } from '../composables/useDetailPanelState'
 import { useResourceViewers } from '../composables/useResourceViewers'
 import { useComicViewerSession, resourceIdentityKey, type ComicViewerLease } from '../composables/useComicViewerSession'
@@ -942,9 +167,7 @@ import ScraperUpdateDialog from './ScraperUpdateDialog.vue'
 import type { FilterItem } from '../types/filter'
 import coverManager from '../utils/CoverManager.ts'
 import { assignImportedResourcesToFolder, assignImportedWithTracking } from '../services/folderCreateImportFlow'
-import { useInlineFolderExpansion } from '../composables/useInlineFolderExpansion'
 import { useInlineFolderMutationRefresh } from '../composables/useInlineFolderMutationRefresh'
-import { useDescendantScan } from '../composables/useDescendantScan'
 // Phase 16: Media groups
 import GroupCreateDialog from './GroupCreateDialog.vue'
 import GroupMergeConfirmDialog from './GroupMergeConfirmDialog.vue'
@@ -953,15 +176,17 @@ import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
 import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
 import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup } from '../utils/mediaResourceIdentity'
-import { createResourceClassByTypeMap, mediaCardTypeForResource, resolveChildInstances } from '../utils/resourceTypeRegistry'
+import { mediaCardTypeForResource, resolveChildInstances } from '../utils/resourceTypeRegistry'
 
 type TextReaderExitOwner = Pick<UseTextReading, 'prepareExit' | 'abortExit' | 'commitExit'>
 type TextReaderModalOwner = TextReaderExitOwner & { handleLocalEscape?: () => boolean }
+type ResourceViewContextMenuProxy = {
+  handleContextMenu?: (event: MouseEvent, resource: BaseResources) => void
+  handleFolderCardContextMenu?: (payload: FolderContextMenuPayload) => void
+}
 let nextNovelReaderDialogId = 0
 
 // 刮削数据专有字段，不写入主存档
-const SCRAPER_ONLY_KEYS = ['resourceFileName', 'resourceFolderName']
-
 // 资源类型 -> 刮削库表名
 const RESOURCE_TYPE_TO_SCRAPER_TABLE: Record<string, string> = {
   Game: 'games',
@@ -1050,13 +275,15 @@ function resourceOpenWithKind(resource: unknown): ResourceOpenWithKind | null {
   }
 }
 
-function resourceOpenWithPath(resource: BaseResources, kind: ResourceOpenWithKind, episodePath?: string): string | null {
+function resourceOpenWithPath(resource: object, kind: ResourceOpenWithKind, episodePath?: string): string | null {
   if (episodePath !== undefined) return episodePath.trim() ? episodePath : null
+  const resourcePath = Reflect.get(resource, 'resourcePath')
+  const filePath = Reflect.get(resource, 'filePath')
+  const resourcePathValue = resourcePath instanceof ResourceField ? resourcePath.value : resourcePath
+  const filePathValue = filePath instanceof ResourceField ? filePath.value : filePath
   const raw = kind === 'website'
-    ? BaseResources.extractPrimitiveValue(resource.resourcePath?.value ?? resource.resourcePath)
-    : BaseResources.extractPrimitiveValue(
-      resource.resourcePath?.value ?? resource.filePath?.value ?? resource.resourcePath ?? resource.filePath,
-    )
+    ? BaseResources.extractPrimitiveValue(resourcePathValue)
+    : BaseResources.extractPrimitiveValue(resourcePathValue ?? filePathValue)
   return typeof raw === 'string' && raw.trim() ? raw : null
 }
 
@@ -1109,7 +336,7 @@ function resourceOpenWithErrorKey(code: string | undefined): string {
 }
 
 export default defineComponent({
-  name: 'GenericResourceView',
+  name: 'MyhubResourceView',
   components: {
     BaseView,
     MediaCard,
@@ -1191,6 +418,7 @@ export default defineComponent({
   },
   setup(props, { emit }) {
     const t = (key: string) => i18n.global.t(key) as string
+    const currentInstance = getCurrentInstance()
     const isFolderWindow = computed(() => props.folderWindowScope !== null)
     // Ordinary resource routes share one panel preference; each folder window uses its own stable scope.
     const folderWindowPanelId = typeof props.folderWindowScope?.folderId === 'string'
@@ -1265,37 +493,33 @@ export default defineComponent({
     const pageHeaderDescription = computed(() => props.pageConfig?.description || '')
     const pageHeaderIcon = computed(() => resolveIconKey(props.pageConfig?.icon || ''))
 
-    // 筛选器数据本地镜像：供页面内 FilterSidebar 渲染（同时保持向上 emit 兼容 App.vue）
-    const pageFilterData = ref<{ filters: any[] }>({ filters: [] })
-    const pageFilterLoading = ref(true)
-    const filterPresentation = createResourceFilterPresentation()
-    onBeforeUnmount(() => filterPresentation.dispose())
-    const publishFilterData = (filterData: any) => {
-      pageFilterData.value = filterData && Array.isArray(filterData.filters) ? filterData : { filters: [] }
-      pageFilterLoading.value = false
-      emit('filter-data-updated', pageFilterData.value)
-    }
-    // 本地 FilterSidebar → 直接调用组件 handleFilterEvent（主窗口与文件夹窗口均可用，无全局事件依赖）
-    const currentInstance = getCurrentInstance()
+    // 页面内筛选侧栏桥接：同一份筛选 composable / 过滤器数据镜像 / 向上事件。
     const workspaceRoot = ref<HTMLElement | null>(null)
-    const dispatchFilterSelect = (payload: any) => {
-      const proxy = currentInstance?.proxy as any
-      if (proxy && typeof proxy.handleFilterEvent === 'function') proxy.handleFilterEvent('filter-select', payload)
-    }
-    const dispatchFilterExclude = (payload: any) => {
-      const proxy = currentInstance?.proxy as any
-      if (proxy && typeof proxy.handleFilterEvent === 'function') proxy.handleFilterEvent('filter-exclude', payload)
-    }
-    const dispatchFilterClear = (filterKey: string) => {
-      const proxy = currentInstance?.proxy as any
-      if (proxy && typeof proxy.handleFilterEvent === 'function') proxy.handleFilterEvent('filter-clear', filterKey)
-    }
+    const resourceFilterBridge = useMyhubFilterBridge({
+      emit,
+      getFilters: () => filterComposable,
+      canAcceptInput: () => !workspaceTabDisposed,
+      router: () => router,
+      hasRouterContext: () => hasRouterContext,
+      isFolderWindow: () => isFolderWindow.value,
+      currentPageId: () => currentPageId.value,
+    })
+    const {
+      pageFilterData,
+      pageFilterLoading,
+      filterPresentation,
+      publishFilterData,
+      dispatchFilterSelect,
+      dispatchFilterExclude,
+      dispatchFilterClear,
+      handleTagClick,
+    } = resourceFilterBridge
 
     // 从 pageConfig 或 resourceType prop 获取资源类型
     const resourceType = computed(() => {
       return props.pageConfig?.type || props.resourceType || 'Game'
     })
-    
+
     // 获取资源类
     const resourceConfig = resourceClassMap[resourceType.value]
     if (!resourceConfig) {
@@ -1322,7 +546,6 @@ export default defineComponent({
     // ==========================================================================
     // 文件夹状态（第8阶段 + 第9阶段）
     // ==========================================================================
-    const folderComposable = useResourceFolders()
     // Phase 16: Media groups mode
     // Phase 16: Media groups mode。
     // Round 23D 阶段一内部第二个步骤：viewMode 扩展为 grid | list | groups 三种真实状态。
@@ -1442,18 +665,6 @@ export default defineComponent({
     // Round 23D 阶段三第三个内部步骤：ResourceLibraryGroupSection 用于成员/未分组规范身份
     // 水合的真实资源集合（当前页已加载资源；由 useResourceCollection 写入 items）。
     // Supplemental, read-only projection. Never enters items or collection/save/filter owners.
-    const groupReferencedResources = shallowRef<readonly { resource: HydratedMemberResource; pageId: string }[]>([])
-    const groupDialogCandidateResources = shallowRef<readonly { resource: HydratedMemberResource; pageId: string }[]>([])
-    const groupSectionResources = computed(() => [
-      ...items.value,
-      ...groupReferencedResources.value.map(entry => entry.resource),
-      ...(showGroupCreateDialog.value && viewMode.value === 'groups'
-        ? groupDialogCandidateResources.value.map(entry => entry.resource)
-        : []),
-    ])
-
-    // Round 23D 阶段一内部第二个步骤：grid/list 切换与 groups 切换互不覆盖，且都不重新加载资源集合。
-    // grid <-> list 只改变当前集合表现组件；groups 仍走原 FunGrid 与媒体组状态,仅在进入 groups 时拉取媒体组。
     function toggleViewMode() {
       if (viewMode.value === 'groups') {
         viewMode.value = 'grid'
@@ -1480,6 +691,47 @@ export default defineComponent({
 
     const showGroupContextMenu = ref(false)
     const groupContextMenuPos = ref({ x: 0, y: 0 })
+    const groupContextMenuElement = ref<HTMLElement | null>(null)
+    let groupContextMenuGeneration = 0
+
+    function closeGroupContextMenu(): void {
+      groupContextMenuGeneration += 1
+      showGroupContextMenu.value = false
+    }
+
+    function handleGroupContextMenuPointerDown(event: PointerEvent): void {
+      const target = event.target
+      if (target instanceof Node && !groupContextMenuElement.value?.contains(target)) {
+        closeGroupContextMenu()
+      }
+    }
+
+    function handleGroupContextMenuKeydown(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      closeGroupContextMenu()
+    }
+
+    watch(showGroupContextMenu, (visible) => {
+      if (visible) {
+        document.addEventListener('pointerdown', handleGroupContextMenuPointerDown, true)
+        document.addEventListener('keydown', handleGroupContextMenuKeydown, true)
+      } else {
+        document.removeEventListener('pointerdown', handleGroupContextMenuPointerDown, true)
+        document.removeEventListener('keydown', handleGroupContextMenuKeydown, true)
+      }
+    }, { flush: 'sync' })
+
+    watch(viewMode, (mode) => {
+      if (mode !== 'groups' && showGroupContextMenu.value) closeGroupContextMenu()
+    }, { flush: 'sync' })
+
+    onBeforeUnmount(() => {
+      document.removeEventListener('pointerdown', handleGroupContextMenuPointerDown, true)
+      document.removeEventListener('keydown', handleGroupContextMenuKeydown, true)
+    })
+
     type GroupPlayCapture = {
       readonly group: MediaGroupData
       readonly groupId: string
@@ -1511,13 +763,26 @@ export default defineComponent({
       selectedGroup.value = group
       groupContextMenuTarget.value = captureGroupPlay(group)
       groupContextMenuPos.value = { x: event.clientX, y: event.clientY }
+      const generation = ++groupContextMenuGeneration
       showGroupContextMenu.value = true
+      void nextTick(() => {
+        const element = groupContextMenuElement.value
+        if (!element || !showGroupContextMenu.value || generation !== groupContextMenuGeneration) return
+        const bounds = element.getBoundingClientRect()
+        const viewportWidth = document.documentElement.clientWidth
+        const viewportHeight = document.documentElement.clientHeight
+        const margin = 8
+        groupContextMenuPos.value = {
+          x: Math.max(margin, Math.min(event.clientX, viewportWidth - bounds.width - margin)),
+          y: Math.max(margin, Math.min(event.clientY, viewportHeight - bounds.height - margin)),
+        }
+      })
     }
 
     function handleGroupContextAction(action: string) {
       const menuGroup = groupContextMenuTarget.value
       const currentGroup = selectedGroup.value
-      showGroupContextMenu.value = false
+      closeGroupContextMenu()
       if (!currentGroup && !(action === 'play' && menuGroup)) return
       switch (action) {
         case 'openDetail': if (currentGroup) openGroupDetail(currentGroup, true); break
@@ -1554,103 +819,6 @@ export default defineComponent({
       selectMediaGroupResource(resource)
     }
 
-    const showFolderDialog = ref(false)
-    const folderDialogMode = ref<'add' | 'edit'>('add')
-    const editingFolder = ref<any>(null)
-    const showFolderPicker = ref(false)
-    const folderPickerSaving = ref(false)
-    const folderPickerSaveFailed = ref(false)
-    // Phase 15: separate picker targets by mode
-    const pickerMode = ref<'assign-resource' | 'move-resource' | 'move-folder'>('assign-resource')
-    const pickerTargetResource = ref<any>(null)
-    const pickerTargetFolder = ref<any>(null)
-    const pickerShowRootOption = computed(() => pickerMode.value === 'move-resource' || pickerMode.value === 'move-folder')
-    // Phase 15 Round B3: descendant scan via composable
-    const descendantScan = useDescendantScan({
-      getApi: () => (window as any).electronAPI,
-      getPageId: () => currentPageId.value,
-    })
-    const pickerDisabledFolderIds = descendantScan.disabledFolderIds
-    const pickerDescendantScanning = descendantScan.scanning
-    const pickerDescendantError = descendantScan.error
-    // Load descendants when picker opens in move-folder mode
-    watch(showFolderPicker, (open) => {
-      if (!open) {
-        descendantScan.reset()
-        return
-      }
-      if (pickerMode.value === 'move-folder' && pickerTargetFolder.value) {
-        descendantScan.startScan(pickerTargetFolder.value.id)
-      } else {
-        pickerDisabledFolderIds.value = []
-      }
-    }, { immediate: false })
-    const pickerTitle = computed(() => {
-      if (pickerMode.value === 'move-folder') return i18n.global.t('common.folders.tree.moveFolderTitle')
-      if (pickerMode.value === 'move-resource') return i18n.global.t('common.folders.tree.moveResourceTitle')
-      return i18n.global.t('common.folders.tree.selectTargetFolder')
-    })
-    const pendingCreateParentFolderId = ref<string | null>(null)
-    const folderDialogSaving = ref(false)
-    const folderDialogSaveFailed = ref(false)
-    const folderDialogFromPicker = ref(false)
-    let folderDialogDisposed = false
-    const pendingCreateParentFolderName = computed(() => {
-      const parentId = pendingCreateParentFolderId.value
-      if (!parentId) return ''
-      const known = new Map(folderComposable.folders.value.map(folder => [folder.id, folder]))
-      for (const cache of folderTree.childrenCache.value.values()) {
-        for (const folder of cache.folders) known.set(folder.id, folder)
-      }
-      const parts: string[] = []
-      const seen = new Set<string>()
-      let id: string | null = parentId
-      while (id && !seen.has(id)) {
-        seen.add(id)
-        const folder = known.get(id)
-        if (!folder) break
-        parts.unshift(folder.name)
-        id = folder.parentFolderId ?? null
-      }
-      return parts.join(' / ') || i18n.global.t('common.folders.tree.unnamed')
-    })
-    const showSyncTagsDialog = ref(false)
-    const showFolderCoverPicker = ref(false)
-    // Phase 9: pending folder context for create+import flow
-    const pendingFolderContext = ref<{ folderId: string; folderTags: string[]; syncTags: boolean } | null>(null)
-    // Phase 15: nested folder tree
-    const folderTree = useFolderTree()
-    const folderTreeResourceClassByType = createResourceClassByTypeMap()
-    const folderTreeResourceInstances = new WeakMap<object, BaseResources>()
-    const showDeleteConfirm = ref(false)
-    const deletingFolder = ref<any>(null)
-    const deletePreview = ref<any>(null)
-    const deletePreviewLoading = ref(false)
-    const deleteConfirming = ref(false)
-    const deletePreviewError = ref<string | null>(null)
-
-    // ==========================================================================
-    // Phase 10: 原位展开文件夹 (composable)
-    // ==========================================================================
-    const expansion = useInlineFolderExpansion({
-      getChildResourcesResult: (folderId: string) => folderComposable.getChildResourcesResult(folderId),
-      getItems: () => items.value,
-    })
-    const {
-      expandedFolderId,
-      expandedChildren,
-      expandedChildrenLoading,
-      expandedChildrenError,
-      expandedChildrenWarning,
-      loadExpandedChildren,
-      expandFolder,
-      forceExpandFolder,
-      collapseFolder,
-      toggleFolder,
-      reloadExpandedChildren,
-      dispose: disposeExpansion,
-    } = expansion
-
     // Phase 11: helper to resolve resource class for mixed child types
     function getResourceClassForItem(raw: any): any {
       return registeredResourceDescriptor(raw)?.resourceClass ?? null
@@ -1683,7 +851,9 @@ export default defineComponent({
         batchImportCoordinator.openForResourcePage({
           pageId: currentPageId.value || pageConfig.value?.id || '',
           resourceType: resourceType.value,
-          existingItems: items, saveData, notify,
+          existingItems: items,
+          saveData: async () => { await saveData() },
+          notify,
           targetFolderContext: pendingFolderContext.value
             ? { targetFolderId: capturedFolderId, syncFolderTags: pendingFolderContext.value.syncTags, folderTags: pendingFolderContext.value.folderTags }
             : null,
@@ -1716,286 +886,6 @@ export default defineComponent({
         return { targetFolderId: pfc.folderId, syncFolderTags: pfc.syncTags, folderTags: pfc.folderTags }
       }
       return null
-    }
-
-    // 确定当前页面的文件夹查询 resourceTypes（audio 页需要查两种）
-    const folderQueryTypes = computed<string[]>(() => {
-      if (resourceType.value === 'Audio') return ['audio', 'audioFolder']
-      return [canonicalResourceType]
-    })
-
-    // 加载文件夹
-    const loadFolders = async () => {
-      const pid = pageConfig.value?.id
-      if (!pid) return
-      const types = folderQueryTypes.value
-      try {
-        await folderComposable.loadFolders(pid, types)
-      } catch (e: any) {
-        console.error('[GenericResourceView] loadFolders failed:', e)
-      }
-    }
-
-    // 子资源计数缓存
-    const folderChildCounts = ref<Record<string, number>>({})
-
-    const refreshFolderChildCounts = async (shouldCommit: () => boolean = () => true) => {
-      const folders = folderComposable.folders?.value || []
-      for (const f of folders) {
-        try {
-          const count = await folderComposable.getChildCount(f.id)
-          if (!shouldCommit()) return
-          folderChildCounts.value = { ...folderChildCounts.value, [f.id]: count }
-        } catch { /* ignore */ }
-      }
-    }
-
-    // 文件夹对话框
-    const openAddFolderDialog = (parentId?: string | null) => {
-      if (folderDialogSaving.value || folderDialogDisposed) return
-      folderDialogFromPicker.value = false
-      folderDialogMode.value = 'add'
-      editingFolder.value = null
-      pendingCreateParentFolderId.value = parentId ?? null
-      showFolderDialog.value = true
-    }
-
-    const openFolderDialogFromPicker = () => {
-      if (!showFolderPicker.value || folderDialogSaving.value || folderPickerSaving.value || folderDialogDisposed) return
-      openAddFolderDialog()
-      folderDialogFromPicker.value = true
-      // Suspend presentation only: the existing picker still owns its resource/move target.
-      showFolderPicker.value = false
-    }
-
-    const openEditFolderDialog = (folder: any) => {
-      if (folderDialogSaving.value || folderDialogDisposed) return
-      folderDialogFromPicker.value = false
-      folderDialogMode.value = 'edit'
-      editingFolder.value = folder
-      showFolderDialog.value = true
-    }
-
-    const closeFolderDialog = () => {
-      if (folderDialogSaving.value || folderDialogDisposed) return
-      showFolderDialog.value = false
-      folderDialogSaveFailed.value = false
-      pendingCreateParentFolderId.value = null
-      if (folderDialogFromPicker.value) {
-        folderDialogFromPicker.value = false
-        showFolderPicker.value = true
-      }
-    }
-
-    const handleFolderConfirm = (folderData: any): Promise<void> => {
-      if (folderDialogSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return Promise.resolve()
-      const pid = pageConfig.value?.id
-      if (!pid) return Promise.resolve()
-      const dialogMode = folderDialogMode.value
-      const editFolderId = editingFolder.value?.id
-      const createParentId = pendingCreateParentFolderId.value
-      const sourceOpId = crypto.randomUUID()
-      const returnToPicker = folderDialogFromPicker.value
-      const dialogScope = batchSaveScopeKey.value
-      const dialogScopeVersion = batchSaveScopeVersion
-      const isDialogCurrent = () => !folderDialogDisposed
-        && dialogScope === batchSaveScopeKey.value && dialogScopeVersion === batchSaveScopeVersion
-      folderDialogSaving.value = true
-      folderTree.trackPendingOp(sourceOpId)
-      // Reuse the page's existing exit owner: an admitted save (including cover
-      // finalization) must settle before quit; no second drain lifecycle.
-      return pageWrites.track((async () => {
-      try {
-      if (dialogMode === 'add') {
-        const syncTags = folderData.syncTagsToNewImports ?? true
-        delete folderData.syncTagsToNewImports
-        const result = await folderComposable.createFolder({
-          pageId: pid,
-          resourceType: canonicalResourceType,
-          folder: { ...folderData, parentFolderId: createParentId },
-        }, sourceOpId, isDialogCurrent)
-        if (!result && isDialogCurrent()) folderDialogSaveFailed.value = true
-        if (result && isDialogCurrent()) {
-          folderDialogSaveFailed.value = false
-          showFolderDialog.value = false
-          await refreshFolderChildCounts()
-          if (!isDialogCurrent()) return
-          if (returnToPicker) {
-            folderDialogFromPicker.value = false
-            pendingCreateParentFolderId.value = null
-            showFolderPicker.value = true
-            return
-          }
-          if (pageWrites.isPreparing()) return
-          // v8: 创建成功后立即捕获不可变 folderId（不再异步读取可变 pendingFolderContext）
-          const capturedFolderId = result.id
-          const capturedFolderTags = result.tags || []
-          // Phase 9: set pending folder context for auto-open import
-          pendingFolderContext.value = {
-            folderId: capturedFolderId,
-            folderTags: capturedFolderTags,
-            syncTags,
-          }
-          // 第21阶段 Round 3 v8：auto-trigger 委托给 coordinator
-          if (isElectronEnvironment.value && window.electronAPI) {
-            batchImportCoordinator.openForResourcePage({
-              pageId: currentPageId.value || pageConfig.value?.id || '',
-              resourceType: resourceType.value,
-              existingItems: items, saveData, notify,
-              targetFolderContext: { targetFolderId: capturedFolderId, syncFolderTags: syncTags, folderTags: capturedFolderTags },
-              mgPageId: currentPageId.value,
-              onCleanup: () => { pendingFolderContext.value = null },
-              onImported: async () => {
-                await reloadCurrentView()
-                if (capturedFolderId) folderTree?.refreshNode?.(capturedFolderId)
-                pendingFolderContext.value = null
-              },
-            })
-          }
-        }
-      } else {
-        if (editFolderId) {
-          // Strip immutable fields from folderUpdate (parentFolderId, cover, etc.)
-          const { coverMode, coverResourceId, cachedCoverPath, hasStagingCover, syncTagsToNewImports, parentFolderId, ...updatableFields } = folderData
-          const result = await folderComposable.updateFolder(editFolderId, updatableFields, sourceOpId, isDialogCurrent)
-          if (!result && isDialogCurrent()) folderDialogSaveFailed.value = true
-          if (result && isDialogCurrent()) {
-            if (hasStagingCover && coverMode) {
-              const finalResult = await coverManager.finalizeFolderCover({
-                folderId: editFolderId,
-                coverMode,
-                coverResourceId,
-              })
-              if (!isDialogCurrent()) return
-              if (!finalResult.ok) {
-                folderDialogSaveFailed.value = true
-                notify.toast('warning', '封面设置失败', '文件夹信息已保存，封面设置失败：' + (finalResult.message || '未知错误'))
-                return
-              }
-            }
-            folderDialogSaveFailed.value = false
-            showFolderDialog.value = false
-          }
-        }
-      }
-      } catch {
-        if (isDialogCurrent()) folderDialogSaveFailed.value = true
-      } finally {
-        if (folderDialogSaveFailed.value && isDialogCurrent()) {
-          notify.toast('error', '保存失败', '文件夹未能完整保存，请重试或取消')
-        }
-        folderTree.clearPendingOp(sourceOpId)
-        folderDialogSaving.value = false
-      }
-      })())
-    }
-
-    // Phase 15: 文件夹选择器
-    const openFolderPickerForResource = (resource: any) => {
-      if (folderPickerSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return
-      pickerMode.value = 'assign-resource'
-      pickerTargetResource.value = resource
-      pickerTargetFolder.value = null
-      showFolderPicker.value = true
-    }
-    const openFolderPickerForMoveResource = (resource: any) => {
-      if (folderPickerSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return
-      pickerMode.value = 'move-resource'
-      pickerTargetResource.value = resource
-      pickerTargetFolder.value = null
-      showFolderPicker.value = true
-    }
-    const openFolderPickerForMoveFolder = (folder: any) => {
-      if (folderPickerSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return
-      pickerMode.value = 'move-folder'
-      pickerTargetFolder.value = folder
-      pickerTargetResource.value = null
-      showFolderPicker.value = true
-    }
-    const closeFolderPicker = () => {
-      if (folderPickerSaving.value) return
-      folderPickerSaveFailed.value = false
-      showFolderPicker.value = false
-      pickerTargetResource.value = null
-      pickerTargetFolder.value = null
-    }
-    const handlePickerSelect = async (selectedFolderId: string | null) => {
-      if (folderPickerSaving.value || pageWrites.isPreparing() || folderDialogDisposed) return
-      if (pickerMode.value === 'move-folder' && pickerTargetFolder.value) {
-        const folder = pickerTargetFolder.value
-        const oldParent = folder.parentFolderId ?? null
-        const sourceOpId = crypto.randomUUID()
-        folderTree.trackPendingOp(sourceOpId)
-        try {
-          const api = (window as any).electronAPI
-          const result = await api.folderMove({
-            folderId: folder.id,
-            targetParentFolderId: selectedFolderId,
-            expectedOldParentFolderId: oldParent,
-            sourceOpId,
-          })
-          if (result.ok) {
-            closeFolderPicker()
-            await loadFolders()
-            if (oldParent) folderTree.invalidateNode(oldParent)
-            if (selectedFolderId) folderTree.invalidateNode(selectedFolderId)
-            refreshFolderChildCounts()
-          } else {
-            notify.toast('error', '移动失败', result.message || '移动文件夹失败')
-          }
-        } catch (e: any) {
-          notify.toast('error', '移动失败', e?.message || '未知错误')
-        } finally {
-          folderTree.clearPendingOp(sourceOpId)
-        }
-        return
-      }
-      // Resource modes share the existing complete action owner. Never send
-      // ResourceField objects through IPC or leave the model stale after assign.
-      const resource = pickerTargetResource.value
-      if (!resource || (pickerMode.value === 'assign-resource' && !selectedFolderId)) return
-      const scope = captureBatchSaveScope()
-      const isCurrent = () => isBatchSaveScopeCurrent(scope)
-      const previousParent = BaseResources.extractPrimitiveValue(resource.parentFolderId)
-      const context = {
-        isCurrent,
-        // This whole operation is admitted below; persist its captured scope
-        // directly rather than enqueueing a nested write behind itself at quit.
-        persist: () => persistPageScope(scope),
-        refreshCounts: () => refreshFolderChildCounts(isCurrent),
-      }
-      folderPickerSaving.value = true
-      try {
-        await enqueueResourceViewWrite(scope, async () => {
-          const ok = selectedFolderId
-            ? await handleMoveResource(resource, selectedFolderId, context)
-            : await handleUnassignResource(resource, context)
-          if (!isCurrent()) return
-          if (!ok) {
-            folderPickerSaveFailed.value = true
-            notify.toast('error', '操作失败', '文件夹归属未能完整保存，请重试或取消')
-            return
-          }
-          folderPickerSaveFailed.value = false
-          showFolderPicker.value = false
-          pickerTargetResource.value = null
-          pickerTargetFolder.value = null
-          const affected = new Set([previousParent, selectedFolderId].filter((id): id is string => typeof id === 'string' && !!id))
-          for (const folderId of affected) {
-            if (!isCurrent()) return
-            await folderTree.refreshNode(folderId)
-          }
-          const expanded = expandedFolderId.value
-          if (expanded && isCurrent()) await reloadExpandedChildren(expanded)
-        })
-      } catch {
-        if (isCurrent()) {
-          folderPickerSaveFailed.value = true
-          notify.toast('error', '操作失败', '文件夹归属未能完整保存，请重试或取消')
-        }
-      } finally {
-        folderPickerSaving.value = false
-      }
     }
 
     // 资源类型到页面配置 ID 的映射
@@ -2037,11 +927,6 @@ export default defineComponent({
     const filterPresentationScopeKey = computed(() => currentPageId.value || canonicalResourceType)
     watch(filterPresentationScopeKey, (scopeKey) => filterPresentation.setScopeKey(scopeKey), { immediate: true })
     // Keep folderTree pageId in sync
-    watch(currentPageId, (pid) => { if (pid) folderTree.setPageId(pid) }, { immediate: true })
-
-    // Phase 19 Round 2 v4: 统一文件夹推荐状态（必须在 currentPageId 定义之后）
-    const recFolder = useFolderRecommendation({ folderTree, currentPageId })
-    const { activeRecommendationFolderId, setActiveRecFolder, handleFolderRecToggle, resetActiveRecFolder } = recFolder
 
     // 获取对话框配置
     const dialogConfig = computed(() => {
@@ -2060,166 +945,86 @@ export default defineComponent({
 
     // 响应式数据
     const items = ref<any[]>([])
-    let groupReadGeneration = 0
-    let groupReadDisposed = false
-    watch([currentPageId, viewMode, items, mg.groups, mg.pageUngrouped], async () => {
-      const generation = ++groupReadGeneration
-      groupReferencedResources.value = []
-      if (groupReadDisposed || viewMode.value !== 'groups') return
-      const current = () => !groupReadDisposed && generation === groupReadGeneration
-      const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
-      const refs = [...mg.pageUngrouped.value, ...mg.groups.value.flatMap(group => group.members)]
-        .filter(ref => !localKeys.has(mediaResourceKey(ref.resourceType, ref.resourceId)))
-      const api = window.electronAPI
-      const rows = await readMediaResourceRows(refs,
-        api?.sqliteGetPageData ? pageId => api.sqliteGetPageData(pageId) : undefined, current, currentPageId.value,
-        api?.categoriesForResource ? reference => api.categoriesForResource(reference) : undefined)
-      if (!current()) return
-      const resources: { resource: HydratedMemberResource; pageId: string }[] = []
-      const seen = new Set<string>()
-      for (const reference of refs) {
-        const key = mediaResourceKey(reference.resourceType, reference.resourceId)
-        if (seen.has(key)) continue
-        seen.add(key)
-        const resolved = rows.get(key)
-        if (!resolved) continue
-        const resource = hydrateMediaResource(resolved.row, reference)
-        if (resource) resources.push({ resource, pageId: resolved.pageId })
-      }
-      if (current()) groupReferencedResources.value = resources
-    }, { flush: 'sync' })
+    const folderState = useMyhubFolderState({ currentPageId, resourceType, canonicalResourceType, items })
+    const {
+      folderComposable,
+      folderTree,
+      folderTreeResourceClassByType,
+      folderTreeResourceInstances,
+      showFolderDialog,
+      folderDialogMode,
+      editingFolder,
+      showFolderPicker,
+      folderPickerSaving,
+      folderPickerSaveFailed,
+      pickerMode,
+      pickerTargetResource,
+      pickerTargetFolder,
+      descendantScan,
+      pickerShowRootOption,
+      pickerDisabledFolderIds,
+      pickerDescendantScanning,
+      pickerDescendantError,
+      pickerTitle,
+      pendingCreateParentFolderId,
+      pendingCreateParentFolderName,
+      folderDialogSaving,
+      folderDialogSaveFailed,
+      folderDialogFromPicker,
+      isFolderDialogDisposed,
+      disposeFolderDialog,
+      showSyncTagsDialog,
+      showFolderCoverPicker,
+      pendingFolderContext,
+      showDeleteConfirm,
+      deletingFolder,
+      deletePreview,
+      deletePreviewLoading,
+      deleteConfirming,
+      deletePreviewError,
+      expansion,
+      folderQueryTypes,
+      folderChildCounts,
+      loadFolders,
+      refreshFolderChildCounts,
+    } = folderState
+    const {
+      expandedFolderId,
+      expandedChildren,
+      expandedChildrenLoading,
+      expandedChildrenError,
+      expandedChildrenWarning,
+      loadExpandedChildren,
+      expandFolder,
+      forceExpandFolder,
+      collapseFolder,
+      toggleFolder,
+      reloadExpandedChildren,
+      dispose: disposeExpansion,
+    } = expansion
+    watch(currentPageId, (pid) => { if (pid) folderTree.setPageId(pid) }, { immediate: true })
 
-    // Cross-type candidates are global attachment options, not group-page rows.
-    // Hydrate them only for the visible create dialog, incrementally as more candidate
-    // pages arrive, and keep successful/missing attempts cached while the options stay put.
-    let groupCandidateContext = ''
-    let groupCandidateContextGeneration = 0
-    let groupCandidateListGeneration = 0
-    let groupCandidateRequestGeneration = 0
-    let groupCandidateDialogWasVisible = false
-    let groupCandidateDisposed = false
-    const groupCandidateCache = new Map<string, { resource: HydratedMemberResource; pageId: string }>()
-    const groupCandidateAttempted = new Set<string>()
-    const groupCandidateInFlight = new Set<string>()
-    const clearGroupCandidateCache = () => {
-      groupCandidateCache.clear()
-      groupCandidateAttempted.clear()
-      groupCandidateInFlight.clear()
-      groupDialogCandidateResources.value = []
-    }
-    const publishGroupDialogCandidateResources = () => {
-      if (!showGroupCreateDialog.value || viewMode.value !== 'groups') {
-        groupDialogCandidateResources.value = []
-        return
-      }
-      const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
-      const seen = new Set<string>()
-      const entries: { resource: HydratedMemberResource; pageId: string }[] = []
-      for (const reference of mg.ungrouped.value) {
-        const key = mediaResourceKey(reference.resourceType, reference.resourceId)
-        if (!key || localKeys.has(key) || seen.has(key)) continue
-        seen.add(key)
-        const cached = groupCandidateCache.get(key)
-        if (cached) entries.push(cached)
-      }
-      groupDialogCandidateResources.value = entries
-    }
-    watch([currentPageId, viewMode, showGroupCreateDialog, mg.ungrouped, mg.activeUngroupedPageId], async () => {
-      const pageId = currentPageId.value
-      const view = viewMode.value
-      const context = pageId + '\u0000' + view
-      if (context !== groupCandidateContext) {
-        groupCandidateContext = context
-        groupCandidateContextGeneration += 1
-        groupCandidateListGeneration += 1
-        clearGroupCandidateCache()
-      }
-      const candidates = mg.activeUngroupedPageId.value === pageId ? mg.ungrouped.value : []
-      if (candidates.length === 0) {
-        groupCandidateListGeneration += 1
-        clearGroupCandidateCache()
-      }
-      if (!showGroupCreateDialog.value) {
-        if (groupCandidateDialogWasVisible) {
-          // Stop this dialog's pending page reads. Completed cache entries stay valid;
-          // uncompleted candidates were never marked attempted and will be read on reopen.
-          groupCandidateRequestGeneration += 1
-          groupCandidateInFlight.clear()
-        }
-        groupCandidateDialogWasVisible = false
-        groupDialogCandidateResources.value = []
-        return
-      }
-      groupCandidateDialogWasVisible = true
-      if (groupCandidateDisposed || view !== 'groups') {
-        groupDialogCandidateResources.value = []
-        return
-      }
-      if (candidates.length === 0) return
-      publishGroupDialogCandidateResources()
-      const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
-      const refs: { resourceType: string; resourceId: string }[] = []
-      const seen = new Set<string>()
-      for (const reference of candidates) {
-        const key = mediaResourceKey(reference.resourceType, reference.resourceId)
-        if (!key || localKeys.has(key) || seen.has(key) || groupCandidateAttempted.has(key) || groupCandidateInFlight.has(key)) continue
-        seen.add(key)
-        refs.push(reference)
-      }
-      if (!refs.length) return
-      const contextGeneration = groupCandidateContextGeneration
-      const listGeneration = groupCandidateListGeneration
-      const requestGeneration = groupCandidateRequestGeneration
-      const current = () => !groupCandidateDisposed
-        && contextGeneration === groupCandidateContextGeneration
-        && listGeneration === groupCandidateListGeneration
-        && requestGeneration === groupCandidateRequestGeneration
-        && currentPageId.value === pageId
-        && viewMode.value === 'groups'
-        && showGroupCreateDialog.value
-      for (const reference of refs) groupCandidateInFlight.add(mediaResourceKey(reference.resourceType, reference.resourceId))
-      const api = window.electronAPI
-      try {
-        const rows = await readMediaResourceRows(refs,
-          api?.sqliteGetPageData ? targetPageId => api.sqliteGetPageData(targetPageId) : undefined,
-          current,
-          pageId,
-          api?.categoriesForResource ? reference => api.categoriesForResource(reference) : undefined)
-        if (!current()) return
-        for (const reference of refs) {
-          const key = mediaResourceKey(reference.resourceType, reference.resourceId)
-          groupCandidateAttempted.add(key)
-          const resolved = rows.get(key)
-          if (!resolved) continue
-          const resource = hydrateMediaResource(resolved.row, reference)
-          if (resource) groupCandidateCache.set(key, { resource, pageId: resolved.pageId })
-        }
-        publishGroupDialogCandidateResources()
-      } finally {
-        if (listGeneration === groupCandidateListGeneration
-          && requestGeneration === groupCandidateRequestGeneration) {
-          for (const reference of refs) groupCandidateInFlight.delete(mediaResourceKey(reference.resourceType, reference.resourceId))
-        }
-      }
-    }, { flush: 'sync' })
-    onBeforeUnmount(() => {
-      groupReadDisposed = true
-      groupReadGeneration += 1
-      groupReferencedResources.value = []
-      groupCandidateDisposed = true
-      groupCandidateContextGeneration += 1
-      groupCandidateListGeneration += 1
-      clearGroupCandidateCache()
+    // Phase 19 Round 2 v4: 统一文件夹推荐状态（必须在 currentPageId 定义之后）
+    const recFolder = useFolderRecommendation({ folderTree, currentPageId })
+    const { activeRecommendationFolderId, setActiveRecFolder, handleFolderRecToggle, resetActiveRecFolder } = recFolder
+
+    const groupReadProjection = useMyhubMediaGroupReadProjection({
+      currentPageId,
+      viewMode,
+      items,
+      mg,
+      showGroupCreateDialog,
     })
+    const {
+      groupReferencedResources,
+      groupDialogCandidateResources,
+      groupSectionResources,
+    } = groupReadProjection
 
     const isElectronEnvironment = ref(!!(typeof window !== 'undefined' && (window as any).electronAPI))
     const searchQuery = ref('')
     const sortBy = ref('name-asc')
-    
-    // 多选模式相关
-    const isMultiSelectMode = ref(false)
-    const selectedItems = ref<Set<string>>(new Set())
-    
+
     // 数据加载状态（Round 22C6：资源集合加载状态域唯一实现位于 useResourceCollection；
     // items 写入唯一位于新 composable，此处仅保留别名供既有深链 watcher 读取）
     let filterFacetRevision = 0
@@ -2266,7 +1071,7 @@ export default defineComponent({
         rebuildFilterFacetsAfterCollectionCommit()
       },
       onScopedCommitted: (committedItems: readonly BaseResources[]) => {
-        scopedSaver.initSnapshots(committedItems)
+        scopedSaver.initSnapshots([...committedItems])
         rebuildFilterFacetsAfterCollectionCommit()
       },
     })
@@ -2372,84 +1177,35 @@ export default defineComponent({
       const instance = getFolderTreeResourceInstance(rawResource)
       if (instance) toggleSelectItem(instance)
     }
-    
+
     // 第21阶段 Round 3：批量导入由 App.vue 的 coordinator 统一管理
     const batchImportCoordinator = useBatchImportCoordinator()
 
-    // 书签导入对话框相关
-    const showBookmarkImportDialog = ref(false)
     const bookmarkImportDialogRef = ref<any>(null)
 
-    // 批量增加tag对话框相关
-    const showBatchAddTagDialog = ref(false)
-
-    // 批量删除tag对话框相关
-    const showBatchDeleteTagDialog = ref(false)
-
-    // 批量删除确认对话框相关
-    const showBatchDeleteConfirmDialog = ref(false)
-
-    // 批量写入共享一个 pending 锁；对话框 presentation 与异步保存操作分别记账。
-    const batchSavePending = ref(false)
-    let batchSaveScopeVersion = 0
-    let batchSaveDisposed = false
-    let batchAddTagPresentationId = 0
-    let batchDeleteTagPresentationId = 0
-    let batchDeletePresentationId = 0
-    const batchSaveScopeKey = computed(() => JSON.stringify([
-      isFolderWindow.value ? 'folder-window' : 'page',
-      currentPageId.value,
-      props.pageConfig?.id ?? '',
-      props.resourceType ?? '',
-      props.folderWindowScope?.pageId ?? '',
-      props.folderWindowScope?.folderId ?? '',
-    ]))
-    watch(batchSaveScopeKey, () => {
-      batchSaveScopeVersion += 1
-      batchAddTagPresentationId += 1
-      batchDeleteTagPresentationId += 1
-      batchDeletePresentationId += 1
-      showBatchAddTagDialog.value = false
-      showBatchDeleteTagDialog.value = false
-      showBatchDeleteConfirmDialog.value = false
-      showBookmarkImportDialog.value = false
-      // Only the new create/picker handoff is cancelled here; staged-cover edits
-      // retain their existing close/finalize owner and cleanup behavior.
-      if (folderDialogMode.value === 'add') {
-        showFolderDialog.value = false
-        folderDialogSaveFailed.value = false
-      }
-      showFolderPicker.value = false
-      folderPickerSaveFailed.value = false
-      folderDialogFromPicker.value = false
-      pendingCreateParentFolderId.value = null
-      pickerTargetResource.value = null
-      pickerTargetFolder.value = null
-    }, { flush: 'sync' })
-
-    const captureBatchSaveScope = () => ({
-      key: batchSaveScopeKey.value,
-      version: batchSaveScopeVersion,
-      items: items.value,
+    // The resource write scope owns identity changes and cancels stale dialogs once.
+    let resetFolderScope = () => {}
+    const writeScope = useMyhubResourceWriteScope({
+      items,
+      isFolderWindow,
+      currentPageId,
+      pageConfigId: () => props.pageConfig?.id ?? '',
+      resourceTypeProp: () => props.resourceType,
+      folderWindowScope: () => props.folderWindowScope as FolderWindowScope | null,
+      onScopeChanged: () => resetFolderScope(),
     })
-    const isBatchSaveScopeCurrent = (scope: ReturnType<typeof captureBatchSaveScope>) =>
-      !batchSaveDisposed
-      && scope.version === batchSaveScopeVersion
-      && scope.key === batchSaveScopeKey.value
-      && scope.items === items.value
+    const {
+      showBookmarkImportDialog,
+      showBatchAddTagDialog,
+      showBatchDeleteTagDialog,
+      showBatchDeleteConfirmDialog,
+      batchSavePending,
+      batchSaveScopeKey,
+      captureBatchSaveScope,
+      isBatchSaveScopeCurrent,
+    } = writeScope
 
-    type ResourceMenuMutationTarget = {
-      readonly resource: BaseResources
-      readonly id: string
-      readonly rawType: string
-      readonly canonicalType: string
-      readonly resourceClass: any
-      readonly scope: ReturnType<typeof captureBatchSaveScope>
-      readonly cacheOnly: boolean
-      readonly cacheFolderId: string | null
-      readonly cacheSource: object | null
-      readonly parentFolderId: string | null
-    }
+    type ResourceMenuMutationTarget = MyhubResourceMenuMutationTarget<ReturnType<typeof captureBatchSaveScope>>
 
     type WebsiteFaviconRefreshOperation = {
       readonly target: ResourceMenuMutationTarget
@@ -2463,18 +1219,9 @@ export default defineComponent({
     }
 
     type ExecutableMenuActionKey = 'launch' | 'launchWithLocale' | 'terminate'
-    type ExecutableMenuActionSnapshot = {
-      readonly target: ResourceMenuMutationTarget | null
-      readonly actionKey: ExecutableMenuActionKey
-      readonly wasRunning: boolean
-      readonly wasPending: boolean
-      readonly modernSessionApi: boolean
-      readonly pendingSessionId: string | null
-      readonly runtime: { readonly pid: number; readonly startTime: number; readonly sessionId?: string } | null
-      stateChangeNotified: boolean
-    }
+    type ExecutableMenuActionSnapshot = MyhubExecutableMenuActionSnapshot<ReturnType<typeof captureBatchSaveScope>>
 
-    const menuEditTarget = ref<ResourceMenuMutationTarget | null>(null)
+    const menuEditTarget = shallowRef<ResourceMenuMutationTarget | null>(null)
     const menuEditResourceClass = ref<any>(ResourceClass)
     const menuRemoveTargets = new Map<string, ResourceMenuMutationTarget>()
     const cacheOnlyResourceSavers = new Map<string, {
@@ -2708,14 +1455,11 @@ export default defineComponent({
     // 每次调度递增 generation（最新批次胜出），onBeforeUnmount 调 dispose 作废全部在途批次。
     const enrichment = useResourceEnrichment({ getItems: () => items.value })
 
-    // 音频 single-flight 在途探测键的只读观察口（诊断/测试用；不暴露 Promise 本体）
-    const audioDurationInFlightKeys = (): string[] => Array.from(audioDurationInFlight.keys())
-
     // 番剧页面：文件夹视频列表、播放、缩略图（用于替换视频页时展示集数列表）
     const videoFolderComposable = useVideoFolder(pageConfig.value?.id || '')
     const videoPlaybackComposable = useVideoPlayback()
     const videoThumbnailComposable = useVideoThumbnail()
-    
+
     const resourceImportKey = (path: unknown): string | null => {
       if (typeof path !== 'string' || !path.trim() || path.includes('\0')) return null
       if (/^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+(?:[\\/]|$))/i.test(path)) {
@@ -2861,7 +1605,7 @@ export default defineComponent({
       enabled: true,
       onDrop: handleFileDrop
     })
-    
+
     /**
      * 保存页面数据到文件
      */
@@ -3089,33 +1833,9 @@ export default defineComponent({
       }
     }
 
-    type NovelActionSourceCapture = {
-      readonly sourcePageId: string
-      readonly scope: ReturnType<typeof captureBatchSaveScope>
-      readonly isCurrent: () => boolean
-    }
+    type NovelActionSourceCapture = MyhubNovelActionSourceCapture<ReturnType<typeof captureBatchSaveScope>>
 
-    type ResourceOpenWithActionSnapshot = {
-      readonly resource: BaseResources
-      readonly kind: ResourceOpenWithKind
-      readonly id: string
-      readonly rawType: string
-      readonly canonicalType: string
-      readonly sourcePath: string | null
-      readonly bindingSnapshot: string | null
-      readonly resourceChoice: ResourceOpenWithChoice | null
-      readonly temporaryChoice: ResourceOpenWithChoice | null
-      readonly resourceChoiceInvalid: boolean
-      readonly choiceSignature: string
-      readonly scope: ReturnType<typeof captureBatchSaveScope>
-      readonly sourcePageId: string
-      readonly mutationTarget: ResourceMenuMutationTarget | null
-      readonly sourceCaptureCurrent: (() => boolean) | null
-      readonly episodeVideo: FolderVideo | null
-      readonly returnFocusTarget: HTMLElement | null
-      readonly dialogOperationId: number | null
-      readonly resourceLabel: string
-    }
+    type ResourceOpenWithActionSnapshot = MyhubResourceOpenWithActionSnapshot<ReturnType<typeof captureBatchSaveScope>>
 
     const resourceOpenWithMenuSnapshots = new WeakMap<object, ResourceOpenWithActionSnapshot>()
     const resourceOpenWithDialogOperation = shallowRef<ResourceOpenWithActionSnapshot | null>(null)
@@ -3259,34 +1979,6 @@ export default defineComponent({
       return snapshot
     }
 
-    type NovelReaderSourceSession = {
-      readonly key: symbol
-      readonly resource: BaseResources
-      readonly resourceId: string
-      readonly canonicalType: string
-      readonly rawType: string
-      readonly sourcePageId: string
-      readonly sourcePath: string
-      readonly scope: ReturnType<typeof captureBatchSaveScope>
-      readonly isSourceCurrent: () => boolean
-      readonly isPersistenceSourceCurrent: () => boolean
-      readonly isActionCurrent: () => boolean
-      readonly isSessionCurrent: () => boolean
-      readonly progressOwnerKind: 'novel' | 'comic'
-      readonly saver: ReturnType<typeof createScopedResourceSaver>
-      readonly progressOwner: ReturnType<typeof createPendingWriteExitOwner>
-      readonly pendingFields: NovelReaderProgressPatch
-      pendingVisitAt: string | null
-      pendingCount: number
-      retired: boolean
-      committed: boolean
-      progressErrorShown: boolean
-      kind: NovelReaderKind | 'comic' | null
-      resolvedPath: string
-      onPdfPageChanged: (pageNum: number) => void
-      saveProgress: (patch: NovelReaderProgressPatch) => Promise<void>
-    }
-
     const pendingGameLaunchConfigSaves = new Set<Game>()
     const saveGameLaunchConfig = async (
       game: Game,
@@ -3294,7 +1986,7 @@ export default defineComponent({
     ): Promise<{ ok: boolean; code?: string }> => {
       if (!(game instanceof Game)) return { ok: false, code: 'RESOURCE_NOT_IN_SCOPE' }
       const candidate = validateGameLaunchConfig(input)
-      if (!candidate.ok) return { ok: false, code: candidate.code }
+      if (candidate.ok === false) return { ok: false, code: candidate.code }
 
       const scope = captureBatchSaveScope()
       if (!isBatchSaveScopeCurrent(scope) || !scope.items.includes(game)) {
@@ -3328,7 +2020,7 @@ export default defineComponent({
             throw new Error('RESOURCE_SCOPE_CHANGED')
           }
           const committed = game.setLaunchConfig(candidate.value)
-          if (!committed.ok) throw new Error(committed.code)
+          if (committed.ok === false) throw new Error(committed.code)
         })
         return { ok: true }
       } catch (error) {
@@ -3348,7 +2040,7 @@ export default defineComponent({
       pageId: _pageIdForContext,
       resourceType: resourceType.value,
       existingItems: items,
-      saveData,
+      saveData: async () => { await saveData() },
       notify,
       // v10：文件夹独立窗口模式，注册上下文必须携带 folderWindowScope.folderId 作为导入目标。
       // 该值不依赖 pendingFolderContext（clearPendingFolderContext 不会丢失它）。
@@ -3385,7 +2077,7 @@ export default defineComponent({
     const mutationRefresh = useInlineFolderMutationRefresh({
       getExpandedFolderId: () => expandedFolderId.value,
       collapseFolder,
-      reloadExpandedChildren,
+      reloadExpandedChildren: async folderId => { await reloadExpandedChildren(folderId) },
       deleteFolder: handleDeleteFolder,
       unassignResource: handleUnassignResource,
       moveResource: handleMoveResource,
@@ -3398,11 +2090,45 @@ export default defineComponent({
       refreshAfterImport,
     } = mutationRefresh
 
+    const folderCoordinator = useMyhubFolderCoordinator({
+      folderState,
+      currentPageId,
+      pageConfigId: computed(() => pageConfig.value?.id),
+      resourceType,
+      canonicalResourceType,
+      items,
+      isElectronEnvironment,
+      pendingFolderContext,
+      writeScope,
+      pageWrites,
+      captureBatchSaveScope,
+      isBatchSaveScopeCurrent,
+      persistPageScope,
+      enqueueResourceViewWrite,
+      folderActions,
+      batchImportCoordinator,
+      saveData: async () => { await saveData() },
+      reloadCurrentView: async () => { await reloadCurrentView() },
+    })
+    resetFolderScope = folderCoordinator.resetForScopeChange
+    const {
+      openAddFolderDialog,
+      openEditFolderDialog,
+      openFolderDialogFromPicker,
+      closeFolderDialog,
+      handleFolderConfirm,
+      openFolderPickerForResource,
+      openFolderPickerForMoveResource,
+      openFolderPickerForMoveFolder,
+      closeFolderPicker,
+      handlePickerSelect,
+    } = folderCoordinator
+
     // FolderPicker select → moveResourceAndRefresh with the current picker target.
     const handleFolderPickerSelectAndRefresh = async (selectedFolderId: string) => {
-      const r = pickerTargetResource.value
-      if (!r) return
-      await moveResourceAndRefresh(r, selectedFolderId)
+      const resource = pickerTargetResource.value
+      if (!resource) return
+      await moveResourceAndRefresh(resource, selectedFolderId)
     }
 
     // 游戏截图功能（仅 Game 类型且 Electron 环境）
@@ -3435,7 +2161,7 @@ export default defineComponent({
 
     // PLAN-030：漫画查看器会话状态（currentAlbum/pages/currentPageIndex/isOpen）
     // 由 useComicViewerSession 唯一拥有；GRV 不再定义这四个 ref。
-    
+
     // 详情页图片预览相关状态（用于 Image/Manga 资源类型）
     const detailPages = ref<string[]>([])
 
@@ -3445,7 +2171,7 @@ export default defineComponent({
     // 兼容适配（完全复刻 ImageView.vue）：showDetailModal 只为 useImageCache 保留，
     // 是 controller 打开 Ref 的只读 computed，不复制第二份 boolean，不做 watcher 镜像
     const showDetailModal = computed(() => detailPanel.showDetailDialog.value)
-    
+
     // 使用详情页图片分页 composable（完全复刻 ImageView.vue）
     const imagePagesComposable = useImagePages({
       pages: detailPages,
@@ -3515,12 +2241,34 @@ export default defineComponent({
     const showEbookReaderV2 = ref(false)
     const ebookReaderV2FilePath = ref<string>('')
     const epubReadingSession = ref<any>(null)
-    const novelReaderSession = shallowRef<NovelReaderSourceSession | null>(null)
-    const comicReaderProgressSession = shallowRef<NovelReaderSourceSession | null>(null)
     const novelReaderResolvedPath = ref('')
-    const novelReaderSourceSessions = new Set<NovelReaderSourceSession>()
-    let novelReaderActionGeneration = 0
-    let novelReaderDisposed = false
+    type NovelReaderSourceSession = MyhubNovelReaderSourceSession<ReturnType<typeof captureBatchSaveScope>>
+    const readerSessions = useMyhubReaderSessions<ReturnType<typeof captureBatchSaveScope>>({
+      scopedSaver,
+      folderTreeResourceSources,
+      registeredResourceInstanceDescriptor,
+      sameResourceObjectReference,
+      getCacheOnlyResourceSaver,
+      enqueueResourceViewWrite,
+      reportProgressFailure: kind => kind === 'comic'
+        ? notify.toast('error', '保存阅读位置失败', '请重试关闭漫画查看器，以免丢失阅读位置')
+        : notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置'),
+    })
+    const {
+      novelReaderSession,
+      comicReaderProgressSession,
+      beginAction,
+      isActionGenerationCurrent,
+      isDisposed,
+      dispose,
+      createNovelReaderSourceSession,
+      createComicReaderProgressSession,
+      activateComicReaderProgressSession,
+      retireActiveComicReaderProgressSession,
+      retireNovelReaderSession,
+      reportComicReaderProgressFailure,
+      saveNovelReaderVisit,
+    } = readerSessions
 
     // Round 4：TextReader 只接收 resourceRef（不接收 resolvedPath；主进程独立解析）
     const novelReaderResourceRef = computed(() => {
@@ -3557,311 +2305,6 @@ export default defineComponent({
 
       const owner = textReaderRef.value
       return isTextReaderExitOwner(owner) ? owner : null
-    }
-
-    const novelSourcePath = (resource: BaseResources): string => String(BaseResources.extractPrimitiveValue(
-      resource.resourcePath?.value || resource.filePath?.value || resource.resourcePath || resource.filePath,
-    ) ?? '')
-
-    const getNovelReaderSaver = (
-      resource: BaseResources,
-      resourceId: string,
-      canonicalType: string,
-      rawType: string,
-      scope: ReturnType<typeof captureBatchSaveScope>,
-    ): ReturnType<typeof createScopedResourceSaver> => {
-      if (scope.items.some(candidate => sameResourceObjectReference(candidate, resource)) &&
-          scopedSaver.getSnapshot(resourceId) !== undefined) {
-        return scopedSaver
-      }
-
-      const cacheSources = folderTreeResourceSources(resource)
-      if (cacheSources.length === 1) {
-        const descriptor = registeredResourceInstanceDescriptor(resource)
-        return getCacheOnlyResourceSaver({
-          resource,
-          id: resourceId,
-          rawType,
-          canonicalType,
-          resourceClass: descriptor?.resourceClass,
-          scope,
-          cacheOnly: true,
-          cacheFolderId: cacheSources[0].folderId,
-          cacheSource: cacheSources[0].source,
-          parentFolderId: null,
-        })
-      }
-
-      const saver = createScopedResourceSaver({
-        getSaveData: (item: BaseResources) => item.getSaveData(),
-        saveResource: async (resourceType: string, data: unknown) => {
-          const api = window.electronAPI
-          if (!api || typeof api.sqliteSaveResource !== 'function') {
-            return { ok: false, message: '资源保存服务不可用' }
-          }
-          return api.sqliteSaveResource(resourceType, data)
-        },
-        extractId: (item: BaseResources) => {
-          const id = BaseResources.extractPrimitiveValue(item.id)
-          return id === null || id === undefined || String(id).trim() === '' ? null : String(id)
-        },
-        extractResourceType: (item: BaseResources) => String(BaseResources.extractPrimitiveValue(item.resourceType) ?? ''),
-      })
-      saver.initSnapshots([resource])
-      return saver
-    }
-
-    const readerFieldsAreEmpty = (session: NovelReaderSourceSession): boolean =>
-      session.pendingVisitAt === null && Object.keys(session.pendingFields).length === 0
-
-    const cleanupRetiredNovelReaderSession = (session: NovelReaderSourceSession): void => {
-      if (session.retired && session.pendingCount === 0 && readerFieldsAreEmpty(session)) {
-        novelReaderSourceSessions.delete(session)
-      }
-    }
-
-    const retireNovelReaderSession = (session: NovelReaderSourceSession): void => {
-      session.retired = true
-      cleanupRetiredNovelReaderSession(session)
-    }
-
-    const observeNovelReaderWrite = (
-      session: NovelReaderSourceSession,
-      operation: Promise<void>,
-    ): Promise<void> => {
-      session.pendingCount += 1
-      void operation.then(
-        () => {
-          session.pendingCount -= 1
-          cleanupRetiredNovelReaderSession(session)
-        },
-        () => {
-          session.pendingCount -= 1
-          cleanupRetiredNovelReaderSession(session)
-        },
-      )
-      return operation
-    }
-
-    const setNovelField = (resource: BaseResources, fieldName: string, value: unknown): void => {
-      const target = resource as any
-      const field = target[fieldName]
-      if (field && typeof field === 'object' && 'value' in field) field.value = value
-      else target[fieldName] = value
-    }
-
-    const writeNovelReaderSessionFields = (
-      session: NovelReaderSourceSession,
-      requireCurrent: boolean,
-    ): Promise<void> => {
-      const fieldSnapshot: NovelReaderProgressPatch = { ...session.pendingFields }
-      const visitSnapshot = session.pendingVisitAt
-      if (Object.keys(fieldSnapshot).length === 0 && visitSnapshot === null) return Promise.resolve()
-
-      return enqueueResourceViewWrite(session.scope, async () => {
-        const current = () => {
-          if (!requireCurrent) return true
-          if (!session.committed) return session.isActionCurrent()
-          return session.progressOwnerKind === 'comic'
-            ? session.isPersistenceSourceCurrent()
-            : session.isSessionCurrent()
-        }
-        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
-        const api = window.electronAPI
-        if (!api || typeof api.sqliteGetPageData !== 'function') throw new Error('SOURCE_PAGE_UNAVAILABLE')
-        const pageResult = await api.sqliteGetPageData(session.sourcePageId)
-        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
-        if (!pageResult?.ok || !Array.isArray(pageResult.data)) throw new Error('SOURCE_PAGE_UNAVAILABLE')
-
-        const row = pageResult.data.find((candidate: any) =>
-          String(candidate?.id ?? '').trim() === session.resourceId &&
-          normalizeMediaResourceIdentity(candidate?.resourceType) === session.canonicalType,
-        ) as Record<string, unknown> | undefined
-        if (!row) throw new Error('RESOURCE_NOT_IN_SOURCE_PAGE')
-        const rowPath = String(BaseResources.extractPrimitiveValue(
-          (row as any).resourcePath?.value || (row as any).filePath?.value ||
-            (row as any).resourcePath || (row as any).filePath,
-        ) ?? '')
-        if (rowPath !== session.sourcePath) throw new Error('RESOURCE_SOURCE_CHANGED')
-
-        const candidate: Record<string, unknown> = { ...row }
-        if (fieldSnapshot.currentPage !== undefined) candidate.currentPage = fieldSnapshot.currentPage
-        if (fieldSnapshot.epubLocation !== undefined) candidate.epubLocation = fieldSnapshot.epubLocation
-        if (visitSnapshot !== null) {
-          const visited = Array.isArray(row.visitedSessions) ? [...row.visitedSessions] : []
-          candidate.visitedSessions = visited.includes(visitSnapshot) ? visited : [...visited, visitSnapshot]
-        }
-        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
-        await session.saver.saveResourceCandidate(session.resource, candidate)
-
-        // The accepted write remains attached to its verified source candidate.
-        // Comic ACKs may update that exact source item after another album takes
-        // over, but never project to the new album or over a newer pending page.
-        const newerComicPositionIsPending = session.progressOwnerKind === 'comic' &&
-          Array.from(novelReaderSourceSessions).some(candidate =>
-            candidate !== session &&
-            candidate.progressOwnerKind === 'comic' &&
-            candidate.resourceId === session.resourceId &&
-            candidate.canonicalType === session.canonicalType &&
-            candidate.sourcePageId === session.sourcePageId &&
-            candidate.sourcePath === session.sourcePath &&
-            candidate.pendingFields.currentPage !== undefined,
-          )
-        const currentPageAckIsLatest = session.progressOwnerKind !== 'comic' ||
-          fieldSnapshot.currentPage === undefined ||
-          session.pendingFields.currentPage === undefined ||
-          Object.is(session.pendingFields.currentPage, fieldSnapshot.currentPage)
-        const stillOwnsLiveModel = session.committed
-          ? (session.progressOwnerKind === 'comic'
-            ? session.isPersistenceSourceCurrent()
-            : session.isSessionCurrent())
-          : session.isActionCurrent()
-        if (stillOwnsLiveModel) {
-          if (fieldSnapshot.currentPage !== undefined && currentPageAckIsLatest && !newerComicPositionIsPending) {
-            setNovelField(session.resource, 'currentPage', fieldSnapshot.currentPage)
-          }
-          if (fieldSnapshot.epubLocation !== undefined) {
-            setNovelField(session.resource, 'epubLocation', fieldSnapshot.epubLocation)
-          }
-          if (visitSnapshot !== null) {
-            setNovelField(session.resource, 'visitedSessions', candidate.visitedSessions)
-          }
-        }
-        for (const [field, value] of Object.entries(fieldSnapshot)) {
-          if (Object.is((session.pendingFields as any)[field], value)) delete (session.pendingFields as any)[field]
-        }
-        if (session.pendingVisitAt === visitSnapshot) session.pendingVisitAt = null
-      }, operation => operation, true, true)
-    }
-
-    const queueNovelReaderSessionFields = (session: NovelReaderSourceSession): Promise<void> => {
-      const current = session.committed ? session.isSessionCurrent() : session.isActionCurrent()
-      if (!current) return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
-      const operation = writeNovelReaderSessionFields(session, true)
-      const tracked = session.progressOwner.track(operation)
-      return observeNovelReaderWrite(session, tracked)
-    }
-
-    const createNovelReaderSourceSession = (
-      resource: BaseResources,
-      sourcePageId: string,
-      scope: ReturnType<typeof captureBatchSaveScope>,
-      isSourceCurrent: () => boolean,
-      isActionCurrent: () => boolean,
-      progressOwnerKind: 'novel' | 'comic' = 'novel',
-    ): NovelReaderSourceSession => {
-      const resourceIdValue = BaseResources.extractPrimitiveValue(resource.id)
-      const rawTypeValue = BaseResources.extractPrimitiveValue(resource.resourceType)
-      const resourceId = String(resourceIdValue ?? '').trim()
-      const rawType = String(rawTypeValue ?? '')
-      const canonicalType = normalizeMediaResourceIdentity(rawType) || ''
-      const expectedCanonicalType = progressOwnerKind === 'comic' ? 'manga' : 'novel'
-      if (!resourceId || canonicalType !== expectedCanonicalType || !sourcePageId) throw new Error('READER_CONTEXT_UNAVAILABLE')
-
-      const saver = getNovelReaderSaver(resource, resourceId, canonicalType, rawType, scope)
-      let session: NovelReaderSourceSession
-      const progressOwner = createPendingWriteExitOwner(() => {
-        const operation = writeNovelReaderSessionFields(session, false)
-        return observeNovelReaderWrite(session, operation)
-      })
-      session = {
-        key: Symbol(`${progressOwnerKind}-reader:${resourceId}`),
-        resource,
-        resourceId,
-        canonicalType,
-        rawType,
-        sourcePageId,
-        sourcePath: novelSourcePath(resource),
-        scope,
-        isSourceCurrent,
-        isPersistenceSourceCurrent: isSourceCurrent,
-        isActionCurrent,
-        isSessionCurrent: () => (progressOwnerKind === 'comic'
-          ? comicReaderProgressSession.value === session
-          : novelReaderSession.value === session) && session.isSourceCurrent(),
-        progressOwnerKind,
-        saver,
-        progressOwner,
-        pendingFields: {},
-        pendingVisitAt: null,
-        pendingCount: 0,
-        retired: false,
-        committed: false,
-        progressErrorShown: false,
-        kind: null,
-        resolvedPath: '',
-        onPdfPageChanged: (pageNum: number) => {
-          if (session.kind !== 'pdf' || !session.isSessionCurrent() || !Number.isInteger(pageNum) || pageNum < 1) return
-          void session.saveProgress({ currentPage: pageNum }).catch(() => {
-            if (session.isSessionCurrent() && !session.progressErrorShown) {
-              session.progressErrorShown = true
-              notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
-            }
-          })
-        },
-        saveProgress: async (patch: NovelReaderProgressPatch) => {
-          if (!session.isSessionCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
-          if (session.kind === 'pdf' || session.kind === 'comic') {
-            if (patch.currentPage === undefined || !Number.isInteger(patch.currentPage) || patch.currentPage < 1 ||
-                patch.epubLocation !== undefined) throw new Error('INVALID_READER_PROGRESS')
-            session.pendingFields.currentPage = patch.currentPage
-          } else if (session.kind === 'epub') {
-            if (typeof patch.epubLocation !== 'string' || !patch.epubLocation.startsWith('epubcfi(') ||
-                patch.epubLocation.length > 10000 || patch.currentPage !== undefined) {
-              throw new Error('INVALID_READER_PROGRESS')
-            }
-            session.pendingFields.epubLocation = patch.epubLocation
-          } else {
-            throw new Error('READER_PROGRESS_UNAVAILABLE')
-          }
-          return queueNovelReaderSessionFields(session)
-        },
-      }
-      novelReaderSourceSessions.add(session)
-      return session
-    }
-
-    const activateComicReaderProgressSession = (session: NovelReaderSourceSession): void => {
-      const previous = comicReaderProgressSession.value
-      if (previous && previous !== session) retireNovelReaderSession(previous)
-      session.kind = 'comic'
-      session.committed = true
-      comicReaderProgressSession.value = session
-    }
-
-    const retireActiveComicReaderProgressSession = (): void => {
-      const previous = comicReaderProgressSession.value
-      comicReaderProgressSession.value = null
-      if (previous) retireNovelReaderSession(previous)
-    }
-
-    const createComicReaderProgressSession = (
-      resource: BaseResources,
-      sourcePageId: string,
-      scope: ReturnType<typeof captureBatchSaveScope>,
-      isSourceCurrent: () => boolean,
-      isActionCurrent: () => boolean,
-    ): NovelReaderSourceSession => createNovelReaderSourceSession(
-      resource,
-      sourcePageId,
-      scope,
-      isSourceCurrent,
-      isActionCurrent,
-      'comic',
-    )
-
-    const reportComicReaderProgressFailure = (session: NovelReaderSourceSession): void => {
-      if (!session.isSessionCurrent() || session.progressErrorShown) return
-      session.progressErrorShown = true
-      notify.toast('error', '保存阅读位置失败', '请重试关闭漫画查看器，以免丢失阅读位置')
-    }
-
-    const saveNovelReaderVisit = (session: NovelReaderSourceSession): Promise<void> => {
-      if (!(session.committed ? session.isSessionCurrent() : session.isActionCurrent())) {
-        return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
-      }
-      session.pendingVisitAt ??= new Date().toISOString()
-      return queueNovelReaderSessionFields(session)
     }
 
     const getResourceOpenWithSourceSaver = (
@@ -3916,7 +2359,7 @@ export default defineComponent({
         normalizeMediaResourceIdentity(candidate?.resourceType) === snapshot.canonicalType,
       ) as Record<string, unknown> | undefined
       if (!row) throw new Error('RESOURCE_NOT_IN_SOURCE_PAGE')
-      const rowPath = resourceOpenWithPath(row as BaseResources, snapshot.kind)
+      const rowPath = resourceOpenWithPath(row, snapshot.kind)
       if (!snapshot.sourcePath) throw new Error('OPEN_WITH_TARGET_INVALID')
       if (rowPath !== snapshot.sourcePath || resourceOpenWithBindingSnapshot(row) !== snapshot.bindingSnapshot) {
         throw new Error('RESOURCE_SOURCE_CHANGED')
@@ -4089,8 +2532,7 @@ export default defineComponent({
     )
 
     onBeforeUnmount(() => {
-      novelReaderDisposed = true
-      novelReaderActionGeneration += 1
+      dispose()
       novelReaderGeneration += 1
       releaseNovelReaderFocusScope(true)
     })
@@ -4232,15 +2674,15 @@ export default defineComponent({
       projectCommittedGameSessionStats,
       { immediate: true },
     )
-    
+
     // 存储游戏启动时的初始 playTime（Map<resourceId, initialPlayTime>）
     const gameInitialPlayTimes = ref<Map<string, number>>(new Map())
-    
+
     // 定时器引用（用于定期更新总时长）
     let playtimeUpdateTimer: ReturnType<typeof setInterval> | null = null
     // 进程结束事件订阅的精确退订句柄（onBeforeUnmount 时调用，幂等）
     let gameProcessEndedUnsubscribe: (() => void) | null = null
-    
+
     // 强制结束程序确认对话框状态
     const showTerminateConfirmDialog = ref(false)
     const terminateDialog = ref<HTMLElement | null>(null)
@@ -4267,17 +2709,6 @@ export default defineComponent({
         release = () => { releaseTrap(); restoreBackground() }
       })
     }, { flush: 'sync' })
-    const showScraperDialog = ref(false)
-    const scraperMatches = ref<any[]>([])
-    const scraperCurrentItem = ref<any>(null)
-    const scraperContextTarget = ref<ResourceMenuMutationTarget | null>(null)
-    let scraperIntentSequence = 0
-    let scraperApplyOperation: {
-      intent: number
-      target: ResourceMenuMutationTarget
-      match: unknown
-      promise: Promise<void>
-    } | null = null
     let pathUpdateOperation: {
       dialog: PathUpdateInfo
       resource: BaseResources
@@ -4287,21 +2718,6 @@ export default defineComponent({
     const resourceToTerminate = ref<any>(null)
     let activeExecutableMenuTerminateTarget: ExecutableMenuActionSnapshot | null = null
 
-    const isScraperEmptyValue = (value: unknown): boolean => value === null || value === undefined || value === ''
-    const scraperExcludedFields = new Set([
-      'id', 'resourceType', 'resource_type', ...SCRAPER_ONLY_KEYS,
-      '__proto__', 'constructor', 'prototype',
-    ])
-    const scraperFillUpdates = (resource: BaseResources, incoming: Record<string, unknown>): Record<string, unknown> => {
-      const updates: Record<string, unknown> = {}
-      for (const [key, value] of Object.entries(incoming)) {
-        if (scraperExcludedFields.has(key) || isScraperEmptyValue(value)) continue
-        const field = Reflect.get(resource, key)
-        const current = field instanceof ResourceField ? field.value : field
-        if (isScraperEmptyValue(current)) updates[key] = value
-      }
-      return updates
-    }
     const resourceModelPatchForField = (
       resource: BaseResources,
       patches: ReturnType<typeof buildResourceModelFieldPatch>,
@@ -4344,7 +2760,8 @@ export default defineComponent({
       }
       return { projected: eligible.length, skipped }
     }
-    const captureResourceFieldPreimage = (resource: BaseResources, fieldName: string) => {
+    type ResourceFieldPreimage = { target: object; key: string; before: string | undefined }
+    const captureResourceFieldPreimage = (resource: BaseResources, fieldName: string): ResourceFieldPreimage => {
       const descriptor = Object.getOwnPropertyDescriptor(resource, fieldName)
       const field = descriptor && 'value' in descriptor ? descriptor.value : Reflect.get(resource, fieldName)
       if (field instanceof ResourceField) {
@@ -4359,6 +2776,32 @@ export default defineComponent({
     const serializeResourceModelValue = (value: unknown): string | undefined => {
       try { return JSON.stringify(value) } catch { return undefined }
     }
+    const isResourceFieldPreimageCurrent = (preimage: ResourceFieldPreimage): boolean =>
+      serializeResourceModelValue(Reflect.get(preimage.target, preimage.key)) === preimage.before
+
+    const scraper = useMyhubScraper({
+      isElectronEnvironment,
+      getResourceFilePath: resource => getResourceFilePath(resource),
+      captureTarget: captureResourceMenuMutationTarget,
+      isTargetCurrent: isResourceMenuMutationTargetCurrent,
+      isBatchSaveScopeCurrent,
+      enqueueWrite: enqueueResourceViewWrite,
+      scraperTableForResource,
+      resourceModelPatchForField,
+      projectResourceMenuCandidateFields,
+      cacheOnlyPageIdForTarget,
+      refreshCachedChildren: async (folderId, pageId) => {
+        await folderTree.loadChildren(folderId, pageId)
+      },
+    })
+    const {
+      showScraperDialog,
+      scraperMatches,
+      scraperCurrentItem,
+      searchScraper,
+      confirmScraperUpdate,
+      closeScraperDialog,
+    } = scraper
 
     // 检查运行状态：modern入口按完整类型+ID；缺少modern API的旧环境保留裸ID facade。
     const isResourceRunning = (resource: any): boolean => {
@@ -4380,319 +2823,38 @@ export default defineComponent({
       return gameRunningStore.isGameRunning(item.id?.value || item.id)
     }
 
-    // 多选模式相关方法
-    const toggleMultiSelectMode = () => {
-      isMultiSelectMode.value = !isMultiSelectMode.value
-      if (!isMultiSelectMode.value) {
-        selectedItems.value.clear()
-      }
-    }
-    
-    const isItemSelected = (item: any): boolean => {
-      const itemId = item.id?.value || item.id
-      return selectedItems.value.has(itemId)
-    }
-    
-    const toggleSelectItem = (item: any) => {
-      const itemId = item.id?.value || item.id
-      if (selectedItems.value.has(itemId)) {
-        selectedItems.value.delete(itemId)
-      } else {
-        selectedItems.value.add(itemId)
-      }
-    }
-
-    const handleBatchAddTag = () => {
-      if (selectedItems.value.size === 0) {
-        notify.toast('warning', '批量增加tag', '请先选择要操作的项目')
-        return
-      }
-      batchAddTagPresentationId += 1
-      showBatchAddTagDialog.value = true
-    }
-
-    const closeBatchAddTagDialog = () => {
-      batchAddTagPresentationId += 1
-      showBatchAddTagDialog.value = false
-    }
-
-    const handleBatchDeleteTag = () => {
-      if (selectedItems.value.size === 0) {
-        notify.toast('warning', '批量删除tag', '请先选择要操作的项目')
-        return
-      }
-      batchDeleteTagPresentationId += 1
-      showBatchDeleteTagDialog.value = true
-    }
-
-    const closeBatchDeleteTagDialog = () => {
-      batchDeleteTagPresentationId += 1
-      showBatchDeleteTagDialog.value = false
-    }
-
-    const handleBatchDelete = () => {
-      if (selectedItems.value.size === 0) {
-        notify.toast(
-          'warning',
-          String(i18n.global.t('common.resourceTrash.batchRemoveTitle')),
-          String(i18n.global.t('common.resourceTrash.batchRemoveEmpty')),
-        )
-        return
-      }
-      batchDeletePresentationId += 1
-      showBatchDeleteConfirmDialog.value = true
-    }
-
-    const closeBatchDeleteConfirmDialog = () => {
-      batchDeletePresentationId += 1
-      showBatchDeleteConfirmDialog.value = false
-    }
-
-    const isBatchDialogPresentationCurrent = (
-      kind: 'add-tag' | 'delete-tag' | 'delete-record',
-      presentationId: number,
-      scope: ReturnType<typeof captureBatchSaveScope>,
-    ) => {
-      if (!isBatchSaveScopeCurrent(scope)) return false
-      if (kind === 'add-tag') {
-        return presentationId === batchAddTagPresentationId && showBatchAddTagDialog.value
-      }
-      if (kind === 'delete-tag') {
-        return presentationId === batchDeleteTagPresentationId && showBatchDeleteTagDialog.value
-      }
-      return presentationId === batchDeletePresentationId && showBatchDeleteConfirmDialog.value
-    }
-
-    const getBatchSaveErrorMessage = (error: unknown, fallback: string) => {
-      const message = (error as { message?: unknown } | null)?.message
-      if (typeof message === 'string' && message.trim().length > 0) return message
-      return error == null ? fallback : String(error)
-    }
-
-    const rawBatchTagValue = (value: any) =>
-      value && typeof value === 'object' ? toRaw(value) : value
-
-    const restoreBatchTagMutations = (
-      scope: ReturnType<typeof captureBatchSaveScope>,
-      mutations: Array<{
-        item: any
-        valueHolder: any | null
-        hadOwnTags: boolean
-        previousValue: any
-        nextValue: string[]
-      }>,
-    ) => {
-      if (!isBatchSaveScopeCurrent(scope)) return
-      for (const mutation of mutations) {
-        if (!scope.items.includes(mutation.item)) continue
-        if (mutation.valueHolder) {
-          if (mutation.item.tags !== mutation.valueHolder
-            || rawBatchTagValue(mutation.valueHolder.value) !== mutation.nextValue) continue
-          mutation.valueHolder.value = mutation.previousValue
-        } else {
-          if (rawBatchTagValue(mutation.item.tags) !== mutation.nextValue) continue
-          if (mutation.hadOwnTags) mutation.item.tags = mutation.previousValue
-          else delete mutation.item.tags
-        }
-      }
-    }
-
-    const commitBatchTagChange = async (kind: 'add-tag' | 'delete-tag', tags: string[]) => {
-      if (batchSavePending.value) return
-      if (!Array.isArray(tags) || tags.length === 0) {
-        notify.toast('warning', kind === 'add-tag' ? '批量增加tag' : '批量删除tag', '请至少输入一个标签')
-        return
-      }
-
-      batchSavePending.value = true
-      const scope = captureBatchSaveScope()
-      const presentationId = kind === 'add-tag' ? batchAddTagPresentationId : batchDeleteTagPresentationId
-      const selectedIds = Array.from(selectedItems.value)
-      const submittedTags = [...tags]
-      const submittedTagSet = new Set(submittedTags)
-      const mutations: Array<{
-        item: any
-        valueHolder: any | null
-        hadOwnTags: boolean
-        previousValue: any
-        nextValue: string[]
-      }> = []
-      const title = kind === 'add-tag' ? '批量增加tag' : '批量删除tag'
-      let successCount = 0
-      let failCount = 0
-      let saveCompleted = false
-
-      try {
-        for (const itemId of selectedIds) {
-          const item = scope.items.find((candidate: any) => (candidate.id?.value || candidate.id) === itemId)
-          if (!item) continue
-          try {
-            const currentTags = BaseResources.extractPrimitiveValue(item.tags?.value ?? item.tags) || []
-            const nextTags = kind === 'add-tag'
-              ? [...new Set([...currentTags, ...submittedTags])]
-              : currentTags.filter((tag: string) => !submittedTagSet.has(tag))
-            const valueHolder = item.tags && typeof item.tags === 'object' && 'value' in item.tags
-              ? item.tags
-              : null
-            const storedValue = valueHolder ? valueHolder.value : item.tags
-            const mutation = {
-              item,
-              valueHolder,
-              hadOwnTags: Object.prototype.hasOwnProperty.call(item, 'tags'),
-              previousValue: Array.isArray(storedValue) ? [...storedValue] : storedValue,
-              nextValue: nextTags,
-            }
-
-            if (valueHolder) valueHolder.value = nextTags
-            else item.tags = nextTags
-            mutations.push(mutation)
-            successCount += 1
-          } catch (error) {
-            console.error(`[GenericResourceView] ${kind === 'add-tag' ? '批量增加tag' : '批量删除tag'}失败: ${itemId}`, error)
-            failCount += 1
-          }
-        }
-
-        if (successCount === 0) {
-          notify.toast('error', title, kind === 'add-tag' ? '添加失败' : '删除失败')
-          return
-        }
-
-        await saveData()
-        saveCompleted = true
-      } catch (error) {
-        if (!saveCompleted) {
-          restoreBatchTagMutations(scope, mutations)
-          if (isBatchSaveScopeCurrent(scope)) {
-            const action = kind === 'add-tag' ? '添加' : '删除'
-            const detail = getBatchSaveErrorMessage(error, '未知保存错误')
-            notify.toast('error', title, `${action}失败，保存未完成：${detail}`)
-          }
-        }
-        return
-      } finally {
-        batchSavePending.value = false
-      }
-
-      if (isBatchDialogPresentationCurrent(kind, presentationId, scope)) {
-        const message = kind === 'add-tag'
-          ? `成功为 ${successCount} 个项目添加标签${failCount > 0 ? `，${failCount} 个失败` : ''}`
-          : `成功从 ${successCount} 个项目删除标签${failCount > 0 ? `，${failCount} 个失败` : ''}`
-        notify.toast('success', title, message)
-        if (kind === 'add-tag') closeBatchAddTagDialog()
-        else closeBatchDeleteTagDialog()
-      }
-    }
-
-    const handleBatchAddTagConfirm = (tags: string[]) => commitBatchTagChange('add-tag', tags)
-    const handleBatchDeleteTagConfirm = (tags: string[]) => commitBatchTagChange('delete-tag', tags)
-
-    const restoreBatchDeletedItems = (
-      scope: ReturnType<typeof captureBatchSaveScope>,
-      originalOrder: any[],
-      removedEntries: Array<{ item: any; index: number }>,
-    ) => {
-      if (!isBatchSaveScopeCurrent(scope)) return
-      for (const entry of removedEntries.slice().sort((left, right) => left.index - right.index)) {
-        if (scope.items.includes(entry.item)) continue
-        let insertionIndex = -1
-        for (let index = entry.index - 1; index >= 0; index -= 1) {
-          const previousIndex = scope.items.indexOf(originalOrder[index])
-          if (previousIndex >= 0) {
-            insertionIndex = previousIndex + 1
-            break
-          }
-        }
-        if (insertionIndex < 0) {
-          for (let index = entry.index + 1; index < originalOrder.length; index += 1) {
-            const nextIndex = scope.items.indexOf(originalOrder[index])
-            if (nextIndex >= 0) {
-              insertionIndex = nextIndex
-              break
-            }
-          }
-        }
-        if (insertionIndex < 0) insertionIndex = Math.min(entry.index, scope.items.length)
-        scope.items.splice(insertionIndex, 0, entry.item)
-      }
-    }
-
-    const handleBatchDeleteConfirm = async () => {
-      if (batchSavePending.value) return
-
-      batchSavePending.value = true
-      const scope = captureBatchSaveScope()
-      const presentationId = batchDeletePresentationId
-      const selectedIds = Array.from(selectedItems.value)
-      const originalOrder = [...scope.items]
-      const wasMultiSelectMode = isMultiSelectMode.value
-      const removedEntries = selectedIds
-        .map((itemId) => {
-          const index = originalOrder.findIndex((item: any) => (item.id?.value || item.id) === itemId)
-          return index < 0 ? null : { item: originalOrder[index], index }
-        })
-        .filter((entry): entry is { item: any; index: number } => entry !== null)
-      let saveCompleted = false
-
-      try {
-        for (const entry of removedEntries.slice().sort((left, right) => right.index - left.index)) {
-          const index = scope.items.indexOf(entry.item)
-          if (index >= 0) scope.items.splice(index, 1)
-        }
-
-        await saveData()
-        saveCompleted = true
-      } catch (error) {
-        if (!saveCompleted) {
-          restoreBatchDeletedItems(scope, originalOrder, removedEntries)
-          if (isBatchSaveScopeCurrent(scope)) {
-            if (isBatchDialogPresentationCurrent('delete-record', presentationId, scope)) {
-              selectedItems.value.clear()
-              for (const itemId of selectedIds) selectedItems.value.add(itemId)
-              isMultiSelectMode.value = wasMultiSelectMode
-            }
-            const detail = getBatchSaveErrorMessage(error, '未知保存错误')
-            notify.toast(
-              'error',
-              String(i18n.global.t('common.resourceTrash.batchRemoveTitle')),
-              String(i18n.global.t('common.resourceTrash.batchRemoveFailure', { detail })),
-            )
-          }
-        }
-        return
-      } finally {
-        batchSavePending.value = false
-      }
-
-      if (!isBatchSaveScopeCurrent(scope)) return
-      for (const itemId of selectedIds) selectedItems.value.delete(itemId)
-      if (isBatchDialogPresentationCurrent('delete-record', presentationId, scope)) {
-        if (selectedItems.value.size === 0) isMultiSelectMode.value = false
-        closeBatchDeleteConfirmDialog()
-      }
-      notify.toast(
-        'success',
-        String(i18n.global.t('common.resourceTrash.batchRemoveSuccessTitle')),
-        String(i18n.global.t('common.resourceTrash.batchRemoveSuccess', { count: selectedIds.length })),
-      )
-    }
-
-    const contextMenuItems = computed(() => {
-      if (isMultiSelectMode.value) {
-        return [
-          { key: 'batchAddTag', icon: 'tag', label: '批量增加tag' },
-          { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
-          { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
-          { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
-          { key: 'batchDelete', icon: 'trash', label: i18n.global.t('common.resourceTrash.batchRemoveRecords') as string }
-        ]
-      } else {
-        // Single-resource menus are supplied only by handleContextMenu after the
-        // actual registered instance has been resolved. Never expose page-class
-        // actions as BaseView's fallback for a mixed resource row.
-        return []
-      }
+    const bulkActions = useMyhubBulkActions({
+      items,
+      expandedChildren,
+      resourceType,
+      saveData,
+      writeScope,
     })
+    const {
+      isMultiSelectMode,
+      selectedItems,
+      toggleMultiSelectMode,
+      isItemSelected,
+      toggleSelectItem,
+      handleBatchAddTag,
+      closeBatchAddTagDialog,
+      handleBatchAddTagConfirm,
+      handleBatchDeleteTag,
+      closeBatchDeleteTagDialog,
+      handleBatchDeleteTagConfirm,
+      handleBatchDelete,
+      closeBatchDeleteConfirmDialog,
+      handleBatchDeleteConfirm,
+      contextMenuItems,
+      categoryPickerVisible,
+      categoryPickerMode,
+      categoryPickerMembers,
+      categoryPickerSkipped,
+      openCategoryPickerForResource,
+      openBatchCategoryPicker,
+      closeCategoryPicker,
+      handleCategoryApplied,
+    } = bulkActions
 
     // 包装 context menu click handler，先处理文件夹操作
     const handleContextMenuClickWrapper = (payload: any) => {
@@ -4863,93 +3025,6 @@ export default defineComponent({
     /** 统一收藏切换入口（注入 DetailPanel）；失败由 favoriteService 统一 toast */
     const handleToggleFavorite = (item: any) => toggleFavoriteService(item)
 
-    // ==================== Phase 14: 分类选择器 + Tag 契约 ====================
-    const categoryPickerVisible = ref(false)
-    const categoryPickerMode = ref<'single' | 'batchAdd' | 'batchRemove'>('single')
-    const categoryPickerMembers = ref<Array<{ resourceType: string; resourceId: string }>>([])
-    const categoryPickerSkipped = ref(0)
-
-    /** 单资源右键"管理分类" */
-    const openCategoryPickerForResource = (item: any) => {
-      const memberRef = categoryMemberRefFromItem(item)
-      if (!memberRef) {
-        notify.toast('warning', i18n.global.t('categories.contextMenu.manage') as string,
-          i18n.global.t('categories.picker.skippedInvalid', { count: 1 }) as string)
-        return
-      }
-      categoryPickerMembers.value = [memberRef]
-      categoryPickerSkipped.value = 0
-      categoryPickerMode.value = 'single'
-      categoryPickerVisible.value = true
-    }
-
-    /** 多选集合按 id 反查实例（主列表 + 展开文件夹子资源） */
-    const collectSelectedInstances = (): { instances: any[]; missingCount: number } => {
-      const pool: any[] = [...(items.value as any[]), ...((expandedChildren.value as any[]) || [])]
-      const byId = new Map<string, any>()
-      for (const it of pool) {
-        const rawId = it?.id !== null && typeof it?.id === 'object' && 'value' in it.id ? it.id.value : it?.id
-        if (typeof rawId === 'string') byId.set(rawId, it)
-      }
-      const instances: any[] = []
-      let missingCount = 0
-      for (const id of selectedItems.value) {
-        const found = byId.get(id)
-        if (found) instances.push(found)
-        else missingCount++
-      }
-      return { instances, missingCount }
-    }
-
-    /** 批量加入/移出分类（500 上限在对话框与服务端双保险） */
-    const openBatchCategoryPicker = (mode: 'batchAdd' | 'batchRemove') => {
-      if (selectedItems.value.size === 0) {
-        notify.toast('warning', i18n.global.t(`categories.contextMenu.${mode}`) as string,
-          '请先选择要操作的项目')
-        return
-      }
-      const { instances, missingCount } = collectSelectedInstances()
-      const { refs, skippedCount } = categoryMemberRefsFromItems(instances, resourceType.value)
-      if (refs.length === 0) {
-        notify.toast('warning', i18n.global.t(`categories.contextMenu.${mode}`) as string,
-          i18n.global.t('categories.picker.skippedInvalid', { count: skippedCount + missingCount }) as string)
-        return
-      }
-      categoryPickerMembers.value = refs
-      categoryPickerSkipped.value = skippedCount + missingCount
-      categoryPickerMode.value = mode
-      categoryPickerVisible.value = true
-    }
-
-    const closeCategoryPicker = () => {
-      categoryPickerVisible.value = false
-    }
-
-    const handleCategoryApplied = (data: any) => {
-      const parts: string[] = []
-      if (data && (data.addedCount > 0 || data.duplicateCount > 0)) {
-        parts.push(i18n.global.t('categories.picker.resultAdded', { added: data.addedCount, dup: data.duplicateCount }) as string)
-      }
-      if (data && (data.removedCount > 0 || data.missingCount > 0)) {
-        parts.push(i18n.global.t('categories.picker.resultRemoved', { removed: data.removedCount, missing: data.missingCount }) as string)
-      }
-      notify.toast('success', i18n.global.t('categories.contextMenu.manage') as string,
-        parts.join(' · ') || i18n.global.t('categories.picker.resultNoChange') as string)
-    }
-
-    /** Tag 点击 → 第 17 阶段可复用查询契约（本阶段占位入口，不做搜索） */
-    const handleTagClick = (tag: string) => {
-      if (!hasRouterContext || !router) return
-      if (isFolderWindow.value) {
-        router.push(buildTagSearchLocation([tag])).catch(() => { /* 忽略 */ })
-        return
-      }
-      const pageId = currentPageId.value
-      if (!pageId) return
-      router.push(buildSearchLocation({ categoryIds: [pageId], tags: [tag], tagMode: 'all' })).catch(() => { /* 忽略 */ })
-    }
-    // ==================== Phase 14 结束 ====================
-
     /** 重算筛选计数并推送给 FilterSidebar */
     const pushFilterData = () => {
       try {
@@ -4969,11 +3044,13 @@ export default defineComponent({
         const id = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
         if (String(id ?? '') !== payload.resourceId || canonicalTypeOf(item) !== payload.resourceType) return
         const field = item.isFavorite
-        const current = field !== null && typeof field === 'object' && 'value' in field ? field.value : field
+        const current: unknown = field !== null && typeof field === 'object' && 'value' in field
+          ? Reflect.get(field, 'value')
+          : field
         const currentBool = current === true || current === 1
         if (currentBool !== payload.isFavorite) {
-          if (field !== null && typeof field === 'object' && 'value' in field) field.value = payload.isFavorite
-          else item.isFavorite = payload.isFavorite
+          if (field !== null && typeof field === 'object' && 'value' in field) Reflect.set(field, 'value', payload.isFavorite)
+          else Reflect.set(item, 'isFavorite', payload.isFavorite)
           changed = true
         }
         patchedInstances.add(item)
@@ -5345,501 +3422,94 @@ export default defineComponent({
     }
 
     // 处理资源操作（根据 actionConfig 启动资源；可选 options.handlerName 指定要执行的 handler，如 'launchWithLocale'）
-    const handleResourceActionWithSource = async (
-      resource: any,
-      options?: ResourceActionOptions,
-      sourceCapture?: NovelActionSourceCapture,
-      executableMenuAction?: ExecutableMenuActionSnapshot,
-      providedOpenWithSnapshot?: ResourceOpenWithActionSnapshot,
-    ) => {
-      // 从资源实例获取实际的资源类型
-      const actualResourceType = BaseResources.extractPrimitiveValue(
-        resource.resourceType?.value || resource.resourceType
-      ) || resource?.constructor?.name || resourceType.value
-
-      const actionResourceId = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
-      const actionResourceType = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
-      const actionGameSessionRef = getGameSessionResourceRef(resource)
-      const actionHandlerName = options?.handlerName ??
-        (typeof resource.constructor?.getActionHandlerName === 'function'
-          ? resource.constructor.getActionHandlerName()
-          : null)
-      const modernGameSessionLaunchAction = actionGameSessionRef !== null &&
-        isModernGameSessionApiAvailable() &&
-        (actionHandlerName === 'launchExecutable' || actionHandlerName === 'launchWithLocale')
-      const gameProcessBindingReturnTarget = modernGameSessionLaunchAction
-        ? getGameProcessBindingReturnFocusTarget(resource)
-        : null
-
-      const scope = sourceCapture?.scope ?? captureBatchSaveScope()
-      const sourcePageId = sourceCapture?.sourcePageId || (
-        isFolderWindow.value ? props.folderWindowScope?.pageId : pageConfig.value?.id
-      ) || currentPageId.value
-      const canonicalType = normalizeMediaResourceIdentity(actualResourceType)
-      const isNovelAction = canonicalType === 'novel'
-      const openWithKind = resourceOpenWithKind(resource)
-      const isOpenWithAction = openWithKind !== null
-      const isComicViewerOpenAction = openWithKind === 'singleImage' || openWithKind === 'manga'
-      const openWithSnapshot = isOpenWithAction
-        ? (providedOpenWithSnapshot ?? captureResourceOpenWithAction(resource, sourceCapture))
-        : null
-      if (isOpenWithAction && !openWithSnapshot) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
-      const openWithDispatchKey = openWithSnapshot
-        ? `${openWithSnapshot.rawType}::${openWithSnapshot.id}`
-        : null
-      // A duplicate entrance for the same resource must not supersede the
-      // already-running comic viewer request before it is rejected.
-      if (openWithDispatchKey && resourceOpenWithInFlight.has(openWithDispatchKey)) {
-        return { ok: false, code: 'ACTION_NOT_EXECUTED' }
-      }
-      const comicOpenRequestGenerationForAction = isComicViewerOpenAction
-        ? ++comicOpenRequestGeneration
-        : null
-      const actionNeedsCurrentGuard = isNovelAction || sourceCapture !== undefined || isOpenWithAction ||
-        modernGameSessionLaunchAction
-      const isComicOpenRequestCurrent = () => comicOpenRequestGenerationForAction === null ||
-        comicOpenRequestGenerationForAction === comicOpenRequestGeneration
-      const novelActionGeneration = isNovelAction ? ++novelReaderActionGeneration : null
-      // Once comic open has committed, pending progress stays tied to the captured
-      // source page. The row id/type/path check in writeNovelReaderSessionFields is
-      // the authoritative source validation; do not bind it to viewer or menu state.
-      const isPersistenceSourceCurrent = () => !novelReaderDisposed &&
-        isBatchSaveScopeCurrent(scope) && sourcePageId.trim().length > 0
-      const isSourceCurrent = () => !novelReaderDisposed && isBatchSaveScopeCurrent(scope) &&
-        isComicOpenRequestCurrent() &&
-        (sourceCapture ? sourceCapture.isCurrent() : (
-          resource instanceof BaseResources && isResourceLibraryPayloadCurrent(resource)
-        ))
-      const isActionCurrent = () => isSourceCurrent() && !pageWrites.isPreparing() &&
-        (novelActionGeneration === null || novelActionGeneration === novelReaderActionGeneration) &&
-        (!openWithSnapshot || isResourceOpenWithActionCurrent(openWithSnapshot))
-      const isHandlerCurrent = () => {
-        if (executableMenuAction) {
-          if (!isExecutableMenuActionTargetCurrent(executableMenuAction, resource)) return false
-          if (!isExecutableMenuActionRuntimeCurrent(executableMenuAction)) {
-            reportExecutableMenuStateChanged(executableMenuAction)
-            return false
-          }
-        }
-        return !actionNeedsCurrentGuard || isActionCurrent()
-      }
-      if (modernGameSessionLaunchAction && actionGameSessionRef) {
-        const pending = gameRunningStore.getPendingGameSession(actionGameSessionRef)
-        if (pending) {
-          if (!isActionCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
-          openGameProcessBindingDialog(
-            resource,
-            pending,
-            scope,
-            gameProcessBindingReturnTarget,
-            isActionCurrent,
-          )
-          return { ok: true }
-        }
-      }
-      if (isNovelAction && !isActionCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
-      let novelSourceSession: NovelReaderSourceSession | null = null
-      if (isNovelAction && resource instanceof BaseResources) {
-        try {
-          novelSourceSession = createNovelReaderSourceSession(
-            resource,
-            sourcePageId,
-            scope,
-            isSourceCurrent,
-            isActionCurrent,
-          )
-        } catch (error) {
-          notify.toast('error', '打开失败', error instanceof Error ? error.message : '阅读上下文不可用')
-          return { ok: false, code: error instanceof Error ? error.message : 'READER_CONTEXT_UNAVAILABLE' }
-        }
-      }
-      if (isNovelAction && !novelSourceSession) return { ok: false, code: 'READER_CONTEXT_UNAVAILABLE' }
-      const detailSelectionAtStart = (detailPanel as any).selectedItem?.value ?? null
-      // Preserve a comic action's result after close/dispose only when this
-      // exact action passed the real viewer-session commit point.
-      let comicOpenCommitted = false
-      let comicSourceSession: NovelReaderSourceSession | null = null
-      const hasCommittedComicOpen = () => isComicViewerOpenAction && comicOpenCommitted
-
-      if (openWithDispatchKey) resourceOpenWithInFlight.add(openWithDispatchKey)
-      if (openWithSnapshot && !openWithSnapshot.mutationTarget && openWithSnapshot.sourceCaptureCurrent) {
-        try {
-          await readResourceOpenWithSourceRow(openWithSnapshot)
-          if (!isActionCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
-        } catch (error) {
-          if (openWithDispatchKey) resourceOpenWithInFlight.delete(openWithDispatchKey)
-          const code = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
-            ? error.message
-            : 'SOURCE_PAGE_UNAVAILABLE'
-          return { ok: false, code: code === 'RESOURCE_SOURCE_CHANGED' || code === 'RESOURCE_NOT_IN_SOURCE_PAGE'
-            ? 'RESOURCE_SCOPE_CHANGED'
-            : code }
-        }
-      }
-
-      const actionMutationTarget = captureResourceMenuMutationTarget(resource)
-
-      // 构建 handler 上下文
-      const context: ActionHandlerContext = {
-        isElectronEnvironment: isElectronEnvironment.value,
-        isCurrent: actionNeedsCurrentGuard || executableMenuAction ? isHandlerCurrent : undefined,
-        temporaryChoice: options?.temporaryChoice ?? null,
-        recordResourceOpenVisit: async (targetResource: unknown) => {
-          if (!openWithSnapshot || !sameResourceObjectReference(targetResource, openWithSnapshot.resource)) {
-            throw new Error('RESOURCE_SCOPE_CHANGED')
-          }
-          try {
-            await recordResourceOpenWithVisit(openWithSnapshot)
-          } catch (error) {
-            const code = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
-              ? error.message
-              : ''
-            if (code === 'RESOURCE_SOURCE_CHANGED' || code === 'RESOURCE_NOT_IN_SOURCE_PAGE') {
-              throw new Error('RESOURCE_SCOPE_CHANGED')
-            }
-            throw error
-          }
-        },
-        updateResource: async (id: string, updates: unknown) => {
-          const target = actionMutationTarget
-          const isTargetCurrent = () => !!target && isSourceCurrent() && isResourceMenuMutationTargetCurrent(target)
-          if (!target || String(id ?? '') !== target.id || !isTargetCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
-          if (!updates || typeof updates !== 'object' || Array.isArray(updates)) throw new Error('RESOURCE_UPDATE_INVALID')
-          // Own the submitted data before admission; the caller cannot retarget queued work.
-          const submitted = JSON.parse(JSON.stringify(updates)) as Record<string, unknown>
-          await enqueueResourceViewWrite(target.scope, async () => {
-            if (!isTargetCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
-            const candidate = buildResourceModelCandidate(target.resource, submitted)
-            const data = candidate.getSaveData() as Record<string, unknown>
-            const patches = buildResourceModelFieldPatch(target.resource, candidate, data)
-            const fields = Object.keys(submitted).filter(key => resourceModelPatchForField(target.resource, patches, key))
-            if (fields.length === 0) return
-            if (target.cacheOnly) {
-              await getCacheOnlyResourceSaver(target).saveResourceCandidate(target.resource, data)
-            } else if (isFolderWindow.value) {
-              await scopedSaver.saveResourceCandidate(target.resource, data)
-            } else {
-              const candidatePage = target.scope.items.map(current =>
-                sameResourceObjectReference(current, target.resource) ? candidate : current,
-              )
-              await persistPageScope(target.scope, candidatePage)
-            }
-            if (!isTargetCurrent()) return
-            projectResourceMenuCandidateFields(target, data, patches, fields)
-          })
-        },
-        isResourceRunning: (resource: any) => {
-          return isResourceRunning(resource)
-        },
-        addRunningResource: (resourceInfo: any) => {
-          // 凡配置了 launchExecutable 的资源（游戏、软件等）都登记到运行列表
-          if (supportsRunningTracking.value) {
-            gameRunningStore.addRunningGame({
-              id: resourceInfo.id,
-              pid: resourceInfo.pid,
-              windowTitles: resourceInfo.windowTitles || [],
-              gameName: resourceInfo.gameName || ''
-            })
-          }
-        },
-        removeRunningResource: (resourceId: string) => {
-          if (supportsRunningTracking.value) {
-            gameRunningStore.removeRunningGame(resourceId)
-          }
-        },
-        getInitialPlayTime: (resourceId: string) => {
-          // 获取资源启动时的初始 playTime
-          const actionIdentity = resourceIdentityKey(resource)
-          const item = items.value.find((candidate: any) =>
-            String(candidate.id?.value ?? candidate.id ?? '') === String(resourceId) &&
-            (!actionNeedsCurrentGuard || (actionIdentity !== null && resourceIdentityKey(candidate) === actionIdentity)),
-          )
-          if (item) {
-            const playTime = item.playTime?.value ?? item.playTime
-            return playTime != null ? playTime : 0
-          }
-          return 0
-        },
-        saveInitialPlayTime: (resourceId: string, playTime: number) => {
-          // 保存初始运行时长到 Map 中
-          gameInitialPlayTimes.value.set(resourceId, playTime)
-        },
-        gameSessionResourceRef: actionGameSessionRef,
-        modernGameSessionApi: actionGameSessionRef !== null && isModernGameSessionApiAvailable(),
-        registerGameSession: (snapshot: GameSessionSnapshot) => {
-          if (!actionGameSessionRef || !sameGameSessionResourceRef(snapshot.resourceRef, actionGameSessionRef)) return false
-          return gameRunningStore.applyGameSessionSnapshot(snapshot)
-        },
-        getPendingGameSession: (resourceRef: GameSessionResourceRef) => {
-          if (!actionGameSessionRef || !sameGameSessionResourceRef(resourceRef, actionGameSessionRef)) return undefined
-          return gameRunningStore.getPendingGameSession(resourceRef)
-        },
-        syncGameSession: (target) => {
-          if (!actionGameSessionRef || !sameGameSessionResourceRef(target.resourceRef, actionGameSessionRef)) return Promise.resolve(false)
-          return gameRunningStore.syncGameSessionTarget(target)
-        },
-        notifyGameProcessBindingPending: (snapshot: GameSessionBindingSnapshot) => {
-          if (!modernGameSessionLaunchAction || !isActionCurrent() || !actionGameSessionRef ||
-              !sameGameSessionResourceRef(snapshot.resourceRef, actionGameSessionRef)) return
-          notifyGameProcessBindingPending(snapshot)
-        },
-        closeDetail: () => {
-          if (actionNeedsCurrentGuard || (actionGameSessionRef !== null && isModernGameSessionApiAvailable())) {
-            // Only close the exact detail that initiated this action; a late A must not close B.
-            if (sourceCapture || !isActionCurrent() || !sameResourceObjectReference(detailSelectionAtStart, resource)) return
-          }
-          if ((resourcePage as any).closeDetail) {
-            (resourcePage as any).closeDetail()
-          }
-        },
-        showTerminateConfirmDialog: (resource: any) => {
-          if (isGameSessionTerminationForbidden(resource, executableMenuAction?.runtime?.sessionId)) {
-            notifyGameSessionTerminationForbidden()
-            return
-          }
-          if (executableMenuAction) {
-            if (isExecutableMenuActionTargetCurrent(executableMenuAction, resource) &&
-                !isExecutableMenuActionRuntimeCurrent(executableMenuAction)) {
-              reportExecutableMenuStateChanged(executableMenuAction)
-            }
-            return
-          }
+    const handleResourceActionWithSource =
+      useMyhubResourceActionDispatch<ReturnType<typeof captureBatchSaveScope>>({
+        items,
+        isFolderWindow,
+        folderWindowPageId: () => props.folderWindowScope?.pageId,
+        pageConfigId: () => pageConfig.value?.id,
+        currentPageId,
+        resourceType,
+        isElectronEnvironment,
+        supportsRunningTracking,
+        gameInitialPlayTimes,
+        showTerminateConfirmDialog,
+        resourceToTerminate,
+        currentReadingNovel,
+        showNovelReader,
+        showEbookReaderV2,
+        ebookReaderV2FilePath,
+        epubReadingSession,
+        novelReaderResolvedPath,
+        readerCloseError,
+        novelReaderSession,
+        comicReaderProgressSession,
+        comicViewerSession,
+        gameRunningStore,
+        scopedSaver,
+        pageWrites,
+        captureBatchSaveScope,
+        isBatchSaveScopeCurrent,
+        isResourceLibraryPayloadCurrent,
+        getGameSessionResourceRef,
+        isModernGameSessionApiAvailable,
+        getGameProcessBindingReturnFocusTarget,
+        resourceOpenWithKind,
+        captureResourceOpenWithAction,
+        resourceOpenWithInFlight,
+        currentComicOpenRequestGeneration: () => comicOpenRequestGeneration,
+        advanceComicOpenRequestGeneration: () => ++comicOpenRequestGeneration,
+        advanceNovelReaderGeneration: () => ++novelReaderGeneration,
+        beginAction,
+        isActionGenerationCurrent,
+        isDisposed,
+        isResourceOpenWithActionCurrent,
+        isExecutableMenuActionTargetCurrent: (snapshot, resource) =>
+          isExecutableMenuActionTargetCurrent(snapshot, resource),
+        isExecutableMenuActionRuntimeCurrent: snapshot =>
+          isExecutableMenuActionRuntimeCurrent(snapshot),
+        reportExecutableMenuStateChanged: snapshot =>
+          reportExecutableMenuStateChanged(snapshot),
+        openGameProcessBindingDialog,
+        sameResourceObjectReference,
+        sameGameSessionResourceRef,
+        isResourceRunning,
+        isGameSessionTerminationForbidden,
+        notifyGameSessionTerminationForbidden,
+        notifyGameProcessBindingPending,
+        clearActiveExecutableMenuTerminateTarget: () => {
           activeExecutableMenuTerminateTarget = null
-          // 显示终止确认对话框
-          showTerminateConfirmDialog.value = true
-          resourceToTerminate.value = resource
         },
-        // PLAN-030：漫画查看器相关方法全部委托给 useComicViewerSession（唯一所有者）。
-        // updateViewInfo（浏览 activity/save）保持 GRV 注入，供 handler 成功路径消费。
-        setCurrentAlbum: comicViewerSession.setCurrentAlbum,
-        setCurrentPageIndex: comicViewerSession.setCurrentPageIndex,
-        clearPages: comicViewerSession.clearPages,
-        updateViewInfo: async (album: unknown, lease?: ComicViewerLease | null) => {
-          // PLAN-031：会话事务边界——lease 已过期（B 接管 / close / dispose）时不写 activity/save
-          if (lease && !comicViewerSession.isLeaseCurrent(lease)) return
-          if (openWithSnapshot) {
-            if (!sameResourceObjectReference(album, openWithSnapshot.resource) || !isActionCurrent()) return
-            await recordResourceOpenWithVisit(openWithSnapshot)
-            return
-          }
-          // PLAN-031：按完整权威身份（resourceType:id）匹配，避免同 id 不同资源类型写错对象
-          const albumKey = resourceIdentityKey(album)
-          if (albumKey === null) return
-          const item = items.value.find((i) => resourceIdentityKey(i) === albumKey)
-          if (!item) return
-          const now = new Date().toISOString()
-          // 兼容 ResourceField 与纯数组两种结构
-          if (item.visitedSessions != null && typeof item.visitedSessions === 'object' && 'value' in item.visitedSessions) {
-            const sessions = Array.isArray(item.visitedSessions.value) ? item.visitedSessions.value : []
-            item.visitedSessions.value = [...sessions, now]
-          } else if (Array.isArray(item.visitedSessions)) {
-            item.visitedSessions = [...item.visitedSessions, now]
-          } else {
-            item.visitedSessions = [now]
-          }
-          await saveData()
-        },
-        loadAlbumPages: comicViewerSession.loadAlbumPages,
-        showComicViewer: comicViewerSession.openViewer,
-        isComicLeaseCurrent: comicViewerSession.isLeaseCurrent,
-        // PLAN-032：唯一可见提交点。handler 在任意不可撤销的
-        // visitedSessions/save/activity 之前同步原子完成可见提交。
-        commitComicOpen: (lease: ComicViewerLease) => {
-          const album = comicViewerSession.currentAlbum.value
-          if (canonicalType === 'manga') {
-            if (!(resource instanceof BaseResources) || !sameResourceObjectReference(album, resource)) {
-              notify.toast('error', '保存阅读位置不可用', '漫画来源信息无效，未打开可恢复进度的阅读器')
-              return false
-            }
-            try {
-              comicSourceSession = createComicReaderProgressSession(
-                resource,
-                sourcePageId,
-                scope,
-                isPersistenceSourceCurrent,
-                isActionCurrent,
-              )
-            } catch {
-              notify.toast('error', '保存阅读位置不可用', '漫画来源信息无效，未打开可恢复进度的阅读器')
-              return false
-            }
-          }
-          const committed = comicViewerSession.commitOpen(lease)
-          if (committed) {
-            comicOpenCommitted = true
-            const progressSession = comicSourceSession
-            if (progressSession) {
-              activateComicReaderProgressSession(progressSession)
-              const savedPage = BaseResources.extractPrimitiveValue(resource.currentPage?.value ?? resource.currentPage)
-              if (typeof savedPage === 'number' && Number.isInteger(savedPage) &&
-                  savedPage > comicViewerSession.pages.value.length) {
-                void progressSession.saveProgress({ currentPage: comicViewerSession.currentPageIndex.value + 1 })
-                  .catch(() => reportComicReaderProgressFailure(progressSession))
-              }
-            } else {
-              retireActiveComicReaderProgressSession()
-            }
-          } else if (comicSourceSession) {
-            retireNovelReaderSession(comicSourceSession)
-            comicSourceSession = null
-          }
-          return committed
-        },
-        // 小说只经同步可见提交点打开；PDF/EPUB 的后续写入仍由该来源 session 持有。
-        commitNovelOpen: (novel: BaseResources, kind: NovelReaderKind, resolvedPath: string) => {
-          const session = novelSourceSession
-          if (!session || session.resource !== novel || session.committed || !session.isActionCurrent()) return false
-          if ((kind === 'pdf' || kind === 'epub') && typeof session.saveProgress !== 'function') return false
-
-          const previous = novelReaderSession.value
-          if (previous && previous !== session) retireNovelReaderSession(previous)
-          novelReaderGeneration += 1
-          session.kind = kind
-          session.resolvedPath = resolvedPath
-          session.committed = true
-          currentReadingNovel.value = novel
-          novelReaderSession.value = session
-          novelReaderResolvedPath.value = resolvedPath
-          readerCloseError.value = null
-
-          if (kind === 'epub') {
-            showNovelReader.value = false
-            showEbookReaderV2.value = true
-            ebookReaderV2FilePath.value = resolvedPath
-            epubReadingSession.value = {
-              key: session.key,
-              initialLocation: BaseResources.extractPrimitiveValue(novel.epubLocation?.value ?? novel.epubLocation) || '',
-              saveLocation: (cfi: string) => {
-                if (novelReaderSession.value !== session || ebookReaderV2FilePath.value !== resolvedPath) {
-                  return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
-                }
-                return session.saveProgress({ epubLocation: cfi })
-              },
-            }
-          } else {
-            showEbookReaderV2.value = false
-            ebookReaderV2FilePath.value = ''
-            epubReadingSession.value = null
-            showNovelReader.value = true
-          }
-          return true
-        },
-        saveNovelProgress: (novel: BaseResources, kind: NovelReaderKind, patch: NovelReaderProgressPatch) => {
-          const session = novelSourceSession
-          if (!session || session.resource !== novel || !session.committed || session.kind !== kind) {
-            return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
-          }
-          return session.saveProgress(patch)
-        },
-        getGlobalSettings: async () => {
-          // 获取全局设置（用于小说打开模式等）
-          try {
-            const saveManager = (await import('../utils/SaveManager.ts')).default
-            const settings = await saveManager.loadSettings()
-            
-            // 返回小说相关设置
-            return {
-              novelDefaultOpenMode: settings.novel?.defaultOpenMode || settings.novelDefaultOpenMode || 'internal',
-              novel: settings.novel || {}
-            }
-          } catch (error) {
-            console.warn('[GenericResourceView] 获取全局设置失败:', error)
-            return {
-              novelDefaultOpenMode: 'internal',
-              novel: {}
-            }
-          }
-        },
-        getFileType: (filePath: string): string => {
-          // Round 4：统一扩展名契约（v7 §十二）；未知扩展名不默认当 TXT
-          if (!filePath) return 'unknown'
-          return classifyNovelFile(filePath)
-        },
-        updateReadingStats: async (novel: any) => {
-          const session = novelSourceSession
-          if (!session || session.resource !== novel) throw new Error('READER_CONTEXT_UNAVAILABLE')
-          await saveNovelReaderVisit(session)
-          if (!session.committed) retireNovelReaderSession(session)
-        }
-      }
-
-      // Phase 11: use executeActionHandler which returns ActionExecutionResult
-      // overrideHandlerName is passed as explicit parameter, not by mutating constructor
-      let result: ActionExecutionResult
-      try {
-        result = await executeActionHandler(resource, context, options?.handlerName)
-      } finally {
-        if (openWithDispatchKey) resourceOpenWithInFlight.delete(openWithDispatchKey)
-      }
-      if ((isNovelAction || isOpenWithAction || modernGameSessionLaunchAction) &&
-          result.ok && !isActionCurrent() && !hasCommittedComicOpen()) {
-        result = { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
-      }
-      if (novelSourceSession && !novelSourceSession.committed) retireNovelReaderSession(novelSourceSession)
-      if (comicSourceSession && !comicSourceSession.committed) retireNovelReaderSession(comicSourceSession)
-      reportResourceActionForAcceptance({
-        resourceId: BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id),
-        resourceType: BaseResources.extractPrimitiveValue(resource.resourceType?.value ?? resource.resourceType),
-        name: BaseResources.extractPrimitiveValue(resource.name?.value ?? resource.name),
-      }, result)
-
-      // 守卫在路径解析失败时已将错误规范化为结果；这类失败没有经过具体 handler，
-      // 因此由 GRV 负责一次用户可见反馈。handler 自己产生的失败提示、Coordinator
-      // 的取消/重试结果不在这里重复提示。
-      if (!result.ok && (result.code === 'RESOURCE_NOT_FOUND' || result.code === 'RESOLVE_FAILED')) {
-        notify.toast(
-          'error',
-          String(i18n.global.t('common.error')),
-          String(i18n.global.t('common.resourceNotFound')),
-        )
-      } else if (!result.ok && result.code === 'ACTION_NOT_EXECUTED' && isOpenWithAction &&
-          openWithSnapshot?.dialogOperationId === null) {
-        notify.toast(
-          'error',
-          String(i18n.global.t('settings.openWith.temporary.title')),
-          String(i18n.global.t('settings.openWith.temporary.openFailed')),
-        )
-      } else if (!result.ok && result.code === 'ACTION_NOT_EXECUTED') {
-        notify.toast('warning', '阅读器未打开', '本次阅读操作没有执行，请重试')
-      } else if (!result.ok && result.code === 'READER_CONTEXT_UNAVAILABLE') {
-        notify.toast('error', '打开失败', '阅读器上下文不可用')
-      } else if (!result.ok && result.code === 'EPUB_REQUIRED') {
-        notify.toast('warning', '格式不支持', 'EPUB 阅读器 V2 仅支持 EPUB 文件')
-      } else if (!result.ok && isOpenWithAction && openWithSnapshot?.dialogOperationId === null &&
-          result.code !== 'RESOURCE_SCOPE_CHANGED' && result.code !== 'CANCELLED') {
-        notify.toast(
-          'error',
-          String(i18n.global.t('settings.openWith.temporary.title')),
-          String(i18n.global.t(resourceOpenWithErrorKey(result.code))),
-        )
-      }
-
-      // Phase 11: record activity only on confirmed success
-      if (result.ok && result.action && (!actionNeedsCurrentGuard || isActionCurrent() || hasCommittedComicOpen())) {
-        const rid = hasCommittedComicOpen()
-          ? actionResourceId
-          : BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
-        const rtypeRaw = hasCommittedComicOpen()
-          ? actionResourceType
-          : BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
-        const activityPageId = hasCommittedComicOpen()
-          ? sourcePageId
-          : (sourceCapture ? sourcePageId : (isFolderWindow.value
-            ? (props.folderWindowScope?.pageId ?? '')
-            : (pageConfig.value?.id ?? '')))
-        if (rid && rtypeRaw && activityPageId) {
-          recordActivityFromParts(String(rid), rtypeRaw, activityPageId, result.action).catch(() => {})
-        }
-      }
-
-      return result  // ActionExecutionResult — caller can check result.ok and result.action
-    }
-
+        closeResourceDetail: () => (resourcePage as any).closeDetail?.(),
+        getDetailSelectedItem: () => detailPanel.selectedItem?.value ?? null,
+        saveData,
+        captureResourceMenuMutationTarget,
+        isResourceMenuMutationTargetCurrent,
+        getCacheOnlyResourceSaver,
+        persistPageScope,
+        enqueueResourceViewWrite,
+        buildResourceModelCandidate,
+        buildResourceModelFieldPatch,
+        resourceModelPatchForField,
+        projectResourceMenuCandidateFields,
+        resourceOpenWithErrorKey,
+        recordResourceOpenWithVisit,
+        readResourceOpenWithSourceRow,
+        createNovelReaderSourceSession,
+        createComicReaderProgressSession,
+        activateComicReaderProgressSession,
+        retireActiveComicReaderProgressSession,
+        retireNovelReaderSession,
+        reportComicReaderProgressFailure,
+        saveNovelReaderVisit,
+      })
     const handleResourceAction = (resource: any, options?: ResourceActionOptions) =>
       handleResourceActionWithSource(resource, options)
 
     // PLAN-030：关闭查看器与翻页统一委托给漫画查看器会话（唯一所有者）。
     // 持久化进度的 close 先 drain 该来源 owner；失败时留在查看器并保留重试状态。
+    const readerFieldsAreEmpty = (session: NovelReaderSourceSession): boolean =>
+      session.pendingVisitAt === null && Object.keys(session.pendingFields).length === 0
     let comicCloseSequence = 0
     let activeComicCloseAttempt: string | null = null
     const closeComicViewer = async () => {
@@ -6112,7 +3782,7 @@ export default defineComponent({
       const q = (searchQuery.value || '').trim()
       return q ? 'search' : 'filter'
     })
-    
+
 
     // 监听 items 变化，自动提取筛选器数据（完全按照 ImageView 的方式）
     // 临时注释掉，测试性能问题
@@ -6141,7 +3811,7 @@ export default defineComponent({
       }
     }
 
-    const contextMenuHandlers: Record<string, (item: any) => void | Promise<void>> = {
+    const contextMenuHandlers: Record<string, (item: any) => unknown | Promise<unknown>> = {
       detail: (item: any) => {
         showDetailAndRecordActivity(item)
         onRightPanelToggle(true)
@@ -6155,90 +3825,41 @@ export default defineComponent({
           items.value.splice(index, 1)
         }
       },
-      scraper: async (item: any) => {
-        const intent = ++scraperIntentSequence
-        showScraperDialog.value = false
-        scraperMatches.value = []
-        scraperCurrentItem.value = null
-        scraperContextTarget.value = null
-        const target = captureResourceMenuMutationTarget(item)
-        const scraperTable = scraperTableForResource(item)
-        if (!target || !scraperTable || !isResourceMenuMutationTargetCurrent(target)) return
-        const rawName = Reflect.get(item, 'name')
-        const nameValue = rawName instanceof ResourceField ? rawName.value : BaseResources.extractPrimitiveValue(rawName)
-        const name = typeof nameValue === 'string' ? nameValue : String(nameValue ?? '')
-        const resourcePath = getResourceFilePath(item) || BaseResources.extractPrimitiveValue(
-          Reflect.get(item, 'folderPath'),
-        ) || ''
-        const isCurrentSearch = () => intent === scraperIntentSequence &&
-          isResourceMenuMutationTargetCurrent(target) &&
-          scraperTableForResource(item) === scraperTable &&
-          (() => {
-            const currentName = Reflect.get(item, 'name')
-            const value = currentName instanceof ResourceField ? currentName.value : BaseResources.extractPrimitiveValue(currentName)
-            const currentPath = getResourceFilePath(item) || BaseResources.extractPrimitiveValue(
-              Reflect.get(item, 'folderPath'),
-            ) || ''
-            return (typeof value === 'string' ? value : String(value ?? '')) === name && currentPath === resourcePath
-          })()
-        if (!isElectronEnvironment.value || !window.electronAPI?.scraperDbSearch) {
-          if (isCurrentSearch()) notify.toast('error', '刮削', '当前环境不支持刮削功能')
-          return
-        }
-        try {
-          const res = await window.electronAPI.scraperDbSearch(scraperTable, name, resourcePath)
-          if (!isCurrentSearch()) return
-          if (!res?.ok) {
-            notify.toast('error', '刮削', res?.message || '搜索刮削库失败')
-            return
-          }
-          const matches = res.matches || []
-          if (matches.length === 0) {
-            notify.toast('info', '刮削', '未找到匹配的刮削数据（同名或同文件夹）')
-            return
-          }
-          scraperMatches.value = matches
-          scraperCurrentItem.value = item
-          scraperContextTarget.value = target
-          showScraperDialog.value = true
-        } catch (e: any) {
-          if (isCurrentSearch()) notify.toast('error', '刮削', e?.message || '搜索失败')
-        }
-      },
+      scraper: (item: any) => searchScraper(item),
       'update-folder-size': async (item: any) => {
         if (!isElectronEnvironment.value) {
           const errorMsg = '当前环境不支持文件夹大小计算功能'
           notify.toast('error', '操作失败', errorMsg)
           return
         }
-        
-        const cardConfig = item.constructor?.cardDisplayConfig || 
-                         (typeof item.constructor?.getCardDisplayConfig === 'function' 
-                           ? item.constructor.getCardDisplayConfig() 
+
+        const cardConfig = item.constructor?.cardDisplayConfig ||
+                         (typeof item.constructor?.getCardDisplayConfig === 'function'
+                           ? item.constructor.getCardDisplayConfig()
                            : null)
-        
+
         if (cardConfig?.badge?.field !== 'folderSize') {
           const errorMsg = `该资源类型(${item.constructor?.name || '未知'})不支持文件夹大小计算，需要配置badge.field为'folderSize'`
           notify.toast('error', '操作失败', errorMsg)
           return
         }
-        
+
         try {
           const itemName = BaseResources.extractPrimitiveValue(item.name?.value || item.name) || '未知'
           const oldSize = BaseResources.extractPrimitiveValue(item.folderSize?.value || item.folderSize) || 0
-          
+
           // 计算资源大小
           const success = await calculateAndUpdateResourceSize(
-            item, 
-            isElectronEnvironment.value, 
+            item,
+            isElectronEnvironment.value,
             registeredResourceInstanceDescriptor(item)?.pageType === 'Game'
           )
-          
+
           if (success) {
             const newSize = BaseResources.extractPrimitiveValue(item.folderSize?.value || item.folderSize) || 0
             const oldSizeMB = (oldSize / 1024 / 1024).toFixed(2)
             const newSizeMB = (newSize / 1024 / 1024).toFixed(2)
-            
+
             notify.toast(
               'success',
               '更新成功',
@@ -6291,7 +3912,7 @@ export default defineComponent({
         resourcePage.pathUpdateInfo.value === dialog &&
         dialog.existingItem === existingItem && dialog.newPath === newPath &&
         isBatchSaveScopeCurrent(scope) && isResourceMenuMutationTargetCurrent(target)
-      const arePathPreimagesCurrent = () => pathPreimages.every(isResourceModelFieldPatchCurrent)
+      const arePathPreimagesCurrent = () => pathPreimages.every(isResourceFieldPreimageCurrent)
 
       const operation = (async () => {
         let sizeUpdate: unknown
@@ -6304,7 +3925,7 @@ export default defineComponent({
             const currentSize = readResourceModelValue(existingItem, 'folderSize')
             if (serializeResourceModelValue(measuredSize) !== initialSizeSerialized &&
                 serializeResourceModelValue(currentSize) === initialSizeSerialized &&
-                isResourceModelFieldPatchCurrent(sizePreimage)) {
+                isResourceFieldPreimageCurrent(sizePreimage)) {
               sizeUpdate = measuredSize
             }
           } catch (error) {
@@ -6316,7 +3937,7 @@ export default defineComponent({
         const saveResult = await enqueueResourceViewWrite(target.scope, async currentScope => {
           if (!isDialogTargetCurrent(currentScope) || !arePathPreimagesCurrent()) return { saved: false, stale: true }
           const candidateUpdates = { ...updates }
-          if (sizeUpdate !== undefined && isResourceModelFieldPatchCurrent(sizePreimage)) {
+          if (sizeUpdate !== undefined && isResourceFieldPreimageCurrent(sizePreimage)) {
             candidateUpdates.folderSize = sizeUpdate
           }
           const candidate = buildResourceModelCandidate(existingItem, candidateUpdates)
@@ -6451,7 +4072,7 @@ export default defineComponent({
       isDetailModal: showDetailModal,
       pages: detailPages
     })
-    
+
     async function refreshEditedFolderChild(target: ResourceMenuMutationTarget): Promise<void> {
       const folderId = target.cacheFolderId
       if (folderId === null) return
@@ -6767,6 +4388,7 @@ export default defineComponent({
       },
       // Round 22C8：注入同一详情控制器（唯一详情打开/选中状态所有者）
       detailPanel: detailPanel,
+      contextMenuItems: contextMenuItems.value,
       contextMenuHandlers: contextMenuHandlers,
       emptyState: pageConfig.value?.emptyStateConfig || {
         icon: 'file',
@@ -6860,6 +4482,30 @@ export default defineComponent({
       }
       return null
     }
+
+    const enrichmentJobs = useMyhubEnrichmentJobs({
+      getItems: () => items.value,
+      enrichment,
+      isElectronEnvironment: () => isElectronEnvironment.value,
+      getResourceType: () => resourceType.value,
+      getPageId: () => pageConfig.value?.id,
+      getResourceClass: () => ResourceClass,
+      getElectronApi: () => window.electronAPI,
+      getResourceFilePath,
+      resourceOpenWithBindingSnapshot,
+      availabilityRevisions,
+      setFileExists,
+      extractAvailabilityFilters: () => filterComposable.extractAvailabilityFilters?.(),
+      getFilterData: () => filterComposable.getFilterData(),
+      publishFilterData,
+      updateResourceSize: (item, size) => updateResourceSize(item, size),
+      saveData: async () => { await saveData() },
+      getFolderVideos: (item, path) => videoFolderComposable.getFolderVideos({ ...item, folderPath: path }),
+      getVideoDuration,
+      getAudioDuration,
+      audioDurationInFlight,
+    })
+    const { runEnrichmentBatch, checkFileExistence, audioDurationInFlightKeys } = enrichmentJobs
 
     const archiveMenuKeys = new Set(['compress', 'compress-to', 'compress-here', 'extract', 'extract-here'])
     const archiveMenuItemsWithoutActions = (entries: any[]): any[] => entries.flatMap((entry) => {
@@ -7071,185 +4717,6 @@ export default defineComponent({
         default:
           break
       }
-    }
-
-    const confirmScraperUpdate = async (match: any) => {
-      const item = scraperCurrentItem.value
-      const target = scraperContextTarget.value
-      const intent = scraperIntentSequence
-      const isCurrentMatch = () => !!match && typeof match === 'object' && scraperMatches.value.some(
-        candidate => candidate === match || toRaw(candidate) === toRaw(match),
-      )
-      const isCurrentDialog = () => intent === scraperIntentSequence && showScraperDialog.value &&
-        scraperCurrentItem.value === item && scraperContextTarget.value === target &&
-        !!item && !!target && target.resource === item && isCurrentMatch() &&
-        isResourceMenuMutationTargetCurrent(target)
-      if (!item || !target || target.resource !== item || !isCurrentMatch() ||
-          !isResourceMenuMutationTargetCurrent(target)) return
-      if (scraperApplyOperation?.intent === intent && scraperApplyOperation.target === target &&
-          (scraperApplyOperation.match === match ||
-            (scraperApplyOperation.match !== null && typeof scraperApplyOperation.match === 'object' &&
-              toRaw(scraperApplyOperation.match) === toRaw(match)))) return scraperApplyOperation.promise
-      if (!window.electronAPI?.scraperDbApply || !isElectronEnvironment.value) {
-        if (isCurrentDialog()) {
-          notify.toast('error', '刮削', '当前环境不支持刮削功能')
-          closeScraperDialog(intent)
-        }
-        return
-      }
-      const scraperTable = scraperTableForResource(item)
-      const mainId = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
-      const jsonData = match?.jsonData
-      let scraped: unknown = jsonData
-      if (typeof jsonData === 'string') {
-        try { scraped = JSON.parse(jsonData) } catch { scraped = null }
-      }
-      if (mainId === null || mainId === undefined || String(mainId).trim() === '' || !scraperTable ||
-          scraped === null || typeof scraped !== 'object' || Array.isArray(scraped)) {
-        if (isCurrentDialog()) {
-          notify.toast('error', '刮削', '参数不完整')
-          closeScraperDialog(intent)
-        }
-        return
-      }
-      const parsedScraperData = scraped as Record<string, unknown>
-      const fillUpdates = scraperFillUpdates(item, parsedScraperData)
-      const fillCandidate = buildResourceModelCandidate(item, fillUpdates)
-      const fillCandidateData = fillCandidate.getSaveData() as Record<string, unknown>
-      const fillPatches = buildResourceModelFieldPatch(item, fillCandidate, fillCandidateData)
-      const fillableFields = Object.keys(fillUpdates).filter(key => resourceModelPatchForField(item, fillPatches, key))
-      const fillPatchByField = new Map(fillableFields.map(key => [key, resourceModelPatchForField(item, fillPatches, key)!]))
-      let backendInput: string
-      if (typeof jsonData === 'string') {
-        backendInput = jsonData
-      } else {
-        try {
-          const serialized = JSON.stringify(parsedScraperData)
-          if (typeof serialized !== 'string') throw new Error('SCRAPER_DATA_NOT_SERIALIZABLE')
-          backendInput = serialized
-        } catch {
-          if (isCurrentDialog()) {
-            notify.toast('error', '刮削', '刮削数据无法安全传递')
-            closeScraperDialog(intent)
-          }
-          return
-        }
-      }
-
-      const operation = (async () => {
-        const result = await enqueueResourceViewWrite(target.scope, async currentScope => {
-          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-            return { kind: 'stale' as const }
-          }
-          const applied = await window.electronAPI!.scraperDbApply!(scraperTable, mainId, backendInput)
-          if (!applied?.ok) return { kind: 'failed' as const, message: applied?.message || '更新失败' }
-          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-            return { kind: 'committed-stale' as const }
-          }
-
-          let projectionIncomplete = false
-          let committedFieldNames: string[] = []
-          try {
-            const committedData = applied.committedData
-            const actualFields = Array.isArray(applied.filledFields)
-              ? [...new Set(applied.filledFields.filter((key): key is string =>
-                typeof key === 'string' && !scraperExcludedFields.has(key),
-              ))]
-              : null
-            if (!committedData || typeof committedData !== 'object' || Array.isArray(committedData) || !actualFields) {
-              projectionIncomplete = fillableFields.length > 0
-            } else {
-              const committedUpdates: Record<string, unknown> = {}
-              for (const key of actualFields) {
-                if (!fillableFields.includes(key) || !Object.prototype.hasOwnProperty.call(committedData, key)) {
-                  projectionIncomplete = true
-                  continue
-                }
-                const value = committedData[key]
-                if (isScraperEmptyValue(value)) {
-                  projectionIncomplete = true
-                  continue
-                }
-                committedUpdates[key] = value
-              }
-              committedFieldNames = Object.keys(committedUpdates)
-              const committedCandidate = buildResourceModelCandidate(item, committedUpdates)
-              const committedCandidateData = committedCandidate.getSaveData() as Record<string, unknown>
-              const committedPatches = buildResourceModelFieldPatch(item, committedCandidate, committedCandidateData)
-              const guardedPatches = committedFieldNames.flatMap(key => {
-                const beforePatch = fillPatchByField.get(key)
-                const afterPatch = resourceModelPatchForField(item, committedPatches, key)
-                if (!beforePatch || !afterPatch) {
-                  projectionIncomplete = true
-                  return []
-                }
-                return [{ ...afterPatch, before: beforePatch.before, shape: beforePatch.shape }]
-              })
-              if (committedFieldNames.length !== guardedPatches.length) projectionIncomplete = true
-              if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-                return { kind: 'committed-stale' as const }
-              }
-              const projection = projectResourceMenuCandidateFields(
-                target,
-                committedCandidateData,
-                guardedPatches,
-                committedFieldNames,
-              )
-              if (projection.skipped > 0 || projection.projected !== committedFieldNames.length) {
-                projectionIncomplete = true
-              }
-            }
-          } catch (error) {
-            projectionIncomplete = true
-            console.error('[GenericResourceView] 刮削数据已提交，但界面字段同步失败:', error)
-          }
-
-          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-            return { kind: 'committed-stale' as const }
-          }
-          if (isCurrentDialog()) {
-            closeScraperDialog(intent)
-            if (projectionIncomplete) {
-              notify.toast('warning', '刮削已写入', '刮削数据已保存，当前界面未能完整同步')
-            } else {
-              notify.toast('success', '刮削', '补全成功')
-            }
-          }
-          if (target.cacheOnly && target.cacheFolderId) {
-            try {
-              await folderTree.loadChildren(target.cacheFolderId, cacheOnlyPageIdForTarget(target))
-            } catch (error) {
-              console.warn('[GenericResourceView] 刮削数据已提交，但文件夹子资源刷新失败:', error)
-            }
-          }
-          return { kind: 'committed' as const }
-        })
-        if (result.kind === 'failed' && isCurrentDialog()) {
-          notify.toast('error', '刮削', result.message)
-          closeScraperDialog(intent)
-        }
-      })()
-
-      const pending = { intent, target, match, promise: operation }
-      scraperApplyOperation = pending
-      try {
-        await operation
-      } catch (error: any) {
-        if (isCurrentDialog()) {
-          notify.toast('error', '刮削', error?.message || '更新失败')
-          closeScraperDialog(intent)
-        }
-      } finally {
-        if (scraperApplyOperation === pending) scraperApplyOperation = null
-      }
-    }
-    const closeScraperDialog = (expectedIntent?: number) => {
-      if (expectedIntent !== undefined && expectedIntent !== scraperIntentSequence) return
-      scraperIntentSequence += 1
-      showScraperDialog.value = false
-      scraperMatches.value = []
-      scraperCurrentItem.value = null
-      scraperContextTarget.value = null
     }
 
     const openResourceEdit = (item: unknown, { keepDetail = false } = {}) => {
@@ -7575,30 +5042,29 @@ export default defineComponent({
       const id = BaseResources.extractPrimitiveValue(item.id)
       const filePath = getResourceFilePath(item)
       if (!id || !filePath) return
-      window.dispatchEvent(new CustomEvent('global-add-to-playlist', {
-        detail: {
-          id,
-          name: BaseResources.extractPrimitiveValue(item.name) || '',
-          filePath,
-          resourcePath: filePath,
-          storageBinding: BaseResources.extractPrimitiveValue(item.storageBinding) || null,
-          artist: BaseResources.extractPrimitiveValue(item.artist) || '',
-          duration: BaseResources.extractPrimitiveValue(item.duration) || 0,
-          coverPath: BaseResources.extractPrimitiveValue(item.coverPath) || '',
-        },
-      }))
+      const detail = {
+        id,
+        name: BaseResources.extractPrimitiveValue(item.name) || '',
+        filePath,
+        resourcePath: filePath,
+        storageBinding: BaseResources.extractPrimitiveValue(item.storageBinding) || null,
+        artist: BaseResources.extractPrimitiveValue(item.artist) || '',
+        duration: BaseResources.extractPrimitiveValue(item.duration) || 0,
+        coverPath: BaseResources.extractPrimitiveValue(item.coverPath) || '',
+      }
+      emitRendererEvent('global-add-to-playlist', detail)
     }
 
     // 事件桥只回调当前 GRV 的 Options API 方法；它不读取/创建第二套菜单状态。
     const handleResourceLibraryContextMenu = (event: MouseEvent, resource: BaseResources): void => {
-      const proxy = currentInstance?.proxy
+      const proxy = currentInstance?.proxy as unknown as ResourceViewContextMenuProxy | undefined
       const handler = proxy?.handleContextMenu
-      if (typeof handler === 'function') handler(event, resource)
+      if (typeof handler === 'function') handler.call(proxy, event, resource)
     }
     const handleResourceLibraryFolderContextMenu = (payload: FolderContextMenuPayload): void => {
-      const proxy = currentInstance?.proxy
+      const proxy = currentInstance?.proxy as unknown as ResourceViewContextMenuProxy | undefined
       const handler = proxy?.handleFolderCardContextMenu
-      if (typeof handler === 'function') handler(payload)
+      if (typeof handler === 'function') handler.call(proxy, payload)
     }
     function isResourceLibraryPayloadCurrent(resource: BaseResources): boolean {
       const descriptor = registeredResourceInstanceDescriptor(resource)
@@ -7857,474 +5323,8 @@ export default defineComponent({
     contextMenuHandlers.batchAddCategory = () => openBatchCategoryPicker('batchAdd')
     contextMenuHandlers.batchRemoveCategory = () => openBatchCategoryPicker('batchRemove')
 
-    // ==========================================================================
-    // 第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断
-    // 六类富集作业统一生命周期门禁（generation/dispose/identity，最新批次胜出）。
-    // onMounted 与 items.length watcher 只经由 runEnrichmentBatch 调度；
-    // 每个 await 返回后必须验证 isCurrent(gen)，字段写入必须经 enrichment.commit
-    // 身份门禁（只写当前 items 中同权威身份的实例），saveData 前必须再验证门禁。
-    // ==========================================================================
-
-    /**
-     * 富集批次唯一执行器（最新批次胜出）。
-     * beginBatch 递增 generation：任何一次新调度都使在途旧批次在下一个门禁处失效。
-     * 失效批次不写字段、不发布筛选、不提醒、不 saveData、不 sqliteSavePageResources。
-     */
-    async function runEnrichmentBatch(): Promise<void> {
-      const gen = enrichment.beginBatch()
-      if (gen === null) return
-      // 文件存在性检查
-      await checkFileExistenceGated(gen)
-      if (!enrichment.isCurrent(gen)) return
-      // 自动计算资源大小
-      await calculateResourceSizes(gen)
-      if (!enrichment.isCurrent(gen)) return
-      // 漫画/图片页：刷新所有未设置页数的资源的页数
-      await calculateMangaPagesCounts(gen)
-      if (!enrichment.isCurrent(gen)) return
-      // 番剧页：刷新所有未设置视频数量的资源的视频数
-      await calculateAnimeVideoCounts(gen)
-      if (!enrichment.isCurrent(gen)) return
-      // 视频页：刷新所有未知时长的视频（已有时长的不刷新）
-      if (resourceType.value === 'Video') {
-        void refreshUnknownVideoDurations(gen)
-      }
-      // 音频页：刷新所有未知时长的音频（已有时长的不刷新）
-      if (resourceType.value === 'Audio' || pageConfig.value?.id === 'audio') {
-        void refreshUnknownAudioDurations(gen)
-      }
-    }
-
-    // Reuse checks for records that point at the same path and storage binding.
-    // Publish available batches during the scan, then rebuild the filters once.
-    const checkFileExistenceGated = async (gen: number): Promise<void> => {
-      if (!enrichment.isCurrent(gen)) return
-      const localApi = isElectronEnvironment.value ? window.electronAPI : undefined
-      const groups = new Map<string, Array<{
-        item: typeof items.value[number]
-        path: string | null
-        binding: StorageBinding | null
-        bindingSnapshot: string
-        revision: number
-      }>>()
-      for (const item of items.value) {
-        if (isRemoteWebsiteResource(item)) continue
-        const path = getResourceFilePath(item)
-        const binding: StorageBinding | null = BaseResources.extractPrimitiveValue(item.storageBinding) ?? null
-        const bindingSnapshot = resourceOpenWithBindingSnapshot(item)
-        if (bindingSnapshot === null) continue
-        const key = JSON.stringify([path, bindingSnapshot])
-        const group = groups.get(key)
-        const revision = availabilityRevisions.get(toRaw(item)) ?? 0
-        const target = { item, path, binding, bindingSnapshot, revision }
-        if (group) group.push(target)
-        else groups.set(key, [target])
-      }
-
-      const work = Array.from(groups.values())
-      const results = new Map<typeof work[number], { exists: boolean; missing: boolean }>()
-      let nextGroup = 0
-      let flushQueued = false
-      let missingCount = 0
-
-      function flushResults() {
-        flushQueued = false
-        if (enrichment.isCurrent(gen)) {
-          for (const [group, { exists, missing }] of results) {
-            for (const target of group) {
-              enrichment.commit(gen, target.item, (current) => {
-                if (isRemoteWebsiteResource(current) ||
-                    (availabilityRevisions.get(toRaw(current)) ?? 0) !== target.revision ||
-                    getResourceFilePath(current) !== target.path ||
-                    resourceOpenWithBindingSnapshot(current) !== target.bindingSnapshot) return
-                setFileExists(current, exists)
-                if (missing) missingCount++
-              })
-            }
-          }
-        }
-        results.clear()
-      }
-
-      function accept(group: typeof work[number], exists: boolean, missing: boolean) {
-        if (!enrichment.isCurrent(gen)) return
-        results.set(group, { exists, missing })
-        if (!flushQueued) {
-          flushQueued = true
-          queueMicrotask(flushResults)
-        }
-      }
-
-      async function probe(groupsToCheck: typeof work, takeNext: () => number): Promise<void> {
-        while (enrichment.isCurrent(gen)) {
-          const group = groupsToCheck[takeNext()]
-          if (!group) return
-          const target = group[0]
-          try {
-            if (target.binding) {
-              if (!localApi?.resolveResourcePath) continue
-              const result = await resolveResourceAvailability(target.binding, target.path ?? undefined)
-              if (result.success) {
-                accept(group, result.status === 'AVAILABLE', result.status === 'RESOURCE_NOT_FOUND')
-              }
-            } else if (!localApi?.checkFileExists) {
-              accept(group, true, false)
-            } else if (!target.path) {
-              accept(group, false, true)
-            } else {
-              const result = await localApi.checkFileExists(target.path)
-              if (result.success) {
-                const exists = result.exists === true
-                accept(group, exists, !exists)
-              }
-            }
-          } catch (error) {
-            console.warn('[GenericResourceView] 检测文件可用性失败:', error)
-          }
-        }
-      }
-
-      const localGroups = localApi?.checkFilesExist
-        ? work.filter(group => !group[0].binding && group[0].path)
-        : []
-      const batchGroups = new Set(localGroups)
-      const singleGroups = work.filter(group => !batchGroups.has(group))
-      const singleRange = Array.from({ length: Math.min(8, singleGroups.length) }, () =>
-        probe(singleGroups, () => nextGroup++),
-      )
-
-      async function checkLocalPaths(): Promise<void> {
-        for (let offset = 0; offset < localGroups.length && enrichment.isCurrent(gen); offset += 64) {
-          const batch = localGroups.slice(offset, offset + 64)
-          try {
-            const reply = await localApi?.checkFilesExist?.(batch.map(group => group[0].path ?? ''))
-            if (reply?.success && reply.results?.length === batch.length) {
-              for (const [index, exists] of reply.results.entries()) {
-                if (typeof exists === 'boolean') accept(batch[index], exists, !exists)
-              }
-              continue
-            }
-          } catch (error) {
-            console.warn('[GenericResourceView] 批量检测不可用，改用逐项检查:', error)
-          }
-
-          let next = 0
-          await Promise.all(Array.from({ length: Math.min(8, batch.length) }, () =>
-            probe(batch, () => next++),
-          ))
-        }
-      }
-
-      await Promise.all([...singleRange, checkLocalPaths()])
-      if (!enrichment.isCurrent(gen)) return
-
-      flushResults()
-
-      if (missingCount > 0) {
-        notify.toast('warning', '文件检测完成', `检测到 ${missingCount} 个文件不存在`)
-      }
-      filterComposable.extractAvailabilityFilters?.()
-      await nextTick()
-      if (enrichment.isCurrent(gen)) publishFilterData(filterComposable.getFilterData())
-    }
-
-    /**
-     * 文件存在性检查公开入口（保持既有 (): Promise<void> 契约）：
-     * 自成一批次，与 runEnrichmentBatch 共享同一 generation 语义（最新批次胜出）。
-     */
-    const checkFileExistence = async (): Promise<void> => {
-      const gen = enrichment.beginBatch()
-      if (gen === null) return
-      await checkFileExistenceGated(gen)
-    }
-
-    type EnrichmentRecord = Record<string, unknown>
-
-    function isEnrichmentRecord(value: unknown): value is EnrichmentRecord {
-      return value !== null && typeof value === 'object' && !Array.isArray(value)
-    }
-
-    /** Read ResourceField/ref-like wrappers using the shared resource field semantics. */
-    function readEnrichmentField(item: unknown, key: string): unknown {
-      if (!isEnrichmentRecord(item)) return undefined
-      return BaseResources.extractPrimitiveValue(item[key])
-    }
-
-    /** Write through an existing wrapper; add a plain field only when no wrapper exists. */
-    function writeEnrichmentField(item: unknown, key: string, value: unknown): boolean {
-      if (!isEnrichmentRecord(item)) return false
-      let field: unknown = item[key]
-      const visited = new Set<object>()
-      while (field !== null && typeof field === 'object' && !Array.isArray(field) && 'value' in field) {
-        if (visited.has(field)) return false
-        visited.add(field)
-        const nested = field.value
-        if (nested !== null && typeof nested === 'object' && !Array.isArray(nested) && 'value' in nested) {
-          field = nested
-          continue
-        }
-        field.value = value
-        return true
-      }
-      item[key] = value
-      return true
-    }
-
-    function isUnknownEnrichmentValue(value: unknown): boolean {
-      return value === null || value === undefined || value === 0
-    }
-
-    function validPathValue(value: unknown): string | null {
-      return typeof value === 'string' && value.trim().length > 0 ? value : null
-    }
-
-    /** Sizes may use the executable path when the resource path is missing. */
-    function sizeProbePath(item: unknown): string | null {
-      return validPathValue(readEnrichmentField(item, 'resourcePath'))
-        ?? validPathValue(readEnrichmentField(item, 'executablePath'))
-    }
-
-    /** Folder counts and video durations are tied to the resource folder/file path. */
-    function resourceProbePath(item: unknown): string | null {
-      return validPathValue(readEnrichmentField(item, 'resourcePath'))
-    }
-
-    function stillMatchesProbe(item: unknown, field: string, path: string, capturedValue: unknown, useSizePath: boolean): boolean {
-      const currentPath = useSizePath ? sizeProbePath(item) : resourceProbePath(item)
-      const currentValue = readEnrichmentField(item, field)
-      return currentPath === path
-        && isUnknownEnrichmentValue(currentValue)
-        && Object.is(currentValue, capturedValue)
-    }
-
-    function currentBadgeField(): string | null {
-      const config = ResourceClass.cardDisplayConfig
-        || (typeof ResourceClass.getCardDisplayConfig === 'function' ? ResourceClass.getCardDisplayConfig() : null)
-      if (!isEnrichmentRecord(config)) return null
-      const badge = config['badge']
-      if (!isEnrichmentRecord(badge)) return null
-      return typeof badge['field'] === 'string' ? badge['field'] : null
-    }
-
-    // 自动计算资源大小（仅针对配置了 folderSize 且尚未有数据的资源；有值则不覆盖）
-    const calculateResourceSizes = async (gen: number): Promise<void> => {
-      if (!enrichment.isCurrent(gen)
-        || !isElectronEnvironment.value
-        || currentBadgeField() !== 'folderSize') return
-
-      const resourcesToCalculate: typeof items.value = []
-      const snapshots = new Map<unknown, { path: string; folderSize: unknown }>()
-      for (const item of items.value) {
-        const path = sizeProbePath(item)
-        const folderSize = readEnrichmentField(item, 'folderSize')
-        if (!path || !isUnknownEnrichmentValue(folderSize)) continue
-        resourcesToCalculate.push(item)
-        snapshots.set(item, { path, folderSize })
-      }
-      if (resourcesToCalculate.length === 0 || !enrichment.isCurrent(gen)) return
-
-      const updatedCount = await calculateResourceSizesBatch(
-        resourcesToCalculate,
-        isElectronEnvironment.value,
-        resourceType.value === 'Game',
-        undefined,
-        {
-          isAlive: () => enrichment.isCurrent(gen),
-          commit: (capturedItem, size) => {
-            const snapshot = snapshots.get(capturedItem)
-            if (!snapshot || !enrichment.isCurrent(gen)) return false
-            let wrote = false
-            const accepted = enrichment.commit(gen, capturedItem, currentItem => {
-              if (!enrichment.isCurrent(gen)
-                || !stillMatchesProbe(currentItem, 'folderSize', snapshot.path, snapshot.folderSize, true)) return
-              updateResourceSize(currentItem, size)
-              wrote = true
-            })
-            return accepted && wrote
-          },
-        },
-      )
-      if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
-    }
-    function pathForUnknownImageCount(item: unknown): string | null {
-      if (!isRecord(item)) return null
-      const count = BaseResources.extractPrimitiveValue(item.pagesCount)
-      if (count != null && count !== 0) return null
-      const path = BaseResources.extractPrimitiveValue(item.resourcePath)
-      return typeof path === 'string' && path.trim() ? path : null
-    }
-
-    const calculateMangaPagesCounts = async (gen: number) => {
-      const api = window.electronAPI
-      if (!enrichment.isCurrent(gen) || !isElectronEnvironment.value || !api) return
-
-      const cardConfig = ResourceClass.cardDisplayConfig || ResourceClass.getCardDisplayConfig?.()
-      if (cardConfig?.badge?.field !== 'pagesCount') return
-
-      const targets = items.value.flatMap(item => {
-        const path = pathForUnknownImageCount(item)
-        return path ? [{ item, path }] : []
-      })
-
-      for (const [index, { item, path }] of targets.entries()) {
-        if (!enrichment.isCurrent(gen)) return
-        try {
-          const listing = await readImageResourceEntries(api, path)
-          if (!enrichment.isCurrent(gen)) return
-          if (listing) {
-            enrichment.commit(gen, item, current => {
-              // A detail preview or a resource edit can finish while this probe is in flight.
-              if (pathForUnknownImageCount(current) !== path) return
-              if (isRecord(current.pagesCount) && 'value' in current.pagesCount) {
-                current.pagesCount.value = listing.entries.length
-              } else {
-                current.pagesCount = listing.entries.length
-              }
-            })
-          }
-        } catch (error) {
-          console.warn('[GenericResourceView] 获取漫画页数失败:', error)
-        }
-        if (index + 1 < targets.length) await new Promise(resolve => setTimeout(resolve, 10))
-      }
-    }
-
-    // 自动计算番剧/视频文件夹的视频数量（仅针对配置了 videoCount 且尚未有数据的资源；有值则不覆盖）
-    const calculateAnimeVideoCounts = async (gen: number): Promise<void> => {
-      if (!enrichment.isCurrent(gen) || currentBadgeField() !== 'videoCount') return
-
-      const resourcesToCalculate = items.value.slice()
-      for (let index = 0; index < resourcesToCalculate.length; index += 1) {
-        if (!enrichment.isCurrent(gen)) return
-        const capturedItem = resourcesToCalculate[index]
-        const path = resourceProbePath(capturedItem)
-        const videoCount = readEnrichmentField(capturedItem, 'videoCount')
-        if (path && isUnknownEnrichmentValue(videoCount)) {
-          let count = 0
-          try {
-            const videos = await videoFolderComposable.getFolderVideos({ ...capturedItem, folderPath: path })
-            count = Array.isArray(videos) ? videos.length : 0
-          } catch (error) {
-            console.warn('[GenericResourceView] 获取番剧视频数量失败:', error)
-            count = 0
-          }
-          if (!enrichment.isCurrent(gen)) return
-          enrichment.commit(gen, capturedItem, currentItem => {
-            if (!enrichment.isCurrent(gen)
-              || !stillMatchesProbe(currentItem, 'videoCount', path, videoCount, false)) return
-            writeEnrichmentField(currentItem, 'videoCount', count)
-          })
-        }
-
-        if (index + 1 < resourcesToCalculate.length) {
-          await new Promise<void>(resolve => setTimeout(resolve, 10))
-          if (!enrichment.isCurrent(gen)) return
-        }
-      }
-    }
-
-    /**
-     * 刷新未知时长的视频（仅对 duration 为 0 或未设置的项更新，已有时长的不刷新）
-     */
-    const refreshUnknownVideoDurations = async (gen: number): Promise<void> => {
-      if (!enrichment.isCurrent(gen)) return
-
-      const resourcesToUpdate = items.value.slice()
-      let updatedCount = 0
-      for (const capturedItem of resourcesToUpdate) {
-        if (!enrichment.isCurrent(gen)) return
-        const path = resourceProbePath(capturedItem)
-        const durationBefore = readEnrichmentField(capturedItem, 'duration')
-        if (!path || !isUnknownEnrichmentValue(durationBefore)) continue
-
-        let duration: number
-        try {
-          duration = await getVideoDuration(path)
-        } catch (error) {
-          console.warn('[GenericResourceView] 获取视频时长失败:', error)
-          continue
-        }
-        if (!enrichment.isCurrent(gen)) return
-        if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) continue
-
-        let wrote = false
-        enrichment.commit(gen, capturedItem, currentItem => {
-          if (!enrichment.isCurrent(gen)
-            || !stillMatchesProbe(currentItem, 'duration', path, durationBefore, false)) return
-          wrote = writeEnrichmentField(currentItem, 'duration', duration)
-        })
-        if (wrote) updatedCount += 1
-      }
-
-      if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
-    }
-    /**
-     * 刷新未知时长的音频。
-     *
-     * 真实身份过滤：仅规范化 resourceType === 'audio' 的项进入探测——
-     * audioFolder 等目录型资源（无论是否缺少 duration、是否存在 resourcePath）
-     * 绝不把目录路径传给 getAudioDuration，也不会被动态添加 duration 或触发保存。
-     * 支持 ResourceField 与普通值两种 resourceType 形式。
-     *
-     * single-flight（第22阶段）：probeKey → in-flight Promise。同一资源+路径的探测
-     * 进行中时，后续批次复用同一 Promise（mounted 与 items.length watcher 可能先后
-     * 触发，不重复 IPC）；settle 后条目立即移除（成功/失败都正确释放），由当前
-     * 有效批次经门禁提交，失效批次的晚到结果被丢弃。
-     */
-    const refreshUnknownAudioDurations = async (gen: number) => {
-      const toUpdate = items.value.filter((item: any) => {
-        // 真实 audio 身份（规范化比较；audioFolder → canonical 'audioFolder' ≠ 'audio'）
-        const rawType = BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
-        if (normalizeResourceType(rawType) !== 'audio') return false
-        const duration = BaseResources.extractPrimitiveValue(item.duration?.value ?? item.duration)
-        return (duration === undefined || duration === null || duration === 0) && item.resourcePath != null
-      })
-      if (toUpdate.length === 0) return
-      let updatedCount = 0
-      for (const item of toUpdate) {
-        // 门禁：批次失效（新批次启动或组件卸载）后立即停止
-        if (!enrichment.isCurrent(gen)) return
-        const path = BaseResources.extractPrimitiveValue(item.resourcePath?.value || item.resourcePath)
-        if (!path || typeof path !== 'string' || !path.trim()) continue
-        const rid = String(BaseResources.extractPrimitiveValue(item.id?.value ?? item.id) ?? '')
-        const probeKey = `${rid}::${path}`
-        // single-flight 复用：在途探测（无论由哪个批次发起）复用同一 Promise，不重复 IPC
-        let probe = audioDurationInFlight.get(probeKey)
-        if (!probe) {
-          probe = getAudioDuration(path)
-          audioDurationInFlight.set(probeKey, probe)
-          // settle 后立即移除条目：成功/失败路径都正确释放（最终释放，独立于 dispose）
-          probe.then(
-            () => { audioDurationInFlight.delete(probeKey) },
-            () => { audioDurationInFlight.delete(probeKey) }
-          )
-        }
-        try {
-          const duration = await probe
-          // await 返回后验证批次仍有效，再经身份门禁写入
-          if (!enrichment.isCurrent(gen)) return
-          if (duration > 0) {
-            const committed = enrichment.commit(gen, item, (current) => {
-              if (current.duration && typeof current.duration === 'object' && 'value' in current.duration) {
-                current.duration.value = duration
-              } else {
-                current.duration = duration
-              }
-            })
-            if (committed) updatedCount++
-          }
-        } catch (e) {
-          console.warn('[GenericResourceView] 获取音频时长失败:', e)
-        }
-      }
-      // 保存门禁：仅当前有效批次可触发整页保存
-      if (updatedCount > 0 && enrichment.isCurrent(gen)) {
-        await saveData()
-      }
-    }
-
     const refreshLegacyPlaytimeDisplays = () => {
-      if (batchSaveDisposed || !supportsRunningTracking.value) return
+      if (writeScope.isDisposed() || !supportsRunningTracking.value) return
       for (const runningId of gameRunningStore.runningGameIds) {
         const id = String(runningId)
         const resource = items.value.find(item => String(BaseResources.extractPrimitiveValue(item.id) ?? '') === id)
@@ -8484,7 +5484,7 @@ export default defineComponent({
       // Modern sessions are owned by the App-level listener in both renderers.
       // Keep the old path/PID consumer only for environments with no session API.
       const useLegacyGameLifecycle = !isModernGameSessionApiAvailable()
-      if (useLegacyGameLifecycle && !batchSaveDisposed && isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
+      if (useLegacyGameLifecycle && !writeScope.isDisposed() && isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
         gameProcessEndedUnsubscribe = window.electronAPI.onGameProcessEnded((_event: unknown, data: GameProcessEndedEventPayload) => {
           handleGameProcessEnded(data)
         })
@@ -8507,8 +5507,8 @@ export default defineComponent({
       } else {
         console.warn('[GenericResourceView] 未注册截图监听，条件不满足')
       }
-      
-      if (useLegacyGameLifecycle && !batchSaveDisposed) {
+
+      if (useLegacyGameLifecycle && !writeScope.isDisposed()) {
         playtimeUpdateTimer = setInterval(refreshLegacyPlaytimeDisplays, 1000)
       }
 
@@ -8518,16 +5518,11 @@ export default defineComponent({
         await runEnrichmentBatch()
       }
     })
-    
+
     // 组件卸载前清理事件监听器
     onBeforeUnmount(() => {
-      folderDialogDisposed = true
+      disposeFolderDialog()
       folderDialogFromPicker.value = false
-      batchSaveDisposed = true
-      batchSaveScopeVersion += 1
-      batchAddTagPresentationId += 1
-      batchDeleteTagPresentationId += 1
-      batchDeletePresentationId += 1
       workspaceTabDisposed = true
       // Round 22C6: 作废旧请求，防 dispose 后晚到写入 items/flags/回调（幂等）
       collection.dispose()
@@ -8615,7 +5610,7 @@ export default defineComponent({
       },
       { immediate: false }
     )
-    
+
     // 详情面板类型（计算属性）- 完全从资源的配置中读取
     const detailPanelType = computed(() => {
       // 从当前选中资源的配置中读取
@@ -8623,13 +5618,13 @@ export default defineComponent({
         const selectedItem = resourcePage.selectedItem.value
         const ResourceClass = selectedItem.constructor
         const config = ResourceClass?.detailPanelConfig
-        
+
         // 如果配置中有 type 字段，使用配置的 type
         if (config?.type) {
           return config.type
         }
       }
-      
+
       // 如果配置中没有 type，返回默认值（DetailPanel 需要 type prop）
       return 'game'
     })
@@ -8693,7 +5688,7 @@ export default defineComponent({
         try {
           const result = await saveManager.loadGameLaunchToolsResult()
           if (!isCurrentGameLaunchToolsRead(game, scope, attempt)) return
-          if (!result.ok) {
+          if (result.ok === false) {
             gameLaunchToolsReadStatus.value = result.code === 'INVALID_GAME_LAUNCH_TOOLS' ? 'invalid' : 'error'
             return
           }
@@ -8820,12 +5815,13 @@ export default defineComponent({
       const completedOperation = resourceOpenWithDialogOperation.value
       if (!completedOperation || completedOperation.dialogOperationId !== operation.dialogOperationId) return
       if (!result?.ok) {
-        if (result?.code === 'RESOURCE_SCOPE_CHANGED') {
+        const resultCode = result && 'code' in result && typeof result.code === 'string' ? result.code : undefined
+        if (resultCode === 'RESOURCE_SCOPE_CHANGED') {
           closeResourceOpenWithDialog()
           return
         }
         resourceOpenWithDialogBusy.value = false
-        resourceOpenWithDialogErrorKey.value = resourceOpenWithErrorKey(result?.code)
+        resourceOpenWithDialogErrorKey.value = resourceOpenWithErrorKey(resultCode)
         showResourceOpenWithDialog.value = true
         return
       }
@@ -8899,7 +5895,7 @@ export default defineComponent({
           notify.toast('warning', '提示', '请先选择视频文件')
           return
         }
-        
+
         const videoName = formData?.name || ''
         const thumb = await videoThumbnailComposable.generateThumbnail(filePath, videoName)
 
@@ -8916,7 +5912,7 @@ export default defineComponent({
         notify.toast('error', '错误', `生成缩略图失败: ${error.message || '未知错误'}`)
       }
     }
-    
+
     // Round 22C8：已删除 showDetailDialog→showDetailModal 的 watcher 镜像
     // （showDetailModal 现为 controller 打开 Ref 的只读 computed 适配）。
 
@@ -8939,7 +5935,7 @@ export default defineComponent({
     // GRV 不再保留第二套 generation 或晚到提交链；模板继续只读消费 detailPages 与分页结果。
     // 注意：resolveImage 和 handleImageError 来自 imageCacheComposable（通过 ...imageCacheComposable 展开）
     // 不需要单独定义，完全复刻 ImageView.vue 的方式
-    
+
     // PLAN-030：详情预览点击只计算实际索引并准备 album/pages 快照，
     // 然后调用漫画查看器会话的显式 handoff（openFromPreview 原子提交并
     // 经注入回调保持浏览 activity/save，非致命失败不破坏查看器会话）。
@@ -8965,7 +5961,7 @@ export default defineComponent({
       const scope = captureBatchSaveScope()
       const sourcePageId = (isFolderWindow.value ? props.folderWindowScope?.pageId : pageConfig.value?.id) ||
         currentPageId.value
-      const isSourceCurrent = () => !novelReaderDisposed && isBatchSaveScopeCurrent(scope) &&
+      const isSourceCurrent = () => !isDisposed() && isBatchSaveScopeCurrent(scope) &&
         sourcePageId.trim().length > 0
       const isActionCurrent = () => isSourceCurrent() && !pageWrites.isPreparing() &&
         comicViewerSession.currentAlbum.value === selected && comicViewerSession.isOpen.value
@@ -8985,7 +5981,7 @@ export default defineComponent({
         notify.toast('error', '保存阅读位置不可用', '漫画来源信息无效，已打开预览页但无法保存阅读位置')
       }
     }
-    
+
     // 处理分页变化
     const handleDetailPageChange = (page: number) => {
       imagePagesComposable.jumpToPageGroup(page)
@@ -9013,11 +6009,11 @@ export default defineComponent({
     const customLayoutStyle = computed(() => {
       const layoutStyles = (resourcePage as any).layoutStyles
       if (!layoutStyles) return undefined
-      
+
       const custom: Record<string, string> = {}
       // layoutStyles 是 computed，需要访问 .value
       const styles = layoutStyles.value || layoutStyles
-      
+
       if (styles && typeof styles === 'object' && 'justifyContent' in styles) {
         custom.justifyContent = styles.justifyContent as string
       }
@@ -9251,7 +6247,9 @@ export default defineComponent({
         batchImportCoordinator.openForResourcePage({
           pageId,
           resourceType: resourceType.value,
-          existingItems: items, saveData, notify,
+          existingItems: items,
+          saveData: async () => { await saveData() },
+          notify,
           targetFolderContext: folderTarget
             ? { targetFolderId: capturedFolderId, syncFolderTags: capturedSyncTags, folderTags: capturedFolderTags }
             : null,
@@ -9278,98 +6276,44 @@ export default defineComponent({
     // 第21阶段 Round 3：批量导入由 App.vue 的 BatchImportCoordinator 统一管理
     // （不再在本组件内持有独立的 BatchImportDialog 或 useBatchImport 实例）
 
-    // Phase 16: Group handlers
-    // Phase 16: computed candidates for change-main picker
-    const changeMainCandidates = computed(() => {
-      const group = selectedGroup.value
-      if (!group) return []
-      const candidateResourceType = group.pageId === 'games'
-        ? 'games'
-        : group.pageId === 'novels' ? 'novel' : 'video'
-      return group.members.filter(m =>
-        m.resourceType === candidateResourceType && m.role !== 'main'
-      )
+    const mediaGroupActions = useMyhubMediaGroupActions({
+      mg,
+      currentPageId,
+      selectedGroup,
+      groupMutating,
+      changeMainSelected,
+      addMemberSelected,
+      addMemberRole,
+      addMemberCanConfirm,
+      showGroupChangeMainPicker,
+      showGroupAddMemberPicker,
+      showGroupMergeDialog,
+      showGroupSplitDialog,
+      showGroupDetailPanel,
+      mergeSourceGroups,
+      mergeOffset,
+      mergeHasMore,
+      mergeLoading,
+      t,
     })
-    const changeMainCanConfirm = computed(() => {
-      if (!selectedGroup.value || !changeMainSelected.value || groupMutating.value) return false
-      return changeMainCandidates.value.some(m => m.id === changeMainSelected.value)
-    })
-
-    async function handleGroupChangeMain() {
-      if (!selectedGroup.value || groupMutating.value) return
-      if (changeMainCandidates.value.length === 0) { notify.toast('warning', '', t('common.mediaGroups.noAlternateMainResource')); return }
-      changeMainSelected.value = ''
-      showGroupChangeMainPicker.value = true
-    }
-
-    async function handleGroupChangeMainConfirm() {
-      if (!selectedGroup.value || !changeMainCanConfirm.value) return
-      groupMutating.value = true
-      try {
-        const r = await mg.changeMain(selectedGroup.value.id, changeMainSelected.value, selectedGroup.value.version)
-        if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
-          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
-          return
-        }
-        showGroupChangeMainPicker.value = false
-        const g = await mg.fetchGroup(selectedGroup.value.id)
-        if (g) selectedGroup.value = g
-        mg.fetchGroups(currentPageId.value)
-      } finally { groupMutating.value = false }
-    }
-
-    async function handleGroupAddMember() {
-      if (!selectedGroup.value || groupMutating.value) return
-      showGroupAddMemberPicker.value = true
-      addMemberSelected.value = ''
-      addMemberRole.value = 'cover'
-      mg.refreshUngrouped(currentPageId.value)
-    }
-
-    async function handleGroupAddMemberConfirm() {
-      if (!addMemberCanConfirm.value) return
-      if (!selectedGroup.value || !addMemberSelected.value || groupMutating.value) return
-      const [rt, rid] = addMemberSelected.value.split('::')
-      if (!rt || !rid) return
-      const identity = normalizeMediaResourceIdentity(rt)
-      if (!identity) return
-      const roles = getCompatibleRolesForAddMember(identity)
-      if (roles.length === 0 || !roles.includes(addMemberRole.value)) return
-      groupMutating.value = true
-      try {
-        const r = await mg.addMember(selectedGroup.value.id, rt, rid, addMemberRole.value, selectedGroup.value.version)
-        if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
-          else if (r.code === 'RESOURCE_ALREADY_GROUPED') notify.toast('warning', '', t('common.mediaGroups.alreadyGrouped'))
-          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
-          return
-        }
-        showGroupAddMemberPicker.value = false
-        const g = await mg.fetchGroup(selectedGroup.value.id)
-        if (g) selectedGroup.value = g
-        mg.fetchGroups(currentPageId.value)
-        mg.fetchUngrouped(currentPageId.value)
-      } finally { groupMutating.value = false }
-    }
-
-    async function handleGroupRemoveMember(memberId: string) {
-      if (!selectedGroup.value || groupMutating.value) return
-      groupMutating.value = true
-      try {
-        const r = await mg.removeMember(selectedGroup.value.id, memberId, selectedGroup.value.version)
-        if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
-          else if (r.code === 'MAIN_CANNOT_BE_REMOVED') notify.toast('warning', '', t('common.mediaGroups.mainCannotBeRemoved'))
-          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
-          return
-        }
-        const g = await mg.fetchGroup(selectedGroup.value.id)
-        if (g) selectedGroup.value = g
-        mg.fetchGroups(currentPageId.value)
-        mg.fetchUngrouped(currentPageId.value)
-      } finally { groupMutating.value = false }
-    }
+    const {
+      changeMainCandidates,
+      changeMainCanConfirm,
+      handleGroupChangeMain,
+      handleGroupChangeMainConfirm,
+      handleGroupAddMember,
+      handleGroupAddMemberConfirm,
+      handleGroupRemoveMember,
+      handleGroupMerge,
+      loadMergeCandidates,
+      handleMergeLoadMore,
+      roleKey,
+      handleGroupMergeConfirm,
+      handleGroupSplit,
+      handleGroupSplitConfirm,
+      handleGroupDissolve,
+      handleGroupCreated,
+    } = mediaGroupActions
 
     async function handleGroupPlay() {
       return handleGroupPlayCapture(captureGroupPlay(selectedGroup.value))
@@ -9390,7 +6334,7 @@ export default defineComponent({
       const mainType = capture.mainResourceType
       const playGeneration = ++groupPlayGeneration
       const groupIsCurrent = () => {
-        if (novelReaderDisposed || !isBatchSaveScopeCurrent(scope) ||
+        if (isDisposed() || !isBatchSaveScopeCurrent(scope) ||
             currentPageId.value !== groupPageId || !groupId || !groupPageId) return false
         const currentGroup = mg.groups.value.find(candidate => String(candidate.id) === groupId)
         if (currentGroup !== capture.group || currentGroup.pageId !== groupPageId || currentGroup.version !== groupVersion ||
@@ -9472,132 +6416,6 @@ export default defineComponent({
 
       const sourceCapture: NovelActionSourceCapture = { scope, sourcePageId, isCurrent }
       await handleResourceActionWithSource(item, undefined, sourceCapture)
-    }
-
-    const MERGE_LIMIT = 200
-
-    async function handleGroupMerge() {
-      if (!selectedGroup.value || groupMutating.value) return
-      mergeOffset.value = 0
-      mergeSourceGroups.value = []
-      showGroupMergeDialog.value = true
-      await loadMergeCandidates()
-    }
-
-    async function loadMergeCandidates() {
-      if (!selectedGroup.value || mergeLoading.value) return
-      mergeLoading.value = true
-      try {
-        const api = (window as any).electronAPI
-        if (!api) return
-        const r = await api.mediaGroupList({ pageId: selectedGroup.value.pageId, limit: MERGE_LIMIT, offset: mergeOffset.value })
-        if (r?.ok && Array.isArray(r.data)) {
-          const existing = new Set(mergeSourceGroups.value.map(g => g.id))
-          const newItems = r.data.filter((g: any) => g.id !== selectedGroup.value!.id && !existing.has(g.id))
-          mergeSourceGroups.value = [...mergeSourceGroups.value, ...newItems]
-          mergeHasMore.value = r.data.length >= MERGE_LIMIT
-          mergeOffset.value += r.data.length
-        }
-      } catch (_) {} finally { mergeLoading.value = false }
-    }
-
-    function handleMergeLoadMore() { loadMergeCandidates() }
-    function roleKey(r: string): string {
-      const m: Record<string,string> = { main:'mainResource', cover:'cover', alternateVideo:'alternateVideo', gallery:'gallery', subtitle:'subtitle', audioTrack:'audioTrack', attachment:'attachment' }
-      return m[r] || r
-    }
-
-    async function handleGroupMergeConfirm(payload: { sourceGroupIds: string[]; expectedVersions: Record<string, number> }) {
-      if (!selectedGroup.value || groupMutating.value) return
-      if (!payload.sourceGroupIds || payload.sourceGroupIds.length === 0) return
-      groupMutating.value = true
-      try {
-        const r = await mg.mergeGroups(
-          payload.sourceGroupIds,
-          selectedGroup.value.id,
-          payload.expectedVersions
-        )
-        if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') { notify.toast('warning', '', t('common.mediaGroups.versionConflict')); return }
-          notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
-          return
-        }
-        showGroupMergeDialog.value = false
-        mergeSourceGroups.value = []
-        const g = await mg.fetchGroup(selectedGroup.value.id)
-        if (g) selectedGroup.value = g
-        mg.fetchGroups(currentPageId.value)
-        mg.fetchUngrouped(currentPageId.value)
-      } catch (e: any) {
-        notify.toast('error', '', e?.message || t('common.mediaGroups.genericError'))
-      } finally { groupMutating.value = false }
-    }
-
-    async function handleGroupSplit() {
-      if (!selectedGroup.value || groupMutating.value) return
-      if (selectedGroup.value.members.length <= 1) {
-        notify.toast('warning', '', t('common.mediaGroups.cannotSplitSingle'))
-        return
-      }
-      showGroupSplitDialog.value = true
-    }
-
-    async function handleGroupSplitConfirm(payload: { memberIds: string[]; newMainMemberId: string; originalReplacementMainMemberId?: string; expectedVersion: number }) {
-      if (!selectedGroup.value || groupMutating.value) return
-      groupMutating.value = true
-      try {
-        const r = await mg.splitGroup(
-          selectedGroup.value.id,
-          payload.memberIds,
-          payload.newMainMemberId,
-          payload.expectedVersion,
-          payload.originalReplacementMainMemberId
-        )
-        if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
-          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
-          return
-        }
-        showGroupSplitDialog.value = false
-        const g = await mg.fetchGroup(selectedGroup.value.id)
-        if (g) selectedGroup.value = g
-        mg.fetchGroups(currentPageId.value)
-        mg.fetchUngrouped(currentPageId.value)
-      } finally { groupMutating.value = false }
-    }
-
-    async function handleGroupDissolve() {
-      const group = selectedGroup.value
-      if (!group || groupMutating.value) return
-      const groupId = group.id
-      const expectedVersion = group.version
-      const pageId = currentPageId.value
-      const confirmed = confirm(t('common.mediaGroups.confirmDissolve'))
-      if (!confirmed) return
-      groupMutating.value = true
-      try {
-        const r = await mg.dissolveGroup(groupId, expectedVersion)
-        if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
-          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
-          return
-        }
-        if (currentPageId.value === pageId) {
-          if (selectedGroup.value?.id === groupId && selectedGroup.value?.version === expectedVersion) {
-            showGroupDetailPanel.value = false
-            selectedGroup.value = null
-          }
-          mg.fetchGroups(pageId)
-          mg.refreshUngrouped(pageId)
-          mg.refreshPageUngrouped(pageId)
-        }
-      } finally { groupMutating.value = false }
-    }
-
-    function handleGroupCreated() {
-      mg.fetchGroups(currentPageId.value)
-      mg.refreshUngrouped(currentPageId.value)
-      mg.refreshPageUngrouped(currentPageId.value)
     }
 
     // 第21阶段 Round 3：关闭/确认已由 BatchImportCoordinator 统一处理
@@ -9742,11 +6560,11 @@ export default defineComponent({
       handleGroupAddMember, handleGroupAddMemberConfirm, handleGroupRemoveMember,
       handleGroupMerge, handleGroupMergeConfirm,
       handleGroupSplit, handleGroupSplitConfirm,
-      handleGroupPlay, handleGroupContextAction,
+      handleGroupPlay, handleGroupContextAction, closeGroupContextMenu,
       handleGroupContextMenu, groupSectionResources,
       handleGroupSectionSelect, handleGroupSectionContextMenu,
       handleGroupSectionMemberSelect, handleGroupSectionUngroupedSelect,
-      showGroupContextMenu, groupContextMenuPos, groupMutating,
+      showGroupContextMenu, groupContextMenuPos, groupContextMenuElement, groupMutating,
       showGroupMergeDialog, showGroupSplitDialog, mergeSourceGroups,
       showGroupAddMemberPicker, showGroupChangeMainPicker,
       addMemberSelected, addMemberRole, addMemberCompatibleRoles, addMemberCanConfirm, onAddMemberSelect, changeMainSelected, changeMainCandidates, changeMainCanConfirm,
@@ -9820,7 +6638,7 @@ export default defineComponent({
         getMediaGroupWriteExitOwner(),
         getWorkspacePanelsExitOwner(),
         getTextReaderExitOwner(),
-        ...Array.from(novelReaderSourceSessions, session => session.progressOwner.owner),
+        ...readerSessions.getExitOwners(),
       ].filter(owner => owner !== null),
       getNovelNameByPath,
       handlePdfPageChanged,
@@ -10172,6 +6990,10 @@ export default defineComponent({
       filterPresentation,
       filterPresentationScopeKey,
       publishFilterData,
+      filterBridgeActions: {
+        updateFilterData: resourceFilterBridge.updateFilterData,
+        handleFilterEvent: resourceFilterBridge.handleFilterEvent,
+      },
       dispatchFilterSelect,
       dispatchFilterExclude,
       dispatchFilterClear,
@@ -10289,33 +7111,16 @@ export default defineComponent({
       ;(this.$refs.baseView as any)?.showContextMenuHandler(event, { contextMenuItems: menuItems })
     },
     updateFilterData() {
-      if (!this.canAcceptResourceFilterInput()) return
-      this.publishFilterData(this.filterComposable.getFilterData())
+      ;(this as any).filterBridgeActions.updateFilterData()
     },
     handleFilterEvent(event, data) {
-      if (!this.canAcceptResourceFilterInput()) return
-      const filters = this.filterComposable
-      const key = typeof data === 'string' ? data : data?.filterKey
-      if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(filters.filterStates, key)) return
-      const suffix = key.charAt(0).toUpperCase() + key.slice(1)
-      let method: string
-      switch (event) {
-        case 'filter-select': method = `filterBy${suffix}`; break
-        case 'filter-exclude': method = `excludeBy${suffix}`; break
-        case 'filter-clear': method = `clear${suffix}Filter`; break
-        default: return
-      }
-      if (event !== 'filter-clear' && (typeof data !== 'object' || data === null || typeof data.itemName !== 'string')) return
-      if (!Object.prototype.hasOwnProperty.call(filters, method) || typeof filters[method] !== 'function') return
-      if (event === 'filter-clear') filters[method]()
-      else filters[method](data.itemName)
-      this.updateFilterData()
+      ;(this as any).filterBridgeActions.handleFilterEvent(event, data)
     }
   },
   async mounted() {
     // 等待下一个 tick，确保数据已完全更新到响应式系统中（完全按照 ImageView loadAlbums 的方式）
     await this.$nextTick()
-    
+
     // 提取所有筛选器数据（使用 useResourceFilter 的方法，完全按照 ImageView loadAlbums 的方式）
     if (this.extractAllFilters && typeof this.extractAllFilters === 'function') {
       this.extractAllFilters()
@@ -10325,7 +7130,7 @@ export default defineComponent({
 
     // 初始化筛选器数据（完全按照 ImageView loadAlbums 的方式）
     this.updateFilterData()
-    
+
     // 注意：不需要在这里注册全局事件监听器
     // ResourceView.vue 已经注册了全局事件监听器，并且会调用这个组件的 handleFilterEvent 方法
     // 这与 GameView.vue 和 ImageView.vue 的实现方式一致
@@ -10335,671 +7140,3 @@ export default defineComponent({
     // 因为事件监听器是由 ResourceView.vue 注册的，它会负责清理
   }
 })
-</script>
-
-<style scoped lang="scss">
-.generic-resource-view {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.grv-media-card--non-terminable :deep(.media-overlay) {
-  display: none;
-}
-
-// Keep the scope and disclosure together; no second query or panel state.
-.grv-scope-controls {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-  width: 100%;
-  min-width: 0;
-}
-
-.grv-scope-controls :deep(.type-capsule-bar) {
-  flex: 0 1 auto;
-}
-
-.grv-scope-controls :deep(.resource-filter-summary) {
-  flex: 1 1 14rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-// Active heading, clear action and chips share available width, while the
-// disclosure and its candidates keep their own full-width region below.
-.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle)) {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle) .resource-filter-summary__heading) {
-  display: contents;
-}
-
-.grv-scope-controls :deep(.resource-filter-summary__conditions) {
-  flex: 1 1 auto;
-}
-
-.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle) .resource-filter-summary__tag-options) {
-  flex: 1 0 100%;
-}
-
-// Retain the accessible section name without an empty visual heading row.
-.grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__heading) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__conditions) {
-  display: none;
-}
-
-.generic-resource-workspace :deep(.library-page-frame__categories) {
-  margin: 0;
-  padding: var(--spacing-sm) var(--workspace-gutter, 1.25rem);
-  overflow: visible;
-}
-
-// The toolbar already groups actions by purpose. Let those groups share a row
-// whenever their real content fits instead of forcing three rows below 800px.
-.generic-resource-workspace :deep(.grm-desktop-toolbar__grid) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-xs) var(--spacing-sm);
-}
-
-.generic-resource-workspace :deep(.grm-desktop-toolbar__group--primary),
-.generic-resource-workspace :deep(.grm-desktop-toolbar__group--secondary) {
-  flex: 0 1 auto;
-  justify-content: flex-start;
-  max-width: 100%;
-}
-
-.generic-resource-workspace :deep(.grm-desktop-toolbar__group--search) {
-  flex: 1 1 12rem;
-}
-
-.generic-resource-workspace :deep(.grm-desktop-toolbar__search) {
-  max-width: none;
-}
-
-.generic-resource-workspace :deep(.grm-desktop-toolbar__layout) {
-  margin-inline-end: 0;
-}
-
-.generic-resource-workspace :deep(.app-page-header__text) {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs) var(--spacing-sm);
-}
-
-.generic-resource-workspace :deep(.app-page-header__desc) {
-  margin: 0;
-}
-
-// Match the shell's themed overlay close control without adding a close owner.
-.grv-right-context-close {
-  appearance: none;
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 max(2.75rem, 44px);
-  width: max(2.75rem, 44px);
-  height: max(2.75rem, 44px);
-  padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  cursor: pointer;
-  // State changes are immediate, including when reduced motion is requested.
-  transition: none;
-}
-
-.grv-right-context-close:hover {
-  border-color: var(--border-color-strong);
-  background: var(--bg-input-hover);
-  color: var(--text-primary);
-}
-
-.grv-right-context-close:focus-visible {
-  outline: 0.1875rem solid var(--color-primary);
-  outline-offset: 0.125rem;
-}
-
-// Round 5B-Fix 2：右侧面板空态（未选择资源时打开右侧面板的占位）
-.grv-right-panel-empty {
-  padding: var(--spacing-xl);
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
-  text-align: center;
-  user-select: none;
-}
-
-// Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区）高度贯通
-.generic-resource-workspace {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.generic-resource-workspace.adaptive-workspace-shell {
-  --workspace-gap: clamp(0.5rem, 1vw, 0.75rem);
-}
-
-@media (max-width: 50rem) {
-  .generic-resource-workspace.adaptive-workspace-shell {
-    --workspace-gap: 0.5rem;
-  }
-}
-
-.generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.generic-resource-workspace :deep(.library-page-frame) {
-  position: relative;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  border-radius: var(--radius-xl);
-}
-
-.generic-resource-workspace :deep(.library-page-frame)::before,
-.grv-left-column::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  box-sizing: border-box;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.generic-resource-workspace.adaptive-workspace-shell :deep(.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay)) {
-  position: relative;
-  border-radius: var(--radius-xl);
-}
-
-.generic-resource-workspace.adaptive-workspace-shell :deep(.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  box-sizing: border-box;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel) {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.generic-resource-workspace :deep(.adaptive-workspace-shell__panel--left) {
-  overflow: hidden;
-  scrollbar-gutter: stable;
-}
-
-.generic-resource-workspace :deep(.library-page-frame__body),
-.generic-resource-workspace :deep(.library-page-frame__main) {
-  height: 100%;
-}
-
-// 左栏保持一个共享 panel，但树和筛选器各自拥有清晰、局部的滚动边界。
-.grv-left-column {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  gap: 0.5rem;
-  border-radius: var(--radius-xl);
-}
-
-.grv-left-column :deep(.resource-library-folder-tree) {
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.grv-left-column :deep(.grm-desktop-filter) {
-  flex: 0 1 auto;
-  width: 100%;
-  min-height: 0;
-  max-height: 42%;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state)) {
-  flex: 0 0 auto;
-}
-
-.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state) .resource-library-folder-tree__state) {
-  min-height: 44px;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  line-height: var(--line-height-base);
-  white-space: normal;
-}
-
-.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state) + .grm-desktop-filter) {
-  flex: 1 1 auto;
-  max-height: none;
-}
-
-// resource-content 是现有 drop zone 宿主；只在资源工作区根下收敛高度和滚动。
-.resource-content {
-  flex: 1 1 auto;
-  display: block;
-  min-width: 0;
-  min-height: 0;
-  height: auto;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: var(--spacing-sm) clamp(var(--spacing-md), 2vw, var(--spacing-xl));
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-page) 88%, var(--bg-card));
-  cursor: default;
-
-  &:hover {
-    background: color-mix(in srgb, var(--bg-page) 82%, var(--bg-card));
-  }
-
-  &.drag-over {
-    position: relative;
-    border: 2px dashed var(--color-primary);
-    background: var(--color-primary-soft);
-
-    &::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-      z-index: 1;
-      pointer-events: none;
-    }
-
-    &::after {
-      content: '松开鼠标添加资源';
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      z-index: 2;
-      max-width: calc(100% - 2rem);
-      padding: var(--spacing-sm) var(--spacing-lg);
-      border-radius: var(--radius-md);
-      background: var(--color-primary);
-      color: var(--text-on-accent, var(--bg-card));
-      font-size: var(--font-size-md);
-      font-weight: var(--font-weight-semibold);
-      pointer-events: none;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      overflow: hidden;
-    }
-  }
-}
-
-.generic-resource-workspace :deep(.base-view),
-.generic-resource-workspace :deep(.base-view-content),
-.generic-resource-workspace :deep(.content-wrapper) {
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-}
-
-.generic-resource-workspace :deep(.base-view-content),
-.generic-resource-workspace :deep(.content-wrapper) {
-  overflow: hidden;
-}
-
-@media (max-height: 640px) {
-  .generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-  }
-
-  .generic-resource-workspace :deep(.library-page-frame) {
-    flex: 0 0 auto;
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-  }
-
-  .generic-resource-workspace :deep(.library-page-frame__body),
-  .generic-resource-workspace :deep(.library-page-frame__main) {
-    flex: 0 0 auto;
-    height: auto;
-    min-height: 0;
-    overflow: visible;
-  }
-
-  .generic-resource-workspace :deep(.base-view),
-  .generic-resource-workspace :deep(.base-view-content),
-  .generic-resource-workspace :deep(.content-wrapper) {
-    flex: 0 0 auto;
-    height: auto;
-    min-height: 0;
-    overflow: visible;
-  }
-
-  .generic-resource-workspace :deep(.base-view .content-wrapper > .resource-content) {
-    flex: 0 0 auto;
-    height: auto;
-    overflow: visible;
-  }
-
-  // Let the empty state size the area while keeping the drop target underneath it.
-  .generic-resource-workspace :deep(.base-view .content-wrapper > .resource-content:has(+ .fun-empty-state)) {
-    position: absolute;
-    inset: 0;
-  }
-
-  .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state) {
-    position: relative;
-    inset: auto;
-  }
-
-  .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state .base-view-empty-state-illustration) {
-    inline-size: clamp(4rem, 14vh, 7rem);
-  }
-}
-
-// FunGrid / 资源集合网格拖拽状态样式（Round 23D 阶段一：中央网格经 ResourceLibraryCollection 承载，
-// 拖拽时仍以 is-dragging 类保持原 FunGrid 视觉）
-:deep(.fun-grid.is-dragging),
-:deep(.resource-collection.is-dragging) {
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-// 空网格占位
-.empty-grid {
-  min-height: 200px;
-  
-  &.is-dragging {
-    opacity: 0.5;
-  }
-}
-
-/* The reader shells own their modal boundary and layout. */
-.novel-reader-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-modal, 1050) + 10);
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  padding: clamp(8px, 2vw, 16px);
-  background: var(--bg-overlay);
-}
-
-.novel-reader-content {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: min(100%, 76rem);
-  height: min(100%, 58rem);
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--reader-accent-line);
-  border-radius: var(--radius-xl);
-  background: var(--reader-chrome);
-  color: var(--text-primary);
-  box-shadow: var(--surface-sheet-shadow, var(--shadow-lg));
-}
-
-.novel-reader-content--text {
-  max-width: 1100px;
-  max-height: 900px;
-}
-
-.reader-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 8px var(--reader-inset);
-  border-block-end: 1px solid var(--reader-accent-line);
-  background: var(--reader-chrome);
-}
-
-.reader-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.reader-title h3,
-.reader-author {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.reader-author {
-  margin: 2px 0 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: 1.35;
-}
-
-.reader-controls { flex: none; }
-
-.btn-close-reader {
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: var(--control-min-block-size);
-  height: var(--control-min-block-size);
-  padding: 0;
-  border: 1px solid var(--reader-line);
-  border-radius: var(--radius-md);
-  background: var(--reader-group);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.btn-close-reader:hover { background: var(--action-secondary-hover); border-color: var(--color-primary); }
-.btn-close-reader:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.btn-close-reader .btn-icon { display: inline-flex; line-height: 1; }
-
-.reader-close-error {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 8px var(--reader-inset);
-  border-block-end: 1px solid var(--reader-line);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.reader-content,
-.reader-content-wrapper,
-.reader-content-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.reader-content,
-.reader-content-wrapper { flex: 1 1 auto; }
-
-.reader-content-wrapper {
-  grid-template-columns: clamp(10.5rem, 24%, 16rem) minmax(0, 1fr);
-}
-
-.ebook-reader-v2-content { background: var(--reader-stage); }
-
-.chapter-navigation-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  margin: var(--reader-inset) 0 var(--reader-inset) var(--reader-inset);
-  overflow: hidden;
-  border: 1px solid var(--reader-line);
-  border-radius: var(--radius-md);
-  background: var(--reader-chrome);
-}
-
-.chapter-nav-header {
-  flex: none;
-  padding: 10px 12px;
-  border-block-end: 1px solid var(--reader-line);
-}
-
-.chapter-nav-header h4 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
-}
-
-@media (max-width: 42rem) {
-  .reader-content-wrapper {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(5rem, 25%) minmax(0, 1fr);
-  }
-  .chapter-navigation-sidebar {
-    margin: var(--reader-inset) var(--reader-inset) 0;
-  }
-}
-
-@media (max-height: 479px) {
-  .novel-reader-content--text .reader-content--text {
-    display: flex;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-
-  .novel-reader-content--text .reader-content--text :deep(.text-reader) {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-  }
-
-  .novel-reader-content--text .reader-content--text :deep(.text-content) {
-    flex: 0 0 auto;
-    min-height: 16rem;
-    overflow: visible;
-  }
-}
-
-/* Shared modal and action components own the sheet and controls. */
-.resource-terminate-dialog__question {
-  margin: 0;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.resource-terminate-dialog__warning {
-  margin: var(--spacing-md) 0 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-base);
-}
-
-/* 文件夹卡片样式（第8阶段） */
-.folder-card {
-  border: 2px dashed var(--border-color);
-  border-radius: 12px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 120px;
-}
-.folder-card:hover {
-  border-color: var(--accent-color);
-  box-shadow: 0 4px 12px var(--shadow-medium);
-}
-.folder-card-icon {
-  font-size: 2rem;
-  text-align: center;
-}
-.folder-card-name {
-  font-weight: 600;
-  color: var(--text-primary);
-  font-size: 0.95rem;
-  text-align: center;
-}
-.folder-card-desc {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folder-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: center;
-}
-.folder-meta-tag {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  font-size: 0.7rem;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-.folder-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: center;
-}
-.folder-tag {
-  background: var(--accent-color);
-  color: var(--action-accent-fg);
-  font-size: 0.7rem;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-.folder-card-count {
-  text-align: center;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  margin-top: 4px;
-}
-</style>
-
-<style src="../styles/components/reader-workspace.css"></style>

@@ -10,6 +10,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { setLanguage } from '../locales'
 import MediaCard from '../components/MediaCard.vue'
+import disguiseManager from '../utils/DisguiseManager'
 
 const FUN_TAG_STUB = {
   template: '<span class="fun-tag-stub">{{ text }}</span>',
@@ -104,6 +105,29 @@ describe('MediaCard 标签点击 (T-V9)', () => {
     expect(w.text()).toContain('角色扮演伪装')
     await w.findAll('.media-tag-clickable')[0].trigger('click')
     expect(w.emitted('tag-click')![0]).toEqual(['RPG']) // 原始 tag，而非伪装文本
+    w.unmount()
+  })
+
+  it('只读资源库摘要在伪装模式下不查询未显示的标签别名', async () => {
+    const getDisguiseTag = vi.spyOn(disguiseManager, 'getDisguiseTag').mockResolvedValue('hidden alias')
+    const w = mountCard({ resourceLibraryPresentation: true, resourceLibrarySummaryOnly: true })
+    ;(w.vm as any).disguiseModeState = true
+    await w.vm.$nextTick()
+    expect(w.find('.media-tags').exists()).toBe(false)
+    expect(getDisguiseTag).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('资源库 Tag 交互只发出有效的原始字符串标签', async () => {
+    const w = mountCard({
+      item: { ...gameItem(), tags: ['', 27, 'ok'] },
+      resourceLibraryPresentation: true,
+      tagsClickable: true,
+    })
+    const tags = w.findAll('.media-tag-clickable')
+    expect(tags).toHaveLength(3)
+    for (const tag of tags) await tag.trigger('click')
+    expect(w.emitted('tag-click')).toEqual([['ok']])
     w.unmount()
   })
 })

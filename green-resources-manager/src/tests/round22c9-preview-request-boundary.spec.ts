@@ -1044,7 +1044,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
   const saveManagerModule = await import('../utils/SaveManager')
   fixture.resetSettings = () => saveManagerModule.default.__resetSettingsSaveStateForTest()
   saveManagerModule.default.__resetSettingsSaveStateForTest()
-  const { default: GRV } = await import('../components/GenericResourceView.vue')
+  const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -1121,7 +1121,7 @@ afterEach(async () => {
 
 describe('真实 GRV 集成：预览请求边界（要求 1/3/4/6/7/8/13）', () => {
   beforeAll(async () => {
-    await import('../components/GenericResourceView.vue')
+    await import('../components/MyhubResourceView.vue')
   }, 15000)
 
   it('B1: Manga 自目录 A 慢、B 快，只显示 B 且 pagesCount 只写当前身份（含 items 实例）', async () => {
@@ -1304,7 +1304,7 @@ describe('真实 GRV 集成：预览请求边界（要求 1/3/4/6/7/8/13）', ()
 // Part C：源码所有权门禁（要求 14）
 // ============================================================================
 describe('源码所有权门禁（Round 22C9）', () => {
-  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+  const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceViewSetup.ts'), 'utf8')
   const loaderSource = readFileSync(resolve(process.cwd(), 'src/composables/useResourceViewers.ts'), 'utf8')
   const selfSource = readFileSync(resolve(process.cwd(), 'src/tests/round22c9-preview-request-boundary.spec.ts'), 'utf8')
 

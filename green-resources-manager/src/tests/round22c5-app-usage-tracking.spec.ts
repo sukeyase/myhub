@@ -586,7 +586,7 @@ describe('源码所有权门禁（Round 22C5）', () => {
   })
 
   it('GenericResourceView 零修改（不引用使用时长域）', () => {
-    const grvSource = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const grvSource = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(grvSource).not.toContain('useAppUsageTracking')
     expect(grvSource).not.toContain('startUsageTracking')
     expect(grvSource).not.toContain('endUsageTracking')

@@ -59,7 +59,7 @@ vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
 }))
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import ResourceLibraryGroupSection from '../components/resource-library/ResourceLibraryGroupSection.vue'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 
@@ -624,6 +624,15 @@ const EXPECTED_GROUP_CONTEXT_MENU_LABELS = {
 
 type GroupContextMenuLocale = keyof typeof EXPECTED_GROUP_CONTEXT_MENU_LABELS
 
+function mockGroupContextMenuViewport(): () => void {
+  const clientWidth = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(789)
+  const clientHeight = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(564)
+  return () => {
+    clientHeight.mockRestore()
+    clientWidth.mockRestore()
+  }
+}
+
 async function openGroupRightClickMenu(
   fixture: GrvFixture,
   clientX: number,
@@ -681,8 +690,10 @@ function expectNoGroupContextFileOrPlaybackActions(api: TestApi): void {
 
 describe('GenericResourceView media-group context menu uses the real locale catalog', () => {
   it('renders the zh-CN menu at the real pointer position and closes it on mouseleave without actions', async () => {
-    const fixture = await mountGrv('zh-CN')
+    const restoreViewport = mockGroupContextMenuViewport()
+    let fixture: GrvFixture | undefined
     try {
+      fixture = await mountGrv('zh-CN')
       const menu = await openGroupRightClickMenu(fixture, 211, 137)
       const menuStyle = (menu.element as HTMLElement).style
       expect(menuStyle.position).toBe('fixed')
@@ -700,13 +711,16 @@ describe('GenericResourceView media-group context menu uses the real locale cata
       expect(fixture.api.mediaGroupReadMembers).not.toHaveBeenCalled()
       expectNoGroupContextFileOrPlaybackActions(fixture.api)
     } finally {
-      await fixture.cleanup()
+      restoreViewport()
+      await fixture?.cleanup()
     }
   })
 
   it('opens the en menu through the real group row and enters only the read-only detail context', async () => {
-    const fixture = await mountGrv('en')
+    const restoreViewport = mockGroupContextMenuViewport()
+    let fixture: GrvFixture | undefined
     try {
+      fixture = await mountGrv('en')
       const menu = await openGroupRightClickMenu(fixture, 347, 219)
       expectGroupContextMenuSnapshot(menu, 'en')
       expectNoRawMediaGroupKeys(fixture.wrapper)
@@ -735,7 +749,8 @@ describe('GenericResourceView media-group context menu uses the real locale cata
       expectNoRawMediaGroupKeys(fixture.wrapper)
       expectNoGroupContextFileOrPlaybackActions(fixture.api)
     } finally {
-      await fixture.cleanup()
+      restoreViewport()
+      await fixture?.cleanup()
     }
   })
 })

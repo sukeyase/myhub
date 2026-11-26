@@ -12,7 +12,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { nextTick } from 'vue'
 import FolderWindowPage from '../../pages/FolderWindowPage.vue'
-import GenericResourceView from '../../components/GenericResourceView.vue'
+import GenericResourceView from '../../components/MyhubResourceView.vue'
 import readingZhCN from '../../locales/zh-CN/reading.json'
 import { FOLDER_ALLOWED_PAGE_IDS, FOLDER_ID_RE } from '../../constants/folderConstants'
 import type { PageConfig, PageConfigLoader, PageConfigMeta } from '../../configs/pages/PageConfigLoader.ts'
@@ -316,7 +316,7 @@ function makeNovel(id: string, fileName: string): SyntheticNovel {
 }
 
 function currentFolderNovel(view: VueWrapper, resourceId: string): unknown {
-  const grv = view.findComponent({ name: 'GenericResourceView' })
+  const grv = view.findComponent({ name: 'MyhubResourceView' })
   if (!grv.exists()) throw new Error('The current GenericResourceView child is missing')
   const item = ((grv.vm as any).items as any[]).find(candidate =>
     String(candidate.id?.value ?? candidate.id ?? '') === resourceId,

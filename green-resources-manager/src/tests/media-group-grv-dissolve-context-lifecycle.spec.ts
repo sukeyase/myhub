@@ -5,7 +5,7 @@ import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { Game } from '@resources/game.ts'
 
-import GenericResourceView from '../components/GenericResourceView.vue'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import ResourceLibraryGroupSection from '../components/resource-library/ResourceLibraryGroupSection.vue'
 import ResourceContextPanel from '../components/library-shell/ResourceContextPanel.vue'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
@@ -229,7 +229,10 @@ function createApi(groups: readonly MediaGroupData[], dissolve: Deferred<Dissolv
     ok: true as const,
     data: pageId === 'games' ? pageRows : [],
   }))
-  const sqliteSaveSettings = vi.fn(async (_settings: unknown) => ({ ok: true as const }))
+  const sqlitePatchSettings = vi.fn(async (
+    _operations: Parameters<ElectronApi['sqlitePatchSettings']>[0],
+    _initialSettings?: Parameters<ElectronApi['sqlitePatchSettings']>[1],
+  ) => ({ ok: true as const }))
   const sqliteSaveResource = vi.fn(async (_resourceType: string, _resource: unknown) => ({ ok: true as const }))
   const sqliteSavePageResources = vi.fn(async (_pageId: string, _resources: unknown[]) => ({ ok: true as const }))
   const sqliteDeleteResource = vi.fn(async (_tableName: string, _resourceId: string) => ({ ok: true as const }))
@@ -305,7 +308,7 @@ function createApi(groups: readonly MediaGroupData[], dissolve: Deferred<Dissolv
 
   const sideEffectSpies = {
     activityAdd,
-    sqliteSaveSettings,
+    sqlitePatchSettings,
     sqliteSaveResource,
     sqliteSavePageResources,
     sqliteDeleteResource,
@@ -331,7 +334,7 @@ function createApi(groups: readonly MediaGroupData[], dissolve: Deferred<Dissolv
     folderGet: vi.fn(async (_request: Parameters<ElectronApi['folderGet']>[0]) => ({ ok: true as const, data: null })),
     sqliteGetPageData,
     sqliteGetSettings: vi.fn(async () => ({ ok: true as const, settings: {} })),
-    sqliteSaveSettings,
+    sqlitePatchSettings,
     sqliteSaveResource,
     sqliteSavePageResources,
     sqliteDeleteResource,
@@ -572,16 +575,20 @@ function expectNoOtherGroupMutations(api: TestApi): void {
 }
 
 function expectNoFileSavePlayOrActivityEffects(api: TestApi, explicitOpenCount = 1): void {
-  // Opening details is an explicit panel preference change. It must be the only
-  // settings mutation; dissolving/cancelling still cannot save resources or act on files.
-  const { sqliteSaveSettings, ...resourceAndFileEffects } = api.sideEffectSpies
-  expect(sqliteSaveSettings).toHaveBeenCalledTimes(explicitOpenCount)
-  for (const [settings] of sqliteSaveSettings.mock.calls) {
-    expect(settings).toEqual(expect.objectContaining({
-      workspaceLayoutSettingsV1: { 'resource-library:categories': { rightOpen: true } },
-    }))
+  // Explicitly opening each group detail saves only its rightOpen preference.
+  // Dissolving/cancelling cannot write settings or save resources/act on files.
+  const { sqlitePatchSettings, ...resourceAndFileEffects } = api.sideEffectSpies
+  expect(sqlitePatchSettings).toHaveBeenCalledTimes(explicitOpenCount)
+  for (const [operations] of sqlitePatchSettings.mock.calls) {
+    expect(operations).toEqual([
+      {
+        op: 'set',
+        path: ['workspaceLayoutSettingsV1', 'resource-library:categories', 'rightOpen'],
+        value: true,
+      },
+    ])
   }
-  if (explicitOpenCount > 1) expect(sqliteSaveSettings.mock.calls[1]).toEqual(sqliteSaveSettings.mock.calls[0])
+  if (explicitOpenCount > 1) expect(sqlitePatchSettings.mock.calls[1]).toEqual(sqlitePatchSettings.mock.calls[0])
   for (const effect of Object.values(resourceAndFileEffects)) expect(effect).not.toHaveBeenCalled()
   expect(api.windowOpen).not.toHaveBeenCalled()
 }
@@ -601,7 +608,7 @@ function readCallCounts(api: TestApi) {
     groups: api.mediaGroupList.mock.calls.length,
     ungrouped: api.mediaGroupListUngrouped.mock.calls.length,
     memberSnapshots: api.mediaGroupReadMembers.mock.calls.length,
-    settingsWrites: api.sideEffectSpies.sqliteSaveSettings.mock.calls.length,
+    settingsWrites: api.sideEffectSpies.sqlitePatchSettings.mock.calls.length,
   }
 }
 

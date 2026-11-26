@@ -12,9 +12,9 @@ vi.mock('../utils/PageConfigManager', () => ({
   },
 }))
 
-vi.mock('../components/GenericResourceView.vue', () => ({
+vi.mock('../components/MyhubResourceView.vue', () => ({
   default: {
-    name: 'GenericResourceView',
+    name: 'MyhubResourceView',
     props: ['pageConfig', 'folderWindowScope', 'workspaceTabState'],
     template: '<div class="generic-resource-view-stub" />',
   },

@@ -635,7 +635,7 @@ describe('/resource-library 路由与范围接线', () => {
   })
 
   it('B04: GenericResourceView 未接线本步骤聚合符号（源码守卫）', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
+    const source = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
     expect(source).not.toContain('useResourceLibraryAggregate')
     expect(source).not.toContain('ResourceLibraryAggregateScope')
     expect(source).not.toContain('ResourceLibraryRoute')
