@@ -29,7 +29,7 @@ describe('AppChip 默认（span 非交互展示）', () => {
   })
 
   it('tone 映射到语义类（success/warning/error/info/primary/default）', () => {
-    for (const tone of ['default', 'primary', 'success', 'warning', 'error', 'info']) {
+    for (const tone of ['default', 'primary', 'success', 'warning', 'error', 'info'] as const) {
       const w = mount(AppChip, { props: { tone }, slots: { default: 'x' } })
       expect(w.get('.app-chip').classes()).toContain(`app-chip--${tone}`)
       w.unmount()

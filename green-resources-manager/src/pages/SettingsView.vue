@@ -162,7 +162,7 @@
 </template>
 
 <script lang="ts">
-import { markRaw } from 'vue'
+import { defineComponent, markRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import saveManager from '../utils/SaveManager.ts'
 import notify from '../utils/NotificationService.ts'
@@ -280,7 +280,11 @@ type SettingsExitAttempt = {
 
 let settingsRouteExitSequence = 0
 
-export default {
+function getSettingsViewRootElement(value: unknown): Element | null {
+  return typeof Element !== 'undefined' && value instanceof Element ? value : null
+}
+
+export default defineComponent({
   name: 'SettingsView',
   async beforeRouteLeave() {
     // Sidebar/router navigation must drain the same owner as application exit.
@@ -543,7 +547,8 @@ export default {
       const nextPressure = this.settingsHostWidthPx / this.settingsRootFontSizePx < SETTINGS_HOST_NARROW_THRESHOLD_REM
       if (nextPressure !== previousPressure) {
         const generation = ++this.settingsFocusRestoreGeneration
-        const leftPanel = this.$el.querySelector('.adaptive-workspace-shell__panel--left')
+        const rootElement = getSettingsViewRootElement(this.$el)
+        const leftPanel = rootElement?.querySelector('.adaptive-workspace-shell__panel--left')
         const originalFocus = typeof document !== 'undefined' ? document.activeElement : null
         const focusedCategory = originalFocus instanceof HTMLElement
           ? originalFocus.closest<HTMLButtonElement>('.settings-category[data-category]')
@@ -570,7 +575,8 @@ export default {
             const currentFocus = document.activeElement
             if (currentFocus !== document.body && currentFocus !== originalFocus) return
 
-            const currentLeftPanel = this.$el.querySelector('.adaptive-workspace-shell__panel--left')
+            const currentRootElement = getSettingsViewRootElement(this.$el)
+            const currentLeftPanel = currentRootElement?.querySelector('.adaptive-workspace-shell__panel--left')
             const replacementCategory = currentLeftPanel
               ? Array.from(currentLeftPanel.querySelectorAll<HTMLButtonElement>('.settings-category[data-category]'))
                 .find(button => button.dataset.category === focusedCategoryId)
@@ -603,7 +609,8 @@ export default {
         const currentFocus = document.activeElement
         if (currentFocus !== document.body && currentFocus !== originalFocus) return
 
-        const leftPanel = this.$el.querySelector('.adaptive-workspace-shell__panel--left')
+        const rootElement = getSettingsViewRootElement(this.$el)
+        const leftPanel = rootElement?.querySelector('.adaptive-workspace-shell__panel--left')
         if (!leftPanel?.classList.contains('adaptive-workspace-shell__panel--overlay')) return
 
         const availableCategories = Array.from(
@@ -1133,12 +1140,12 @@ export default {
         }
       }
       const currentToolsResult = validateGameLaunchTools(currentToolsInput)
-      if (!currentToolsResult.ok && options.replaceInvalidRegistry !== true) {
+      if (currentToolsResult.ok === false && options.replaceInvalidRegistry !== true) {
         return { ok: false, reason: currentToolsResult.code }
       }
 
       const candidateResult = cloneGameLaunchTools(candidate)
-      if (!candidateResult.ok) return { ok: false, reason: candidateResult.code }
+      if (candidateResult.ok === false) return { ok: false, reason: candidateResult.code }
       const candidateCopy = candidateResult.value
 
       let cleanSettings: Record<string, any>
@@ -1169,7 +1176,7 @@ export default {
           let committedTools: typeof candidateCopy | undefined
           if (candidateCopy !== null) {
             const committedResult = cloneGameLaunchTools(candidateCopy)
-            if (!committedResult.ok) return { ok: false, reason: committedResult.code }
+            if (committedResult.ok === false) return { ok: false, reason: committedResult.code }
             committedTools = committedResult.value ?? undefined
           }
           if (!this.settings.game || typeof this.settings.game !== 'object') {
@@ -1471,13 +1478,13 @@ export default {
       const launchToolsResult = validateGameLaunchTools(
         hasLaunchToolsOverride ? options?.launchToolsOverride : launchToolsInput,
       )
-      if (!launchToolsResult.ok && options?.allowInvalidLaunchToolsForBaseline !== true) {
+      if (launchToolsResult.ok === false && options?.allowInvalidLaunchToolsForBaseline !== true) {
         throw Object.assign(new Error(launchToolsResult.code), { code: launchToolsResult.code })
       }
       s.game = {
         listPageSize: parseInt(this.settings.game?.listPageSize) || 20,
         localeEmulatorPath: (this.settings.game?.localeEmulatorPath || '').trim(),
-        ...(launchToolsResult.ok
+        ...(launchToolsResult.ok === true
           ? (launchToolsResult.value === null ? {} : { launchTools: launchToolsResult.value })
           : { launchTools: launchToolsInput })
       }
@@ -2000,7 +2007,7 @@ export default {
       this.autoSaveTimer = null
     }
   }
-}
+})
 </script>
 
 <style scoped>

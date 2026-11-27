@@ -319,7 +319,7 @@ describe('i18n — FolderTreeChildren rendering', () => {
       props: {
         pageId: 'games',
         parentFolderId: null,
-        expandedIds: new Set(),
+        expandedIds: new Set<string>(),
         nodeStates: {},
         childrenCache: new Map(),
         ...props,

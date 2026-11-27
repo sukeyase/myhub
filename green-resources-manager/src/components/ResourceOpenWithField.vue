@@ -117,11 +117,13 @@ const selectOptions = computed(() => {
   }
 
   const currentChoice = props.modelValue
-  if (currentChoice !== null && !isResourceOpenWithChoice(currentChoice, props.kind)) {
-    options.push({ value: 'invalid', label: t('settings.openWith.status.invalidChoice'), disabled: true })
-  } else if (currentChoice && currentChoice.mode === 'program' &&
-    !programs.value.some(program => program.id === currentChoice.programId)) {
-    options.push({ value: `program:${currentChoice.programId}`, label: t('settings.openWith.status.programRemoved'), disabled: true })
+  if (currentChoice !== null) {
+    if (!isResourceOpenWithChoice(currentChoice, props.kind)) {
+      options.push({ value: 'invalid', label: t('settings.openWith.status.invalidChoice'), disabled: true })
+    } else if (currentChoice.mode === 'program' &&
+      !programs.value.some(program => program.id === currentChoice.programId)) {
+      options.push({ value: `program:${currentChoice.programId}`, label: t('settings.openWith.status.programRemoved'), disabled: true })
+    }
   }
   return options
 })

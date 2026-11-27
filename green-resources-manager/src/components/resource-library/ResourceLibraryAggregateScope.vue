@@ -161,7 +161,7 @@
                   :model-value="controller.searchQuery.value"
                   :input-id="searchInputId"
                   :placeholder="t('views.resourceLibraryAggregate.searchPlaceholder')"
-                  :aria-label="t('views.resourceLibraryAggregate.searchLabel')"
+                  :ariaLabel="t('views.resourceLibraryAggregate.searchLabel')"
                   :clear-label="t('views.resourceLibraryAggregate.clearSearch')"
                   type="search"
                   :show-clear="false"

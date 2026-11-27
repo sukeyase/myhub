@@ -33,7 +33,7 @@ export default defineComponent({
   props: { visible: { type: Boolean, default: false }, group: { type: Object as PropType<MediaGroupData | null>, default: null }, submitting: { type: Boolean, default: false } },
   emits: ['close', 'split'],
   setup(props, { emit }) {
-    const t = i18n.global.t as (key: string) => string
+    const t = i18n.global.t
     const selectedMemberIds = ref<string[]>([]); const newMainMemberId = ref(''); const error = ref('')
     const selectedMembers = computed(() => (props.group?.members || []).filter(m => selectedMemberIds.value.includes(m.id)))
     const mainResourceIdentity = computed(() => {

@@ -892,7 +892,7 @@ describe('搜索命中运行时守卫（useResourceLibraryFolderTree）', () => 
 // ---------------------------------------------------------------------------
 // Part E：页面根当前面包屑（P1-2）
 // ---------------------------------------------------------------------------
-function mountBc(props: { breadcrumb: Array<{ id: string | null; name: string }>; rows?: Array<{ kind: string; id: string; name: string; depth: number; parentFolderId: string | null; expanded?: boolean }> }) {
+function mountBc(props: { breadcrumb: Array<{ id: string | null; name: string }>; rows?: ResourceFolderTreeRow[] }) {
   return mount(ResourceLibraryFolderTree, {
     props: {
       rows: props.rows ?? [],

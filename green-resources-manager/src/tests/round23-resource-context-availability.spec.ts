@@ -5,6 +5,8 @@ import AvailabilityHint from '../components/resource-library/AvailabilityHint.vu
 import i18n, { setLanguage } from '../locales'
 import type { ResolveResult, StorageBinding } from '../types/storageBinding'
 
+type ResourceLibraryContextProps = InstanceType<typeof ResourceLibraryContextContent>['$props']
+
 const DetailPanelStub = {
   props: ['visible', 'item', 'type', 'isRunning', 'onUpdateResource', 'onToggleFavorite'],
   emits: ['close', 'action', 'tag-click'],
@@ -31,7 +33,7 @@ function makeBinding(): StorageBinding {
   }
 }
 
-function makeProps(resourceId = 'a', resourcePath = 'C:/media/a.mp4'): Record<string, unknown> {
+function makeProps(resourceId = 'a', resourcePath = 'C:/media/a.mp4'): ResourceLibraryContextProps {
   return {
     selectedItem: { id: resourceId, resourceType: 'video', name: '资源 ' + resourceId, resourcePath },
     detailPanelType: 'video',
@@ -55,7 +57,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function mountContext(props: Record<string, unknown>) {
+function mountContext(props: ResourceLibraryContextProps) {
   return mount(ResourceLibraryContextContent, {
     props,
     global: {

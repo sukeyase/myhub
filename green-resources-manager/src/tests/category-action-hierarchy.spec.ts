@@ -161,7 +161,7 @@ describe('category action hierarchy', () => {
 
   it('retains labeled menu presentation for callers that do not request icon-only', () => {
     const wrapper = mount(CategoryMoreMenu, { props: {
-      actions: [{ id: 'edit', label: '编辑', onClick: vi.fn() }], moreText: '更多', menuLabel: '分类操作', triggerAriaLabel: '更多操作：自定义分类',
+      actions: [{ id: 'edit', label: '编辑', iconKey: null, onClick: vi.fn() }], moreText: '更多', menuLabel: '分类操作', triggerAriaLabel: '更多操作：自定义分类',
     } })
     mounted.push(wrapper)
     expect(wrapper.get('.category-more-trigger-label').text()).toBe('更多')

@@ -110,7 +110,7 @@ const groupMessage = computed(() => {
 })
 
 const groupFailures = computed(() => {
-  if (!props.groupCommit || props.groupCommit.ok) return []
+  if (!props.groupCommit || props.groupCommit.ok === true) return []
   return props.groupCommit.failures || []
 })
 

@@ -182,7 +182,7 @@ const isExitResult = (value: unknown): value is ExitResult => {
 
 const normalizeExitResult = (value: unknown): ExitResult | null => {
   if (!isExitResult(value)) return null
-  return value.ok ? successResult() : failureResult(value.code)
+  return value.ok === true ? successResult() : failureResult(value.code)
 }
 
 const isExitApi = (value: unknown): value is PageConfigEditorExitApi => {

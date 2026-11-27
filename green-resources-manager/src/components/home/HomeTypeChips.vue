@@ -213,7 +213,7 @@ async function openOverflow(position: 'first' | 'last' | 'current'): Promise<voi
   if (!overflowOpen.value) return
   const items = overflowItems()
   if (position === 'last') {
-    items.at(-1)?.focus()
+    items[items.length - 1]?.focus()
     return
   }
   const selected = position === 'current'

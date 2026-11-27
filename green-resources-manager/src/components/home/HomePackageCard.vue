@@ -154,8 +154,7 @@ function mainCover(): string {
 /** 主占位图标键：优先主预览成员类型；无主成员时用通用资源包占位。 */
 const mainIconKey = computed(() => {
   const main = props.packageData.mainPreview
-  if (main && main.iconKey !== '') return main.iconKey
-  return 'placeholder'
+  return main?.iconKey || 'placeholder'
 })
 
 /** 成员类型显示名。 */

@@ -1,0 +1,11 @@
+export type DetailPanelType =
+  | 'game'
+  | 'software'
+  | 'image'
+  | 'album'
+  | 'video'
+  | 'audio'
+  | 'novel'
+  | 'website'
+  | 'file'
+  | 'folder'

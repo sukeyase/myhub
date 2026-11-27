@@ -1,4 +1,6 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppContextMenu.vue'
+import Component from '../../../components/common/AppContextMenu.vue'
+
+export default Component
 export type { ContextMenuItem } from '../../../components/common/AppContextMenu.vue'
 </script>

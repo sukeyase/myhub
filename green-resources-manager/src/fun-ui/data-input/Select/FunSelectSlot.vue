@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppSelectSlot.vue'
+import Component from '../../../components/common/AppSelectSlot.vue'
+
+export default Component
 </script>

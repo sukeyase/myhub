@@ -41,7 +41,7 @@ export default defineComponent({
   },
   emits: ['close', 'merge', 'load-more'],
   setup(props, { emit }) {
-    const t = i18n.global.t as (key: string) => string
+    const t = i18n.global.t
     const selectedIds = ref<Set<string>>(new Set())
     const error = ref('')
     watch(() => props.visible, (v) => { if (v) { selectedIds.value = new Set(); error.value = '' } })

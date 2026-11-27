@@ -20,7 +20,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type RouteRecordRaw, type Router } from 'vue-router'
-import type { App as VueApp, Component, ComponentPublicInstance } from 'vue'
+import type { App as VueApp, Component } from 'vue'
 import type { Pinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -442,9 +442,14 @@ interface ListenerHygieneVm {
   updatePluginNavigationItems(): void
 }
 
+function appVmForTest(wrapper: VueWrapper): ListenerHygieneVm {
+  // This suite verifies private listener cleanup fields on the mounted App instance.
+  return wrapper.vm as unknown as ListenerHygieneVm
+}
+
 interface AppMountContext {
   w: VueWrapper
-  vm: ComponentPublicInstance & ListenerHygieneVm
+  vm: ListenerHygieneVm
   api: ElectronApiMock
   router: Router
   rendererEventBus: typeof import('../services/rendererEventBus')
@@ -915,7 +920,7 @@ async function mountApp(opts: {
     })
     owned.w = w
     await flushPromises()
-    const vm = w.vm as ComponentPublicInstance & ListenerHygieneVm
+    const vm = appVmForTest(w)
     if (opts.waitForStartup === false) {
       return { w, vm, api, router, rendererEventBus, owned }
     }

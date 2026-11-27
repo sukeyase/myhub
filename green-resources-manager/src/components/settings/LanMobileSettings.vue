@@ -143,7 +143,7 @@ function runCommand(command: LanCommand, request: () => Promise<LanMobileStatusR
     try {
       const result = await receiveReply(request())
       if (!isServiceOwnerAlive()) return
-      if (result.ok) {
+      if (result.ok === true) {
         applyStatus(result)
       } else {
         error.value = result.error === 'INTERFACE_UNAVAILABLE' ? 'adapterUnavailable' : `${command}Failed`

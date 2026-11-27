@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppTagInput.vue'
+import Component from '../../../components/common/AppTagInput.vue'
+
+export default Component
 </script>

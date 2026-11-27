@@ -69,19 +69,28 @@ function mountControlled(initial: FilterGroup[], options: {
         if (options.scopeChangesOnClear) scopeKey.value = 'novels'
         moveFocus()
       }
-      return () => h('div', [
-        h('input', { 'data-testid': 'independent-search', value: search.value }),
-        h('select', { 'data-testid': 'independent-sort', value: sort.value }, [h('option', { value: 'name-desc' }, 'Descending')]),
-        h(options.sidebar ? FilterSidebar : ResourceFilterSummary, {
+      return () => {
+        const sharedProps = {
           filters: filters.value,
           scopeKey: scopeKey.value,
           presentation,
-          ...(options.sidebar ? { showTagFilter: true } : { showTagOptions: options.showTagOptions ?? true, collapsibleTagOptions: true }),
           onFilterSelect: (payload: { filterKey: string; itemName: string }) => toggle('filter-select', payload),
           onFilterExclude: (payload: { filterKey: string; itemName: string }) => toggle('filter-exclude', payload),
           onFilterClear: clear,
-        }),
-      ])
+        }
+        const filterView = options.sidebar
+          ? h(FilterSidebar, { ...sharedProps, showTagFilter: true })
+          : h(ResourceFilterSummary, {
+            ...sharedProps,
+            showTagOptions: options.showTagOptions ?? true,
+            collapsibleTagOptions: true,
+          })
+        return h('div', [
+          h('input', { 'data-testid': 'independent-search', value: search.value }),
+          h('select', { 'data-testid': 'independent-sort', value: sort.value }, [h('option', { value: 'name-desc' }, 'Descending')]),
+          filterView,
+        ])
+      }
     },
   })
   const wrapper = mount(Host, { attachTo: document.body, global: { stubs: { AppIcon: AppIconStub } } })

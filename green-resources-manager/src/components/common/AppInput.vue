@@ -33,6 +33,11 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 
+type InputShortcut = 'enter' | 'escape' | 'comma' | 'tab'
+  | 'arrow-up' | 'arrow-down' | 'arrow-left' | 'arrow-right'
+type ModifierShortcut = 'ctrl-a' | 'ctrl-c' | 'ctrl-v' | 'ctrl-x' | 'ctrl-y' | 'ctrl-z'
+type InputKeyboardEvent = 'keydown' | 'keyup' | 'keypress' | InputShortcut | ModifierShortcut
+
 const props = withDefaults(defineProps<{
   modelValue: string | number
   type?: 'text' | 'password' | 'email' | 'number' | 'tel' | 'url' | 'search'
@@ -53,37 +58,14 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string]
-  focus: [event: FocusEvent]
-  blur: [event: FocusEvent]
-  keydown: [event: KeyboardEvent]
-  keyup: [event: KeyboardEvent]
-  keypress: [event: KeyboardEvent]
-  copy: [event: ClipboardEvent]
-  cut: [event: ClipboardEvent]
-  paste: [event: ClipboardEvent]
-  enter: [event: KeyboardEvent]
-  escape: [event: KeyboardEvent]
-  comma: [event: KeyboardEvent]
-  tab: [event: KeyboardEvent]
-  'arrow-up': [event: KeyboardEvent]
-  'arrow-down': [event: KeyboardEvent]
-  'arrow-left': [event: KeyboardEvent]
-  'arrow-right': [event: KeyboardEvent]
-  'ctrl-a': [event: KeyboardEvent]
-  'ctrl-c': [event: KeyboardEvent]
-  'ctrl-v': [event: KeyboardEvent]
-  'ctrl-x': [event: KeyboardEvent]
-  'ctrl-y': [event: KeyboardEvent]
-  'ctrl-z': [event: KeyboardEvent]
-  clear: []
+  (event: 'update:modelValue', value: string): void
+  (event: InputKeyboardEvent, value: KeyboardEvent): void
+  (event: 'focus' | 'blur', value: FocusEvent): void
+  (event: 'copy' | 'cut' | 'paste', value: ClipboardEvent): void
+  (event: 'clear'): void
 }>()
 
 const field = ref<HTMLInputElement | null>(null)
-
-type InputShortcut = 'enter' | 'escape' | 'comma' | 'tab'
-  | 'arrow-up' | 'arrow-down' | 'arrow-left' | 'arrow-right'
-type ModifierShortcut = 'ctrl-a' | 'ctrl-c' | 'ctrl-v' | 'ctrl-x' | 'ctrl-y' | 'ctrl-z'
 
 const keyEvents = new Map<string, InputShortcut>([
   ['Enter', 'enter'],

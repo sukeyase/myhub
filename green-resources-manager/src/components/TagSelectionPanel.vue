@@ -10,7 +10,7 @@
           type="text"
           input-class="tag-search-input"
           :placeholder="searchPlaceholder || '搜索标签...'"
-          :aria-label="searchPlaceholder || '搜索标签'"
+          :ariaLabel="searchPlaceholder || '搜索标签'"
           clear-label="清除搜索"
           :show-clear="false"
         />

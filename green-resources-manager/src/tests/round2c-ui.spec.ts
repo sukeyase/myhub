@@ -79,7 +79,7 @@ describe('Round 2C — FunRate 图标经 AppIcon 渲染', () => {
 
 describe('Round 2C — FunShortcutInput 编辑图标经 AppIcon 渲染', () => {
   it('编辑按钮渲染 AppIcon edit，保留点击 emit', async () => {
-    const w = mount(FunShortcutInput, { props: { modelValue: 'Ctrl+K' } })
+    const w = mount(FunShortcutInput, { props: { modelValue: 'Ctrl+K', defaultShortcut: 'Ctrl+K' } })
     const icon = w.find('.btn-edit-shortcut svg.app-icon')
     expect(icon.exists()).toBe(true)
     expect(icon.attributes('data-icon-key')).toBe('edit')

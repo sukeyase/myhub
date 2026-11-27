@@ -17,6 +17,7 @@ import BatchImportMetadataStep from '../components/batch-import/BatchImportMetad
 import BatchImportResultSummary from '../components/batch-import/BatchImportResultSummary.vue'
 import BatchImportScanStep from '../components/batch-import/BatchImportScanStep.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
+import type { BatchImportSummary, ImportCandidate } from '../types/batch-import'
 
 const coordinatorFixture = vi.hoisted(() => {
   const state: any = {
@@ -175,7 +176,7 @@ const candidate = {
   extension: '.exe',
   suggestedResourceType: 'game',
   warning: { code: 'FIXTURE_READ_WARNING', message: '合成读取告警' },
-}
+} satisfies ImportCandidate
 
 function resolveColorToken(token: string, property: 'color' | 'background-color' = 'background-color'): string {
   const probe = document.createElement('span')
@@ -375,18 +376,18 @@ describe('B 批量导入覆盖层材质与步骤一致性', () => {
     const conflicts = mountTracked(overlaySurface(() => h(BatchImportConflictList, {
       candidates: [candidate], descriptor: undefined,
       selectedSet: new Set([candidate.absolutePath]), searchText: '', groupByFolder: false,
-      warnings: [{ message: '合成读取告警', path: 'C:\\owned-import-overlay\\blocked' }],
+      warnings: [{ code: 'FIXTURE_READ_WARNING', message: '合成读取告警', path: 'C:\\owned-import-overlay\\blocked' }],
     })))
     const result = mountTracked(overlaySurface(() => h(BatchImportResultSummary, {
       summary: {
-        succeeded: 0, duplicate: 0, skipped: 0, failed: 1,
+        total: 1, succeeded: 0, duplicate: 0, skipped: 0, failed: 1,
         items: [{ absolutePath: 'C:\\owned-import-overlay\\failed.exe', status: 'failed', reason: 'FIXTURE_FAILURE' }],
       },
-      groupCommit: { ok: false, message: '合成分组失败', failures: [{ code: 'FIXTURE_FAILURE' }] },
+      groupCommit: { ok: false, code: 'FIXTURE_GROUP_FAILURE', message: '合成分组失败', failures: [{ candidateId: 'game.exe', code: 'FIXTURE_FAILURE' }] },
       localizeReason: () => '合成失败',
     })))
     const groupedResult = mountTracked(overlaySurface(() => h(BatchImportResultSummary, {
-      summary: { succeeded: 1, duplicate: 0, skipped: 0, failed: 0, items: [] },
+      summary: { total: 1, succeeded: 1, duplicate: 0, skipped: 0, failed: 0, items: [] } satisfies BatchImportSummary,
       groupCommit: {
         ok: true,
         data: {

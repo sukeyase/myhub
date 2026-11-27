@@ -427,7 +427,7 @@ const customTemplateTokens: GameLaunchTemplateToken[] = [
 const registryValidation = computed(() => validateGameLaunchTools(props.registry))
 const registryError = computed(() => {
   const result = registryValidation.value
-  return result.ok ? '' : result.code
+  return result.ok === false ? result.code : ''
 })
 const profiles = computed(() => {
   const result = registryValidation.value

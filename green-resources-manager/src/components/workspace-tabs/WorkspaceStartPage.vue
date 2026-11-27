@@ -26,7 +26,7 @@
           input-class="workspace-start-page__search-input"
           type="search"
           :placeholder="labels.searchPlaceholder"
-          :aria-label="labels.searchInput"
+          :ariaLabel="labels.searchInput"
           :clear-label="clearSearchLabel"
           :show-clear="false"
           @input="updateSearchQuery"

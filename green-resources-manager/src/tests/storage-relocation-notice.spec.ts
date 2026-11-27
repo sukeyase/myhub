@@ -8,7 +8,8 @@ import ja from '../locales/ja/settings.json'
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 const notice = en.storageRelocationUnsupported
-const mountPicker = (pickerType: string) => mount(SettingFilePicker, {
+type PickerType = 'file' | 'directory' | 'screenshots' | 'saveData' | 'executable' | 'image'
+const mountPicker = (pickerType: PickerType) => mount(SettingFilePicker, {
   props: { title: 'Library', modelValue: '/synthetic/current-library', pickerType },
   global: { mocks: { $t: (key: string) => key === 'settings.storageRelocationUnsupported' ? notice : key } },
 })
@@ -31,7 +32,7 @@ describe('library relocation safety explanation', () => {
     wrapper.unmount()
   })
 
-  it.each(['directory', 'file', 'screenshots', 'executable', 'image'])('does not disable or show relocation restrictions for %s', (type) => {
+  it.each(['directory', 'file', 'screenshots', 'executable', 'image'] as const)('does not disable or show relocation restrictions for %s', (type) => {
     const wrapper = mountPicker(type)
     expect(wrapper.find('.storage-relocation-notice').exists()).toBe(false)
     expect(wrapper.find('button').attributes('disabled')).toBeUndefined()

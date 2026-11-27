@@ -77,23 +77,31 @@
 </template>
 
 <script lang="ts">
+import { defineComponent, type PropType } from 'vue'
 import { useResourceFolders } from '../composables/useResourceFolders'
 import notify from '../utils/NotificationService.ts'
 import AppIcon from './common/AppIcon.vue'
 
-export default {
+type SyncTagsDialogState = {
+  children: Array<{ id: string; name: string; tags: string[] }>
+  selectedIds: Set<string>
+  loading: boolean
+  syncing: boolean
+}
+
+export default defineComponent({
   name: 'SyncTagsDialog',
   components: { AppIcon },
   props: {
     visible: { type: Boolean, default: false },
     folderId: { type: String, required: true },
-    folderTags: { type: Array as () => string[], default: () => [] },
+    folderTags: { type: Array as PropType<string[]>, default: () => [] },
     folderPageId: { type: String, default: '' },
-    trackPendingOp: { type: Function as () => ((id: string) => void) | undefined, default: undefined },
-    clearPendingOp: { type: Function as () => ((id: string) => void) | undefined, default: undefined },
+    trackPendingOp: { type: Function as PropType<(id: string) => void>, default: undefined },
+    clearPendingOp: { type: Function as PropType<(id: string) => void>, default: undefined },
   },
   emits: ['close', 'synced'],
-  data() {
+  data(): SyncTagsDialogState {
     return {
       children: [] as Array<{ id: string; name: string; tags: string[] }>,
       selectedIds: new Set<string>(),
@@ -117,7 +125,7 @@ export default {
       if (newVal) {
         this.loadChildResources()
       } else {
-        this.selectedIds = new Set()
+        this.selectedIds = new Set<string>()
         this.children = []
       }
     },
@@ -156,11 +164,11 @@ export default {
       } else {
         this.selectedIds.add(id)
       }
-      this.selectedIds = new Set(this.selectedIds)
+      this.selectedIds = new Set<string>(this.selectedIds)
     },
     toggleSelectAll() {
       if (this.isAllSelected) {
-        this.selectedIds = new Set()
+        this.selectedIds = new Set<string>()
       } else {
         this.selectedIds = new Set(this.children.map(c => c.id))
       }
@@ -169,12 +177,13 @@ export default {
       if (this.selectedCount === 0) return
       this.syncing = true
       const sourceOpId = crypto.randomUUID()
-      const track = (this as any).trackPendingOp
-      const clear = (this as any).clearPendingOp
+      const track = this.trackPendingOp
+      const clear = this.clearPendingOp
       if (typeof track === 'function') track(sourceOpId)
       try {
         const folderComposable = useResourceFolders()
-        const targetIds = Array.from(this.selectedIds)
+        const selectedIds: Set<string> = this.selectedIds
+        const targetIds = Array.from(selectedIds)
         const result = await folderComposable.syncTagsToChildren(this.folderId, targetIds, sourceOpId)
         if (result.ok) {
           notify.toast(
@@ -201,7 +210,7 @@ export default {
       }
     },
   },
-}
+})
 </script>
 
 <style scoped>

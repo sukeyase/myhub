@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppConfirmDialog.vue'
+import Component from '../../../components/common/AppConfirmDialog.vue'
+
+export default Component
 </script>

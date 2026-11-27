@@ -13,6 +13,7 @@ import BaseView from '../../components/BaseView.vue'
 import MediaCard from '../../components/MediaCard.vue'
 import ExpandableResourceFolderCard from '../../components/ExpandableResourceFolderCard.vue'
 import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
+import type { MediaGroupData } from '../../types/MediaGroup'
 import { __resetFavoriteQueues } from '../../services/favoriteService'
 import notify from '../../utils/NotificationService.ts'
 import i18n from '../../locales'
@@ -641,7 +642,17 @@ describe('all-resource context-menu favorite owner', () => {
 
     mounted.wrapper.vm.handleGroupContextMenu(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
-      { id: 'qa-media-group', name: 'QA group', members: [] },
+      {
+        id: 'qa-media-group',
+        pageId: 'games',
+        canonicalGroupKey: 'qa-media-group',
+        displayName: 'QA group',
+        version: 1,
+        hasMain: false,
+        members: [],
+        createdAt: '2026-11-27T00:00:00.000Z',
+        updatedAt: '2026-11-27T00:00:00.000Z',
+      } satisfies MediaGroupData,
     )
     await nextTick()
     expect(mounted.wrapper.find('.group-context-menu').exists()).toBe(true)

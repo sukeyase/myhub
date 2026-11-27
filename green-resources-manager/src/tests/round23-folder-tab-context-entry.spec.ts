@@ -185,7 +185,7 @@ function createCurrentConsumer() {
   const initial = state.snapshot()
   const tabBar = mount(TabBar, {
     props: {
-      tabs: initial.tabs,
+      tabs: [...initial.tabs],
       activeTabId: initial.activeTabId,
       revision: initial.revision,
     },
@@ -199,7 +199,7 @@ function createCurrentConsumer() {
       return { success: false, error: opened.code || 'OPEN_FAILED' }
     }
     await tabBar.setProps({
-      tabs: opened.snapshot.tabs,
+      tabs: [...opened.snapshot.tabs],
       activeTabId: opened.snapshot.activeTabId,
       revision: opened.snapshot.revision,
     })
@@ -214,7 +214,7 @@ function createCurrentConsumer() {
     })
     if (!ready.ok) return { success: false, error: ready.code || 'ROUTE_NOT_READY' }
     await tabBar.setProps({
-      tabs: ready.snapshot.tabs,
+      tabs: [...ready.snapshot.tabs],
       activeTabId: ready.snapshot.activeTabId,
       revision: ready.snapshot.revision,
     })

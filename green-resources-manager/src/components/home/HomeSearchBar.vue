@@ -13,7 +13,7 @@
         input-class="home-search-bar__input"
         :max-length="maxLength"
         :placeholder="$t('home.searchPlaceholder')"
-        :aria-label="$t('home.searchInputLabel')"
+        :ariaLabel="$t('home.searchInputLabel')"
         :clear-label="$t('search.clearSearch')"
         :show-clear="false"
         @input="onInput"

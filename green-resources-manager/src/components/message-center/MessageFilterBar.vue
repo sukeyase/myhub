@@ -26,7 +26,7 @@
       input-class="search-input"
       leading-icon-class="search-icon"
       placeholder="搜索消息内容..."
-      aria-label="搜索消息内容"
+      ariaLabel="搜索消息内容"
       clear-label="清空搜索内容"
       :show-clear="false"
     />
@@ -43,7 +43,7 @@ type MessageFilterTab = {
   type: string
   label: string
   icon: string
-  count: number
+  count?: number
 }
 
 const props = defineProps<{

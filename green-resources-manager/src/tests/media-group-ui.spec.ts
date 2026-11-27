@@ -103,7 +103,7 @@ describe('CandidateGroupPanel — Vue mount', () => {
 describe('MediaGroupDetailPanel — Vue mount', () => {
   it('UI-10: component renders without error with visible=true', async () => {
     const MediaGroupDetailPanel = (await import('../components/MediaGroupDetailPanel.vue')).default
-    const group = { id:'mg_1', pageId:'videos', canonicalGroupKey:'k', displayName:'Test', version:0, hasMain:true, members:[{ id:'mgm_1', groupId:'mg_1', resourceType:'video', resourceId:'v1', role:'main', sortOrder:0, addedAt:'', updatedAt:'' }], createdAt:'', updatedAt:'' }
+    const group = { id:'mg_1', pageId:'videos', canonicalGroupKey:'k', displayName:'Test', version:0, hasMain:true, members:[{ id:'mgm_1', groupId:'mg_1', resourceType:'video', resourceId:'v1', role:'main' as const, sortOrder:0, addedAt:'', updatedAt:'' }], createdAt:'', updatedAt:'' }
     const wrapper = mount(MediaGroupDetailPanel, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, group } })
     expect(wrapper.text()).not.toContain('TypeError')
     expect(wrapper.text()).not.toContain('undefined')
@@ -234,7 +234,7 @@ describe('GroupCreateDialog — Vue mount', () => {
 describe('MediaGroupCard — Vue mount', () => {
   it('UI-50: renders group with main, shows no main_missing warning', async () => {
     const MediaGroupCard = (await import('../components/MediaGroupCard.vue')).default
-    const group = { id:'mg_1', pageId:'videos', canonicalGroupKey:'k', displayName:'OK', version:0, hasMain:true, members:[{ id:'mgm_1', groupId:'mg_1', resourceType:'video', resourceId:'v1', role:'main', sortOrder:0, addedAt:'', updatedAt:'' }], createdAt:'', updatedAt:'' }
+    const group = { id:'mg_1', pageId:'videos', canonicalGroupKey:'k', displayName:'OK', version:0, hasMain:true, members:[{ id:'mgm_1', groupId:'mg_1', resourceType:'video', resourceId:'v1', role:'main' as const, sortOrder:0, addedAt:'', updatedAt:'' }], createdAt:'', updatedAt:'' }
     const wrapper = mount(MediaGroupCard, { props: { group } })
     expect(wrapper.classes()).not.toContain('main-missing')
     wrapper.unmount()
@@ -477,8 +477,8 @@ describe('GroupSplitDialog — real mount', () => {
   it('MGS-01: only video members appear in newMain dropdown', async () => {
     const GroupSplitDialog = (await import('../components/GroupSplitDialog.vue')).default
     const group = { id:'mg_x', pageId:'videos', canonicalGroupKey:'k', displayName:'G', version:0, hasMain:true, members:[
-      { id:'m1', groupId:'mg_x', resourceType:'video', resourceId:'v1', role:'main', sortOrder:0, addedAt:'', updatedAt:'' },
-      { id:'m2', groupId:'mg_x', resourceType:'singleImage', resourceId:'s1', role:'cover', sortOrder:1, addedAt:'', updatedAt:'' },
+      { id:'m1', groupId:'mg_x', resourceType:'video', resourceId:'v1', role:'main' as const, sortOrder:0, addedAt:'', updatedAt:'' },
+      { id:'m2', groupId:'mg_x', resourceType:'singleImage', resourceId:'s1', role:'cover' as const, sortOrder:1, addedAt:'', updatedAt:'' },
     ], createdAt:'', updatedAt:'' }
     const w = mount(GroupSplitDialog, { global: { mocks: { $t: (k: string) => k } }, props: { visible:true, group, submitting:false } })
     // Check m2 (singleImage) - the newMain dropdown should only show video members
@@ -488,7 +488,7 @@ describe('GroupSplitDialog — real mount', () => {
   })
   it('MGS-02: no video selected → confirm disabled', async () => {
     const GroupSplitDialog = (await import('../components/GroupSplitDialog.vue')).default
-    const group = { id:'mg_x', pageId:'videos', canonicalGroupKey:'k', displayName:'G', version:0, hasMain:true, members:[{ id:'m2', groupId:'mg_x', resourceType:'singleImage', resourceId:'s1', role:'cover', sortOrder:0, addedAt:'', updatedAt:'' }], createdAt:'', updatedAt:'' }
+    const group = { id:'mg_x', pageId:'videos', canonicalGroupKey:'k', displayName:'G', version:0, hasMain:true, members:[{ id:'m2', groupId:'mg_x', resourceType:'singleImage', resourceId:'s1', role:'cover' as const, sortOrder:0, addedAt:'', updatedAt:'' }], createdAt:'', updatedAt:'' }
     const w = mount(GroupSplitDialog, { global: { mocks: { $t: (k: string) => k } }, props: { visible:true, group, submitting:false } })
     expect((w.find('.grm-btn-primary').element as HTMLButtonElement).disabled).toBe(true)
     w.unmount()

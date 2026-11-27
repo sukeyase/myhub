@@ -255,6 +255,7 @@ import type { HomeContinueReadingEntry, HomeRecentPlayEntry } from '../composabl
 import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } from '../composables/recommendationFeedbackOwner'
 import type { RecommendationHit } from '../types/recommendation'
 import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
+import type { ResourceReference } from '../types/resourceReference'
 import { buildTagSearchLocation } from '../utils/tagQueryRoute'
 import { isFavoritableResourceType } from '../utils/favoriteStatus'
 import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
@@ -528,7 +529,7 @@ function deriveRecommendationFormat(hit: RecommendationHit): string {
 
 /** 是否推荐 resource 命中（携带真实 name + tags + resourcePayload）。 */
 function isRecommendationResourceItem(item: HomeSelectionItem): item is RecommendationHit {
-  return item.kind === 'resource' && 'resourcePayload' in item
+  return 'kind' in item && item.kind === 'resource' && 'resourcePayload' in item
 }
 
 /** 从优先携带真实 resource 对象的 union 成员提取 ContextSourceResource（仅 favorite 入口提供）。 */

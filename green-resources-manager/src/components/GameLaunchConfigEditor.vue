@@ -18,7 +18,13 @@ import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { buildCustomGameLaunchPlan } from '../utils/customGameLaunchPlan.ts'
 import type { CustomGameLaunchPlanSuccess } from '../utils/customGameLaunchPlan.ts'
 import { resolveResourceAvailability } from '../services/ResourceAvailabilityService.ts'
-import { cloneGameLaunchToolProfile, isGameLaunchToolAdapterCompatible, validateGameLaunchTools } from '../utils/gameLaunchTools.ts'
+import {
+	cloneGameLaunchToolProfile,
+	isCustomGameLaunchToolProfile,
+	isGameLaunchToolAdapterCompatible,
+	isGameLaunchToolAdapterId,
+	validateGameLaunchTools,
+} from '../utils/gameLaunchTools.ts'
 
 type SaveConfigResult = { ok: boolean; code?: string }
 type SaveConfig = (game: Game, config: GameLaunchConfig | null) => Promise<SaveConfigResult>
@@ -563,11 +569,13 @@ const selectedToolProfile = computed(() => (
 ))
 const selectedCustomProfile = computed(() => {
 	const profile = selectedToolProfile.value
-	return profile?.kind === 'custom' && 'customLaunch' in profile ? profile : null
+	return profile && isCustomGameLaunchToolProfile(profile) ? profile : null
 })
 const selectedToolAdapter = computed(() => {
 	const profile = selectedToolProfile.value
-	return profile && 'adapterId' in profile ? profile.adapterId : null
+	if (!profile || !('adapterId' in profile)) return null
+	const adapterId = profile.adapterId
+	return isGameLaunchToolAdapterId(adapterId) ? adapterId : null
 })
 const selectedToolAdapterIsMismatched = computed(() => {
 	const profile = selectedToolProfile.value
@@ -1295,7 +1303,7 @@ async function previewCustomLaunchPlan(): Promise<void> {
 			resourceKind: isFile ? 'file' : 'directory',
 		})
 		if (!isCurrentPreview(game, generation, revision, request)) return
-		if (!plan.ok) {
+		if (plan.ok === false) {
 			previewError.value = customPreviewFailure(plan.code)
 			return
 		}

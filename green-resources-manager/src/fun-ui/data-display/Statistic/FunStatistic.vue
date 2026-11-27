@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppStatistic.vue'
+import Component from '../../../components/common/AppStatistic.vue'
+
+export default Component
 </script>

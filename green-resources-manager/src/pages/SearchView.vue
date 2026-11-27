@@ -28,7 +28,7 @@
               @keyup.enter="commitKeyword"
               @clear="clearKeyword"
               :placeholder="$t('search.placeholder')"
-              :aria-label="$t('search.placeholder')"
+              :ariaLabel="$t('search.placeholder')"
               :clear-label="$t('search.clearSearch')"
               type="text"
               input-class="search-input"
@@ -159,7 +159,7 @@
                       </div>
                       <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
                         <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
-                          {{ idx > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
+                          {{ Number(idx) > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
                         </span>
                       </div>
                     </div>
@@ -500,7 +500,7 @@ export default defineComponent({
       if (!route || route.name !== 'search') return
       const loc = buildSearchLocation(this.conditions as any)
       const currentQuery = (route && route.query) || {}
-      const nextQuery = (loc && loc.query) || {}
+      const nextQuery = loc && typeof loc !== 'string' ? loc.query || {} : {}
       if (JSON.stringify(currentQuery) === JSON.stringify(nextQuery)) return
       void this.workspaceStartRouteNavigation.replace({
         name: 'search',

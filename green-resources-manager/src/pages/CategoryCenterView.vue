@@ -28,7 +28,7 @@
               clear-button-class="category-search__clear"
               clear-button-test-id="category-search-clear"
               :placeholder="t('categories.center.searchPlaceholder')"
-              :aria-label="t('categories.center.searchInputAria')"
+              :ariaLabel="t('categories.center.searchInputAria')"
               :clear-label="t('categories.center.clearSearchAria')"
               @clear="searchQuery = ''"
             />

@@ -38,6 +38,7 @@ import HomeFavoriteGrid from '../components/home/HomeFavoriteGrid.vue'
 import HomeResourceCard from '../components/home/HomeResourceCard.vue'
 import { HOME_TYPE_ALL_ID } from '../config/homeTypeChips'
 import { __resetFavoriteQueues } from '../services/favoriteService'
+import type { IconKey } from '../utils/iconRegistry'
 import zhCNHome from '../locales/zh-CN/home.json'
 import zhTWHome from '../locales/zh-TW/home.json'
 import enHome from '../locales/en/home.json'
@@ -179,7 +180,7 @@ interface FavEntryFixture {
   cover: string
   format: string
   typeLabelKey: string
-  iconKey: string
+  iconKey: IconKey
   resource: FavEntryResource
 }
 

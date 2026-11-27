@@ -15,8 +15,8 @@ import postcss, { type Rule } from 'postcss'
 import { compileString } from 'sass'
 import i18n, { setLanguage } from '../locales'
 import MediaCard from '../components/MediaCard.vue'
-import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
 import { __resetThemeAssetsForTest } from '../composables/themeAssets/useThemeAssets'
+import { resourceLibraryCollectionFor } from './helpers/typed-resource-collection-components'
 import { ResourceField } from '@resources/base/ResourceField.ts'
 
 const mediaCardPath = resolve(process.cwd(), 'src/components/MediaCard.vue')
@@ -89,6 +89,7 @@ const MEDIA_CARD_GLOBALS = {
 }
 
 const mounted: VueWrapper[] = []
+const ResourceLibraryCollection = resourceLibraryCollectionFor<Record<string, unknown>>()
 
 function makeItem(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {

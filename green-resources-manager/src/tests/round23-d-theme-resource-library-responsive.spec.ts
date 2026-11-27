@@ -11,12 +11,14 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import AdaptiveWorkspaceShell from '../components/ui-shell/AdaptiveWorkspaceShell.vue'
 import LibraryPageFrame from '../components/library-shell/LibraryPageFrame.vue'
-import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
+import { resourceLibraryCollectionFor } from './helpers/typed-resource-collection-components'
 
 type MediaEntry = {
   matches: boolean
   listeners: Set<EventListenerOrEventListenerObject>
 }
+
+const ResourceLibraryCollection = resourceLibraryCollectionFor<{ id: string }>()
 
 const mediaEntries = new Map<string, MediaEntry>()
 const mountedWrappers: VueWrapper[] = []

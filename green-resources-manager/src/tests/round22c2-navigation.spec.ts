@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router, type RouteRecordRaw } from 'vue-router'
-import type { Component, ComponentPublicInstance } from 'vue'
+import type { Component } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
@@ -471,6 +471,12 @@ interface AppVm {
   batchImportCoordinator: BatchImportCoordinatorTestApi
 }
 
+function appVmForTest(wrapper: VueWrapper): AppVm {
+  // This suite deliberately inspects App.vue's private integration surface; keep
+  // that narrow contract typed while the dynamic .vue import retains its shim type.
+  return wrapper.vm as unknown as AppVm
+}
+
 interface AppMountContext {
   w: VueWrapper
   router: Router
@@ -534,7 +540,7 @@ async function mountApp(initialSettings: AppTestSettings = {}): Promise<AppMount
     attachTo: document.body,
   })
   await flushPromises()
-  const vm = w.vm as ComponentPublicInstance & AppVm
+  const vm = appVmForTest(w)
   await vi.waitFor(() => {
     expect(vm.pages.length).toBeGreaterThanOrEqual(10)
   }, { timeout: 5000, interval: 20 })

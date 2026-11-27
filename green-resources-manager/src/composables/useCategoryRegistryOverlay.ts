@@ -17,7 +17,6 @@ export interface SidebarPageLike {
   id: string
   name: string
   icon: string
-  [key: string]: unknown
 }
 
 export interface CustomCategoryNavItem {

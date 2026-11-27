@@ -49,6 +49,7 @@ import { __resetFavoriteQueues } from '../services/favoriteService'
 import type { RecommendationHit, RecommendationResult, RecommendationErrorCode } from '../types/recommendation'
 import type { IconKey } from '../utils/iconRegistry'
 import type { StorageBinding } from '../types/storageBinding'
+import type { ResourceAvailabilityProbeInput } from '../types/resourceAvailability'
 
 /** 从组件 props 推导 right-panel detail 结构（避免重复定义漂移）。 */
 type HomeResourceContextDetail = NonNullable<
@@ -114,9 +115,21 @@ afterEach(() => {
 })
 
 /** 构造合法右栏 detail（默认 probeable：known=null + 真实 resourcePath；不触发文件夹/资源组分区）。 */
-function makeDetail(overrides: Partial<HomeResourceContextDetail> = {}): HomeResourceContextDetail {
+type HomeResourceContextDetailOverrides = Omit<Partial<HomeResourceContextDetail>, 'availability'> & {
+  availability?: Partial<Omit<ResourceAvailabilityProbeInput, 'identity'>>
+}
+
+function makeDetail(overrides: HomeResourceContextDetailOverrides = {}): HomeResourceContextDetail {
+  const reference = overrides.reference ?? { resourceId: 'v1', resourceType: 'video', pageId: 'videos' }
+  const availability = {
+    known: null,
+    resourcePath: 'C:\\media\\v1\\video.mp4',
+    storageBinding: makeBinding(),
+    isWebsite: false,
+    ...overrides.availability,
+    identity: reference,
+  }
   return {
-    reference: { resourceId: 'v1', resourceType: 'video', pageId: 'videos' },
     name: '夏日物语',
     cover: 'C:\\media\\v1\\cover.jpg',
     typeLabelKey: 'home.typeVideo',
@@ -127,8 +140,9 @@ function makeDetail(overrides: Partial<HomeResourceContextDetail> = {}): HomeRes
     favoritable: true,
     resource: { id: { value: 'v1' }, resourceType: { value: 'video' }, isFavorite: { value: false } },
     parentFolderId: null,
-    availability: { known: null, resourcePath: 'C:\\media\\v1\\video.mp4', storageBinding: makeBinding(), isWebsite: false },
     ...overrides,
+    reference,
+    availability,
   }
 }
 

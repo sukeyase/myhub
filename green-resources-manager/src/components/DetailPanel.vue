@@ -7,8 +7,8 @@ import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { useResolvedCoverSource } from '../composables/useResolvedCoverSource'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+import type { DetailPanelType } from '../types/detailPanel'
 
-type DetailType = 'game' | 'software' | 'image' | 'album' | 'video' | 'audio' | 'novel' | 'website' | 'file' | 'folder'
 type Formatter = string | ((value: any, item?: any) => unknown)
 interface FieldConfig {
   field: string
@@ -42,7 +42,7 @@ const props = withDefaults(defineProps<{
   visible?: boolean
   embedded?: boolean
   item?: any
-  type: DetailType
+  type: DetailPanelType
   isRunning?: boolean
   canTerminate?: boolean
   stats?: DetailStat[]
@@ -194,7 +194,7 @@ function objectiveClass(field: string): string {
   return 'detail-fact'
 }
 const displayStats = computed<DetailStat[]>(() => {
-  const records = props.stats.length ? [...props.stats] : (config.value.dataRecords ?? []).map(descriptor => {
+  const records: DetailStat[] = props.stats.length ? [...props.stats] : (config.value.dataRecords ?? []).map(descriptor => {
     const raw = configuredValue(descriptor)
     const value = raw === undefined || raw === null || raw === ''
       ? descriptor.defaultValue ?? format(raw, descriptor)

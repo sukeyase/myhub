@@ -18,11 +18,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import ResourceCollectionGrid from '../components/library-shell/ResourceCollectionGrid.vue'
-import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
 import type { BatchImportSummary } from '../types/batch-import'
 import type { RecommendationHit, RecommendationQueryInput, RecommendationResult } from '../types/recommendation'
 import { parseSearchQuery } from '../utils/searchQueryRoute'
+import { resourceCollectionGridFor, resourceLibraryCollectionFor } from './helpers/typed-resource-collection-components'
 
 // ============================================================================
 // Round 23D 阶段一内部第二个步骤（AccEPT-140 返工）：GRV 真实父回调证据观察点。
@@ -72,6 +71,8 @@ interface TestItem {
 const items: TestItem[] = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]
 
 const itemSlot = (props: { item: TestItem }) => h('article', { class: 'res' }, props.item.name)
+const ResourceCollectionGrid = resourceCollectionGridFor<TestItem>()
+const ResourceLibraryCollection = resourceLibraryCollectionFor<TestItem>()
 
 // ============================================================================
 // Part A：ResourceCollectionGrid supplemental ready-content 契约

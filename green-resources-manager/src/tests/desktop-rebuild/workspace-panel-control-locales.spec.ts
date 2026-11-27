@@ -150,6 +150,33 @@ type HostOptions = Partial<{
   rightWidthMaxRem: number
 }>
 
+interface AdaptiveWorkspaceShellHarnessProps {
+  leftOpen: boolean
+  rightOpen: boolean
+  idPrefix: string
+  overlayCloseRail: boolean
+  resizable: boolean
+  layoutPressure: boolean
+  persistenceError: string
+  leftWidthRem?: number
+  rightWidthRem?: number
+  leftWidthMinRem?: number
+  rightWidthMinRem?: number
+  leftWidthMaxRem?: number
+  rightWidthMaxRem?: number
+  leftLabel?: string
+  rightLabel?: string
+  persistenceRetryLabel?: string
+  'onUpdate:leftOpen': (open: boolean) => void
+  'onUpdate:rightOpen': (open: boolean) => void
+  onResizeStart: (side: PanelSide) => void
+  'onUpdate:left-width-rem': (width: number) => void
+  'onUpdate:right-width-rem': (width: number) => void
+  'onCommit:left-width-rem': (width: number) => void
+  'onCommit:right-width-rem': (width: number) => void
+  'onRetry:persistence': () => void
+}
+
 const WorkspaceControlHost = defineComponent({
   name: 'WorkspacePanelControlLocaleTestHost',
   props: {
@@ -177,7 +204,7 @@ const WorkspaceControlHost = defineComponent({
     const rightWidth = ref(props.rightWidthRem)
 
     return () => {
-      const shellProps: Record<string, unknown> = {
+      const shellProps: AdaptiveWorkspaceShellHarnessProps = {
         leftOpen: leftOpen.value,
         rightOpen: rightOpen.value,
         idPrefix: 'workspace-control-locale',

@@ -832,11 +832,14 @@ export default {
       for (const child of attempt.children) {
         if (!child.prepareInvoked || child.abortCompleted) continue
         const result = invokeGeneralSettingsChildAbort(child, attempt.id)
-        if (result.ok || result.code === 'EXIT_NOT_PREPARED' || result.code === 'STALE_EXIT_ATTEMPT') {
+        if (result.ok === true || (
+          result.ok === false
+          && (result.code === 'EXIT_NOT_PREPARED' || result.code === 'STALE_EXIT_ATTEMPT')
+        )) {
           child.abortCompleted = true
           continue
         }
-        if (result.code === 'EXIT_OWNER_ENDED') {
+        if (result.ok === false && result.code === 'EXIT_OWNER_ENDED') {
           state.ended = true
           state.continuationLock.value = true
           state.resolveOwnerEnded()

@@ -90,8 +90,15 @@ function isGameLaunchToolKind(value: unknown): value is GameLaunchToolKind {
   return value === 'krkr' || value === 'ons' || value === 'custom'
 }
 
-function isGameLaunchToolAdapterId(value: unknown): value is GameLaunchToolAdapterId {
+export function isGameLaunchToolAdapterId(value: unknown): value is GameLaunchToolAdapterId {
   return value === 'krkrz-1.4.0r2' || value === 'onsyuri-0.7.6'
+}
+
+export function isCustomGameLaunchToolProfile(
+  profile: GameLaunchToolProfile,
+): profile is GameLaunchToolProfileCustomV3 {
+  if (profile.kind !== 'custom' || !('customLaunch' in profile)) return false
+  return validateSharedCustomLaunchTemplate(profile.customLaunch).ok === true
 }
 
 /** Return true only when a selected adapter belongs to the profile kind. */

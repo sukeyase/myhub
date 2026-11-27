@@ -672,7 +672,7 @@ describe('all-resource instance context menu business owners', () => {
     expect(coverManager.processCoverForResource).toHaveBeenCalled()
     const owner = mounted.wrapper.vm.getPageExitOwners()[0]
     let exitSettled = false
-    const preparing = owner.prepareExit('grv-resource-form-cover-exit').then((result: unknown) => {
+    const preparing = Promise.resolve(owner.prepareExit('grv-resource-form-cover-exit')).then((result: unknown) => {
       exitSettled = true
       return result
     })

@@ -28,6 +28,10 @@ interface SidebarFixtureProps {
   sidebarStyle: Readonly<Record<string, string>>
   narrow: boolean
   visible: boolean
+}
+
+type SidebarHarnessOverrides = Partial<SidebarFixtureProps> & {
+  /** Legacy attribute kept only to prove retired category-tag input stays inert. */
   categoryTagContext?: SidebarCategoryTagContext | null
 }
 
@@ -112,7 +116,8 @@ function createPluginItems(): SidebarPluginNavigationItem[] {
   return [{ id: 'plugin-category', name: '插件分类', icon: 'plugin' }]
 }
 
-function mountSidebar(overrides: Partial<SidebarFixtureProps> = {}) {
+function mountSidebar(overrides: SidebarHarnessOverrides = {}) {
+  const { categoryTagContext, ...componentProps } = overrides
   return mount(AppSidebar, {
     props: {
       navGroups: createNavigationGroups(),
@@ -127,21 +132,24 @@ function mountSidebar(overrides: Partial<SidebarFixtureProps> = {}) {
       sidebarStyle: { width: '232px', minWidth: '232px' },
       narrow: false,
       visible: true,
-      ...overrides,
+      ...componentProps,
+      ...(categoryTagContext === undefined ? {} : { categoryTagContext }),
     },
   })
 }
 
 function mountDirectMenu(
-  overrides: Partial<Pick<SidebarFixtureProps, 'navGroups' | 'categoryTagContext'>> = {},
+  overrides: Partial<Pick<SidebarFixtureProps, 'navGroups'>> & Pick<SidebarHarnessOverrides, 'categoryTagContext'> = {},
 ) {
+  const { categoryTagContext, ...componentProps } = overrides
   return mount(AppNavMenu, {
     props: {
       navGroups: createNavigationGroups(),
       pluginNavigationItems: [],
       homeMenuExpanded: true,
       themeId: 'd',
-      ...overrides,
+      ...componentProps,
+      ...(categoryTagContext === undefined ? {} : { categoryTagContext }),
       // `narrow` is intentionally omitted for the direct-consumer contract.
     },
   })
@@ -166,6 +174,17 @@ function snapshotInputs(
   categoryTagContext?: SidebarCategoryTagContext | null,
 ): string {
   return JSON.stringify({ navGroups, categoryTagContext })
+}
+
+function setRetiredCategoryTagContext(
+  wrapper: ReturnType<typeof mountSidebar>,
+  navGroups: SidebarNavGroup[],
+  categoryTagContext: SidebarCategoryTagContext | null,
+) {
+  // `categoryTagContext` is an undeclared attr now; keep a supported prop in the
+  // update payload so the test-utils call remains checked against AppSidebar.
+  const nextProps = { navGroups, categoryTagContext }
+  return wrapper.setProps(nextProps)
 }
 
 function navigationButton(
@@ -259,11 +278,11 @@ describe('主栏大类导航与页面 Tag 分离', () => {
       expectNoMainNavigationTagSubtree(wrapper)
       await clickChildNavigation(wrapper, 'games', '游戏')
 
-      await wrapper.setProps({ categoryTagContext: otherSystemContext })
+      await setRetiredCategoryTagContext(wrapper, navGroups, otherSystemContext)
       expectNoMainNavigationTagSubtree(wrapper)
       expectNoLegacyTagActions(wrapper)
 
-      await wrapper.setProps({ categoryTagContext: null })
+      await setRetiredCategoryTagContext(wrapper, navGroups, null)
       expectNoMainNavigationTagSubtree(wrapper)
       expectNoLegacyTagActions(wrapper)
       expect(snapshotInputs(navGroups, systemContext)).toBe(systemSnapshot)
@@ -391,7 +410,7 @@ describe('主栏大类导航与页面 Tag 分离', () => {
     try {
       expectNoMainNavigationTagSubtree(wrapper)
       for (const context of contexts.slice(1)) {
-        await wrapper.setProps({ categoryTagContext: context })
+        await setRetiredCategoryTagContext(wrapper, navGroups, context)
         expectNoMainNavigationTagSubtree(wrapper)
         expectNoLegacyTagActions(wrapper)
       }

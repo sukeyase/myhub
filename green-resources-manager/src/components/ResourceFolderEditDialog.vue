@@ -140,7 +140,7 @@
 </template>
 
 <script lang="ts">
-import { nextTick } from 'vue'
+import { nextTick, type PropType } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import ResourceMetadataForm from './ResourceMetadataForm.vue'
 import TagSelectionPanel from './TagSelectionPanel.vue'
@@ -187,8 +187,8 @@ export default {
     },
     parentFolderId: { type: String as () => string | null, default: null },
     parentFolderName: { type: String, default: '' },
-    trackPendingOp: { type: Function as () => ((id: string) => void) | undefined, default: undefined },
-    clearPendingOp: { type: Function as () => ((id: string) => void) | undefined, default: undefined },
+    trackPendingOp: { type: Function as PropType<(id: string) => void>, default: undefined },
+    clearPendingOp: { type: Function as PropType<(id: string) => void>, default: undefined },
   },
   emits: ['close', 'confirm', 'syncTags'],
   data() {

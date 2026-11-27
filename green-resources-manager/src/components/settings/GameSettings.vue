@@ -174,7 +174,7 @@
 </template>
 
 <script lang="ts">
-import { markRaw, type PropType } from 'vue'
+import { defineComponent, markRaw, type PropType } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService.ts'
@@ -191,6 +191,10 @@ type GameLaunchToolsSaveCallback = (
   registry: unknown,
   options?: { replaceInvalidRegistry?: boolean },
 ) => Promise<boolean | { ok: boolean; reason?: string; code?: string }>
+
+// Keep the runtime expose allowlist exact while widening the metadata type so
+// Volar can type the component's own Options API template bindings.
+const gameSettingsExpose: string[] = ['prepareExit', 'commitExit', 'abortExit']
 
 type GameSettingsExitResult = { ok: true } | { ok: false; code: string }
 
@@ -295,9 +299,9 @@ function isGameSettingsExitApi(value: unknown): value is GameSettingsExitApi {
   }
 }
 
-export default {
+export default defineComponent({
   name: 'GameSettings',
-  expose: ['prepareExit', 'commitExit', 'abortExit'],
+  expose: gameSettingsExpose,
   components: {
     SettingToggle,
     SettingSelect,
@@ -878,7 +882,7 @@ export default {
       }
     }
   }
-}
+})
 </script>
 
 <style scoped>

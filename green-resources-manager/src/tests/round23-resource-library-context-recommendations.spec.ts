@@ -29,6 +29,8 @@ import { __resetFavoriteQueues } from '../services/favoriteService'
 import ResourceLibraryContextContent from '../components/resource-library/ResourceLibraryContextContent.vue'
 import type { RecommendationHit, RecommendationResult, RecommendationQueryInput } from '../types/recommendation'
 
+type ResourceLibraryContextProps = InstanceType<typeof ResourceLibraryContextContent>['$props']
+
 const originalLanguage = getCurrentLanguage()
 const FEEDBACK_KEY = 'grm-recommendation-feedback'
 const mountedWrappers = new Set<VueWrapper>()
@@ -144,7 +146,7 @@ const DetailPanelStub = {
 }
 const AppIconStub = { template: '<span class="app-icon-stub" />', props: ['name', 'decorative', 'size'] }
 
-function baseContentProps(): Record<string, unknown> {
+function baseContentProps(): ResourceLibraryContextProps {
   return {
     selectedItem: { id: { value: 'v1' }, resourceType: { value: 'video' }, name: { value: '夏日物语' } },
     detailPanelType: 'video',
@@ -174,7 +176,7 @@ function installApi(overrides: Record<string, unknown> = {}): Record<string, unk
   vi.stubGlobal('electronAPI', api)
   return api
 }
-function mountContent(props: Record<string, unknown>, extraSlot?: string) {
+function mountContent(props: ResourceLibraryContextProps, extraSlot?: string) {
   const slots = extraSlot ? { extra: extraSlot } : undefined
   return ownWrapper(mount(ResourceLibraryContextContent, {
     props,

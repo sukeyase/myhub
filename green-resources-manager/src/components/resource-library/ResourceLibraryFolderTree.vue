@@ -7,7 +7,7 @@
       type="search"
       input-id="folder-tree-search-input"
       :placeholder="t('common.search')"
-      :aria-label="t('common.search')"
+      :ariaLabel="t('common.search')"
       :clear-label="t('common.clear')"
       input-class="resource-library-folder-tree__search-input"
       clear-button-class="resource-library-folder-tree__search-clear"

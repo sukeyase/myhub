@@ -227,6 +227,7 @@ import {
 import type { ResourceReference } from '../../types/resourceReference'
 import type { ResourceAvailabilityProbeInput } from '../../types/resourceAvailability'
 import type { StorageBinding } from '../../types/storageBinding'
+import type { DetailPanelType } from '../../types/detailPanel'
 import { useResourceAvailabilityProbe } from '../../composables/useResourceAvailabilityProbe'
 import { BaseResources } from '../../configs/resources/base/ResourcesDataBase'
 import RecommendationSection from '../recommendation/RecommendationSection.vue'
@@ -299,7 +300,7 @@ const props = withDefaults(defineProps<{
   /** 当前选中资源（useDetailPanelState.selectedItem 的唯一真相；null=无选中）。 */
   selectedItem: unknown
   /** 详情面板类型（GRV 从选中资源配置只读派生）。 */
-  detailPanelType: string
+  detailPanelType: DetailPanelType
   /** 资源是否运行（GRV isResourceRunning 只读派生）。 */
   isRunning: boolean
   /** 当前运行会话是否允许强制结束；默认沿用详情面板既有动作。 */

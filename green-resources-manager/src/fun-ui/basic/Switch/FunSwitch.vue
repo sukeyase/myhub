@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppSwitch.vue'
+import Component from '../../../components/common/AppSwitch.vue'
+
+export default Component
 </script>

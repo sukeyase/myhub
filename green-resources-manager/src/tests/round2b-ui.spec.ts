@@ -21,6 +21,7 @@ import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import BatchImportDialog from '../components/BatchImportDialog.vue'
 import MediaCard from '../components/MediaCard.vue'
 import DetailPanel from '../components/DetailPanel.vue'
+import type { MediaGroupData } from '../types/MediaGroup'
 import { resolveIconKey } from '../utils/iconRegistry'
 
 const EMOJI_RE =
@@ -348,7 +349,22 @@ describe('Round 2B 修复 — MediaCard 可见运行 Emoji → AppIcon play', ()
 describe('Round 2B 修复 — DetailPanel 媒体组标题 🔗 → AppIcon link', () => {
   it('groupData 存在时渲染 link AppIcon，保留 groupLabel 与 open-group 点击，输出不含链接 Emoji', async () => {
     const w = mount(DetailPanel, {
-      props: { visible: true, item: null as any, groupData: { id: 'mg1', displayName: '媒体组A' } },
+      props: {
+        visible: true,
+        type: 'game',
+        item: null,
+        groupData: {
+          id: 'mg1',
+          pageId: 'games',
+          canonicalGroupKey: 'mg1',
+          displayName: '媒体组A',
+          version: 1,
+          hasMain: false,
+          members: [],
+          createdAt: '2026-11-27T00:00:00.000Z',
+          updatedAt: '2026-11-27T00:00:00.000Z',
+        } satisfies MediaGroupData,
+      },
     })
     // link 图标存在
     expect(w.find('svg.app-icon[data-icon-key="link"]').exists()).toBe(true)
@@ -364,7 +380,7 @@ describe('Round 2B 修复 — DetailPanel 媒体组标题 🔗 → AppIcon link'
   })
 
   it('无 groupData 时不渲染媒体组区块（条件不变）', () => {
-    const w = mount(DetailPanel, { props: { visible: true, item: null as any, groupData: null } })
+    const w = mount(DetailPanel, { props: { visible: true, type: 'game', item: null, groupData: null } })
     expect(w.find('svg.app-icon[data-icon-key="link"]').exists()).toBe(false)
     w.unmount()
   })

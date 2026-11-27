@@ -38,7 +38,7 @@
  * - 语义色调（tone）映射到设计令牌（default/primary/success/warning/error/info）。
  * - 只透传 class / style / data-testid / title 属性，不把任意字符串当作 HTML/SVG 渲染。
  */
-import { defineComponent, computed } from 'vue'
+import { defineComponent, computed, type StyleValue } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 const CHIP_TONES = ['default', 'primary', 'success', 'warning', 'error', 'info'] as const
@@ -93,8 +93,12 @@ export default defineComponent({
       }
       return parts
     })
-    const styleAttr = computed(() => (attrs.style !== undefined ? attrs.style : undefined))
-    const testId = computed(() => (attrs['data-testid'] !== undefined ? attrs['data-testid'] : undefined))
+    // Vue keeps fallthrough style values generic in attrs; preserve its full StyleValue shape.
+    const styleAttr = computed<StyleValue | undefined>(() => attrs.style as StyleValue | undefined)
+    const testId = computed(() => {
+      const value = attrs['data-testid']
+      return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
+    })
     function onClick(e: MouseEvent) {
       if (props.disabled || !isButton.value) return
       emit('click', e)

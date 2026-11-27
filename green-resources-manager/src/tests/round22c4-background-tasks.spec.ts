@@ -35,7 +35,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createRouter, createMemoryHistory, type RouteRecordRaw, type Router } from 'vue-router'
-import type { Component, ComponentPublicInstance } from 'vue'
+import type { Component } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
@@ -663,6 +663,11 @@ interface AppVm {
   activeTabIsHome: boolean
 }
 
+function appVmForTest(wrapper: VueWrapper): AppVm {
+  // Read the app's private task integration through a narrow, explicit test view.
+  return wrapper.vm as unknown as AppVm
+}
+
 interface AppMountContext {
   w: VueWrapper
   router: Router
@@ -733,7 +738,7 @@ async function mountApp(opts: MountOptions = {}): Promise<AppMountContext> {
     attachTo: document.body,
   })
   await flushPromises()
-  const vm = w.vm as ComponentPublicInstance & AppVm
+  const vm = appVmForTest(w)
   if (opts.folderWindow) {
     await vi.waitFor(() => {
       expect(vm.isLoading).toBe(false)

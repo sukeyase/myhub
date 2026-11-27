@@ -25,7 +25,7 @@ function key(key: string, shiftKey = false) {
   return event
 }
 
-function create(layout = 'gallery') {
+function create(layout: 'gallery' | 'context' = 'gallery') {
   outside = document.createElement('button')
   outside.textContent = 'Outside'
   outside.setAttribute('aria-hidden', 'false')
@@ -60,7 +60,7 @@ function expectRestored(w: VueWrapper) {
 }
 
 describe('recommendation clear-feedback keyboard modal', () => {
-  it.each(['gallery', 'context'])('labels and isolates the %s modal, traps both Tab directions, and restores on Escape', async layout => {
+  it.each(['gallery', 'context'] as const)('labels and isolates the %s modal, traps both Tab directions, and restores on Escape', async layout => {
     const w = create(layout)
     const trigger = await open(w)
     const box = dialogGet('.rec-confirm-box')

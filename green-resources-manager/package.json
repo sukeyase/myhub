@@ -24,7 +24,8 @@
     "test:portable": "vitest run --config vitest.portable.config.js",
     "test:windows-native": "vitest run --config vitest.windows-native.config.js",
     "test:historical": "vitest run --config vitest.historical.config.js",
-    "test:artifacts": "vitest run --config vitest.artifacts.config.js"
+    "test:artifacts": "vitest run --config vitest.artifacts.config.js",
+    "typecheck": "vue-tsc --noEmit"
   },
   "keywords": [
     "vue",
@@ -47,7 +48,8 @@
     "sass": "^1.97.1",
     "typescript": "^5.9.3",
     "vite": "^5.0.0",
-    "vitest": "^4.0.18"
+    "vitest": "^4.0.18",
+    "vue-tsc": "3.3.14"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",

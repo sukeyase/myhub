@@ -30,7 +30,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import type { App as VueApp, Component, ComponentPublicInstance } from 'vue'
+import type { App as VueApp, Component } from 'vue'
 import { getActivePinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -414,6 +414,11 @@ interface AppVm {
   isLoading: boolean
   activeTabIsHome: boolean
   hasTabs: boolean
+}
+
+function appVmForTest(wrapper: VueWrapper): AppVm {
+  // Tests below assert the app-shell integration through its intentionally private VM.
+  return wrapper.vm as unknown as AppVm
 }
 
 interface AppMountContext {
@@ -843,7 +848,7 @@ async function mountApp(): Promise<AppMountContext> {
     })
     owned.w = w
     await flushPromises()
-    const vm = w.vm as ComponentPublicInstance & AppVm
+    const vm = appVmForTest(w)
     await vi.waitFor(() => {
       expect(vm.pages.length).toBeGreaterThanOrEqual(10)
       expect(vm.isLoading).toBe(false)

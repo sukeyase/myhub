@@ -16,6 +16,7 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { nextTick, defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { useMediaGroups } from '../composables/useMediaGroups'
+import type { MediaGroupData, MediaGroupMemberData } from '../types/MediaGroup'
 
 // ============================================================================
 // Global mocks
@@ -757,6 +758,10 @@ describe('I. loadMore error + recovery', () => {
 function mkG(id: string, version: number) {
   return { id, pageId: 'videos', canonicalGroupKey: id, displayName: id, version, hasMain: true, members: [], createdAt: '', updatedAt: '' }
 }
-function mkGFull(gid: string, mm: Array<{ id: string; rt: string; rid: string; role: string }>, version = 0) {
+function mkGFull(
+  gid: string,
+  mm: Array<{ id: string; rt: string; rid: string; role: MediaGroupMemberData['role'] }>,
+  version = 0,
+): MediaGroupData {
   return { id: gid, pageId: 'videos', canonicalGroupKey: gid, displayName: gid, version, hasMain: true, members: mm.map(m => ({ id: m.id, groupId: gid, resourceType: m.rt, resourceId: m.rid, role: m.role, sortOrder: 0, addedAt: '', updatedAt: '' })), createdAt: '', updatedAt: '' }
 }

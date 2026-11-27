@@ -61,7 +61,7 @@ function mockApi() {
 describe('BaseView', () => {
   function mountBaseView(overrides: Record<string, unknown> = {}) {
     return mount(BaseView, {
-      props: { items: [], filteredItems: [], folders: [], toolbarConfig: { addButtonText: '添加', addFolderButtonText: '添加文件夹' }, contextMenuItems: [{ key: 'global-default' }], paginationConfig: { currentPage:1, totalPages:1, pageSize:20, totalItems:0 }, hasVisibleContent: false, ...overrides },
+      props: { items: [], filteredItems: [], folders: [], toolbarConfig: { addButtonText: '添加', addFolderButtonText: '添加文件夹' }, contextMenuItems: [{ key: 'global-default', icon: 'settings', label: 'Global action' }], paginationConfig: { currentPage:1, totalPages:1, pageSize:20, totalItems:0 }, hasVisibleContent: false, ...overrides },
       global: { stubs: { GameToolbar: GAMETOOLBAR_STUB, FunPagination: PAGINATION_STUB, FunEmptyState: EMPTYSTATE_STUB, FunContextMenu: CONTEXTMENU_STUB } },
     })
   }
@@ -105,7 +105,7 @@ describe('BaseView', () => {
 
   it('closeContextMenu clears state', () => {
     const wrapper = mountBaseView()
-    const vm = wrapper.vm as any; vm.selectedItem = { id: 'r' }; vm.activeContextMenuItems = [{ key: 'k' }]; vm.showContextMenu = true
+    const vm = wrapper.vm as any; vm.selectedItem = { id: 'r' }; vm.activeContextMenuItems = [{ key: 'k', icon: 'file', label: 'Resource action' }]; vm.showContextMenu = true
     vm.$options.methods.closeContextMenu.call(wrapper.vm)
     expect(vm.showContextMenu).toBe(false); expect(vm.selectedItem).toBeNull(); expect(vm.activeContextMenuItems).toEqual([])
     wrapper.unmount()

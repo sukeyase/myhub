@@ -110,7 +110,13 @@ function makeDetail(overrides: Partial<HomeResourceContextDetail> = {}): HomeRes
     favoritable: true,
     resource: { id: { value: 'v1' }, resourceType: { value: 'video' }, isFavorite: { value: false } },
     parentFolderId: null,
-    availability: { known: null, resourcePath: null, storageBinding: null, isWebsite: false },
+    availability: {
+      known: null,
+      resourcePath: null,
+      storageBinding: null,
+      isWebsite: false,
+      identity: { resourceId: 'v1', resourceType: 'video', pageId: 'videos' },
+    },
     ...overrides,
   }
 }

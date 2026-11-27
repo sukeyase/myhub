@@ -40,7 +40,7 @@ export default defineComponent({
   },
   emits: ['close', 'confirm', 'load-more'],
   setup(props, { emit }) {
-    const t = i18n.global.t as (key: string) => string
+    const t = i18n.global.t
     const selectedGroupId = ref(''); const searchQuery = ref('')
     const filteredGroups = computed(() => {
       const q = searchQuery.value.trim().toLowerCase()

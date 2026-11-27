@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppShortcutInput.vue'
+import Component from '../../../components/common/AppShortcutInput.vue'
+
+export default Component
 </script>

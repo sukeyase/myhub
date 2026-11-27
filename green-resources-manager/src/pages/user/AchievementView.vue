@@ -41,7 +41,7 @@ import { createAchievementCatalogue } from '../../config/achievementCatalogue'
 import { readAchievementSnapshot, projectAchievementProgress, planAchievementPersistence } from '../../utils/achievementSnapshot'
 
 type AchievementExitResult = { ok: true } | { ok: false; code: string }
-type AchievementInitializationOutcome = 'pending' | 'saved' | 'save-failed' | 'initialization-failed' | 'cancelled'
+type AchievementInitializationOutcome = 'pending' | 'saved' | 'unchanged' | 'save-failed' | 'initialization-failed' | 'cancelled'
 
 interface AchievementInitializationOperation {
   completion: Promise<void>

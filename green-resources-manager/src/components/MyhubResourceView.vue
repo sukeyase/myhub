@@ -763,7 +763,7 @@
   <FolderDeleteConfirmDialog
     :visible="showDeleteConfirm"
     :folder-id="deletingFolder?.id || ''"
-    :is-leaf="deletePreview?.isLeaf || false"
+    :is-leaf="isFolderDeletePreviewLeaf(deletePreview)"
     :preview="deletePreview"
     :loading-preview="deletePreviewLoading"
     :error-msg="deletePreviewError"
@@ -774,7 +774,7 @@
 
   <!-- Phase 16: HTML-based group context menu (i18n) -->
   <div v-if="showGroupContextMenu" ref="groupContextMenuElement" class="group-context-menu" :style="{ position: 'fixed', left: groupContextMenuPos.x + 'px', top: groupContextMenuPos.y + 'px', zIndex: 9999, background: 'var(--bg-popover)', color: 'var(--text-primary)', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,.15)', padding: '6px 0', minWidth: '180px', maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', overscrollBehavior: 'contain', boxSizing: 'border-box' }" @click.stop @mouseleave="closeGroupContextMenu">
-    <div v-for="item in [{l:$t('common.mediaGroups.openDetail'),a:'openDetail'},{l:$t('common.mediaGroups.play'),a:'play'},{l:$t('common.mediaGroups.addMember'),a:'addMember'},{l:$t('common.mediaGroups.changeMain'),a:'changeMain'},{l:$t('common.mediaGroups.merge'),a:'merge'},{l:$t('common.mediaGroups.split'),a:'split'},{type:'sep'},{l:$t('common.mediaGroups.dissolve'),a:'dissolve',danger:true}]" :key="item.a||'sep'" @click="item.a && handleGroupContextAction(item.a)" :style="{padding:'6px 14px',cursor:item.a?'pointer':'default',fontSize:'13px',color:item.danger?'color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary))':item.type==='sep'?'transparent':(item.a?'var(--text-primary)':'transparent'),borderTop:item.type==='sep'?'1px solid rgba(128,128,128,.15)':'none',margin:item.type==='sep'?'3px 0':'0'}">{{ item.type === 'sep' ? '' : item.l }}</div>
+    <div v-for="item in groupContextMenuItems" :key="item.a||'sep'" @click="item.a && handleGroupContextAction(item.a)" :style="{padding:'6px 14px',cursor:item.a?'pointer':'default',fontSize:'13px',color:item.danger?'color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary))':item.type==='sep'?'transparent':(item.a?'var(--text-primary)':'transparent'),borderTop:item.type==='sep'?'1px solid rgba(128,128,128,.15)':'none',margin:item.type==='sep'?'3px 0':'0'}">{{ item.type === 'sep' ? '' : item.l }}</div>
   </div>
 </template>
 

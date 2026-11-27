@@ -15,7 +15,7 @@
               type="text"
               input-class="favorites-search"
               :placeholder="$t('common.favorites.searchPlaceholder')"
-              :aria-label="$t('common.favorites.searchPlaceholder')"
+              :ariaLabel="$t('common.favorites.searchPlaceholder')"
               :clear-label="$t('search.clearSearch')"
               :show-clear="false"
             />

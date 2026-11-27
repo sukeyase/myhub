@@ -60,7 +60,6 @@
 <script lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as pdfjsLib from 'pdfjs-dist'
-// @ts-expect-error Vite returns the URL of the PDF.js worker bundled with the same version.
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import AppIcon from './common/AppIcon.vue'
 

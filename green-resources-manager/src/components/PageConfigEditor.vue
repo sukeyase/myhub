@@ -622,7 +622,7 @@ export default defineComponent({
       try {
         const result = await saveResultPromise
         if (!componentAlive || editorEnded) return
-        if (!result.ok) {
+        if (result.ok === false) {
           if (result.code === 'SAVE_FAILED') {
             try {
               await alertService.error(errorMessage, '错误')

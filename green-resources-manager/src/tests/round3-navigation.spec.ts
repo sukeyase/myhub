@@ -9,6 +9,9 @@ import { createI18n } from 'vue-i18n'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import sass from 'sass'
+import type { ImportCandidate } from '../types/batch-import'
+import type { ResourceFolderData } from '../types/ResourceFolder'
+import { Game } from '../configs/resources/game.ts'
 
 import { filterEmoji } from '../utils/filterEmoji'
 
@@ -364,7 +367,7 @@ describe('BatchImportDialog real mount', () => {
     },
   } })
   const FUN_BUTTON_STUB = { template: '<button class="fun-btn-stub" :disabled="disabled" @click="$emit(\'click\')"><slot/></button>', props: ['disabled'] }
-  const can = () => ({ absolutePath: 'C:\\t.exe', relativePath: 't.exe', kind: 'file', name: 't.exe', extension: '.exe', suggestedResourceType: null })
+  const can = (): ImportCandidate => ({ absolutePath: 'C:\\t.exe', relativePath: 't.exe', kind: 'file', name: 't.exe', extension: '.exe', suggestedResourceType: null })
 
   async function mountD(loading: boolean) {
     const BiD = (await import('../components/BatchImportDialog.vue')).default
@@ -428,8 +431,39 @@ describe('BatchImportDialog real mount', () => {
 // 4. GenericResourceView 集成：真实注册链 → scan → confirm → saveData
 // ============================================================================
 describe('GenericResourceView integration', () => {
+  beforeAll(async () => {
+    // Compile the large SFC before the first interaction test's default 5s budget.
+    // mountGRV resets the module registry per fixture, while Vite keeps this transform warm.
+    await import('../components/MyhubResourceView.vue')
+  })
+
+  function makeGameResource(id: string, name: string): Game {
+    const game = new Game()
+    game.id.value = id
+    game.name.value = name
+    return game
+  }
+
+  function makeResourceFolder(id: string, name: string): ResourceFolderData {
+    return {
+      id,
+      pageId: 'games',
+      resourceType: 'game',
+      isFolder: true,
+      name,
+      description: '',
+      tags: [],
+      metadata: {},
+      defaultOpenMode: 'expand',
+      parentFolderId: null,
+      createdAt: '',
+      updatedAt: '',
+    }
+  }
+
   async function mountGRV(opts: {
     resourceType?: string
+    omitResourceType?: boolean
     folderWindowScope?: { folderId: string; pageId: string } | null
     extraReadJson?: Record<string, any>
     folderChildrenImpl?: () => Promise<any>
@@ -514,7 +548,8 @@ describe('GenericResourceView integration', () => {
     const GRV = (await import('../components/MyhubResourceView.vue')).default
     const pinia = createPinia(); setActivePinia(pinia)
     const i18n2 = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
-    const props: any = { resourceType }
+    const props: { resourceType?: string; folderWindowScope?: { folderId: string; pageId: string } | null } = {}
+    if (!opts.omitResourceType) props.resourceType = resourceType
     if (opts.folderWindowScope !== undefined) props.folderWindowScope = opts.folderWindowScope
     const w = mount(GRV, {
       props,
@@ -555,7 +590,7 @@ describe('GenericResourceView integration', () => {
   it('picker create handoff cancels back without losing the assignment target or importing', async () => {
     const w = await mountGRV()
     const api = (window as any).electronAPI
-    const target = { id: 'original', resourceType: 'game', name: 'Original' }
+    const target = makeGameResource('original', 'Original')
     w.vm.openFolderPickerForResource(target)
     w.findComponent({ name: 'FolderPickerDialog' }).vm.$emit('create-new')
     await nextTick()
@@ -578,7 +613,7 @@ describe('GenericResourceView integration', () => {
     const api = (window as any).electronAPI
     let finish!: (value: any) => void
     api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderPickerForResource(makeGameResource('original', 'Original'))
     w.vm.openFolderDialogFromPicker()
     const saving = w.vm.handleFolderConfirm({ name: 'New', syncTagsToNewImports: true })
     expect(w.vm.folderDialogSaving).toBe(true)
@@ -603,7 +638,7 @@ describe('GenericResourceView integration', () => {
     const w = await mountGRV()
     const api = (window as any).electronAPI
     api.folderCreate.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
-    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderPickerForResource(makeGameResource('original', 'Original'))
     w.vm.openFolderDialogFromPicker()
     await w.vm.handleFolderConfirm({ name: 'New' })
     expect(w.vm.showFolderDialog).toBe(true)
@@ -641,7 +676,7 @@ describe('GenericResourceView integration', () => {
     const api = (window as any).electronAPI
     let finish!: (value: any) => void
     api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderPickerForResource(makeGameResource('original', 'Original'))
     w.vm.openFolderDialogFromPicker()
     const saving = w.vm.handleFolderConfirm({ name: 'New' })
     await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'games' } })
@@ -661,12 +696,12 @@ describe('GenericResourceView integration', () => {
     const api = (window as any).electronAPI
     let finish!: (value: any) => void
     api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderPickerForResource(makeGameResource('original', 'Original'))
     w.vm.openFolderDialogFromPicker()
     const saving = w.vm.handleFolderConfirm({ name: 'New' })
     const owner = w.vm.getPageExitOwners()[0]
     let prepared = false
-    const preparing = owner.prepareExit('folder-save-exit').then((result: any) => { prepared = true; return result })
+    const preparing = Promise.resolve(owner.prepareExit('folder-save-exit')).then((result: any) => { prepared = true; return result })
     await Promise.resolve()
     expect(prepared).toBe(false)
     finish({ ok: true, data: { id: 'newfolder', pageId: 'games', resourceType: 'game', name: 'New', parentFolderId: null, tags: [] } })
@@ -694,12 +729,12 @@ describe('GenericResourceView integration', () => {
     let finishCover!: (value: any) => void
     api.folderUpdate.mockImplementationOnce(() => new Promise(resolve => { finishUpdate = resolve }))
     const finalize = vi.spyOn(covers, 'finalizeFolderCover').mockImplementationOnce(() => new Promise(resolve => { finishCover = resolve }))
-    w.vm.openEditFolderDialog({ id: 'originalfolder', name: 'Original' })
+    w.vm.openEditFolderDialog(makeResourceFolder('originalfolder', 'Original'))
     const saving = w.vm.handleFolderConfirm({ name: 'Updated', hasStagingCover: true, coverMode: 'custom' })
-    w.vm.editingFolder = { id: 'differentfolder', name: 'Different' }
+    w.vm.editingFolder = makeResourceFolder('differentfolder', 'Different')
     const owner = w.vm.getPageExitOwners()[0]
     let prepared = false
-    const preparing = owner.prepareExit('folder-edit-exit').then((result: any) => { prepared = true; return result })
+    const preparing = Promise.resolve(owner.prepareExit('folder-edit-exit')).then((result: any) => { prepared = true; return result })
     finishUpdate({ ok: true, data: { id: 'originalfolder', name: 'Updated', pageId: 'games', resourceType: 'game' } })
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
     expect(finalize).toHaveBeenCalledWith(expect.objectContaining({ folderId: 'originalfolder' }))
@@ -718,7 +753,7 @@ describe('GenericResourceView integration', () => {
     const finalize = vi.spyOn(covers, 'finalizeFolderCover')
     let finish!: (value: any) => void
     api.folderUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    w.vm.openEditFolderDialog({ id: 'existing-1', name: 'Original' })
+    w.vm.openEditFolderDialog(makeResourceFolder('existing-1', 'Original'))
     const saving = w.vm.handleFolderConfirm({ name: 'Updated', hasStagingCover: true, coverMode: 'custom' })
     await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'games' } })
     finish({ ok: true, data: { id: 'existing-1', name: 'Updated', pageId: 'games', resourceType: 'game' } })
@@ -735,7 +770,7 @@ describe('GenericResourceView integration', () => {
     const api = (window as any).electronAPI
     let finish!: (value: any) => void
     api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderPickerForResource(makeGameResource('original', 'Original'))
     w.vm.openFolderDialogFromPicker()
     const saving = w.vm.handleFolderConfirm({ name: 'New' })
     const owner = w.vm.getPageExitOwners()[0]
@@ -773,7 +808,7 @@ describe('GenericResourceView integration', () => {
     const api = (window as any).electronAPI
     let finish!: (value: any) => void
     api.folderUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    w.vm.openEditFolderDialog({ id: 'existing-1', name: 'Existing' })
+    w.vm.openEditFolderDialog(makeResourceFolder('existing-1', 'Existing'))
     const saving = w.vm.handleFolderConfirm({ name: 'Updated' })
     const owner = w.vm.getPageExitOwners()[0]
     const preparing = owner.prepareExit('failed-edit-1')
@@ -796,7 +831,7 @@ describe('GenericResourceView integration', () => {
     const w = await mountGRV()
     const api = (window as any).electronAPI
     api.folderCreate.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
-    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderPickerForResource(makeGameResource('original', 'Original'))
     w.vm.openFolderDialogFromPicker()
     await w.vm.handleFolderConfirm({ name: 'New' })
     const owner = w.vm.getPageExitOwners()[0]
@@ -885,7 +920,7 @@ describe('GenericResourceView integration', () => {
     expect(api.folderAssign).toHaveBeenCalledTimes(1)
     const owner = w.vm.getPageExitOwners()[0]
     let ready = false
-    const preparing = owner.prepareExit('assign-exit').then((result: any) => { ready = true; return result })
+    const preparing = Promise.resolve(owner.prepareExit('assign-exit')).then((result: any) => { ready = true; return result })
     finishAssign({ ok: true })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(image.parentFolderId.value).toBe('qaleaf')
@@ -919,7 +954,7 @@ describe('GenericResourceView integration', () => {
   it('abandoned failed assignment clears its own veto even after an earlier folder edit', async () => {
     const { w, image, api } = await imageAssignmentFixture()
     w.vm.closeFolderPicker()
-    w.vm.openEditFolderDialog({ id: 'existing-1', name: 'Existing' })
+    w.vm.openEditFolderDialog(makeResourceFolder('existing-1', 'Existing'))
     w.vm.closeFolderDialog()
     w.vm.openFolderPickerForResource(image)
     api.folderAssign.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
@@ -1235,6 +1270,30 @@ describe('GenericResourceView integration', () => {
     expect(Array.isArray(savedData)).toBe(true)
     expect(savedData[0].parentFolderId).toBe('explicit-7')
     w.unmount()
+  })
+
+  it('resourceType 未传时继续使用已注册的 Game 页面', async () => {
+    const w = await mountGRV({ omitResourceType: true })
+    const api = (window as any).electronAPI
+    expect(w.vm.resourceType).toBe('Game')
+    expect(w.find('.generic-resource-view').exists()).toBe(true)
+    expect(w.find('.generic-resource-view[role="status"]').exists()).toBe(false)
+    expect(api.sqliteGetPageData).toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('未知和原型继承的 resourceType 显示本地化状态并跳过资源页初始化', async () => {
+    for (const resourceType of ['Unregistered', 'constructor']) {
+      const w = await mountGRV({ resourceType })
+      const api = (window as any).electronAPI
+      expect(w.find('.generic-resource-view[role="status"]').text()).toMatch(/不支持的资源类型|Unsupported resource type/)
+      expect(api.sqliteGetPageData).not.toHaveBeenCalled()
+      expect(api.folderList).not.toHaveBeenCalled()
+      expect(() => w.vm.updateFilterData()).not.toThrow()
+      expect(() => w.vm.handleFilterEvent('filter-select', { filterKey: 'tags', itemName: 'x' })).not.toThrow()
+      expect(w.emitted('filter-data-updated')).toBeUndefined()
+      w.unmount()
+    }
   })
 })
 

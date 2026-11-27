@@ -10,6 +10,8 @@ import RecommendationSection from '../../components/recommendation/Recommendatio
 import ResourceLibraryContextContent from '../../components/resource-library/ResourceLibraryContextContent.vue'
 import type { RecommendationHit, RecommendationQueryInput, RecommendationResult } from '../../types/recommendation'
 
+type ResourceLibraryContextProps = InstanceType<typeof ResourceLibraryContextContent>['$props']
+
 const FEEDBACK_KEY = 'grm-recommendation-feedback'
 const ORIGINAL_LANGUAGE = getCurrentLanguage()
 const OWNED_FIXTURES = new Set<OwnedFixture>()
@@ -345,7 +347,7 @@ const GRV_STUBS = {
   // RecommendationSection、ExpandableResourceFolderCard 与 FolderTreeChildren 保持真实实现。
 }
 
-function contentProps(hits: RecommendationHit[]): Record<string, unknown> {
+function contentProps(hits: RecommendationHit[]): ResourceLibraryContextProps {
   return {
     selectedItem: { id: 'current-resource', resourceType: 'game', name: 'Current resource' },
     detailPanelType: 'game',

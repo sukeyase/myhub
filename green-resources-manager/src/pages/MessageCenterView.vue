@@ -164,7 +164,7 @@ type MessageTab = {
   type: string
   label: string
   icon: string
-  count?: number
+  count: number
 }
 
 type ReadMessages = () => NotificationMessage[] | Promise<NotificationMessage[]>

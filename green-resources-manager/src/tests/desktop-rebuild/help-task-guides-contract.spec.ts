@@ -157,9 +157,9 @@ function controlledPanel(host: HTMLElement, button: HTMLButtonElement): HTMLElem
 }
 
 function panelIsHidden(panel: HTMLElement): boolean {
-  return panel.hidden
+  return Boolean(panel.hidden
     || panel.getAttribute('aria-hidden') === 'true'
-    || getComputedStyle(panel).display === 'none'
+    || getComputedStyle(panel).display === 'none')
 }
 
 function mountOwnedApp(root: Component, prepareApp?: (app: App) => void): { host: HTMLDivElement; app: App } {

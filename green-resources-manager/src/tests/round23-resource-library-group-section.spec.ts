@@ -24,6 +24,8 @@ import { setLanguage, getCurrentLanguage } from '../locales'
 import ResourceLibraryGroupSection from '../components/resource-library/ResourceLibraryGroupSection.vue'
 import type { MediaGroupData } from '../types/MediaGroup'
 
+type ResourceLibraryGroupSectionProps = InstanceType<typeof ResourceLibraryGroupSection>['$props']
+
 // ---------------------------------------------------------------------------
 // 顶层 mock + 配置（必须在 GRV import 之前声明；Vitest 会提升 vi.mock）
 // ---------------------------------------------------------------------------
@@ -110,7 +112,7 @@ const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: I18N_MSGS })
 
 const AppIconStub = { template: '<span class="app-icon-stub" />', props: ['name', 'decorative', 'size'] }
 
-function mountSection(props: Record<string, unknown>): VueWrapper {
+function mountSection(props: ResourceLibraryGroupSectionProps): VueWrapper {
   return mount(ResourceLibraryGroupSection, {
     props,
     global: { plugins: [i18n], stubs: { AppIcon: AppIconStub } },

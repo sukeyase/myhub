@@ -1,5 +1,5 @@
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
-import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance, nextTick, toRaw } from 'vue'
+import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance, nextTick, toRaw, h, type ComponentInjectOptions, type ComponentOptionsMixin, type ExtractPropTypes, type RenderFunction, type SetupContext, type SlotsType } from 'vue'
 import BaseView from './BaseView.vue'
 import MediaCard from './MediaCard.vue'
 import DetailPanel from './DetailPanel.vue'
@@ -204,6 +204,13 @@ const RESOURCE_TYPE_TO_SCRAPER_TABLE: Record<string, string> = {
 
 // 资源类型到资源类的映射（使用共享生产配置，包含完整 ResourceClassDescriptor）
 const resourceClassMap = PRODUCTION_RESOURCE_CLASS_MAP as Record<string, { resourceClass: any; resourceTypeValue: string }>
+type ResourceClassConfig = (typeof resourceClassMap)[string]
+
+function ownResourceClassConfig(resourceType: string): ResourceClassConfig | undefined {
+  return Object.prototype.hasOwnProperty.call(resourceClassMap, resourceType)
+    ? resourceClassMap[resourceType]
+    : undefined
+}
 
 type RegisteredResourceDescriptor = {
   readonly pageType: string
@@ -335,9 +342,40 @@ function resourceOpenWithErrorKey(code: string | undefined): string {
   return key ? `settings.openWith.errors.${key}` : 'settings.openWith.temporary.openFailed'
 }
 
-export default defineComponent({
-  name: 'MyhubResourceView',
-  components: {
+const resourceViewEmits: ['filter-data-updated', 'workspace-ready'] = ['filter-data-updated', 'workspace-ready']
+const resourceViewProps = {
+    pageConfig: {
+      type: Object,
+      required: false,
+      default: null
+    },
+    resourceType: {
+      type: String,
+      required: false,
+      default: null
+    },
+    items: {
+      type: Array,
+      default: () => []
+    },
+    folderWindowScope: {
+      type: Object,
+      required: false,
+      default: null,
+    },
+    workspaceTabState: {
+      type: Object as () => WorkspaceTabStateSnapshot | null,
+      required: false,
+      default: null,
+    },
+  }
+
+type MyhubResourceViewSetupProps = ExtractPropTypes<typeof resourceViewProps>
+type MyhubResourceViewSetupBindings = Exclude<ReturnType<typeof setupResourceView>, RenderFunction>
+type ResourceViewMethodThis = { $refs: { baseView?: unknown } }
+type ResourceGroupContextMenuItem = { l?: string; a?: string; type?: 'sep'; danger?: boolean }
+
+const resourceViewComponents = {
     BaseView,
     MediaCard,
     DetailPanel,
@@ -388,36 +426,191 @@ export default defineComponent({
     GroupSplitDialog,
     // Phase 19 Round 2: 推荐区
     RecommendationSection,
+  }
+const resourceViewMethods = {
+    handleContextMenu(this: ResourceViewMethodThis, event: MouseEvent, item: any) {
+      const baseView = this.$refs.baseView as any
+      if (!baseView) return
+
+      // 多选模式：仅显示批量操作菜单
+      if ((this as any).isMultiSelectMode) {
+        const batchItems = [
+          { key: 'batchAddTag', icon: 'tag', label: '批量增加tag' },
+          { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
+          { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
+          { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
+          { key: 'batchDelete', icon: 'trash', label: i18n.global.t('common.resourceTrash.batchRemoveRecords') as string },
+        ]
+        baseView.showContextMenuHandler(event, item, batchItems)
+        return
+      }
+
+      const descriptor = registeredResourceInstanceDescriptor(item)
+      const staticItems = descriptor?.resourceClass?.contextMenuItems
+      if (!descriptor || !Array.isArray(staticItems) || staticItems.length === 0) return
+
+      // Each card owns a fresh recursive projection from its registered runtime class.
+      let dynamicItems = cloneResourceContextMenuItems(staticItems)
+      const projectExecutableMenu = (this as any).prepareExecutableContextMenuItems
+      if (typeof projectExecutableMenu === 'function') {
+        dynamicItems = projectExecutableMenu(item, descriptor, dynamicItems)
+      }
+      const rawType = BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
+      if (typeof rawType === 'string' && normalizeMediaResourceIdentity(rawType) === 'novel') {
+        const rawNovelPath = BaseResources.extractPrimitiveValue(
+          item.resourcePath?.value || item.filePath?.value || item.resourcePath || item.filePath,
+        )
+        const isEpub = classifyNovelFile(typeof rawNovelPath === 'string' ? rawNovelPath : '') === 'epub'
+        const filterNovelV2 = (entries: any[]): any[] => entries.flatMap((entry) => {
+          if (entry?.key === 'read-v2') return isEpub ? [{ ...entry, label: '使用 EPUB 阅读器 V2' }] : []
+          if (Array.isArray(entry?.children)) return [{ ...entry, children: filterNovelV2(entry.children) }]
+          return [entry]
+        })
+        dynamicItems = filterNovelV2(dynamicItems)
+      }
+      if (typeof rawType === 'string' && isFavoritableResourceType(rawType) &&
+          !dynamicItems.some(menuItem => menuItem.key === 'toggleFavorite')) {
+        const primaryKeys = new Set(['launch', 'terminate', 'open', 'play', 'read', 'read-v2', 'visit'])
+        const primaryIndex = dynamicItems.findIndex(menuItem => primaryKeys.has(menuItem.key))
+        const detailIndex = dynamicItems.findIndex(menuItem => menuItem.key === 'detail')
+        const insertAt = primaryIndex >= 0 ? primaryIndex + 1 : Math.max(0, detailIndex + 1)
+        dynamicItems.splice(insertAt, 0, {
+          key: 'toggleFavorite',
+          icon: isResourceFavorited(item) ? 'star-filled' : 'star-outline',
+          label: i18n.global.t(isResourceFavorited(item) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff') as string,
+        })
+      }
+
+      const prepareOpenWithMenu = (this as any).prepareResourceOpenWithContextMenuItems
+      if (typeof prepareOpenWithMenu === 'function') {
+        dynamicItems = prepareOpenWithMenu(item, dynamicItems, event)
+      }
+
+      const prepareArchiveMenu = (this as any).prepareArchiveContextMenuItems
+      if (typeof prepareArchiveMenu === 'function') {
+        const projectedArchiveItems = prepareArchiveMenu(item, dynamicItems)
+        if (!projectedArchiveItems) return
+        dynamicItems = projectedArchiveItems
+      }
+
+      if (scraperTableForResource(item)) {
+        dynamicItems.push({ key: 'scraper', icon: 'import', label: '刮削' })
+      }
+      dynamicItems.push({ key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') as string })
+
+      const pfid = BaseResources.extractPrimitiveValue(item.parentFolderId)
+      const hasParent = pfid != null && String(pfid) !== ''
+      if (hasParent) {
+        dynamicItems.push(
+          { key: 'moveToFolder', icon: 'folder-open', label: '移动到文件夹' },
+          { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
+        )
+      } else {
+        dynamicItems.push({ key: 'assignToFolder', icon: 'folder', label: '加入文件夹' })
+      }
+      const prepareTrashItems = (this as any).prepareResourceTrashContextMenuItems
+      if (typeof prepareTrashItems === 'function') {
+        dynamicItems = prepareTrashItems(item, dynamicItems)
+      }
+      baseView.showContextMenuHandler(event, item, dynamicItems)
+    },
+
+    // 处理文件夹卡片右键菜单（第8阶段）
+    handleFolderCardContextMenu(this: ResourceViewMethodThis, payload: { event: MouseEvent; folder: any; menuItems: Array<{ key: string; icon: string; label: string }> }) {
+      const baseView = this.$refs.baseView as any
+      if (!baseView) return
+      baseView.showContextMenuHandler(payload.event, payload.folder, payload.menuItems)
+    },
+
+    // 文件夹右键菜单处理（第8阶段）
+    handleFolderContextMenu(this: ResourceViewMethodThis, event: MouseEvent, folder: any) {
+      const self = this as any
+      const menuItems = [
+        { key: 'editFolder', icon: 'icon:edit', label: '编辑文件夹', action: () => self.openEditFolderDialog(folder) },
+        { key: 'deleteFolder', icon: 'icon:trash', label: '删除文件夹', action: async () => {
+          const name = folder.name || folder.id
+          if (confirm('确定要删除文件夹 "' + name + '" 吗？子资源不会被删除。')) {
+            await self.handleDeleteFolder(folder.id)
+          }
+        }},
+      ]
+      ;(this.$refs.baseView as any)?.showContextMenuHandler(event, { contextMenuItems: menuItems })
+    },
+    updateFilterData() {
+      const filterBridgeActions = (this as any).filterBridgeActions
+      if (filterBridgeActions && typeof filterBridgeActions.updateFilterData === 'function') {
+        filterBridgeActions.updateFilterData()
+      }
+    },
+    handleFilterEvent(event: string, data: unknown) {
+      const filterBridgeActions = (this as any).filterBridgeActions
+      if (filterBridgeActions && typeof filterBridgeActions.handleFilterEvent === 'function') {
+        filterBridgeActions.handleFilterEvent(event, data)
+      }
+    }
+  }
+
+export default defineComponent<
+  unknown,
+  typeof resourceViewProps,
+  string,
+  {},
+  typeof resourceViewEmits,
+  typeof resourceViewEmits[number],
+  {},
+  MyhubResourceViewSetupBindings,
+  {},
+  typeof resourceViewMethods,
+  ComponentOptionsMixin,
+  ComponentOptionsMixin,
+  ComponentInjectOptions,
+  string,
+  SlotsType,
+  typeof resourceViewComponents
+>({
+  name: 'MyhubResourceView',
+  components: resourceViewComponents,
+  emits: resourceViewEmits,
+  props: resourceViewProps,
+  setup: setupResourceView,
+  methods: resourceViewMethods,
+  async mounted() {
+    const resourceType = this.pageConfig?.type || this.resourceType || 'Game'
+    if (!ownResourceClassConfig(resourceType)) return
+
+    // 等待下一个 tick，确保数据已完全更新到响应式系统中（完全按照 ImageView loadAlbums 的方式）
+    await this.$nextTick()
+
+    // 提取所有筛选器数据（使用 useResourceFilter 的方法，完全按照 ImageView loadAlbums 的方式）
+    if (this.extractAllFilters && typeof this.extractAllFilters === 'function') {
+      this.extractAllFilters()
+    } else {
+      console.warn('[GenericResourceView] extractAllFilters 方法不存在')
+    }
+
+    // 初始化筛选器数据（完全按照 ImageView loadAlbums 的方式）
+    this.updateFilterData()
+
+    // 注意：不需要在这里注册全局事件监听器
+    // ResourceView.vue 已经注册了全局事件监听器，并且会调用这个组件的 handleFilterEvent 方法
+    // 这与 GameView.vue 和 ImageView.vue 的实现方式一致
   },
-  emits: ['filter-data-updated', 'workspace-ready'],
-  props: {
-    pageConfig: {
-      type: Object,
-      required: false,
-      default: null
-    },
-    resourceType: {
-      type: String,
-      required: false,
-      default: null
-    },
-    items: {
-      type: Array,
-      default: () => []
-    },
-    folderWindowScope: {
-      type: Object,
-      required: false,
-      default: null,
-    },
-    workspaceTabState: {
-      type: Object as () => WorkspaceTabStateSnapshot | null,
-      required: false,
-      default: null,
-    },
-  },
-  setup(props, { emit }) {
+  beforeUnmount() {
+    // 注意：不需要清理筛选事件监听器
+    // 因为事件监听器是由 ResourceView.vue 注册的，它会负责清理
+  }
+})
+
+function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupContext<typeof resourceViewEmits>) {
     const t = (key: string) => i18n.global.t(key) as string
+    const resourceType = computed(() => props.pageConfig?.type || props.resourceType || 'Game')
+    const resourceConfig = ownResourceClassConfig(resourceType.value)
+    if (!resourceConfig) {
+      console.error(`未找到资源类型 ${resourceType.value} 的配置`)
+      return () => h('div', { class: 'generic-resource-view', role: 'status' }, t('categories.errors.INVALID_RESOURCE_TYPE'))
+    }
+    const ResourceClass = resourceConfig.resourceClass
+    const canonicalResourceType = resourceConfig.resourceTypeValue
     const currentInstance = getCurrentInstance()
     const isFolderWindow = computed(() => props.folderWindowScope !== null)
     // Ordinary resource routes share one panel preference; each folder window uses its own stable scope.
@@ -515,32 +708,6 @@ export default defineComponent({
       handleTagClick,
     } = resourceFilterBridge
 
-    // 从 pageConfig 或 resourceType prop 获取资源类型
-    const resourceType = computed(() => {
-      return props.pageConfig?.type || props.resourceType || 'Game'
-    })
-
-    // 获取资源类
-    const resourceConfig = resourceClassMap[resourceType.value]
-    if (!resourceConfig) {
-      console.error(`未找到资源类型 ${resourceType.value} 的配置`)
-      return {
-        items: ref([]),
-        filteredItems: ref([]),
-        searchQuery: ref(''),
-        sortBy: ref('name-asc'),
-        scale: ref(100),
-        paginatedItems: ref([]),
-        emptyStateConfig: {},
-        toolbarConfig: {},
-        contextMenuItems: [],
-        paginationConfig: {},
-        isElectronEnvironment: ref(false)
-      }
-    }
-
-    const ResourceClass = resourceConfig.resourceClass
-    const canonicalResourceType = resourceConfig.resourceTypeValue
 
     // ==========================================================================
     // ==========================================================================
@@ -692,7 +859,22 @@ export default defineComponent({
     const showGroupContextMenu = ref(false)
     const groupContextMenuPos = ref({ x: 0, y: 0 })
     const groupContextMenuElement = ref<HTMLElement | null>(null)
+    const groupContextMenuItems = computed<ResourceGroupContextMenuItem[]>(() => [
+      { l: t('common.mediaGroups.openDetail'), a: 'openDetail' },
+      { l: t('common.mediaGroups.play'), a: 'play' },
+      { l: t('common.mediaGroups.addMember'), a: 'addMember' },
+      { l: t('common.mediaGroups.changeMain'), a: 'changeMain' },
+      { l: t('common.mediaGroups.merge'), a: 'merge' },
+      { l: t('common.mediaGroups.split'), a: 'split' },
+      { type: 'sep' },
+      { l: t('common.mediaGroups.dissolve'), a: 'dissolve', danger: true },
+    ])
     let groupContextMenuGeneration = 0
+
+    function isFolderDeletePreviewLeaf(preview: unknown): boolean {
+      return preview !== null && typeof preview === 'object' &&
+        'isLeaf' in preview && preview.isLeaf === true
+    }
 
     function closeGroupContextMenu(): void {
       groupContextMenuGeneration += 1
@@ -6564,7 +6746,7 @@ export default defineComponent({
       handleGroupContextMenu, groupSectionResources,
       handleGroupSectionSelect, handleGroupSectionContextMenu,
       handleGroupSectionMemberSelect, handleGroupSectionUngroupedSelect,
-      showGroupContextMenu, groupContextMenuPos, groupContextMenuElement, groupMutating,
+      showGroupContextMenu, groupContextMenuPos, groupContextMenuElement, groupContextMenuItems, groupMutating,
       showGroupMergeDialog, showGroupSplitDialog, mergeSourceGroups,
       showGroupAddMemberPicker, showGroupChangeMainPicker,
       addMemberSelected, addMemberRole, addMemberCompatibleRoles, addMemberCanConfirm, onAddMemberSelect, changeMainSelected, changeMainCandidates, changeMainCanConfirm,
@@ -6923,6 +7105,7 @@ export default defineComponent({
       deleteConfirming,
       deletePreviewError,
       handleDeleteWithPreview,
+      isFolderDeletePreviewLeaf,
       handleDeleteConfirm: async (payload: { strategy: string; previewToken: string }) => {
         deleteConfirming.value = true
         const deletedId = deletingFolder.value?.id
@@ -7000,143 +7183,4 @@ export default defineComponent({
       getResourceLibraryCardMeta,
     }
 
-  },
-  methods: {
-    handleContextMenu(event: MouseEvent, item: any) {
-      const baseView = this.$refs.baseView as any
-      if (!baseView) return
-
-      // 多选模式：仅显示批量操作菜单
-      if ((this as any).isMultiSelectMode) {
-        const batchItems = [
-          { key: 'batchAddTag', icon: 'tag', label: '批量增加tag' },
-          { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
-          { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
-          { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
-          { key: 'batchDelete', icon: 'trash', label: i18n.global.t('common.resourceTrash.batchRemoveRecords') as string },
-        ]
-        baseView.showContextMenuHandler(event, item, batchItems)
-        return
-      }
-
-      const descriptor = registeredResourceInstanceDescriptor(item)
-      const staticItems = descriptor?.resourceClass?.contextMenuItems
-      if (!descriptor || !Array.isArray(staticItems) || staticItems.length === 0) return
-
-      // Each card owns a fresh recursive projection from its registered runtime class.
-      let dynamicItems = cloneResourceContextMenuItems(staticItems)
-      const projectExecutableMenu = (this as any).prepareExecutableContextMenuItems
-      if (typeof projectExecutableMenu === 'function') {
-        dynamicItems = projectExecutableMenu(item, descriptor, dynamicItems)
-      }
-      const rawType = BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
-      if (typeof rawType === 'string' && normalizeMediaResourceIdentity(rawType) === 'novel') {
-        const rawNovelPath = BaseResources.extractPrimitiveValue(
-          item.resourcePath?.value || item.filePath?.value || item.resourcePath || item.filePath,
-        )
-        const isEpub = classifyNovelFile(typeof rawNovelPath === 'string' ? rawNovelPath : '') === 'epub'
-        const filterNovelV2 = (entries: any[]): any[] => entries.flatMap((entry) => {
-          if (entry?.key === 'read-v2') return isEpub ? [{ ...entry, label: '使用 EPUB 阅读器 V2' }] : []
-          if (Array.isArray(entry?.children)) return [{ ...entry, children: filterNovelV2(entry.children) }]
-          return [entry]
-        })
-        dynamicItems = filterNovelV2(dynamicItems)
-      }
-      if (typeof rawType === 'string' && isFavoritableResourceType(rawType) &&
-          !dynamicItems.some(menuItem => menuItem.key === 'toggleFavorite')) {
-        const primaryKeys = new Set(['launch', 'terminate', 'open', 'play', 'read', 'read-v2', 'visit'])
-        const primaryIndex = dynamicItems.findIndex(menuItem => primaryKeys.has(menuItem.key))
-        const detailIndex = dynamicItems.findIndex(menuItem => menuItem.key === 'detail')
-        const insertAt = primaryIndex >= 0 ? primaryIndex + 1 : Math.max(0, detailIndex + 1)
-        dynamicItems.splice(insertAt, 0, {
-          key: 'toggleFavorite',
-          icon: isResourceFavorited(item) ? 'star-filled' : 'star-outline',
-          label: i18n.global.t(isResourceFavorited(item) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff') as string,
-        })
-      }
-
-      const prepareOpenWithMenu = (this as any).prepareResourceOpenWithContextMenuItems
-      if (typeof prepareOpenWithMenu === 'function') {
-        dynamicItems = prepareOpenWithMenu(item, dynamicItems, event)
-      }
-
-      const prepareArchiveMenu = (this as any).prepareArchiveContextMenuItems
-      if (typeof prepareArchiveMenu === 'function') {
-        const projectedArchiveItems = prepareArchiveMenu(item, dynamicItems)
-        if (!projectedArchiveItems) return
-        dynamicItems = projectedArchiveItems
-      }
-
-      if (scraperTableForResource(item)) {
-        dynamicItems.push({ key: 'scraper', icon: 'import', label: '刮削' })
-      }
-      dynamicItems.push({ key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') as string })
-
-      const pfid = BaseResources.extractPrimitiveValue(item.parentFolderId)
-      const hasParent = pfid != null && String(pfid) !== ''
-      if (hasParent) {
-        dynamicItems.push(
-          { key: 'moveToFolder', icon: 'folder-open', label: '移动到文件夹' },
-          { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
-        )
-      } else {
-        dynamicItems.push({ key: 'assignToFolder', icon: 'folder', label: '加入文件夹' })
-      }
-      const prepareTrashItems = (this as any).prepareResourceTrashContextMenuItems
-      if (typeof prepareTrashItems === 'function') {
-        dynamicItems = prepareTrashItems(item, dynamicItems)
-      }
-      baseView.showContextMenuHandler(event, item, dynamicItems)
-    },
-
-    // 处理文件夹卡片右键菜单（第8阶段）
-    handleFolderCardContextMenu(payload: { event: MouseEvent; folder: any; menuItems: Array<{ key: string; icon: string; label: string }> }) {
-      const baseView = this.$refs.baseView as any
-      if (!baseView) return
-      baseView.showContextMenuHandler(payload.event, payload.folder, payload.menuItems)
-    },
-
-    // 文件夹右键菜单处理（第8阶段）
-    handleFolderContextMenu(event: MouseEvent, folder: any) {
-      const self = this as any
-      const menuItems = [
-        { key: 'editFolder', icon: 'icon:edit', label: '编辑文件夹', action: () => self.openEditFolderDialog(folder) },
-        { key: 'deleteFolder', icon: 'icon:trash', label: '删除文件夹', action: async () => {
-          const name = folder.name || folder.id
-          if (confirm('确定要删除文件夹 "' + name + '" 吗？子资源不会被删除。')) {
-            await self.handleDeleteFolder(folder.id)
-          }
-        }},
-      ]
-      ;(this.$refs.baseView as any)?.showContextMenuHandler(event, { contextMenuItems: menuItems })
-    },
-    updateFilterData() {
-      ;(this as any).filterBridgeActions.updateFilterData()
-    },
-    handleFilterEvent(event, data) {
-      ;(this as any).filterBridgeActions.handleFilterEvent(event, data)
-    }
-  },
-  async mounted() {
-    // 等待下一个 tick，确保数据已完全更新到响应式系统中（完全按照 ImageView loadAlbums 的方式）
-    await this.$nextTick()
-
-    // 提取所有筛选器数据（使用 useResourceFilter 的方法，完全按照 ImageView loadAlbums 的方式）
-    if (this.extractAllFilters && typeof this.extractAllFilters === 'function') {
-      this.extractAllFilters()
-    } else {
-      console.warn('[GenericResourceView] extractAllFilters 方法不存在')
-    }
-
-    // 初始化筛选器数据（完全按照 ImageView loadAlbums 的方式）
-    this.updateFilterData()
-
-    // 注意：不需要在这里注册全局事件监听器
-    // ResourceView.vue 已经注册了全局事件监听器，并且会调用这个组件的 handleFilterEvent 方法
-    // 这与 GameView.vue 和 ImageView.vue 的实现方式一致
-  },
-  beforeUnmount() {
-    // 注意：不需要清理筛选事件监听器
-    // 因为事件监听器是由 ResourceView.vue 注册的，它会负责清理
-  }
-})
+}

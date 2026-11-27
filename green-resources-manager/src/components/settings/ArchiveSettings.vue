@@ -37,7 +37,7 @@
             <label class="password-label">
               <span class="visually-hidden">{{ t('settings.archive.passwordLabel', { index: index + 1 }) }}</span>
               <input :value="password" type="text" class="password-input" :placeholder="t('settings.archive.passwordPlaceholder')"
-                autocomplete="off" autocapitalize="off" :spellcheck="false" @input="editPassword(index, $event.target.value)" />
+                autocomplete="off" autocapitalize="off" :spellcheck="false" @input="handlePasswordInput(index, $event)" />
             </label>
             <button type="button" class="btn-remove" @click="removePassword(index)"
               :title="t('settings.archive.removePassword', { index: index + 1 })" :aria-label="t('settings.archive.removePassword', { index: index + 1 })">
@@ -70,7 +70,13 @@ export default {
   emits: ['update:settings'],
   setup() {
     const { t } = useI18n()
-    return { t, ...useArchiveSettingsDraft(window.electronAPI || {}, (kind, title, message) => notify.toast(kind, title, message), t) }
+    const draft = useArchiveSettingsDraft(window.electronAPI || {}, (kind, title, message) => notify.toast(kind, title, message), t)
+    function handlePasswordInput(index: number, event: Event): void {
+      if (event.currentTarget instanceof HTMLInputElement) {
+        draft.editPassword(index, event.currentTarget.value)
+      }
+    }
+    return { t, ...draft, handlePasswordInput }
   }
 }
 </script>

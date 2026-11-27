@@ -9,6 +9,7 @@ import {
 } from '@vue/compiler-dom'
 import { compileStyle, parse as parseSfc } from '@vue/compiler-sfc'
 import * as postcss from 'postcss'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 const srcRoot = resolve(process.cwd(), 'src')
@@ -262,7 +263,31 @@ describe('search, favorites, and top-tab typography roles', () => {
     expectTemplateRole(favoritesView.template, 'div', 'favorites-notice')
     expectComponentBindingCount(favoritesView.template, 'FunContextMenu', 'menu-items', 'resourceMenuItems', 1)
     const contextMenuEntry = readFileSync(sourcePath('fun-ui/feedback/ContextMenu/FunContextMenu.vue'), 'utf8')
-    expect(contextMenuEntry).toContain("export { default } from '../../../components/common/AppContextMenu.vue'")
+    const wrapperDescriptor = parseSfc(contextMenuEntry)
+    const wrapperScript = wrapperDescriptor.descriptor.script?.content
+    if (wrapperScript === undefined) throw new Error('FunContextMenu wrapper script is missing')
+    const wrapperAst = ts.createSourceFile('FunContextMenu.ts', wrapperScript, ts.ScriptTarget.Latest, true)
+    const componentImport = wrapperAst.statements.find(
+      (statement): statement is ts.ImportDeclaration =>
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text === '../../../components/common/AppContextMenu.vue' &&
+        statement.importClause?.isTypeOnly === false &&
+        statement.importClause?.name !== undefined,
+    )
+    expect(componentImport, 'wrapper must import AppContextMenu from the original path').toBeDefined()
+    const importedName = componentImport?.importClause?.name?.text
+    expect(importedName).toBe('Component')
+    const defaultExports = wrapperAst.statements.filter(
+      (statement): statement is ts.ExportAssignment =>
+        ts.isExportAssignment(statement) && !statement.isExportEquals,
+    )
+    expect(defaultExports).toHaveLength(1)
+    const defaultExport = defaultExports[0]
+    if (!defaultExport || !ts.isIdentifier(defaultExport.expression)) {
+      throw new Error('FunContextMenu default export must reference its imported component')
+    }
+    expect(defaultExport.expression.text).toBe(importedName)
     expectTemplateRole(contextMenu.template, 'button', 'fun-context-item')
     expectTemplateRole(contextMenu.template, 'span', 'fun-context-label')
     expectTemplateRole(favoritesView.template, 'p', 'favorites-result-summary')

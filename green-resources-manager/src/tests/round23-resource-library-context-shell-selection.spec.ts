@@ -19,8 +19,11 @@ import { createContextMemberReadFixture } from './helpers/context-member-read-fi
 import ResourceLibraryContextContent from '../components/resource-library/ResourceLibraryContextContent.vue'
 import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import type { MediaGroupData } from '../types/MediaGroup'
+import type { ResourceReference } from '../types/resourceReference'
 import type { HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
 import type { WorkspaceLayoutPatch, WorkspaceLayoutPreference } from '../utils/SaveManager'
+
+type ResourceLibraryContextProps = InstanceType<typeof ResourceLibraryContextContent>['$props']
 
 const originalLanguage = getCurrentLanguage()
 
@@ -166,7 +169,7 @@ const VIDEO_ROWS = [
   { id: 'v1', resourceType: 'video', name: '夏日物语', resourcePath: 'C:/media/v1/a.mp4', coverPath: 'C:/media/v1/c.jpg' },
   { id: 'v2', resourceType: 'video', name: '秋日物语', resourcePath: 'C:/media/v2/b.mp4' },
 ]
-const VIDEO_REF: Record<string, string> = { resourceId: 'v1', resourceType: 'video', pageId: 'videos' }
+const VIDEO_REF: ResourceReference = { resourceId: 'v1', resourceType: 'video', pageId: 'videos' }
 function makeGroup(): MediaGroupData {
   return {
     id: 'g1', pageId: 'videos', canonicalGroupKey: 'v1', displayName: '测试资源包', version: 1, hasMain: true,
@@ -198,7 +201,7 @@ const DetailPanelStub = {
 }
 const AppIconStub = { template: '<span class="app-icon-stub" />', props: ['name', 'decorative', 'size'] }
 
-function makeContentProps(overrides: Record<string, unknown>): Record<string, unknown> {
+function makeContentProps(overrides: Partial<ResourceLibraryContextProps>): ResourceLibraryContextProps {
   return Object.assign({
     selectedItem: { id: { value: 'v1' }, resourceType: { value: 'video' }, name: { value: '夏日物语' } },
     detailPanelType: 'video',
@@ -210,7 +213,7 @@ function makeContentProps(overrides: Record<string, unknown>): Record<string, un
     onToggleFavorite: vi.fn(),
   }, overrides)
 }
-function mountContent(props: Record<string, unknown>, extraSlot?: string) {
+function mountContent(props: ResourceLibraryContextProps, extraSlot?: string) {
   const slots = extraSlot ? { extra: extraSlot } : undefined
   return mount(ResourceLibraryContextContent, {
     props,

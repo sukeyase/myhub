@@ -1499,7 +1499,11 @@ export default {
     async onRebindRequested(payload) {
       // Phase 19 Round 3 v5: 与测试共用 handleRebindRequested 生产实现
       const selectPath = async (entryKind?: string) => {
-        if (entryKind === 'directory') return window.electronAPI.selectFolder()
+        if (entryKind === 'directory') {
+          const result = await window.electronAPI.selectFolder()
+          if (typeof result === 'string') return result
+          return result?.success && typeof result.path === 'string' ? { path: result.path } : null
+        }
         return window.electronAPI.selectFileWithExtensions()
       }
       await handleRebindRequested(payload, {

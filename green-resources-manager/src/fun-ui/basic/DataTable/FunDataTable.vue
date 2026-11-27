@@ -1,3 +1,5 @@
 <script lang="ts">
-export { default } from '../../../components/common/AppDataTable.vue'
+import Component from '../../../components/common/AppDataTable.vue'
+
+export default Component
 </script>
