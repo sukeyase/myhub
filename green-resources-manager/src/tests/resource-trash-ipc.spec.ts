@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const path = require('node:path') as typeof import('node:path')
+const moduleApi = require('node:module') as any
+const originalModuleLoad = moduleApi._load
 const {
   COMMIT_CHANNEL,
   PREVIEW_CHANNEL,
@@ -46,6 +48,7 @@ type FixtureOptions = {
   getProtectedRoots?: () => string[]
   now?: () => number
   previewTtlMs?: number
+  useDefaultVolumeProvider?: boolean
 }
 
 const fixturePath = 'D:\\Media\\Bookmarks\\guide.url'
@@ -176,11 +179,10 @@ function makeFixture(options: FixtureOptions = {}) {
       : undefined),
   }
   let tokenIndex = 0
-  const service = createResourceTrashService({
+  const serviceOptions: Record<string, unknown> = {
     platform: 'win32',
     pathApi: path.win32,
     readResource: db.readResource,
-    listStorageVolumes: volume.listStorageVolumes,
     resolveCandidatePath: resolver.resolveCandidatePath,
     inspectPath: filesystem.inspectPath,
     inspectDirectory: directoryFilesystem.inspectDirectory,
@@ -189,7 +191,9 @@ function makeFixture(options: FixtureOptions = {}) {
     previewTtlMs: options.previewTtlMs,
     createPreviewToken: () => `preview-token-${String(++tokenIndex).padStart(4, '0')}`,
     trashItem: shell.trashItem,
-  })
+  }
+  if (!options.useDefaultVolumeProvider) serviceOptions.listStorageVolumes = volume.listStorageVolumes
+  const service = createResourceTrashService(serviceOptions)
   return { service, payload, db, volume, filesystem, directoryFilesystem, resolver, shell }
 }
 
@@ -225,6 +229,32 @@ afterEach(() => {
 })
 
 describe('resource trash IPC service', () => {
+  it('uses fresh default volume snapshots for preview and commit rechecks', async () => {
+    const fixture = makeFixture({ useDefaultVolumeProvider: true })
+    const freshList = vi.fn(() => fixture.volume.listStorageVolumes())
+    const cachedList = vi.fn(() => { throw new Error('cached provider should not be used') })
+    moduleApi._load = function (request: string, parent: any, isMain: boolean) {
+      const parentPath = String(parent?.filename || '').replace(/\\/g, '/')
+      if (request === '../services/storage-resolver' && parentPath.endsWith('/electron/ipc/resource-trash-handlers.js')) {
+        return { listStorageVolumes: cachedList, listStorageVolumesFresh: freshList }
+      }
+      return originalModuleLoad.call(this, request, parent, isMain)
+    }
+
+    try {
+      const owner = makeOwner()
+      const preview = await fixture.service.preview(owner, requestFor())
+      const committed = await fixture.service.commit(owner, { previewToken: previewToken(preview) })
+
+      expect(preview.ok).toBe(true)
+      expect(committed.ok).toBe(true)
+      expect(freshList).toHaveBeenCalledTimes(2)
+      expect(cachedList).not.toHaveBeenCalled()
+    } finally {
+      moduleApi._load = originalModuleLoad
+    }
+  })
+
   it('previews a locally stored website shortcut with the resolved path, volume, count and size, with no trash or database write', async () => {
     const fixture = makeFixture()
     const before = structuredClone(fixture.payload)

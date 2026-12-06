@@ -315,7 +315,7 @@ function defaultReadResource(reference) {
 }
 
 function defaultListStorageVolumes() {
-  return require('../services/storage-resolver').listStorageVolumes()
+  return require('../services/storage-resolver').listStorageVolumesFresh()
 }
 
 function defaultInspectPath(filePath) {

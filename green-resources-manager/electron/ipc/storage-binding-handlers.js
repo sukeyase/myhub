@@ -1,8 +1,8 @@
 /**
  * Storage Binding IPC 处理器
  *
- * 注册 create-storage-binding / resolve-resource-path / rebind-storage /
- * bind-storage-to-resource 四个 IPC handler。
+ * 注册 create-storage-binding / create-storage-bindings-batch /
+ * resolve-resource-path / rebind-storage / bind-storage-to-resource IPC handler。
  *
  * 安全保证：
  * - 所有异常映射为公开错误码
@@ -14,7 +14,9 @@ const { resolveLocalResourcePath } = require('../services/local-resource-path')
 const { secureHandle } = require('../utils/ipc-gate')
 const {
   listStorageVolumes: defaultListVolumes,
+  listStorageVolumesFresh: defaultListVolumesFresh,
   getStorageInfoForPath: defaultGetPathInfo,
+  getStorageInfoForPathFresh: defaultGetPathInfoFresh,
   normalizeDriveLetter,
 } = require('../services/storage-resolver')
 const { createStorageBindingRepository } = require('../database/storage-binding-repository')
@@ -54,13 +56,17 @@ function safeError(code, fallbackMessage = '操作失败') {
  */
 function registerIpcHandlers(ipcMain, deps = {}) {
   const listVolumes = deps.listVolumes || defaultListVolumes
+  const listVolumesFresh = deps.listVolumesFresh || (deps.listVolumes ? listVolumes : defaultListVolumesFresh)
   const getPathInfo = deps.getPathInfo || defaultGetPathInfo
+  const getPathInfoFresh = deps.getPathInfoFresh || (deps.getPathInfo ? getPathInfo : defaultGetPathInfoFresh)
   const drvNormalize = deps.normalizeDriveLetter || normalizeDriveLetter
   const isWin = deps.isWin || (() => process.platform === 'win32')
 
   const bindingService = createStorageBindingService({
     listVolumes,
+    listVolumesFresh,
     getPathInfo,
+    getPathInfoFresh,
     normalizeDriveLetter: drvNormalize,
     pathApi: path.win32,
   })
@@ -97,11 +103,25 @@ function registerIpcHandlers(ipcMain, deps = {}) {
     }
   })
 
+  // ---- create-storage-bindings-batch ----
+  secureHandle(ipcMain, 'create-storage-bindings-batch', async (_event, filePaths) => {
+    try {
+      if (!isWin()) return { success: false, error: { code: 'UNSUPPORTED', message: '仅支持 Windows' } }
+      if (!Array.isArray(filePaths)) {
+        return { success: false, error: { code: 'INVALID_ARGUMENT', message: 'filePaths 必须是数组' } }
+      }
+      return await bindingService.createStorageBindingsBatch(filePaths)
+    } catch {
+      return safeError('STORAGE_ENUMERATION_FAILED')
+    }
+  })
+
   // ---- resolve-resource-path ----
-  secureHandle(ipcMain, 'resolve-resource-path', async (_event, storageBinding, originalPath, isWebsite) => {
+  secureHandle(ipcMain, 'resolve-resource-path', async (_event, storageBinding, originalPath, isWebsite, useFreshSnapshot) => {
     try {
       if (!isWin()) return resolveLocalResourcePath(storageBinding, originalPath)
-      return await bindingService.resolveResourcePath(storageBinding, originalPath, !!isWebsite)
+      const options = useFreshSnapshot === true ? { useFreshSnapshot: true } : undefined
+      return await bindingService.resolveResourcePath(storageBinding, originalPath, !!isWebsite, options)
     } catch {
       return safeError('STORAGE_ENUMERATION_FAILED')
     }

@@ -207,6 +207,83 @@ describe('Resource type enforcement', () => {
   })
 })
 
+describe('StorageBinding batch creation', () => {
+  const binding = {
+    version: 1 as const,
+    stableId: 'batch-stable-id',
+    identitySource: 'volume-guid' as const,
+    identityReliable: true,
+    relativePath: 'Games/one.exe',
+    entryKind: 'file' as const,
+    originalDriveLetter: 'D:',
+    volumeLabelHint: null,
+    createdAt: '2026-12-07T00:00:00.000Z',
+    updatedAt: '2026-12-07T00:00:00.000Z',
+  }
+
+  it('calls batch once for only created, nonduplicate resources and applies aligned partial results', async () => {
+    const arr: any[] = []
+    const createStorageBindingsBatch = vi.fn().mockResolvedValue({
+      success: true,
+      data: {
+        results: [
+          { success: true, data: { binding } },
+          { success: false, error: { code: 'VOLUME_NOT_FOUND', message: 'missing' } },
+        ],
+      },
+    })
+    const createStorageBinding = vi.fn().mockResolvedValue({ success: false })
+    const saveData = vi.fn().mockResolvedValue(undefined)
+    const deps = makeDeps(() => arr, {
+      isElectron: true,
+      createStorageBinding,
+      createStorageBindingsBatch,
+    })
+    const req: BatchImportRequest = {
+      candidates: [
+        makeCandidate({ absolutePath: 'C:\\Games\\one.exe' }),
+        makeCandidate({ absolutePath: 'c:/games/ONE.exe' }),
+        makeCandidate({ absolutePath: 'C:\\Games\\two.exe', name: 'two.exe' }),
+        makeCandidate({ absolutePath: 'C:\\Games\\skip.mp4', name: 'skip.mp4', extension: '.mp4' }),
+      ],
+      commonTags: [],
+      rootPath: 'C:\\Games',
+      pageResourceType: 'Game',
+    }
+
+    const summary = await executeBatchImport(req, deps, saveData)
+
+    expect(createStorageBindingsBatch).toHaveBeenCalledTimes(1)
+    expect(createStorageBindingsBatch).toHaveBeenCalledWith(['C:\\Games\\one.exe', 'C:\\Games\\two.exe'])
+    expect(createStorageBinding).not.toHaveBeenCalled()
+    expect(summary.items.map(item => item.status)).toEqual(['success', 'skipped', 'success', 'skipped'])
+    expect(summary.items[1].reason).toBe('duplicateInBatch')
+    expect(summary.items[3].reason).toBe('typeMismatch')
+    expect(arr).toHaveLength(2)
+    expect(arr[0].storageBinding.value).toEqual(binding)
+    expect(arr[1].storageBinding.value).toBeNull()
+    expect(createStorageBindingsBatch.mock.invocationCallOrder[0]).toBeLessThan(saveData.mock.invocationCallOrder[0])
+  })
+
+  it('falls back to the old single callback when no batch callback is available', async () => {
+    const arr: any[] = []
+    const createStorageBinding = vi.fn().mockResolvedValue({ success: true, data: { binding } })
+    const saveData = vi.fn().mockResolvedValue(undefined)
+    const deps = makeDeps(() => arr, { isElectron: true, createStorageBinding })
+
+    await executeBatchImport({
+      candidates: [makeCandidate({ absolutePath: 'D:\\Games\\one.exe' })],
+      commonTags: [],
+      rootPath: 'D:\\Games',
+      pageResourceType: 'Game',
+    }, deps, saveData)
+
+    expect(createStorageBinding).toHaveBeenCalledTimes(1)
+    expect(createStorageBinding).toHaveBeenCalledWith('D:\\Games\\one.exe')
+    expect(arr[0].storageBinding.value).toEqual(binding)
+  })
+})
+
 // ============================================================================
 // Getter 集成测试
 // ============================================================================

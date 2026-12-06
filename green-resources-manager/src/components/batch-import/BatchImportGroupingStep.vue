@@ -2,18 +2,22 @@
   <div class="batch-import-grouping">
     <!-- 识别并分组开关 -->
     <label class="batch-import__group-label batch-import-grouping__toggle">
-      <input type="checkbox" :checked="enabled" @change="onToggle()" :disabled="disabled || !hasDraft" />
+      <input type="checkbox" :checked="enabled" @change="onToggle()" :disabled="disabled || !groupingAvailable" :aria-busy="groupingScanPending" />
       <span>{{ t('common.mediaGroups.recognizeAndGroup') }}</span>
     </label>
 
     <!-- 分组扫描错误（真实，来自协调器 groupDraft 扫描；含容量满提示，不冒充空态/不支持/扫描失败） -->
-    <div v-if="groupingError" class="batch-import-grouping__error" role="alert">
+    <div v-if="enabled && groupingError" class="batch-import-grouping__error" role="alert">
       <span class="batch-import-grouping__error-text">{{ groupingError }}</span>
     </div>
 
     <template v-else-if="enabled">
+      <div v-if="groupingScanPending" class="batch-import-grouping__pending" role="status" aria-live="polite">
+        {{ t('common.mediaGroups.scanning') }}
+      </div>
+
       <!-- 真实空态：无候选媒体组 -->
-      <div v-if="groups.length === 0" class="batch-import-grouping__empty">
+      <div v-else-if="groups.length === 0" class="batch-import-grouping__empty">
         {{ t('common.mediaGroups.noCandidates') }}
       </div>
 
@@ -49,9 +53,9 @@ const { t } = useI18n()
 const coordinator = useBatchImportCoordinator()
 
 const groups = computed<GroupCandidateData[]>(() => coordinator.state.groupDraft?.groups || [])
-const enabled = computed<boolean>(() => coordinator.state.groupingEnabled && !!coordinator.state.groupDraft)
-const hasDraft = computed<boolean>(() => !!coordinator.state.groupDraft)
-const hasGroups = computed<boolean>(() => groups.value.length > 0)
+const enabled = computed<boolean>(() => coordinator.state.groupingEnabled)
+const groupingAvailable = computed<boolean>(() => coordinator.state.groupingAvailable)
+const groupingScanPending = computed<boolean>(() => coordinator.state.groupingScanPending)
 const groupingError = computed<string>(() => coordinator.state.groupingError || '')
 
 // 用户选择 / 角色覆盖（仅用于渲染；确认结果即时回传 coordinator）
@@ -91,7 +95,7 @@ function buildConfirm(): ConfirmDraftGroup[] {
   return out
 }
 
-function syncConfirm() { coordinator.setDraftConfirm(buildConfirm()) }
+function syncConfirm() { coordinator.setDraftConfirm(enabled.value ? buildConfirm() : []) }
 
 function onToggle() {
   const next = !enabled.value
@@ -143,6 +147,12 @@ watch(() => enabled.value, (v) => { if (v) initSelection(); if (!v) coordinator.
 .batch-import-grouping__error-text {
   flex: 1;
   color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import-grouping__pending {
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
 

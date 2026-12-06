@@ -60,6 +60,8 @@
           <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'"></span>
           <span class="batch-import__filename">{{ candidate.name }}</span>
           <span class="batch-import__file-relpath">{{ candidate.relativePath !== candidate.name ? candidate.relativePath : '' }}</span>
+          <span class="batch-import__resource-type">{{ candidateTypeLabel(candidate) }}</span>
+          <span v-if="candidate.isNoiseCandidate" class="batch-import__noise-label">{{ t('common.batchImport.noiseCandidate') }}</span>
           <BatchImportConflictBadge :candidate="candidate" :descriptor="descriptor" />
         </label>
       </div>
@@ -76,6 +78,8 @@
         <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'"></span>
         <span class="batch-import__filename">{{ candidate.name }}</span>
         <span class="batch-import__file-relpath">{{ candidate.relativePath !== candidate.name ? candidate.relativePath : '' }}</span>
+          <span class="batch-import__resource-type">{{ candidateTypeLabel(candidate) }}</span>
+          <span v-if="candidate.isNoiseCandidate" class="batch-import__noise-label">{{ t('common.batchImport.noiseCandidate') }}</span>
         <BatchImportConflictBadge :candidate="candidate" :descriptor="descriptor" />
       </label>
     </template>
@@ -93,6 +97,7 @@ import { useI18n } from 'vue-i18n'
 import BatchImportConflictBadge from './BatchImportConflictBadge.vue'
 import type { ResourceClassDescriptor } from '../../services/BatchImportService'
 import type { ImportCandidate, ImportWarning } from '../../types/batch-import'
+import { batchImportCandidateTypeLabel, batchImportResourceTypeLabel } from '../../utils/batchImportDisplay'
 
 const props = defineProps<{
   descriptor?: ResourceClassDescriptor
@@ -148,6 +153,12 @@ function isSelected(candidate: ImportCandidate): boolean {
   return props.selectedSet.has(candidate.absolutePath)
 }
 
+function candidateTypeLabel(candidate: ImportCandidate): string {
+  const classified = candidate.classifiedResourceType
+  if (classified) return batchImportResourceTypeLabel(classified, t)
+  return batchImportCandidateTypeLabel(candidate, t)
+}
+
 function getCandidateDir(candidate: ImportCandidate): string {
   const relDir = candidate.relativePath
   if (!relDir || relDir === '.' || relDir === candidate.name) return ''
@@ -169,4 +180,24 @@ function onGroupByFolderChange(e: Event) {
 // 仅筛选/列表相关样式；结构样式复用既有共享 batch-import 全局类。
 .batch-import__search-bar { margin: 0; }
 .batch-import__group-toggle, .batch-import__select-all-row { font-size: var(--font-size-sm); }
+.batch-import__resource-type {
+  flex: 0 0 auto;
+  max-width: 108px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, var(--border-color));
+  border-radius: var(--radius-sm, 5px);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--bg-tertiary));
+  font-size: var(--font-size-xs, 12px);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.batch-import__noise-label {
+  flex: 0 0 auto;
+  color: var(--text-tertiary, var(--text-secondary));
+  font-size: var(--font-size-xs, 12px);
+  white-space: nowrap;
+}
 </style>

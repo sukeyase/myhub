@@ -1227,8 +1227,9 @@ describe('真实 GRV / ResourceActionHandlers 集成（要求 21~30）', () => {
           tags: [],
           resourcePath,
           coverPath: '',
-          // Neither openAlbum call emits a page-change event, so Manga retains its default page.
+          // Opening either album loads five pages but does not change the current page.
           currentPage: 0,
+          pagesCount: 5,
           addedDate: '',
           rating: 0,
           comment: '',
@@ -1241,8 +1242,8 @@ describe('真实 GRV / ResourceActionHandlers 集成（要求 21~30）', () => {
         for (const [field, value] of Object.entries(saveableSnapshot)) {
           expect(fieldValue(resource, field)).toEqual(value)
         }
-        // Manga.pagesCount 是展示用派生字段，getSaveData 不把它写进 IPC payload。
-        expect(fieldValue(resource, 'pagesCount')).toBeUndefined()
+        // The loaded Manga page count is persisted with the normal resource snapshot.
+        expect(fieldValue(resource, 'pagesCount')).toBe(5)
         expect(fieldValue(resource, 'visitedSessions')).toHaveLength(1)
       }
       // 最后一份完整页面 payload 同时保留 A/B 原字段，并各含一次合法浏览更新。

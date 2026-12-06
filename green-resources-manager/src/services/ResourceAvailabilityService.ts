@@ -9,7 +9,8 @@ import type { StorageBinding, ResolveResult } from '../types/storageBinding'
 export async function resolveResourceAvailability(
   storageBinding: StorageBinding | null | undefined,
   originalPath?: string,
-  isWebsite?: boolean
+  isWebsite?: boolean,
+  useFreshSnapshot?: boolean
 ): Promise<ResolveResult> {
   if (!window.electronAPI?.resolveResourcePath) {
     return {
@@ -18,10 +19,13 @@ export async function resolveResourceAvailability(
     }
   }
 
-  return window.electronAPI.resolveResourcePath(
+  const detachedBinding =
     // StorageBinding contains scalar fields; detach Vue Proxy before contextBridge/IPC cloning.
-    storageBinding == null ? null : { ...storageBinding },
-    originalPath ?? undefined,
-    isWebsite ?? false
-  )
+    storageBinding == null ? null : { ...storageBinding }
+  const path = originalPath ?? undefined
+  const website = isWebsite ?? false
+  if (useFreshSnapshot === true) {
+    return window.electronAPI.resolveResourcePath(detachedBinding, path, website, true)
+  }
+  return window.electronAPI.resolveResourcePath(detachedBinding, path, website)
 }

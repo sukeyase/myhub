@@ -26,6 +26,12 @@
       :cover-key="card.coverKey"
       :source="card.coverSource"
       :alt="card.coverAlt"
+      :resource-path="card.resourcePath"
+      :resource-type="card.resourceType"
+      :storage-binding="card.storageBinding"
+      :preview-revision="card.previewRevision"
+      :manual-cover="card.manualCover"
+      :auto-preview-enabled="card.autoPreviewEnabled"
       fallback-enabled
       :fallback-visible="card.coverFallbackVisible"
       :fallback-key="card.coverFallbackKey"

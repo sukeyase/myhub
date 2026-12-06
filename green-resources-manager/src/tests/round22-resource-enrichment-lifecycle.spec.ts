@@ -856,7 +856,7 @@ describe('当前有效批次正常完成（要求 7）', () => {
 
 
   it('R7b: manga 页 pagesCount 正常写入（listImageFiles 成功 → 3 页）', async () => {
-    const { w } = await mountGrv({
+    const { w, api } = await mountGrv({
       resourceType: 'Manga',
       pageData: [{ id: 'm1', name: 'M1', resourceType: 'manga', resourcePath: 'D:\\manga\\m1', pagesCount: 0 }],
       listImageFilesImpl: async () => ({ success: true, files: ['1.jpg', '2.jpg', '3.jpg'] }),
@@ -865,11 +865,12 @@ describe('当前有效批次正常完成（要求 7）', () => {
     await waitMs(320)
     await settle()
     expect(fieldValue(vm.items[0], 'pagesCount')).toBe(3)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
     track(w).unmount()
   })
 
   it('R7c: anime 页 videoCount 正常写入（仅统计视频扩展名文件）', async () => {
-    const { w } = await mountGrv({
+    const { w, api } = await mountGrv({
       resourceType: 'Anime',
       pageData: [{ id: 'an1', name: 'AN1', resourceType: 'animation', resourcePath: 'D:\\anime\\an1' }],
       listFilesImpl: async () => ({ success: true, files: ['ep1.mp4', 'ep2.mkv', 'readme.txt'] }),
@@ -878,7 +879,219 @@ describe('当前有效批次正常完成（要求 7）', () => {
     await waitMs(320)
     await settle()
     expect(fieldValue(vm.items[0], 'videoCount')).toBe(2)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
     track(w).unmount()
+  })
+
+  it('runs manga page reads in a four item lane and saves one dirty batch', async () => {
+    let active = 0
+    let maximumActive = 0
+    const { w, api } = await mountGrv({
+      resourceType: 'Manga',
+      pageData: Array.from({ length: 8 }, (_, index) => ({
+        id: `manga-${index}`,
+        name: `Manga ${index}`,
+        resourceType: 'manga',
+        resourcePath: `D:\\manga\\${index}`,
+        pagesCount: 0,
+      })),
+      listImageFilesImpl: async () => {
+        active += 1
+        maximumActive = Math.max(maximumActive, active)
+        await Promise.resolve()
+        active -= 1
+        return { success: true, files: ['1.jpg', '2.jpg'] }
+      },
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(vm.items.every(item => fieldValue(item, 'pagesCount') === 2)).toBe(true))
+    expect(maximumActive).toBe(4)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs anime folder reads in a four item lane and saves one dirty batch', async () => {
+    let active = 0
+    let maximumActive = 0
+    const { w, api } = await mountGrv({
+      resourceType: 'Anime',
+      pageData: Array.from({ length: 8 }, (_, index) => ({
+        id: `anime-${index}`,
+        name: `Anime ${index}`,
+        resourceType: 'animation',
+        resourcePath: `D:\\anime\\${index}`,
+      })),
+      listFilesImpl: async () => {
+        active += 1
+        maximumActive = Math.max(maximumActive, active)
+        await Promise.resolve()
+        active -= 1
+        return { success: true, files: ['ep1.mp4', 'ep2.mkv', 'readme.txt'] }
+      },
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(vm.items.every(item => fieldValue(item, 'videoCount') === 2)).toBe(true))
+    expect(maximumActive).toBe(4)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an empty or failed manga listing unknown without dirty-saving zero again', async () => {
+    const { w, api } = await mountGrv({
+      resourceType: 'Manga',
+      pageData: [{ id: 'empty-manga', name: 'Empty manga', resourceType: 'manga', resourcePath: 'D:\\manga\\empty', pagesCount: 0 }],
+      listImageFilesImpl: async () => ({ success: false, files: [] }),
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await waitMs(320)
+    await settle()
+    expect(fieldValue(vm.items[0], 'pagesCount')).toBe(0)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('saves an unknown anime count as zero once and skips a redundant save for an empty folder', async () => {
+    const { w, api } = await mountGrv({
+      resourceType: 'Anime',
+      pageData: [{ id: 'empty-anime', name: 'Empty anime', resourceType: 'animation', resourcePath: 'D:\\anime\\empty' }],
+      listFilesImpl: async () => ({ success: true, files: [] }),
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await waitMs(320)
+    await settle()
+    expect(fieldValue(vm.items[0], 'videoCount')).toBe(0)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+  })
+
+  it('caps video duration probes at three and shares paths across overlapping batches', async () => {
+    const queue: Deferred<number>[] = []
+    videoDurationImpl!.getVideoDuration.mockImplementation(() => {
+      const pending = deferred<number>()
+      queue.push(pending)
+      return pending.promise
+    })
+    const { w, api } = await mountGrv({
+      resourceType: 'Video',
+      pageData: Array.from({ length: 7 }, (_, index) => ({
+        id: `video-${index}`,
+        name: `Video ${index}`,
+        resourceType: 'movie',
+        resourcePath: `D:\\video\\${index}.mp4`,
+      })),
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBe(3))
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(3)
+
+    for (const pending of queue.slice(0, 3)) pending.resolve(90)
+    await vi.waitFor(() => expect(queue.length).toBe(6))
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(6)
+    for (const pending of queue.slice(3, 6)) pending.resolve(90)
+    await vi.waitFor(() => expect(queue.length).toBe(7))
+    queue[6].resolve(90)
+
+    await vi.waitFor(() => expect(vm.items.every(item => fieldValue(item, 'duration') === 90)).toBe(true))
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(7)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts a new probe when the same path is replaced while an older probe is pending', async () => {
+    const queue = queueDeferred(videoDurationImpl!.getVideoDuration)
+    let modifiedAt = new Date(1_000)
+    const filePath = 'D:\\video\\replaced-while-pending.mp4'
+    const { w, api } = await mountGrv({
+      resourceType: 'Video',
+      pageData: [{ id: 'replaced-while-pending', name: 'Replaced while pending', resourceType: 'movie', resourcePath: filePath }],
+      getFileStatsImpl: async () => ({ success: true, size: 100, isFile: true, mtime: modifiedAt }),
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBe(1))
+    const durationBefore = fieldValue(vm.items[0], 'duration')
+
+    modifiedAt = new Date(2_000)
+    vm.items.push(vm.items[0])
+    await vi.waitFor(() => expect(queue.length).toBe(2))
+    queue[0].resolve(7)
+    await settle()
+    expect(fieldValue(vm.items[0], 'duration')).toBe(durationBefore)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+
+    queue[1].resolve(19)
+    await vi.waitFor(() => expect(fieldValue(vm.items[0], 'duration')).toBe(19))
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(2)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+  })
+
+  it('remembers a stale timeout when its requesting generation has already ended', async () => {
+    const queue = queueDeferred(videoDurationImpl!.getVideoDuration)
+    const filePath = 'D:\\video\\stale-timeout.mp4'
+    const { w, api } = await mountGrv({
+      resourceType: 'Video',
+      pageData: [{ id: 'stale-timeout', name: 'Stale timeout', resourceType: 'movie', resourcePath: filePath }],
+      getFileStatsImpl: async () => ({ success: true, size: 100, isFile: true, mtime: new Date(3_000) }),
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBe(1))
+
+    await vm.checkFileExistence()
+    queue[0].resolve(0)
+    await settle()
+    vm.items.push(vm.items[0])
+    await waitMs(220)
+    await settle()
+
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(1)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('retains failed duration signatures across more than 512 distinct paths', async () => {
+    const failedPathCount = 700
+    videoDurationImpl!.getVideoDuration.mockResolvedValue(0)
+    const { w } = await mountGrv({
+      resourceType: 'Video',
+      pageData: Array.from({ length: failedPathCount }, (_, index) => ({
+        id: `failed-video-${index}`,
+        name: `Failed video ${index}`,
+        resourceType: 'movie',
+        resourcePath: `D:\\video\\failed-${index}.mp4`,
+      })),
+      getFileStatsImpl: async () => ({ success: true, size: 100, isFile: true, mtime: new Date(4_000) }),
+    })
+    track(w)
+    await vi.waitFor(() => expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(failedPathCount), {
+      timeout: 30000,
+      interval: 20,
+    })
+    await waitMs(500)
+    await settle()
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(failedPathCount)
+  })
+
+  it('remembers failed video files for this session and retries when the file at that path changes', async () => {
+    let modifiedAt = new Date(1_000)
+    const filePath = 'D:\\video\\repaired-in-place.mp4'
+    videoDurationImpl!.getVideoDuration.mockResolvedValueOnce(0).mockResolvedValue(91)
+    const { w, api } = await mountGrv({
+      resourceType: 'Video',
+      pageData: [{ id: 'repaired-in-place', name: 'Repaired in place', resourceType: 'movie', resourcePath: filePath }],
+      getFileStatsImpl: async () => ({ success: true, size: 100, isFile: true, mtime: modifiedAt }),
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(1))
+    await waitMs(180)
+    await settle()
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(1)
+
+    modifiedAt = new Date(2_000)
+    vm.items.push(vm.items[0])
+    await vi.waitFor(() => expect(fieldValue(vm.items[0], 'duration')).toBe(91))
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledTimes(2)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
   })
 
   it('R7d: videos 页 duration 正常写入并保存一次', async () => {
@@ -1026,8 +1239,8 @@ describe('源码门禁', () => {
     expect(setupSource.includes('enrichment.dispose()')).toBe(true)
     // 旧的无门禁串行触发模式已移除
     expect(/await checkFileExistence\(\)\s*\n\s*await calculateResourceSizes\(\)/.test(enrichmentLifecycleSource)).toBe(false)
-    // 三类会保存的富集作业：saveData 前必须仍是当前有效批次
-    expect(enrichmentJobsSource.match(/updatedCount > 0 && enrichment\.isCurrent\(gen\)/g)?.length ?? 0).toBe(3)
+    // 五类会保存的富集作业：saveData 前必须仍是当前有效批次
+    expect(enrichmentJobsSource.match(/updatedCount > 0 && enrichment\.isCurrent\(gen\)/g)?.length ?? 0).toBe(5)
     // 音频 single-flight 为 probeKey → Promise（跨批次复用），不再是简单 Set
     expect(setupSource.includes('const audioDurationInFlight = new Map<string, Promise<number>>()')).toBe(true)
     const checkStart = enrichmentJobsSource.indexOf('const checkFileExistenceGated =')

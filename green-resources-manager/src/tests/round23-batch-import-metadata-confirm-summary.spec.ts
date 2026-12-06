@@ -98,6 +98,7 @@ const i18nMessages = {
       scanRoot: '选择扫描根目录',
       memberCount: '{count} 个成员',
     },
+    categories: { types: { games: '游戏', videoFolder: '番剧' } },
   },
 } as const
 
@@ -207,6 +208,8 @@ async function openVideos(
 }
 
 async function selectAllCandidates(wrapper: ReturnType<typeof mountDialog>) {
+  const rows = wrapper.findAll('.batch-import__file-item input[type="checkbox"]')
+  if (rows.length > 0 && rows.every(row => (row.element as HTMLInputElement).checked)) return
   const box = wrapper.find('.batch-import__select-all input[type="checkbox"]')
   if (box.exists()) {
     await box.trigger('change')
@@ -397,7 +400,7 @@ describe('23B-03｜批量导入元数据与公共标签编辑、最终确认与�
     const wrapper = mountDialog()
     await openVideos(wrapper, ctx)
 
-    coordinator.setGroupingEnabled(true)
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }] }])
 
     const p1 = coordinator.confirm([cand], [])
@@ -463,7 +466,7 @@ describe('23B-03｜批量导入元数据与公共标签编辑、最终确认与�
     const wrapper = mountDialog()
     await openVideos(wrapper, ctx)
 
-    coordinator.setGroupingEnabled(true)
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }] }])
     const res = await coordinator.confirm([cand], [])
     await flushPromises()
@@ -492,7 +495,7 @@ describe('23B-03｜批量导入元数据与公共标签编辑、最终确认与�
     const wrapper = mountDialog()
     await openVideos(wrapper, ctx)
 
-    coordinator.setGroupingEnabled(true)
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }] }])
     const res = await coordinator.confirm([cand], [])
     await flushPromises()

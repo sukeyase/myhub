@@ -158,10 +158,23 @@
     "resultNoChange": "No membership changes needed",
     "createRootHint": "Quick-created categories are saved at the top level; for full parent selection, go to the Category Center."
   },
+  "importSelector": {
+    "title": "Add to custom categories",
+    "hint": "Select any categories that allow the imported resource types.",
+    "empty": "No custom categories yet.",
+    "loadError": "Could not load custom categories. The resource can still be saved.",
+    "linkFailed": "The resource was saved, but category linking failed. You can retry later.",
+    "limitReached": "Select up to 32 categories per operation."
+  },
   "detail": {
     "title": "Category Resources",
     "description": "View all resources in this category",
     "back": "Category Center",
+    "importResources": "Import or add resources",
+    "importFolder": "Import a folder",
+    "previewTitle": "Resource preview",
+    "openSource": "Open source page",
+    "dropPathFailed": "Could not read the dropped file paths. Please try again.",
     "loadMore": "Load more",
     "loadedOf": "Loaded {loaded} / {total}",
     "orphansNotice": "{count} stale item(s) (deleted or corrupted resources) were skipped",

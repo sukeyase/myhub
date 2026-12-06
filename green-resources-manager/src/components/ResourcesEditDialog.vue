@@ -45,6 +45,12 @@
                   <slot name="extra-fields" :formData="formData" :isEditMode="isEditMode" />
                 </template>
               </ResourceMetadataForm>
+              <CompatibleCustomCategorySelector
+                v-if="enableCustomCategorySelection && !isEditMode"
+                v-model="selectedCategoryIds"
+                :resource-types="defaultResourceType ? [defaultResourceType] : []"
+                :disabled="confirmPending || sessionConfirmed"
+              />
               <p v-if="submitError" class="resource-edit-error" role="alert">{{ submitError }}</p>
             </div>
             <footer class="modal-footer">
@@ -70,6 +76,7 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ResourceMetadataForm from './ResourceMetadataForm.vue'
+import CompatibleCustomCategorySelector from './category/CompatibleCustomCategorySelector.vue'
 import ResourceOpenWithField from './ResourceOpenWithField.vue'
 import TagSelectionPanel from './TagSelectionPanel.vue'
 import AppIcon from './common/AppIcon.vue'
@@ -109,6 +116,7 @@ const props = withDefaults(defineProps<{
   enableSelectFromFolder?: boolean
   enableSelectFromFolderCovers?: boolean
   enableRandomizeThumbnail?: boolean
+  enableCustomCategorySelection?: boolean
   availableTags?: AvailableTag[]
   availableTagsByField?: Record<string, AvailableTag[]>
   customValidation?: (data: Draft, isEdit: boolean) => boolean
@@ -130,13 +138,14 @@ const props = withDefaults(defineProps<{
   enableSelectFromFolder: false,
   enableSelectFromFolderCovers: false,
   enableRandomizeThumbnail: false,
+  enableCustomCategorySelection: false,
   availableTags: () => [],
   availableTagsByField: () => ({}),
 })
 
 const emit = defineEmits<{
   close: []
-  confirm: [data: Draft]
+  confirm: [data: Draft, categoryIds?: string[]]
   'use-first-image-cover': [key: string, data: Draft, callback: CoverCallback]
   'select-from-folder-cover': [key: string, data: Draft, callback: CoverCallback]
   'select-from-folder-covers': [key: string, data: Draft, callback: CoverCallback]
@@ -154,6 +163,7 @@ const confirmPending = ref(false)
 const sessionConfirmed = ref(false)
 const sessionGeneration = ref(0)
 const defaultResourceType = ref('')
+const selectedCategoryIds = ref<string[]>([])
 const isEditMode = computed(() => props.mode === 'edit')
 let blueprint: Draft = {}
 let originalId: unknown = ''
@@ -212,6 +222,7 @@ function normalizeBoolean(value: unknown): boolean {
 
 function beginSession() {
   sessionGeneration.value += 1
+  selectedCategoryIds.value = []
   dismissed = false
   confirmPending.value = false
   sessionConfirmed.value = false
@@ -405,7 +416,8 @@ async function handleConfirm() {
     // Reapply field normalization and identity after a custom handler has adjusted its candidate.
     const payload = buildPayload(candidate, submissionId)
     sessionConfirmed.value = true
-    emit('confirm', payload)
+    if (props.enableCustomCategorySelection && !edit) emit('confirm', payload, [...selectedCategoryIds.value])
+    else emit('confirm', payload)
   } catch {
     if (isCurrentSession(generation)) submitError.value = '未能确认资源，请检查内容后重试。'
   } finally {

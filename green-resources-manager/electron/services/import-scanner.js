@@ -27,6 +27,13 @@
 
 const fs = require('fs')
 const path = require('path')
+const { CLASS_IMPORT_POLICY, resolvePageImportPolicy } = require('./import-policy')
+
+const LAUNCHER_NOISE_PATTERN = /^(?:unins|uninstall|unitycrashhandler|crashreportclient|vc_redist|dxsetup|ndp4|vcredist)/i
+const IMAGE_EXTENSIONS = new Set(CLASS_IMPORT_POLICY.SingleImage.extensions)
+const VIDEO_EXTENSIONS = new Set(CLASS_IMPORT_POLICY.Video.extensions)
+const AUDIO_EXTENSIONS = new Set(CLASS_IMPORT_POLICY.Audio.extensions)
+const AUTO_EXTENSIONS = CLASS_IMPORT_POLICY.Other.extensions
 
 // ===========================================================================
 // 扩展名 → 资源类型映射表
@@ -429,7 +436,7 @@ async function scanLauncherCandidates(dirPath, rootDir, extensions, candidates, 
  * =========================================================================
  */
 
-async function scanImportCandidates(options) {
+async function scanImportCandidates(options, trustedResourceTypeHint) {
   const validation = validateScanOptions(options)
   if (!validation.ok) {
     return { success: false, code: validation.code, message: validation.message }
@@ -449,17 +456,42 @@ async function scanImportCandidates(options) {
   const visited = new Set()
 
   try {
-    switch (options.strategy) {
-      case 'all-files':
-        await scanAllFiles(rootDir, rootDir, options.extensions, candidates, warnings, visited, recursive)
-        break
-      case 'folders-as-resources':
-        // folders-as-resources 始终 non-recursive，忽略 recursive 参数
-        await scanFoldersAsResources(rootDir, rootDir, options.extensions, candidates, warnings)
-        break
-      case 'launcher-candidates':
-        await scanLauncherCandidates(rootDir, rootDir, options.extensions, candidates, warnings, visited, recursive)
-        break
+    const hintedType = trustedResourceTypeHint
+    if (hintedType !== undefined && !Object.prototype.hasOwnProperty.call(CLASS_IMPORT_POLICY, hintedType)) {
+      return { success: false, code: 'INVALID_RESOURCE_TYPE', message: '不支持的资源类型' }
+    }
+
+    if (hintedType === 'Anime' || hintedType === 'AudioFolder') {
+      const mediaExtensions = hintedType === 'Anime' ? VIDEO_EXTENSIONS : AUDIO_EXTENSIONS
+      if (await hasDirectMediaFile(rootDir, mediaExtensions)) {
+        candidates.push(buildCandidate(rootDir, rootDir, path.basename(rootDir), 'folder', ''))
+      }
+      await scanTypedMediaFolders(rootDir, rootDir, hintedType, candidates, warnings)
+    } else {
+      if ((hintedType === 'Manga' || hintedType === 'Image') && await hasDirectMediaFile(rootDir, IMAGE_EXTENSIONS)) {
+        candidates.push(buildCandidate(rootDir, rootDir, path.basename(rootDir), 'folder', ''))
+      }
+      switch (options.strategy) {
+        case 'all-files':
+          await scanAllFiles(rootDir, rootDir, options.extensions, candidates, warnings, visited, recursive)
+          break
+        case 'folders-as-resources':
+          // folders-as-resources 始终 non-recursive，忽略 recursive 参数
+          await scanFoldersAsResources(rootDir, rootDir, options.extensions, candidates, warnings)
+          break
+        case 'launcher-candidates':
+          await scanLauncherCandidates(rootDir, rootDir, options.extensions, candidates, warnings, visited, recursive)
+          break
+      }
+      if (hintedType === 'Manga' || hintedType === 'Image') {
+        await removeImageShellFolders(candidates)
+      }
+    }
+
+    if (hintedType === 'Game' || hintedType === 'Software') {
+      for (const candidate of candidates) {
+        markLauncherNoise(candidate, hintedType)
+      }
     }
   } catch (err) {
     return {
@@ -476,6 +508,338 @@ async function scanImportCandidates(options) {
     candidates,
     warnings,
   }
+}
+
+async function hasDirectMediaFile(directory, extensions) {
+  const entries = await safeReadDir(directory, directory, [])
+  for (const entry of entries) {
+    if (!entry.isFile() || await isSymlink(entry, directory)) continue
+    if (extensions.has(path.extname(entry.name).toLowerCase())) return true
+  }
+  return false
+}
+
+async function removeImageShellFolders(candidates) {
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const candidate = candidates[i]
+    if (candidate.kind === 'folder' && !await hasDirectMediaFile(candidate.absolutePath, IMAGE_EXTENSIONS)) {
+      candidates.splice(i, 1)
+    }
+  }
+}
+
+async function scanTypedMediaFolders(rootDir, scanRoot, resourceType, candidates, warnings) {
+  const extensions = resourceType === 'Anime' ? VIDEO_EXTENSIONS : AUDIO_EXTENSIONS
+  const rootEntries = await safeReadDir(rootDir, scanRoot, warnings)
+  for (const first of rootEntries) {
+    const firstPath = path.join(rootDir, first.name)
+    if (await isSymlink(first, rootDir)) {
+      warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(firstPath, scanRoot)) })
+      continue
+    }
+    if (!first.isDirectory()) continue
+    const firstReal = await fs.promises.realpath(firstPath).catch(() => null)
+    if (!firstReal) continue
+    if (await hasDirectMediaFile(firstPath, extensions)) {
+      candidates.push(buildCandidate(firstPath, scanRoot, first.name, 'folder', ''))
+      continue
+    }
+    const secondEntries = await safeReadDir(firstPath, scanRoot, warnings)
+    for (const second of secondEntries) {
+      const secondPath = path.join(firstPath, second.name)
+      if (await isSymlink(second, firstPath)) {
+        warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(secondPath, scanRoot)) })
+        continue
+      }
+      if (!second.isDirectory()) continue
+      const secondReal = await fs.promises.realpath(secondPath).catch(() => null)
+      if (!secondReal || secondReal === firstReal) continue
+      if (await hasDirectMediaFile(secondPath, extensions)) {
+        candidates.push(buildCandidate(secondPath, scanRoot, second.name, 'folder', ''))
+      }
+    }
+  }
+}
+
+function getAutoResourceType(extension) {
+  const matchesByPolicy = new Map()
+  for (const [resourceType, policy] of Object.entries(CLASS_IMPORT_POLICY)) {
+    if (resourceType === 'Other' || !policy.extensions.includes(extension)) continue
+    const canonicalType = policy.policyId === 'manga' ? 'Manga' : resourceType
+    matchesByPolicy.set(policy.policyId, canonicalType)
+  }
+  return matchesByPolicy.size === 1 ? matchesByPolicy.values().next().value : 'Other'
+}
+
+function isLauncherNoiseCandidate(name, extension = '') {
+  if (typeof name !== 'string' || !LAUNCHER_NOISE_PATTERN.test(name)) return false
+  const ext = (extension || path.extname(name)).toLowerCase()
+  const launcherTypes = ['Game', 'Software']
+  const isAcceptedByLauncherPolicy = launcherTypes.some(resourceType => CLASS_IMPORT_POLICY[resourceType].extensions.includes(ext))
+  if (!isAcceptedByLauncherPolicy) return false
+  return !Object.entries(CLASS_IMPORT_POLICY).some(([resourceType, policy]) =>
+    !launcherTypes.includes(resourceType) && policy.extensions.includes(ext),
+  )
+}
+
+function markLauncherNoise(candidate, resourceType) {
+  if ((resourceType === 'Game' || resourceType === 'Software') && candidate?.kind === 'file' && isLauncherNoiseCandidate(candidate.name, candidate.extension)) {
+    candidate.isNoiseCandidate = true
+  }
+  return candidate
+}
+
+function buildAutoCandidate(absolutePath, rootDir, name, kind, extension, classifiedResourceType) {
+  const candidate = buildCandidate(absolutePath, rootDir, name, kind, extension)
+  candidate.classifiedResourceType = classifiedResourceType
+  if (kind === 'file' && isLauncherNoiseCandidate(name, extension)) {
+    candidate.isNoiseCandidate = true
+  }
+  return candidate
+}
+
+function hasPathPrefix(candidatePath, rootPath) {
+  const relative = path.relative(rootPath, candidatePath)
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+
+function isDirectFileChild(folderPath, filePath) {
+  const parentPath = path.dirname(path.resolve(filePath))
+  const resolvedFolder = path.resolve(folderPath)
+  return process.platform === 'win32'
+    ? parentPath.toLowerCase() === resolvedFolder.toLowerCase()
+    : parentPath === resolvedFolder
+}
+
+async function scanAutoMediaFolders(rootDir, scanRoot, warnings) {
+  const found = []
+  const rootEntries = await safeReadDir(rootDir, scanRoot, warnings)
+  for (const first of rootEntries) {
+    const firstPath = path.join(rootDir, first.name)
+    if (await isSymlink(first, rootDir)) {
+      warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(firstPath, scanRoot)) })
+      continue
+    }
+    if (!first.isDirectory()) continue
+    const firstReal = await fs.promises.realpath(firstPath).catch(() => null)
+    if (!firstReal) continue
+    const firstHasVideo = await hasDirectMediaFile(firstPath, VIDEO_EXTENSIONS)
+    const firstHasAudio = await hasDirectMediaFile(firstPath, AUDIO_EXTENSIONS)
+    if (firstHasVideo || firstHasAudio) {
+      if (firstHasVideo && firstHasAudio) continue
+      const className = firstHasVideo ? 'Anime' : 'AudioFolder'
+      found.push({ absolutePath: firstPath, name: first.name, className })
+      continue
+    }
+    const secondEntries = await safeReadDir(firstPath, scanRoot, warnings)
+    for (const second of secondEntries) {
+      const secondPath = path.join(firstPath, second.name)
+      if (await isSymlink(second, firstPath)) {
+        warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(secondPath, scanRoot)) })
+        continue
+      }
+      if (!second.isDirectory()) continue
+      const secondReal = await fs.promises.realpath(secondPath).catch(() => null)
+      if (!secondReal || secondReal === firstReal) continue
+      const hasVideo = await hasDirectMediaFile(secondPath, VIDEO_EXTENSIONS)
+      const hasAudio = await hasDirectMediaFile(secondPath, AUDIO_EXTENSIONS)
+      if (hasVideo || hasAudio) {
+        if (hasVideo && hasAudio) continue
+        const className = hasVideo ? 'Anime' : 'AudioFolder'
+        found.push({ absolutePath: secondPath, name: second.name, className })
+      }
+    }
+  }
+  return found.filter(candidate => !found.some(other => other !== candidate && other.className === candidate.className && hasPathPrefix(other.absolutePath, candidate.absolutePath)))
+}
+
+async function isClearImagePack(directory) {
+  let entries
+  try { entries = await fs.promises.readdir(directory, { withFileTypes: true }) } catch { return false }
+  let imageCount = 0
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue
+    if (entry.isDirectory()) continue
+    if (!entry.isFile()) continue
+    if (!IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) return false
+    imageCount++
+  }
+  return imageCount > 0
+}
+
+async function scanAutoImageFolders(rootDir, scanRoot, warnings) {
+  const found = []
+  if (await isClearImagePack(rootDir)) {
+    found.push({ absolutePath: rootDir, name: path.basename(rootDir), className: 'Manga' })
+  }
+  const rootEntries = await safeReadDir(rootDir, scanRoot, warnings)
+  for (const first of rootEntries) {
+    const firstPath = path.join(rootDir, first.name)
+    if (await isSymlink(first, rootDir)) {
+      warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(firstPath, scanRoot)) })
+      continue
+    }
+    if (!first.isDirectory()) continue
+    if (await isClearImagePack(firstPath)) found.push({ absolutePath: firstPath, name: first.name, className: 'Manga' })
+    const secondEntries = await safeReadDir(firstPath, scanRoot, warnings)
+    for (const second of secondEntries) {
+      const secondPath = path.join(firstPath, second.name)
+      if (await isSymlink(second, firstPath)) {
+        warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(secondPath, scanRoot)) })
+        continue
+      }
+      if (second.isDirectory() && await isClearImagePack(secondPath)) found.push({ absolutePath: secondPath, name: second.name, className: 'Manga' })
+    }
+  }
+  return found.filter(candidate => !found.some(other => other !== candidate && hasPathPrefix(other.absolutePath, candidate.absolutePath)))
+}
+
+function commonDirectory(paths) {
+  if (!paths.length) return ''
+  let current = path.resolve(paths[0])
+  for (const value of paths.slice(1)) {
+    const target = path.resolve(value)
+    if (path.parse(target).root.toLowerCase() !== path.parse(current).root.toLowerCase()) return ''
+    while (current && !hasPathPrefix(target, current)) {
+      const parent = path.dirname(current)
+      if (parent === current) break
+      current = parent
+    }
+  }
+  return current
+}
+
+async function validateSelectedPath(inputPath) {
+  if (typeof inputPath !== 'string' || !path.isAbsolute(inputPath)) {
+    return { ok: false, code: 'INVALID_PATH', message: '所选路径无效' }
+  }
+  try {
+    const resolved = path.resolve(inputPath)
+    let current = resolved
+    while (true) {
+      const component = await fs.promises.lstat(current)
+      if (component.isSymbolicLink()) return { ok: false, code: 'SYMLINK_SKIPPED', message: '不支持符号链接来源' }
+      const parent = path.dirname(current)
+      if (parent === current) break
+      current = parent
+    }
+    const realPath = await fs.promises.realpath(resolved)
+    const stat = await fs.promises.stat(realPath)
+    if (!stat.isFile() && !stat.isDirectory()) return { ok: false, code: 'UNSUPPORTED_PATH', message: '所选路径不是普通文件或目录' }
+    return { ok: true, absolutePath: realPath, kind: stat.isDirectory() ? 'folder' : 'file' }
+  } catch (error) {
+    return { ok: false, code: error.code === 'ENOENT' ? 'PATH_NOT_FOUND' : 'PATH_ACCESS_FAILED', message: '无法读取所选路径' }
+  }
+}
+
+async function scanSelectedSources(input) {
+  if (!input || typeof input !== 'object' || !['files', 'folder', 'drop'].includes(input.source) || !['page', 'auto'].includes(input.mode)) {
+    return { success: false, code: 'INVALID_INPUT', message: '参数不合法' }
+  }
+  const allowedKeys = new Set(['source', 'mode', 'pageId', 'resourceType', 'paths'])
+  if (Object.keys(input).some(key => !allowedKeys.has(key))) return { success: false, code: 'INVALID_INPUT', message: '参数不合法' }
+  let pagePolicy = null
+  if (input.mode === 'page') {
+    const resolved = resolvePageImportPolicy(input.pageId, input.resourceType)
+    if (!resolved.ok) return { success: false, code: resolved.code, message: resolved.message }
+    pagePolicy = resolved.policy
+  } else if (input.pageId !== undefined || input.resourceType !== undefined) {
+    return { success: false, code: 'INVALID_INPUT', message: '自动识别不接受页面类型' }
+  }
+  if (!Array.isArray(input.paths) || input.paths.length === 0 || input.paths.length > 256) {
+    return { success: false, code: 'INVALID_INPUT', message: '来源路径数量无效' }
+  }
+  if (input.source === 'folder' && input.paths.length !== 1) return { success: false, code: 'INVALID_INPUT', message: '文件夹来源只能包含一个路径' }
+
+  const selected = []
+  for (const rawPath of input.paths) {
+    const checked = await validateSelectedPath(rawPath)
+    if (!checked.ok) return checked
+    if (input.source === 'files' && checked.kind !== 'file') return { success: false, code: 'NOT_A_FILE', message: '文件来源包含非文件路径' }
+    if (input.source === 'folder' && checked.kind !== 'folder') return { success: false, code: 'NOT_A_DIRECTORY', message: '文件夹来源不是目录' }
+    selected.push(checked)
+  }
+
+  const rootsForCommon = selected.map(item => item.kind === 'folder' ? item.absolutePath : path.dirname(item.absolutePath))
+  const rootPath = input.source === 'folder' ? selected[0].absolutePath : commonDirectory(rootsForCommon)
+  const explicitlySelectedFilePaths = new Set(selected
+    .filter(item => item.kind === 'file')
+    .map(item => process.platform === 'win32' ? item.absolutePath.toLowerCase() : item.absolutePath))
+  const candidates = []
+  const warnings = []
+  const seen = new Set()
+  const add = candidate => {
+    const key = process.platform === 'win32' ? candidate.absolutePath.toLowerCase() : candidate.absolutePath
+    if (seen.has(key)) return
+    seen.add(key)
+    candidate.relativePath = rootPath ? computeRelative(candidate.absolutePath, rootPath) : path.basename(candidate.absolutePath)
+    if (candidate.relativePath === '..' || candidate.relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(candidate.relativePath)) {
+      candidate.relativePath = path.basename(candidate.absolutePath)
+    }
+    candidates.push(candidate)
+  }
+
+  for (const item of selected) {
+    if (item.kind === 'file') {
+      const extension = getExtension(path.basename(item.absolutePath), false)
+      if (input.mode === 'page') {
+        const accepted = pagePolicy.extensions.includes('*') || pagePolicy.extensions.includes(extension)
+        if (!accepted) {
+          if (input.source === 'drop') {
+            const warningPath = rootPath ? path.relative(rootPath, item.absolutePath) : path.basename(item.absolutePath)
+            warnings.push({ code: 'EXTENSION_NOT_ACCEPTED', message: '已跳过当前资源类型不支持的文件', path: sanitizeWarningPath(warningPath) })
+            continue
+          }
+          return { success: false, code: 'EXTENSION_NOT_ACCEPTED', message: '该文件类型不被当前页面接受' }
+        }
+        add(markLauncherNoise(buildCandidate(item.absolutePath, rootPath, path.basename(item.absolutePath), 'file', extension), input.resourceType))
+      } else {
+        add(buildAutoCandidate(item.absolutePath, rootPath, path.basename(item.absolutePath), 'file', extension, getAutoResourceType(extension)))
+      }
+      continue
+    }
+
+    const scanExtensions = input.mode === 'page' ? pagePolicy.extensions : AUTO_EXTENSIONS
+    const strategy = input.mode === 'page' ? pagePolicy.strategy : 'all-files'
+    const hint = input.mode === 'page' ? input.resourceType : undefined
+    const scan = await scanImportCandidates({ rootDir: item.absolutePath, strategy, extensions: scanExtensions, recursive: true }, hint)
+    if (!scan.success) return scan
+    warnings.push(...scan.warnings)
+    for (const candidate of scan.candidates) {
+      if (input.mode === 'auto') {
+        add(buildAutoCandidate(candidate.absolutePath, rootPath, candidate.name, candidate.kind, candidate.extension, getAutoResourceType(candidate.extension)))
+      } else {
+        add(candidate)
+      }
+    }
+    if (input.mode === 'auto') {
+      const folders = await scanAutoMediaFolders(item.absolutePath, item.absolutePath, warnings)
+      for (const folder of folders) {
+        add(buildAutoCandidate(folder.absolutePath, rootPath, folder.name, 'folder', '', folder.className))
+      }
+      const imageFolders = await scanAutoImageFolders(item.absolutePath, item.absolutePath, warnings)
+      for (const folder of imageFolders) {
+        add(buildAutoCandidate(folder.absolutePath, rootPath, folder.name, 'folder', '', folder.className))
+      }
+    }
+  }
+
+  if (input.mode === 'auto' && candidates.some(candidate => candidate.kind === 'folder' && (candidate.classifiedResourceType === 'Anime' || candidate.classifiedResourceType === 'AudioFolder' || candidate.classifiedResourceType === 'Manga'))) {
+    const sourceFolders = candidates.filter(candidate => candidate.kind === 'folder' && (candidate.classifiedResourceType === 'Anime' || candidate.classifiedResourceType === 'AudioFolder' || candidate.classifiedResourceType === 'Manga'))
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const candidate = candidates[i]
+      if (candidate.kind !== 'file') continue
+      const parentType = candidate.classifiedResourceType === 'Video' ? 'Anime' : candidate.classifiedResourceType === 'Audio' ? 'AudioFolder' : candidate.classifiedResourceType === 'SingleImage' ? 'Manga' : null
+      const fileKey = process.platform === 'win32' ? candidate.absolutePath.toLowerCase() : candidate.absolutePath
+      if (parentType && !explicitlySelectedFilePaths.has(fileKey) && sourceFolders.some(folder =>
+        folder.classifiedResourceType === parentType && isDirectFileChild(folder.absolutePath, candidate.absolutePath),
+      )) {
+        candidates.splice(i, 1)
+      }
+    }
+  }
+  candidates.sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true }))
+  return { success: true, candidates, warnings, rootPath }
 }
 
 /**
@@ -552,6 +916,7 @@ async function searchMatchingFiles(rootDir, extensions) {
 module.exports = {
   scanImportCandidates,
   searchMatchingFiles,
+  scanSelectedSources,
   _internal: {
     validateScanOptions,
     validateExtensionElement,
@@ -566,5 +931,12 @@ module.exports = {
     scanDirectoryLevel,
     AMBIGUOUS_EXTENSIONS,
     UNAMBIGUOUS_EXTENSION_TO_TYPE,
+    getAutoResourceType,
+    isLauncherNoiseCandidate,
+    markLauncherNoise,
+    scanTypedMediaFolders,
+    scanAutoMediaFolders,
+    scanAutoImageFolders,
+    LAUNCHER_NOISE_PATTERN,
   },
 }

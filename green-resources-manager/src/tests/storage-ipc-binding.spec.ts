@@ -21,7 +21,7 @@ interface IpcResult {
   ok?: boolean
   error?: { code: string; message: string }
   status?: string
-  data?: { binding: Record<string, unknown> }
+  data?: { binding?: Record<string, unknown>; results?: IpcResult[] }
   code?: string
   message?: string
 }
@@ -176,6 +176,10 @@ describe('storage-binding IPC handlers', () => {
   // -----------------------------------------------------------------------
   it('registers create-storage-binding handler', () => {
     expect(invokeMap.has('create-storage-binding')).toBe(true)
+  })
+
+  it('registers create-storage-bindings-batch handler', () => {
+    expect(invokeMap.has('create-storage-bindings-batch')).toBe(true)
   })
 
   it('registers resolve-resource-path handler', () => {
@@ -333,6 +337,20 @@ describe('storage-binding IPC handlers', () => {
     expect(r.success).toBe(true)
     expect(r.data!.binding).toBeDefined()
     expect(r.data!.binding.stableId).toBe('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+  })
+
+  it('create-storage-bindings-batch returns ordered per-path outcomes', async () => {
+    const r = await call('create-storage-bindings-batch', [
+      'D:\\test\\one.mp3',
+      '',
+      'D:\\test\\two.mp3',
+    ])
+
+    expect(r.success).toBe(true)
+    expect(r.data!.results).toHaveLength(3)
+    expect(r.data!.results![0]).toMatchObject({ success: true, data: { binding: { stableId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' } } })
+    expect(r.data!.results![1]).toMatchObject({ success: false, error: { code: 'INVALID_ARGUMENT' } })
+    expect(r.data!.results![2]).toMatchObject({ success: true, data: { binding: { stableId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' } } })
   })
 
   it('resolve-resource-path skips website', async () => {

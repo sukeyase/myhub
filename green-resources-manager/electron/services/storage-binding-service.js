@@ -6,67 +6,76 @@
 const path = require('path')
 const fs = require('fs')
 const { validateRelativePath } = require('../utils/storage-path-validation')
+const {
+  normalizeDriveLetter: normalizeDriveLetterDefault,
+  validateStoragePathInput,
+  listStorageVolumes: defaultListStorageVolumes,
+  listStorageVolumesFresh: defaultListStorageVolumesFresh,
+  getStorageInfoForPath: defaultGetStorageInfoForPath,
+  getStorageInfoForPathFresh: defaultGetStorageInfoForPathFresh,
+} = require('./storage-resolver')
 
 /**
  * @param {object} options
  * @param {Function} options.listVolumes - listStorageVolumes()
  * @param {Function} options.getPathInfo - getStorageInfoForPath()
+ * @param {Function} [options.listVolumesFresh] - fresh volume enumeration for path resolution and batch writes
+ * @param {Function} [options.getPathInfoFresh] - fresh path lookup for binding writes
  * @param {Function} options.normalizeDriveLetter - 盘符规范化
  * @param {Function} options.pathApi - path 模块（默认 path.win32）
  */
 function createStorageBindingService({
   listVolumes,
+  listVolumesFresh,
   getPathInfo,
+  getPathInfoFresh,
   normalizeDriveLetter,
   pathApi = path.win32,
 }) {
+  const normalizeDrive = typeof normalizeDriveLetter === 'function'
+    ? normalizeDriveLetter
+    : normalizeDriveLetterDefault
+  const getFreshPathInfo = typeof getPathInfoFresh === 'function'
+    ? getPathInfoFresh
+    : (getPathInfo === defaultGetStorageInfoForPath && listVolumes === defaultListStorageVolumes
+      ? defaultGetStorageInfoForPathFresh
+      : getPathInfo)
+  const listFreshVolumes = typeof listVolumesFresh === 'function'
+    ? listVolumesFresh
+    : (listVolumes === defaultListStorageVolumes ? defaultListStorageVolumesFresh : listVolumes)
 
-
-  // ------------------------------------------------------------------
-  // create-storage-binding
-  // ------------------------------------------------------------------
-  async function createStorageBinding(absolutePath) {
+  function validateCreatePathInput(absolutePath) {
     if (typeof absolutePath !== 'string' || absolutePath.trim() === '') {
       return { success: false, error: { code: 'INVALID_ARGUMENT', message: '路径必须是非空字符串' } }
     }
-
-    // UNC/非绝对路径检查
     if (absolutePath.startsWith('\\\\') || absolutePath.startsWith('//')) {
       return { success: false, error: { code: 'UNC_NOT_SUPPORTED', message: '不支持 UNC 网络路径' } }
     }
     if (!pathApi.isAbsolute(absolutePath)) {
       return { success: false, error: { code: 'NOT_ABSOLUTE_PATH', message: '仅支持绝对路径' } }
     }
+    return { success: true }
+  }
 
-    // 文件/目录存在性
-    let entryKind
+  function getEntryKind(absolutePath, notFoundMessage = '路径不存在') {
     try {
       const stat = fs.statSync(absolutePath)
-      entryKind = stat.isDirectory() ? 'directory' : 'file'
+      return { success: true, entryKind: stat.isDirectory() ? 'directory' : 'file' }
     } catch {
-      return { success: false, error: { code: 'PATH_NOT_FOUND', message: '路径不存在' } }
+      return { success: false, error: { code: 'PATH_NOT_FOUND', message: notFoundMessage } }
     }
+  }
 
-    // 获取卷信息
-    const volResult = await getPathInfo(absolutePath)
-    if (!volResult.success) {
-      return volResult
-    }
-
-    const vol = volResult.data.matchedVolume
+  function buildStorageBinding(absolutePath, entryKind, vol) {
     if (!vol.stableId) {
       return { success: false, error: { code: 'INVALID_ARGUMENT', message: '卷没有稳定标识' } }
     }
 
-    // 计算 relativePath
     const root = pathApi.parse(absolutePath).root
     const relativePath = pathApi.relative(root, absolutePath)
-
     if (!validateRelativePath(relativePath, pathApi)) {
       return { success: false, error: { code: 'PATH_TRAVERSAL_REJECTED', message: '路径包含非法穿越' } }
     }
-
-    // 拼接验证
     const rootWithSep = root.endsWith('\\') ? root : root + '\\'
     const resolved = pathApi.resolve(rootWithSep, relativePath)
     if (pathApi.normalize(resolved).toUpperCase() !== pathApi.normalize(absolutePath).toUpperCase()) {
@@ -86,14 +95,115 @@ function createStorageBindingService({
       createdAt: now,
       updatedAt: now,
     }
-
     return { success: true, data: { binding } }
+  }
+
+  // ------------------------------------------------------------------
+  // create-storage-binding
+  // ------------------------------------------------------------------
+  async function createStorageBinding(absolutePath) {
+    const inputResult = validateCreatePathInput(absolutePath)
+    if (!inputResult.success) return inputResult
+
+    const statResult = getEntryKind(absolutePath)
+    if (!statResult.success) return statResult
+
+    // 获取卷信息
+    const volResult = await getFreshPathInfo(absolutePath)
+    if (!volResult.success) {
+      return volResult
+    }
+    return buildStorageBinding(absolutePath, statResult.entryKind, volResult.data.matchedVolume)
+  }
+
+  // ------------------------------------------------------------------
+  // create-storage-bindings-batch
+  // ------------------------------------------------------------------
+  async function createStorageBindingsBatch(absolutePaths) {
+    if (!Array.isArray(absolutePaths)) {
+      return { success: false, error: { code: 'INVALID_ARGUMENT', message: 'filePaths 必须是数组' } }
+    }
+
+    const results = new Array(absolutePaths.length)
+    const validPaths = []
+
+    for (let index = 0; index < absolutePaths.length; index += 1) {
+      const absolutePath = absolutePaths[index]
+      const inputResult = validateCreatePathInput(absolutePath)
+      if (!inputResult.success) {
+        results[index] = inputResult
+        continue
+      }
+
+      const statResult = getEntryKind(absolutePath)
+      if (!statResult.success) {
+        results[index] = statResult
+        continue
+      }
+
+      const pathValidation = validateStoragePathInput(absolutePath, pathApi)
+      if (!pathValidation.valid) {
+        results[index] = { success: false, error: pathValidation.error }
+        continue
+      }
+
+      validPaths.push({ index, absolutePath, entryKind: statResult.entryKind, targetDrive: pathValidation.targetDrive })
+    }
+
+    // Preserve input order and duplicates, but enumerate volumes only once for
+    // all valid paths in this request.
+    if (validPaths.length === 0) return { success: true, data: { results } }
+
+    let volumesResult
+    try {
+      volumesResult = await listFreshVolumes()
+    } catch {
+      volumesResult = { success: false, error: { code: 'STORAGE_ENUMERATION_FAILED', message: '卷枚举失败' } }
+    }
+    if (!volumesResult?.success || !Array.isArray(volumesResult.data)) {
+      const error = volumesResult?.success
+        ? { code: 'STORAGE_ENUMERATION_FAILED', message: '卷枚举失败' }
+        : (volumesResult?.error || { code: 'STORAGE_ENUMERATION_FAILED', message: '卷枚举失败' })
+      for (const item of validPaths) results[item.index] = { success: false, error }
+      return { success: true, data: { results } }
+    }
+
+    const volumesByDrive = new Map()
+    for (const volume of volumesResult.data) {
+      const driveLetters = Array.isArray(volume?.driveLetters)
+        ? volume.driveLetters
+        : (volume?.driveLetter ? [volume.driveLetter] : [])
+      for (const drive of driveLetters) {
+        const normalizedDrive = normalizeDrive(drive)
+        if (normalizedDrive && !volumesByDrive.has(normalizedDrive)) {
+          volumesByDrive.set(normalizedDrive, volume)
+        }
+      }
+    }
+
+    for (const item of validPaths) {
+      const matchedVolume = volumesByDrive.get(item.targetDrive)
+
+      if (!matchedVolume) {
+        results[item.index] = {
+          success: false,
+          error: { code: 'VOLUME_NOT_FOUND', message: `未找到盘符 ${item.targetDrive} 对应的卷` },
+        }
+        continue
+      }
+      results[item.index] = buildStorageBinding(item.absolutePath, item.entryKind, matchedVolume)
+    }
+
+    return { success: true, data: { results } }
   }
 
   // ------------------------------------------------------------------
   // resolve-resource-path
   // ------------------------------------------------------------------
-  async function resolveResourcePath(storageBinding, originalPath, isWebsite = false, { recommendBinding = true } = {}) {
+  async function resolveResourcePath(storageBinding, originalPath, isWebsite = false, {
+    recommendBinding = true,
+    useFreshSnapshot = false,
+  } = {}) {
     // 网站跳过
     if (isWebsite) {
       return { success: true, status: 'WEBSITE_SKIP' }
@@ -142,7 +252,7 @@ function createStorageBindingService({
     }
 
     // 枚举卷
-    const volumesResult = await listVolumes()
+    const volumesResult = await (useFreshSnapshot ? listFreshVolumes() : listVolumes())
     if (!volumesResult.success) {
       return { success: false, error: { code: 'STORAGE_ENUMERATION_FAILED', message: '卷枚举失败' } }
     }
@@ -221,7 +331,7 @@ function createStorageBindingService({
       return { success: false, error: { code: 'PATH_NOT_FOUND', message: 'newPath 不存在' } }
     }
 
-    const volResult = await getPathInfo(newPath)
+    const volResult = await getFreshPathInfo(newPath)
     if (!volResult.success) return volResult
 
     const vol = volResult.data.matchedVolume
@@ -254,7 +364,7 @@ function createStorageBindingService({
     return { success: true, data: { binding } }
   }
 
-  return { createStorageBinding, resolveResourcePath, createRebinding }
+  return { createStorageBinding, createStorageBindingsBatch, resolveResourcePath, createRebinding }
 }
 
 module.exports = { createStorageBindingService }

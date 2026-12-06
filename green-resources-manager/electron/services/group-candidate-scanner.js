@@ -128,32 +128,48 @@ function detectExistingResources(files, db) {
     for (const r of rows) existingTables.add(r.name)
   } catch (e) { throw new Error('DATABASE_ERROR') }
 
-  for (const f of files) {
-    for (const tableName of RESOURCE_TABLES) {
-      if (!existingTables.has(tableName)) continue
-      let rows
-      try { rows = db.prepare(`SELECT id, jsonData FROM "${tableName}" WHERE json_valid(jsonData)=1`).all() }
-      catch (_) { throw new Error('DATABASE_ERROR') }
-      for (const r of rows) {
-        let data
-        try { data = JSON.parse(r.jsonData) } catch (_) { continue }
-        const dbPath = typeof data.resourcePath === 'string' ? data.resourcePath : ''
-        if (normalizePathForComparison(dbPath) === f.fingerprint.normalizedRealPath) {
-          const identity = canonicalResourceIdentity(data.resourceType)
-          if (!identity || identityToTableName(identity) !== tableName) continue
-          f.alreadyImported = true; f.existingReference = { resourceType: identity, resourceId: r.id }
-          // media_group_members may not exist pre-migration-006: treat as not grouped
-          if (existingTables.has('media_group_members')) {
-            try {
-              const gm = db.prepare('SELECT id FROM media_group_members WHERE resourceType=? AND resourceId=?').get(identity, r.id)
-              if (gm) f.alreadyGrouped = true
-            } catch (_) { throw new Error('DATABASE_ERROR') }
-          }
-          break
-        }
-      }
-      if (f.alreadyImported) break
+  const candidatePaths = new Set(files.map(f => f.fingerprint.normalizedRealPath))
+  const existingByPath = new Map()
+
+  // Preserve RESOURCE_TABLES precedence while reading and parsing each table only once.
+  for (const tableName of RESOURCE_TABLES) {
+    if (!existingTables.has(tableName)) continue
+    let rows
+    try { rows = db.prepare(`SELECT id, jsonData FROM "${tableName}" WHERE json_valid(jsonData)=1`).all() }
+    catch (_) { throw new Error('DATABASE_ERROR') }
+    for (const r of rows) {
+      let data
+      try { data = JSON.parse(r.jsonData) } catch (_) { continue }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) continue
+      const dbPath = typeof data.resourcePath === 'string' ? data.resourcePath : ''
+      const normalizedPath = normalizePathForComparison(dbPath)
+      if (!candidatePaths.has(normalizedPath) || existingByPath.has(normalizedPath)) continue
+      const identity = canonicalResourceIdentity(data.resourceType)
+      if (!identity || identityToTableName(identity) !== tableName) continue
+      existingByPath.set(normalizedPath, { identity, resourceId: r.id })
     }
+  }
+
+  // A single grouped-resource index replaces a per-candidate membership query.
+  // Keep the old policy: an existing membership table is queried only if at least
+  // one scanned file matched a resource, and a missing pre-migration table is fine.
+  const hasExistingCandidate = existingByPath.size > 0
+  const groupedResources = new Set()
+  if (hasExistingCandidate && existingTables.has('media_group_members')) {
+    let rows
+    try { rows = db.prepare('SELECT id, resourceType, resourceId FROM media_group_members').all() }
+    catch (_) { throw new Error('DATABASE_ERROR') }
+    for (const row of rows) {
+      if (row.resourceId != null) groupedResources.add(JSON.stringify([row.resourceType, row.resourceId]))
+    }
+  }
+
+  for (const f of files) {
+    const existing = existingByPath.get(f.fingerprint.normalizedRealPath)
+    if (!existing) continue
+    f.alreadyImported = true
+    f.existingReference = { resourceType: existing.identity, resourceId: existing.resourceId }
+    if (groupedResources.has(JSON.stringify([existing.identity, existing.resourceId]))) f.alreadyGrouped = true
   }
 }
 

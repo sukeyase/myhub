@@ -201,11 +201,9 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
       if (!CBZ_ARCHIVE_EXT.includes(ext)) {
         return { success: false, error: '仅支持 .cbz 或 .zip 格式' }
       }
-      const zip = await require('../utils/archive-protocol').openArchive(archivePath)
-      const entries = zip.getEntries()
-      const files = entries
-        .filter(e => !e.isDirectory)
-        .map(e => e.entryName)
+      const entryNames = await require('../utils/archive-protocol').listArchiveEntriesFast(archivePath)
+      const files = entryNames
+        .filter(name => !name.endsWith('/') && !name.endsWith('\\'))
         .filter(name => imageExtensions.has(path.extname(name).toLowerCase()))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
       return { success: true, files }

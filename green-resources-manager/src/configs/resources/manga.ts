@@ -9,6 +9,10 @@ import {
 } from './base/FormField'
 import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
+function isValidPageCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 /** Resource fields, presentation metadata, and persistence for Manga. */
 export class Manga extends BaseResources {
   resourceType = new ResourceField<string>({
@@ -52,7 +56,7 @@ export class Manga extends BaseResources {
   })
 
   pagesCount = new ResourceField<number>({
-    saveable: false,
+    saveable: true,
     defaultValue: 0,
   })
 
@@ -210,6 +214,20 @@ export class Manga extends BaseResources {
     return ["resourceType", "name", "description", "author", "tags", "resourcePath", "coverPath"]
   }
 
+  static override fromJSON<T extends BaseResources>(this: new () => T, data: any): T {
+    const resource = super.fromJSON.call(this, data) as T
+    const descriptor = data && typeof data === 'object' ? Object.getOwnPropertyDescriptor(data, 'pagesCount') : undefined
+    const storedCount = descriptor && 'value' in descriptor
+      ? BaseResources.extractPrimitiveValue(descriptor.value)
+      : undefined
+    const fieldDescriptor = Object.getOwnPropertyDescriptor(resource, 'pagesCount')
+    const field = fieldDescriptor && 'value' in fieldDescriptor ? fieldDescriptor.value : undefined
+    if (field instanceof ResourceField) {
+      field.value = isValidPageCount(storedCount) ? storedCount : field.defaultValue ?? 0
+    }
+    return resource
+  }
+
   static override getDisplayTexts() {
     return {
       neverAccessed: "从未观看",
@@ -234,6 +252,7 @@ export class Manga extends BaseResources {
   }
 
   getSaveData(): Record<string, any> {
+    const pagesCount = isValidPageCount(this.pagesCount.value) ? this.pagesCount.value : 0
     const data: Record<string, any> = {
       id: this.id.value || this.id.defaultValue || '',
       resourceType: this.resourceType.value || this.resourceType.defaultValue || "manga",
@@ -244,6 +263,7 @@ export class Manga extends BaseResources {
       resourcePath: this.resourcePath.value || "",
       openWith: cloneOpenWithJsonValue(this.openWith.value ?? null),
       coverPath: this.coverPath.value || "",
+      pagesCount,
       currentPage: this.currentPage.value ?? 0,
       visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
       addedDate: this.addedDate.value || "",

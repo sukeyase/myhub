@@ -158,10 +158,23 @@
     "resultNoChange": "沒有需要變更的分類關係",
     "createRootHint": "快捷建立的分類將保存在根級；完整父級選擇請前往分類中心。"
   },
+  "importSelector": {
+    "title": "加入自訂分類",
+    "hint": "可選擇允許目前資源類型的分類。",
+    "empty": "尚無自訂分類。",
+    "loadError": "無法讀取自訂分類；資源仍可正常儲存。",
+    "linkFailed": "資源已儲存，但分類關聯失敗；可稍後重試。",
+    "limitReached": "單次最多選擇 32 個分類。"
+  },
   "detail": {
     "title": "分類資源",
     "description": "查看此分類下的全部資源",
     "back": "分類中心",
+    "importResources": "匯入/新增資源",
+    "importFolder": "匯入資料夾",
+    "previewTitle": "資源預覽",
+    "openSource": "開啟來源頁面",
+    "dropPathFailed": "無法讀取拖入檔案的路徑，請重試。",
     "loadMore": "載入更多",
     "loadedOf": "已載入 {loaded} / 共 {total}",
     "orphansNotice": "有 {count} 項已失效（資源已刪除或資料異常），已自動跳過",

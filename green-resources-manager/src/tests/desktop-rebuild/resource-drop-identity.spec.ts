@@ -10,6 +10,7 @@ import { Website } from '../../configs/resources/website'
 import { SingleImage } from '../../configs/resources/singleImage'
 import { Novel } from '../../configs/resources/novel'
 import notify from '../../utils/NotificationService.ts'
+import type { CreateBindingResult, StorageBinding } from '../../types/storageBinding'
 
 const pageConfigs = vi.hoisted(() => {
   const configs = {
@@ -133,7 +134,14 @@ function makeElectronApi(pageData: PageRow[]) {
     folderTreeChildren: vi.fn(async () => ({ ok: true, data: [] })),
     folderGet: vi.fn(async () => ({ ok: true, data: null })),
     checkFileExists: vi.fn(async (_filePath: string) => ({ exists: true })),
-    getFileStats: vi.fn(async (_filePath: string) => ({ success: true, size: 1 })),
+    getFileStats: vi.fn(async (_filePath: string) => ({ success: true, size: 1, isDirectory: false })),
+    importScanSelectedSources: vi.fn(async () => ({ success: true as const, candidates: [], warnings: [], rootPath: '' })),
+    createStorageBindingsBatch: vi.fn<(filePaths: string[]) => Promise<{ success: true; data: { results: CreateBindingResult[] } }>>(
+      async (filePaths) => ({
+        success: true,
+        data: { results: filePaths.map(() => ({ success: false, error: { code: 'QA', message: 'not configured' } })) },
+      }),
+    ),
     getPathForFile: vi.fn((file: File) => nativeFilePaths.get(file) ?? ''),
     resolveResourcePath: vi.fn(async (_binding: unknown, originalPath: string) => ({
       success: true,
@@ -450,10 +458,66 @@ describe('GenericResourceView resource drop identity', () => {
     )
   })
 
+  it('expands a native dropped folder and writes the aligned batch StorageBinding before page persistence', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const droppedFolder = 'C:/qa/drop/images'
+    const candidatePath = 'C:/qa/drop/images/cover.png'
+    const binding: StorageBinding = {
+      version: 1,
+      stableId: '00000000-0000-0000-0000-000000000001',
+      identitySource: 'volume-guid' as const,
+      identityReliable: true,
+      relativePath: 'qa/drop/images/cover.png',
+      entryKind: 'file' as const,
+      originalDriveLetter: 'C:',
+      volumeLabelHint: 'QA',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    api.getFileStats.mockResolvedValueOnce({ success: true, size: 0, isDirectory: true })
+    api.importScanSelectedSources.mockResolvedValueOnce({
+      success: true,
+      candidates: [{
+        absolutePath: candidatePath,
+        relativePath: 'cover.png',
+        kind: 'file',
+        name: 'cover.png',
+        extension: '.png',
+        suggestedResourceType: 'single-image',
+        classifiedResourceType: 'SingleImage',
+      }],
+      warnings: [],
+      rootPath: droppedFolder,
+    })
+    api.createStorageBindingsBatch.mockResolvedValueOnce({
+      success: true,
+      data: { results: [{ success: true, data: { binding } }] },
+    })
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(droppedFolder)], ['Files']))
+
+    expect(api.getPathForFile).toHaveBeenCalledWith(expect.any(File))
+    expect(api.importScanSelectedSources).toHaveBeenCalledWith({
+      source: 'drop',
+      mode: 'page',
+      pageId: 'single-image',
+      resourceType: 'SingleImage',
+      paths: [droppedFolder],
+    })
+    expect(api.createStorageBindingsBatch).toHaveBeenCalledExactlyOnceWith([candidatePath])
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]?.resourcePath.value).toBe(candidatePath)
+    expect(page.items[0]?.storageBinding.value).toEqual(binding)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledWith('single-image', [expect.objectContaining({
+      resourcePath: candidatePath,
+      storageBinding: binding,
+    })])
+  })
+
   it('waits for an admitted drop during exit and only publishes the row after SQLite accepts it', async () => {
     const { wrapper, api, page } = await mountPage('SingleImage', [])
     const incoming = 'C:/qa/library/approved.png'
-    let releaseStats: (stats: { success: boolean; size: number }) => void = () => {}
+    let releaseStats: (stats: { success: boolean; size: number; isDirectory: boolean }) => void = () => {}
     api.getFileStats.mockReturnValueOnce(new Promise(resolve => { releaseStats = resolve }))
     let releaseSave: (result: { ok: boolean }) => void = () => {}
     api.sqliteSavePageResources.mockReturnValueOnce(new Promise(resolve => { releaseSave = resolve }))
@@ -468,7 +532,7 @@ describe('GenericResourceView resource drop identity', () => {
     expect(settled).toBe(false)
     expect(page.items).toHaveLength(0)
 
-    releaseStats({ success: true, size: 12 })
+    releaseStats({ success: true, size: 12, isDirectory: false })
     await flushPromises()
     expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
     expect(page.items).toHaveLength(0)
@@ -482,13 +546,13 @@ describe('GenericResourceView resource drop identity', () => {
   it('cancels the drop when its page scope changes while a file probe is pending', async () => {
     const { wrapper, api, page } = await mountPage('SingleImage', [])
     const incoming = 'C:/qa/library/stale.png'
-    let releaseStats: (stats: { success: boolean; size: number }) => void = () => {}
+    let releaseStats: (stats: { success: boolean; size: number; isDirectory: boolean }) => void = () => {}
     api.getFileStats.mockReturnValueOnce(new Promise(resolve => { releaseStats = resolve }))
 
     await dropOnResourceContent(wrapper, makeTransfer([fileAt(incoming)]))
     expect(api.getFileStats).toHaveBeenCalledWith(incoming)
     await wrapper.setProps({ pageConfig: pageConfigs.novels })
-    releaseStats({ success: true, size: 12 })
+    releaseStats({ success: true, size: 12, isDirectory: false })
     await flushPromises()
 
     expect(api.sqliteSavePageResources).not.toHaveBeenCalled()

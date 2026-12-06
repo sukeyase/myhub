@@ -23,6 +23,21 @@ const {
 } = require('./resource-identity')
 const { syncEntityTagsTx, deleteEntityTagsTx } = require('./tag-index-repository')
 
+// System page indexes accept only the resource identities assigned to that
+// page. Custom categories use categoryMembersApply after the resource write.
+const PAGE_RESOURCE_IDENTITIES = Object.freeze({
+  games: new Set(['games']),
+  software: new Set(['software']),
+  images: new Set(['manga']),
+  'single-image': new Set(['singleImage']),
+  videos: new Set(['video']),
+  'anime-series': new Set(['videoFolder']),
+  novels: new Set(['novel']),
+  websites: new Set(['website']),
+  audio: new Set(['audio', 'audioFolder']),
+  other: new Set(['other']),
+})
+
 /** Phase 17: 仅当 resource_tags 表已存在时才同步 Tag 索引（兼容未迁移的测试数据库） */
 function tagIndexTableExists(db) {
   return !!db.prepare(
@@ -913,6 +928,96 @@ async function savePageResources(pageId, resources, onTagsCommitted) {
 }
 
 /**
+ * Atomically append newly-created resources to their trusted system page indexes.
+ * Unlike savePageResources, this never deletes or rewrites existing page links.
+ * Custom category membership is intentionally committed by categoryMembersApply
+ * after this transaction succeeds.
+ */
+async function batchAddResourcesToPages(entries, onTagsCommitted) {
+  if (!Array.isArray(entries) || entries.length === 0 || entries.length > 5000) {
+    return { ok: false, code: 'INVALID_INPUT', message: '资源列表无效' }
+  }
+
+  const prepared = []
+  const seen = new Set()
+  for (const entry of entries) {
+    if (!isPlainRecord(entry) || !SYSTEM_CATEGORY_IDS.includes(entry.pageId) ||
+        typeof entry.resourceType !== 'string' || !isPlainRecord(entry.resource) ||
+        (Object.getPrototypeOf(entry.resource) !== Object.prototype && Object.getPrototypeOf(entry.resource) !== null) ||
+        typeof entry.resource.jsonData === 'string') {
+      return { ok: false, code: 'INVALID_INPUT', message: '资源列表无效' }
+    }
+    const pageTable = legacyPageIdToPageTableName(entry.pageId)
+    const identity = canonicalResourceIdentity(entry.resourceType)
+    const resourceTable = identityToTableName(identity)
+    const pageIdentities = PAGE_RESOURCE_IDENTITIES[entry.pageId]
+    const id = entry.resource.id
+    if (!pageTable || !identity || !resourceTable || !pageIdentities?.has(identity) ||
+        typeof id !== 'string' || !id.trim()) {
+      return { ok: false, code: 'INVALID_INPUT', message: '资源类型与目标页面不匹配' }
+    }
+    const key = `${resourceTable}\u0000${id}`
+    if (seen.has(key)) return { ok: false, code: 'INVALID_INPUT', message: '资源列表包含重复 ID' }
+    seen.add(key)
+    prepared.push({ pageTable, identity, resourceTable, resource: entry.resource, id })
+  }
+
+  let db
+  try {
+    const Database = require('better-sqlite3')
+    db = new Database(getDatabasePath())
+    ensureResourceTablesExist(db)
+
+    const count = db.transaction(() => {
+      const writeResource = createResourceWriter(db)
+      const pageStatements = new Map()
+      const resourceExistsStatements = new Map()
+      const pageLinksStatements = new Map()
+      for (const item of prepared) {
+        if (pageStatements.has(item.pageTable)) continue
+        const page = `"${item.pageTable}"`
+        db.exec(`CREATE TABLE IF NOT EXISTS ${page} (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)`)
+        pageStatements.set(item.pageTable, db.prepare(
+          `INSERT INTO ${page} (id, resourceType, resourceId) VALUES (lower(hex(randomblob(16))), ?, ?)`,
+        ))
+        pageLinksStatements.set(item.pageTable, db.prepare(`SELECT resourceType FROM ${page} WHERE resourceId = ?`))
+      }
+      for (const item of prepared) {
+        if (!resourceExistsStatements.has(item.resourceTable)) {
+          resourceExistsStatements.set(item.resourceTable, db.prepare(`SELECT 1 FROM "${item.resourceTable}" WHERE id = ?`))
+        }
+      }
+
+      for (const item of prepared) {
+        const payloadIdentity = canonicalResourceIdentity(item.resource.resourceType)
+        if (payloadIdentity !== item.identity || identityToTableName(payloadIdentity) !== item.resourceTable) {
+          throw bizError('INVALID_INPUT')
+        }
+
+        const existingResource = resourceExistsStatements.get(item.resourceTable).get(item.id)
+        if (existingResource) throw bizError('RESOURCE_ID_CONFLICT')
+
+        const existingLinks = pageLinksStatements.get(item.pageTable).all(item.id)
+        if (existingLinks.some(link => canonicalResourceIdentity(link.resourceType) === item.identity)) {
+          throw bizError('RESOURCE_ID_CONFLICT')
+        }
+
+        writeResource(item.resourceTable, item.identity, item.resource)
+        pageStatements.get(item.pageTable).run(item.identity, item.id)
+      }
+      return prepared.length
+    }).immediate()
+
+    notifyResourceTagsCommitted(onTagsCommitted)
+    return { ok: true, count }
+  } catch (error) {
+    return mapSaveError(error)
+  } finally {
+    try { if (db?.open) db.close() } catch { /* committed writes remain committed */ }
+  }
+}
+
+/**
  * Phase 16: 可信页面表枚举。
  * 来源：系统分类 + validateCategoryId 通过的 custom-* 分类 + sqlite_master 复核。
  * 不使用 LIKE '%_page' 通配扫描。
@@ -1392,4 +1497,4 @@ function getExistingDatabasePathForSnapshot() {
   })
 }
 
-module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, patchSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }
+module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, batchAddResourcesToPages, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, patchSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }

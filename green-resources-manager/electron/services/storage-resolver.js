@@ -774,7 +774,8 @@ function validateStoragePathInput(filePath, pathApi = path.win32) {
  * @param {string} [options.platform=process.platform]
  * @param {Function} [options.commandRunner=runPowerShell]
  * @param {object} [options.pathApi=path.win32]
- * @returns {{ listStorageVolumes: Function, getStorageInfoForPath: Function }}
+ * @param {number} [options.cacheTtlMs=0] Successful volume snapshot cache TTL.
+ * @returns {{ listStorageVolumes: Function, listStorageVolumesFresh: Function, getStorageInfoForPath: Function, getStorageInfoForPathFresh: Function, invalidateStorageVolumeCache: Function }}
  */
 function createStorageResolver({
   platform = process.platform,
@@ -783,7 +784,13 @@ function createStorageResolver({
   mountvolRunner: mr = mountvolRunner,
   driveInfoRunner: dir = driveInfoRunner,
   pathApi = path.win32,
+  cacheTtlMs = 0,
 } = {}) {
+
+  const effectiveCacheTtlMs = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0 ? cacheTtlMs : 0
+  let volumeCache = null
+  let inFlightVolumes = null
+  let cacheGeneration = 0
 
   /**
    * 尝试运行 runner 并解析卷输出。任何失败都返回 null（触发降级）。
@@ -807,7 +814,7 @@ function createStorageResolver({
    * 三层降级枚举所有存储卷。
    * Layer 1: Win32_Volume  → Layer 2: Get-Volume  → Layer 3: mountvol + driveInfo 并行
    */
-  async function listStorageVolumes() {
+  async function enumerateStorageVolumes() {
     if (platform !== 'win32') {
       return { success: false, error: { code: 'UNSUPPORTED', message: '卷枚举仅支持 Windows' } }
     }
@@ -872,10 +879,85 @@ function createStorageResolver({
   }
 
   /**
+   * Cache only successful enumerations. Generation and promise identity
+   * checks keep an invalidated request from repopulating the cache or
+   * clearing a newer in-flight request.
+   */
+  function cloneVolumeResult(result) {
+    if (!result || typeof result !== 'object') return result
+    if (!result.success || !Array.isArray(result.data)) return { ...result }
+    return {
+      ...result,
+      data: result.data.map(volume => {
+        if (!volume || typeof volume !== 'object') return volume
+        return {
+          ...volume,
+          driveLetters: Array.isArray(volume.driveLetters) ? [...volume.driveLetters] : volume.driveLetters,
+        }
+      }),
+    }
+  }
+
+  async function listStorageVolumes() {
+    if (effectiveCacheTtlMs <= 0) return enumerateStorageVolumes()
+
+    const now = Date.now()
+    if (volumeCache && volumeCache.expiresAt > now) {
+      return cloneVolumeResult(volumeCache.result)
+    }
+    if (inFlightVolumes) return cloneVolumeResult(await inFlightVolumes)
+
+    const requestGeneration = ++cacheGeneration
+    const request = enumerateStorageVolumes()
+    inFlightVolumes = request
+    try {
+      const result = await request
+      if (requestGeneration === cacheGeneration && inFlightVolumes === request && result?.success && Array.isArray(result.data)) {
+        volumeCache = {
+          result: cloneVolumeResult(result),
+          expiresAt: Date.now() + effectiveCacheTtlMs,
+        }
+      }
+      return cloneVolumeResult(result)
+    } finally {
+      if (inFlightVolumes === request) inFlightVolumes = null
+    }
+  }
+
+  async function listStorageVolumesFresh() {
+    // A fresh request invalidates both a cached snapshot and any older request.
+    // It deliberately starts a new enumeration instead of joining the in-flight
+    // promise. Ordinary callers can join this newer request; only the
+    // latest-started snapshot may refresh the cache.
+    const requestGeneration = ++cacheGeneration
+    volumeCache = null
+    const request = enumerateStorageVolumes()
+    inFlightVolumes = request
+    try {
+      const result = await request
+      if (requestGeneration === cacheGeneration && inFlightVolumes === request && result?.success && Array.isArray(result.data) && effectiveCacheTtlMs > 0) {
+        volumeCache = {
+          result: cloneVolumeResult(result),
+          expiresAt: Date.now() + effectiveCacheTtlMs,
+        }
+      }
+      return cloneVolumeResult(result)
+    } finally {
+      if (inFlightVolumes === request) inFlightVolumes = null
+    }
+  }
+
+  function invalidateStorageVolumeCache() {
+    cacheGeneration += 1
+    volumeCache = null
+    inFlightVolumes = null
+  }
+
+  /**
    * 根据文件路径获取所属卷信息。
    * platform 检查提到最顶部：非 Windows 优先返回 UNSUPPORTED。
    */
-  async function getStorageInfoForPath(filePath) {
+  async function resolveStorageInfoForPath(filePath, listVolumes) {
     // platform 检查在最顶部
     if (platform !== 'win32') {
       return { success: false, error: { code: 'UNSUPPORTED', message: '卷解析仅支持 Windows' } }
@@ -886,7 +968,7 @@ function createStorageResolver({
       return { success: false, error: validation.error }
     }
 
-    const volumesResult = await listStorageVolumes()
+    const volumesResult = await listVolumes()
     if (!volumesResult.success) return volumesResult
 
     const targetDrive = validation.targetDrive
@@ -904,7 +986,21 @@ function createStorageResolver({
     return { success: true, data: { matchedVolume: matched, matchedBy: 'driveLetter' } }
   }
 
-  return { listStorageVolumes, getStorageInfoForPath }
+  async function getStorageInfoForPath(filePath) {
+    return resolveStorageInfoForPath(filePath, listStorageVolumes)
+  }
+
+  async function getStorageInfoForPathFresh(filePath) {
+    return resolveStorageInfoForPath(filePath, listStorageVolumesFresh)
+  }
+
+  return {
+    listStorageVolumes,
+    listStorageVolumesFresh,
+    getStorageInfoForPath,
+    getStorageInfoForPathFresh,
+    invalidateStorageVolumeCache,
+  }
 }
 
 /**
@@ -941,7 +1037,7 @@ function mergeMountvolWithDriveInfo(mountvolRecords, driveInfoRecords) {
 }
 
 // 默认生产实例
-const defaultInstance = createStorageResolver()
+const defaultInstance = createStorageResolver({ cacheTtlMs: 15000 })
 
 // ---------------------------------------------------------------------------
 // 导出
@@ -950,7 +1046,10 @@ const defaultInstance = createStorageResolver()
 module.exports = {
   // 生产实例方法
   listStorageVolumes: defaultInstance.listStorageVolumes,
+  listStorageVolumesFresh: defaultInstance.listStorageVolumesFresh,
   getStorageInfoForPath: defaultInstance.getStorageInfoForPath,
+  getStorageInfoForPathFresh: defaultInstance.getStorageInfoForPathFresh,
+  invalidateStorageVolumeCache: defaultInstance.invalidateStorageVolumeCache,
 
   // 工厂函数（测试注入）
   createStorageResolver,

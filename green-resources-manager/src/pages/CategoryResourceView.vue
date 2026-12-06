@@ -11,6 +11,12 @@
           <AppIcon name="chevron-left" decorative size="14" /> {{ backLabel }}
         </button>
         <button class="category-btn" @click="openInSearch"><AppIcon name="search" decorative size="14" /> {{ t('categories.card.searchIn') }}</button>
+        <button class="category-btn category-btn-primary" @click="openCategoryImport('files')">
+          <AppIcon name="file" decorative size="14" /> {{ t('categories.detail.importResources') }}
+        </button>
+        <button class="category-btn" @click="openCategoryImport('folder')">
+          <AppIcon name="folder" decorative size="14" /> {{ t('categories.detail.importFolder') }}
+        </button>
         <label class="category-resource-sort">
           <span>{{ t('common.sort') }}</span>
           <select v-model="sortBy" class="category-resource-select">
@@ -23,6 +29,14 @@
       </template>
     </AppPageHeader>
 
+    <div
+      class="category-resource-workspace"
+      :class="{ 'is-drag-over': categoryDragOver, 'has-preview': !!selectedPreview }"
+      @dragover="handleCategoryDragOver"
+      @dragleave="handleCategoryDragLeave"
+      @drop="handleCategoryDrop"
+    >
+    <main class="category-resource-main">
     <!-- 批 6｜面包屑：分类中心 / 祖先分类…… / 当前分类。
          每个祖先段进入对应 category-detail；「分类中心」段返回分类中心；
          当前段为纯文本（aria-current=location），不产生重复导航。
@@ -98,7 +112,7 @@
           :type="cardTypeFor(member)"
           :is-electron-environment="true"
           :tags-clickable="true"
-          @click="openResource(member)"
+          @click="previewResource(member)"
           @contextmenu.prevent="showCardMenu($event, member)"
           @tag-click="handleTagClick"
         />
@@ -119,6 +133,30 @@
         </button>
       </div>
     </template>
+
+    </main>
+
+    <aside v-if="selectedPreview" class="category-resource-preview" :aria-label="t('categories.detail.previewTitle')">
+      <header class="category-resource-preview__header">
+        <h2>{{ t('categories.detail.previewTitle') }}</h2>
+        <div class="category-resource-preview__actions">
+          <button type="button" class="category-btn" @click="openResource(selectedPreview)">
+            {{ t('categories.detail.openSource') }}
+          </button>
+          <button type="button" class="category-btn" @click="selectedPreview = null">
+            {{ t('common.close') }}
+          </button>
+        </div>
+      </header>
+      <DetailPanel
+        :visible="true"
+        :embedded="true"
+        :item="selectedPreview.resource"
+        :type="detailPreviewType(selectedPreview)"
+        @close="selectedPreview = null"
+      />
+    </aside>
+    </div>
 
     <!-- 极简右键菜单：从此分类移出 -->
     <div
@@ -142,6 +180,7 @@ import MediaCard from '../components/MediaCard.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
+import DetailPanel from '../components/DetailPanel.vue'
 import { resolveIconKey } from '../utils/iconRegistry'
 import { useCategoryMembers, type HydratedCategoryMember } from '../composables/useCategoryMembers'
 import { isSystemCategoryId, isCustomCategoryIdShape } from '../utils/categoryRoute'
@@ -150,6 +189,8 @@ import { buildSearchLocation } from '../utils/searchQueryRoute'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import notify from '../utils/NotificationService.ts'
 import type { CategoryRecord } from '../types/category'
+import type { DetailPanelType } from '../types/detailPanel'
+import { useBatchImportCoordinator } from '../composables/useBatchImportCoordinator'
 
 const PAGE_SIZE = 40
 
@@ -170,7 +211,7 @@ const IDENTITY_TO_PAGE: Record<string, string> = {
 
 export default defineComponent({
   name: 'CategoryResourceView',
-  components: { MediaCard, AppIcon, AppPageHeader, AppStateBlock },
+  components: { MediaCard, AppIcon, AppPageHeader, AppStateBlock, DetailPanel },
   props: {
     categoryId: { type: String, required: true },
   },
@@ -179,6 +220,9 @@ export default defineComponent({
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
 
     const category = ref<CategoryRecord | null>(null)
+    const selectedPreview = ref<HydratedCategoryMember | null>(null)
+    const categoryDragOver = ref(false)
+    const batchImportCoordinator = useBatchImportCoordinator()
     // 批 6｜categoryGet 已返回的 ancestors（根 → 直接父）；不另造读取 IPC。
     const ancestors = ref<CategoryRecord[]>([])
     const sortBy = ref<'default' | 'nameAsc' | 'nameDesc' | 'addedDesc'>('default')
@@ -200,6 +244,7 @@ export default defineComponent({
       currentPage.value = 1
       cardMenu.visible = false
       cardMenu.target = null
+      selectedPreview.value = null
     }
 
     /** 面包屑段（祖先段可点击；当前段为纯文本）。 */
@@ -259,6 +304,70 @@ export default defineComponent({
         name: pageId,
         query: { resourceId: member.resourceId, resourceType: queryType, pageId },
       }).catch(() => { /* 忽略 */ })
+    }
+
+    function previewResource(member: HydratedCategoryMember): void {
+      selectedPreview.value = member
+    }
+
+    function detailPreviewType(member: HydratedCategoryMember): DetailPanelType {
+      switch (member.identity) {
+        case 'games': return 'game'
+        case 'software': return 'software'
+        case 'manga': case 'singleImage': return 'image'
+        case 'video': return 'video'
+        case 'videoFolder': case 'audioFolder': return 'folder'
+        case 'audio': return 'audio'
+        case 'novel': return 'novel'
+        case 'website': return 'website'
+        default: return 'file'
+      }
+    }
+
+    function openCategoryImport(source: 'files' | 'folder' | 'drop', paths?: string[]): void {
+      const currentCategory = category.value
+      if (!currentCategory || currentCategory.kind !== 'custom') return
+      const allowedResourceTypes = Array.isArray(currentCategory.allowedResourceTypes)
+        ? [...currentCategory.allowedResourceTypes]
+        : []
+      void batchImportCoordinator.openSmartImport({
+        source,
+        ...(paths ? { paths: [...paths] } : {}),
+        categoryId: props.categoryId,
+        allowedResourceTypes,
+        onImported: async () => { await members.load() },
+      })
+    }
+
+    function handleCategoryDragOver(event: DragEvent): void {
+      const transfer = event.dataTransfer
+      if (!transfer || (!transfer.types.includes('Files') && transfer.files.length === 0)) return
+      event.preventDefault()
+      transfer.dropEffect = 'copy'
+      categoryDragOver.value = true
+    }
+
+    function handleCategoryDragLeave(event: DragEvent): void {
+      const current = event.currentTarget
+      const next = event.relatedTarget
+      if (current instanceof Node && next instanceof Node && current.contains(next)) return
+      categoryDragOver.value = false
+    }
+
+    function handleCategoryDrop(event: DragEvent): void {
+      categoryDragOver.value = false
+      const files = Array.from(event.dataTransfer?.files ?? [])
+      if (files.length === 0) return
+      event.preventDefault()
+      const api = window.electronAPI
+      const paths = files.map(file => {
+        try { return api?.getPathForFile?.(file) ?? '' } catch { return '' }
+      }).filter(path => path.trim() !== '')
+      if (paths.length === 0) {
+        notify.toast('error', t('categories.detail.title'), t('categories.detail.dropPathFailed'))
+        return
+      }
+      openCategoryImport('drop', paths)
     }
 
     function handleTagClick(tag: string): void {
@@ -477,6 +586,8 @@ export default defineComponent({
       loadMore: members.loadMore,
       skippedTotal, sortedItems, totalPages, pagedItems,
       cardTypeFor, openResource, handleTagClick, openInSearch,
+      selectedPreview, categoryDragOver, previewResource, detailPreviewType,
+      openCategoryImport, handleCategoryDragOver, handleCategoryDragLeave, handleCategoryDrop,
       cardMenu, showCardMenu, removeFromCategory,
       goBack, goCenter, goCategory, reload,
       breadcrumbSegments, backLabel,
@@ -489,10 +600,20 @@ export default defineComponent({
 <style scoped>
 .category-resource-view {
   height: 100%;
-  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: var(--spacing-lg) var(--spacing-xl);
   box-sizing: border-box;
 }
+.category-resource-workspace { display: flex; flex: 1 1 auto; gap: var(--spacing-lg, 16px); min-height: 0; position: relative; }
+.category-resource-workspace.is-drag-over::after { content: ''; position: absolute; inset: 6px; pointer-events: none; border: 2px dashed var(--color-primary); border-radius: var(--radius-lg, 12px); background: color-mix(in srgb, var(--color-primary) 5%, transparent); }
+.category-resource-main { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; }
+.category-resource-preview { flex: 0 0 min(360px, 34%); min-width: 270px; max-height: 100%; overflow-y: auto; padding: var(--spacing-md, 12px); border: 1px solid var(--border-color); border-radius: var(--radius-lg, 12px); background: var(--bg-card); }
+.category-resource-preview__header { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm, 8px); margin-bottom: var(--spacing-md, 12px); }
+.category-resource-preview__header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-base, 14px); }
+.category-resource-preview__actions { display: flex; gap: 6px; }
 .category-resource-sort { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
 /* 批 6｜面包屑：弱化路径导航（分类中心 / 祖先…… / 当前），祖先与中心段可点击。 */
 .category-breadcrumb {
@@ -563,6 +684,7 @@ export default defineComponent({
   cursor: pointer;
 }
 .category-btn:disabled { opacity: 0.5; cursor: default; }
+.category-btn-primary { color: var(--color-primary); border-color: color-mix(in srgb, var(--color-primary) 45%, var(--border-color)); }
 .category-resource-context-menu {
   position: fixed;
   z-index: 3000;
@@ -580,4 +702,9 @@ export default defineComponent({
   color: var(--text-primary);
 }
 .category-resource-context-item:hover { background: var(--color-primary-soft); }
+@media (max-width: 900px) {
+  .category-resource-workspace.has-preview { flex-direction: column; overflow-y: auto; }
+  .category-resource-workspace.has-preview .category-resource-main { overflow: visible; }
+  .category-resource-preview { flex: 0 0 auto; min-width: 0; max-height: 55%; }
+}
 </style>

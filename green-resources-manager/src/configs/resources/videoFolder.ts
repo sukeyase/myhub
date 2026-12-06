@@ -10,6 +10,10 @@ import {
 import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 import type { FolderVideo } from '../../types/video'
 
+function isValidVideoCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 /** Resource fields, presentation metadata, and persistence for VideoFolder. */
 export class VideoFolder extends BaseResources {
   resourceType = new ResourceField<string>({
@@ -235,11 +239,19 @@ export class VideoFolder extends BaseResources {
     const resource = super.fromJSON.call(this, data) as T
     const input = data && typeof data === 'object' ? Object.getOwnPropertyDescriptor(data, 'folderVideos') : undefined
     const videos = input && 'value' in input ? BaseResources.extractPrimitiveValue(input.value) : undefined
+    const countDescriptor = data && typeof data === 'object' ? Object.getOwnPropertyDescriptor(data, 'videoCount') : undefined
+    const storedCount = countDescriptor && 'value' in countDescriptor
+      ? BaseResources.extractPrimitiveValue(countDescriptor.value)
+      : undefined
+    const folder = resource as unknown as VideoFolder
     if (Array.isArray(videos) && videos.length > 0) {
-      const folder = resource as unknown as VideoFolder
       folder.folderVideos = videos.map(video => ({ ...video, isGeneratingThumbnail: false }))
-      folder.videoCount = videos.length
     }
+    folder.videoCount = isValidVideoCount(storedCount)
+      ? storedCount
+      : Array.isArray(videos) && videos.length > 0
+        ? videos.length
+        : undefined
     return resource
   }
 
@@ -250,6 +262,9 @@ export class VideoFolder extends BaseResources {
   }
 
   getSaveData(): Record<string, any> {
+    const videoCount = isValidVideoCount(this.videoCount)
+      ? this.videoCount
+      : Array.isArray(this.folderVideos) && this.folderVideos.length > 0 ? this.folderVideos.length : undefined
     const data: Record<string, any> = {
       id: this.id.value || this.id.defaultValue || '',
       resourceType: this.resourceType.value || this.resourceType.defaultValue || "videoFolder",
@@ -271,6 +286,7 @@ export class VideoFolder extends BaseResources {
       storageBinding: this.storageBinding.value ?? null,
       parentFolderId: this.parentFolderId.value ?? null,
     }
+    if (videoCount !== undefined) data.videoCount = videoCount
     if (Array.isArray(this.folderVideos) && this.folderVideos.length > 0) {
       data.folderVideos = this.folderVideos.map(video => ({
         name: video.name,

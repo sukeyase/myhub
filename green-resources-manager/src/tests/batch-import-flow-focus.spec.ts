@@ -323,6 +323,7 @@ describe('batch import modal focus through the real host, dialog, and coordinato
     const candidateBoxes = current.wrapper.findAll('.batch-import__file-item .batch-import__checkbox')
     expect(candidateBoxes).toHaveLength(2)
     await candidateBoxes[0].setValue(true)
+    await candidateBoxes[1].setValue(false)
     await current.wrapper.get('.batch-import__button--confirm').trigger('click')
     await current.wrapper.vm.$nextTick()
     expect(document.activeElement).toBe(dialog)

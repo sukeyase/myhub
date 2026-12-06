@@ -91,7 +91,10 @@ async function mountView(categoryId = CUSTOM_ID, api = makeApi()) {
   await router.isReady()
   const w = mount(CategoryResourceView, {
     props: { categoryId },
-    global: { plugins: [router], stubs: { MediaCard: MEDIACARD_STUB } },
+    global: { plugins: [router], stubs: {
+      MediaCard: MEDIACARD_STUB,
+      DetailPanel: { template: '<div class="detail-panel-stub" />', props: ['visible', 'embedded', 'item', 'type'] },
+    } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -174,9 +177,13 @@ describe('CategoryResourceView 跨类型加载与 load-more (T-V5)', () => {
     w.unmount()
   })
 
-  it('卡片点击 → ResourceReference 深链（原始 resourceType 进 query）', async () => {
+  it('卡片点击在本页预览；显式点击源页面操作后打开 ResourceReference 深链', async () => {
     const { w, router } = await mountView()
     await w.findAll('.media-card-stub')[0].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-detail')
+    expect(w.find('.category-resource-preview').exists()).toBe(true)
+    await w.find('.category-resource-preview__actions .category-btn').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('games')
     expect(router.currentRoute.value.query).toEqual({

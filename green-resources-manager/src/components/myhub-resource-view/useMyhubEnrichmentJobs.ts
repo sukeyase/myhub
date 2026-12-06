@@ -17,6 +17,230 @@ type ResourceClassForEnrichment = {
 
 type EnrichmentElectronApi = NonNullable<Window['electronAPI']>
 
+const MAX_CONCURRENT_VIDEO_DURATION_PROBES = 3
+const MAX_CONCURRENT_COUNT_JOBS = 4
+const UNRESOLVED_VIDEO_DURATION_FILE = 'unresolved'
+
+type VideoDurationProbeJob = {
+  key: string
+  path: string
+  signature: string | null
+  probe: (path: string) => Promise<number>
+  readCurrentSignature: () => Promise<string | null>
+  promise: Promise<number>
+  resolve: (duration: number) => void
+  reject: (error: unknown) => void
+  interestedRuns: Set<() => boolean>
+}
+
+const videoDurationProbeJobs = new Map<string, VideoDurationProbeJob>()
+const queuedVideoDurationProbeJobs: VideoDurationProbeJob[] = []
+const failedVideoDurationProbeSignatures = new Set<string>()
+let activeVideoDurationProbeCount = 0
+
+function videoDurationProbeKey(path: string, signature: string | null): string {
+  return JSON.stringify([path, signature])
+}
+
+type CountJobLane = 'manga' | 'anime'
+type CountJob = {
+  isCurrent: () => boolean
+  run: () => Promise<void>
+  resolve: () => void
+  reject: (error: unknown) => void
+}
+
+const countJobQueues: Record<CountJobLane, CountJob[]> = { manga: [], anime: [] }
+const activeCountJobCounts: Record<CountJobLane, number> = { manga: 0, anime: 0 }
+
+function pumpCountJobQueue(lane: CountJobLane): void {
+  const queue = countJobQueues[lane]
+  while (activeCountJobCounts[lane] < MAX_CONCURRENT_COUNT_JOBS) {
+    const job = queue.shift()
+    if (!job) return
+    let isCurrent = false
+    try {
+      isCurrent = job.isCurrent()
+    } catch {
+      // A disposed caller cannot keep queued count work alive.
+    }
+    if (!isCurrent) {
+      job.resolve()
+      continue
+    }
+
+    activeCountJobCounts[lane] += 1
+    void Promise.resolve()
+      .then(job.run)
+      .then(
+        () => {
+          activeCountJobCounts[lane] -= 1
+          job.resolve()
+          pumpCountJobQueue(lane)
+        },
+        error => {
+          activeCountJobCounts[lane] -= 1
+          job.reject(error)
+          pumpCountJobQueue(lane)
+        },
+      )
+  }
+}
+
+function scheduleCountJob(lane: CountJobLane, isCurrent: () => boolean, run: () => Promise<void>): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    countJobQueues[lane].push({ isCurrent, run, resolve, reject })
+    pumpCountJobQueue(lane)
+  })
+}
+
+function pumpVideoDurationProbeQueue(): void {
+  while (activeVideoDurationProbeCount < MAX_CONCURRENT_VIDEO_DURATION_PROBES) {
+    const job = queuedVideoDurationProbeJobs.shift()
+    if (!job) return
+    if (videoDurationProbeJobs.get(job.key) !== job) continue
+
+    let hasCurrentInterest = false
+    for (const isCurrent of job.interestedRuns) {
+      try {
+        if (isCurrent()) {
+          hasCurrentInterest = true
+          break
+        }
+      } catch {
+        // A disposed caller cannot keep queued work alive.
+      }
+    }
+    if (!hasCurrentInterest) {
+      videoDurationProbeJobs.delete(job.key)
+      job.resolve(0)
+      continue
+    }
+
+    activeVideoDurationProbeCount += 1
+    void Promise.resolve()
+      .then(() => job.probe(job.path))
+      .then(
+        duration => {
+          activeVideoDurationProbeCount -= 1
+          pumpVideoDurationProbeQueue()
+          void completeVideoDurationProbe(job, { duration })
+        },
+        error => {
+          activeVideoDurationProbeCount -= 1
+          pumpVideoDurationProbeQueue()
+          void completeVideoDurationProbe(job, { error })
+        },
+      )
+  }
+}
+
+async function completeVideoDurationProbe(
+  job: VideoDurationProbeJob,
+  result: { duration: number } | { error: unknown },
+): Promise<void> {
+  let currentSignature: string | null = null
+  try {
+    currentSignature = await job.readCurrentSignature()
+  } catch {
+    // A failed signature read cannot authorize a stale result or failure memo.
+  }
+
+  if (videoDurationProbeJobs.get(job.key) === job) videoDurationProbeJobs.delete(job.key)
+  if (currentSignature !== job.signature) {
+    job.resolve(0)
+    return
+  }
+
+  if ('error' in result) {
+    failedVideoDurationProbeSignatures.add(job.key)
+    job.reject(result.error)
+    return
+  }
+
+  if (!Number.isFinite(result.duration) || result.duration <= 0) {
+    failedVideoDurationProbeSignatures.add(job.key)
+  } else {
+    failedVideoDurationProbeSignatures.delete(job.key)
+  }
+  job.resolve(result.duration)
+}
+
+/** Shares each observed path version across callers and caps active work for the renderer session. */
+function requestVideoDurationProbe(
+  path: string,
+  signature: string | null,
+  probe: (path: string) => Promise<number>,
+  readCurrentSignature: () => Promise<string | null>,
+  isCurrent: () => boolean,
+): Promise<number> {
+  const key = videoDurationProbeKey(path, signature)
+  const existing = videoDurationProbeJobs.get(key)
+  if (existing) {
+    existing.interestedRuns.add(isCurrent)
+    return existing.promise
+  }
+
+  let resolve!: (duration: number) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<number>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  const job: VideoDurationProbeJob = {
+    key,
+    path,
+    signature,
+    probe,
+    readCurrentSignature,
+    promise,
+    resolve,
+    reject,
+    interestedRuns: new Set([isCurrent]),
+  }
+  videoDurationProbeJobs.set(key, job)
+  queuedVideoDurationProbeJobs.push(job)
+  pumpVideoDurationProbeQueue()
+  return promise
+}
+
+async function getVideoDurationFailureSignature(
+  path: string,
+  getElectronApi: () => EnrichmentElectronApi | undefined,
+): Promise<string | null> {
+  try {
+    const api = getElectronApi()
+    if (typeof api?.getFileStats !== 'function') return null
+    const stats = await api.getFileStats(path)
+    if (!stats.success) return UNRESOLVED_VIDEO_DURATION_FILE
+    if (stats.isFile === false || typeof stats.size !== 'number' || !Number.isFinite(stats.size)) return null
+    const mtime = stats.mtime instanceof Date ? stats.mtime.getTime() : Number.NaN
+    if (!Number.isFinite(mtime)) return null
+    return `file:${stats.size}:${mtime}`
+  } catch {
+    return UNRESOLVED_VIDEO_DURATION_FILE
+  }
+}
+
+async function runWithConcurrency<TTask>(
+  tasks: TTask[],
+  concurrency: number,
+  shouldContinue: () => boolean,
+  runTask: (task: TTask) => Promise<void>,
+): Promise<void> {
+  let nextTask = 0
+  const workerCount = Math.min(concurrency, tasks.length)
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (shouldContinue()) {
+      const taskIndex = nextTask
+      nextTask += 1
+      const task = tasks[taskIndex]
+      if (task === undefined) return
+      await runTask(task)
+    }
+  }))
+}
+
 export interface MyhubEnrichmentJobsOptions<T extends BaseResources, TFilterData = unknown> {
   /** Current resource collection, read at the time each job starts. */
   getItems: () => T[]
@@ -345,97 +569,119 @@ export function useMyhubEnrichmentJobs<T extends BaseResources, TFilterData = un
 
     const targets = getItems().flatMap(item => {
       const path = pathForUnknownImageCount(item)
-      return path ? [{ item, path }] : []
+      return path ? [{ item, path, pagesCount: readEnrichmentField(item, 'pagesCount') }] : []
     })
 
-    for (const [index, { item, path }] of targets.entries()) {
-      if (!enrichment.isCurrent(gen)) return
-      try {
-        const listing = await readImageResourceEntries(api, path)
-        if (!enrichment.isCurrent(gen)) return
-        if (listing) {
+    let updatedCount = 0
+    await runWithConcurrency(targets, 4, () => enrichment.isCurrent(gen), async ({ item, path, pagesCount }) => {
+      await scheduleCountJob('manga', () => enrichment.isCurrent(gen), async () => {
+        try {
+          const listing = await readImageResourceEntries(api, path)
+          if (!enrichment.isCurrent(gen) || !listing || listing.entries.length === 0) return
+          let wrote = false
           enrichment.commit(gen, item, current => {
-            // A detail preview or a resource edit can finish while this probe is in flight.
-            if (pathForUnknownImageCount(current) !== path) return
-            if (!isEnrichmentRecord(current)) return
-            if (isEnrichmentRecord(current['pagesCount']) && 'value' in current['pagesCount']) {
-              current['pagesCount'].value = listing.entries.length
-            } else {
-              writeEnrichmentField(current, 'pagesCount', listing.entries.length)
-            }
+            if (!enrichment.isCurrent(gen)
+              || !stillMatchesProbe(current, 'pagesCount', path, pagesCount, false)) return
+            if (Object.is(readEnrichmentField(current, 'pagesCount'), listing.entries.length)) return
+            wrote = writeEnrichmentField(current, 'pagesCount', listing.entries.length)
           })
+          if (wrote) updatedCount += 1
+        } catch (error) {
+          console.warn('[GenericResourceView] 获取漫画页数失败:', error)
         }
-      } catch (error) {
-        console.warn('[GenericResourceView] 获取漫画页数失败:', error)
-      }
-      if (index + 1 < targets.length) await new Promise(resolve => setTimeout(resolve, 10))
-    }
+      })
+    })
+    if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
   }
 
   // Auto-count anime/video folder entries only for unknown badge values.
   const calculateAnimeVideoCounts = async (gen: number): Promise<void> => {
     if (!enrichment.isCurrent(gen) || currentBadgeField() !== 'videoCount') return
 
-    const resourcesToCalculate = getItems().slice()
-    for (let index = 0; index < resourcesToCalculate.length; index += 1) {
-      if (!enrichment.isCurrent(gen)) return
-      const capturedItem = resourcesToCalculate[index]
-      const path = resourceProbePath(capturedItem)
-      const videoCount = readEnrichmentField(capturedItem, 'videoCount')
-      if (path && isUnknownEnrichmentValue(videoCount)) {
+    const resourcesToCalculate = getItems().flatMap(item => {
+      const path = resourceProbePath(item)
+      const videoCount = readEnrichmentField(item, 'videoCount')
+      return path && isUnknownEnrichmentValue(videoCount) ? [{ item, path, videoCount }] : []
+    })
+
+    let updatedCount = 0
+    await runWithConcurrency(resourcesToCalculate, 4, () => enrichment.isCurrent(gen), async ({ item, path, videoCount }) => {
+      await scheduleCountJob('anime', () => enrichment.isCurrent(gen), async () => {
         let count = 0
         try {
-          const videos = await getFolderVideos(capturedItem, path)
+          const videos = await getFolderVideos(item, path)
           count = Array.isArray(videos) ? videos.length : 0
         } catch (error) {
           console.warn('[GenericResourceView] 获取番剧视频数量失败:', error)
-          count = 0
+          return
         }
         if (!enrichment.isCurrent(gen)) return
-        enrichment.commit(gen, capturedItem, currentItem => {
+        let wrote = false
+        enrichment.commit(gen, item, currentItem => {
           if (!enrichment.isCurrent(gen)
             || !stillMatchesProbe(currentItem, 'videoCount', path, videoCount, false)) return
-          writeEnrichmentField(currentItem, 'videoCount', count)
+          if (Object.is(readEnrichmentField(currentItem, 'videoCount'), count)) return
+          wrote = writeEnrichmentField(currentItem, 'videoCount', count)
         })
-      }
-
-      if (index + 1 < resourcesToCalculate.length) {
-        await new Promise<void>(resolve => setTimeout(resolve, 10))
-        if (!enrichment.isCurrent(gen)) return
-      }
-    }
+        if (wrote) updatedCount += 1
+      })
+    })
+    if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
   }
 
   /** Refresh video duration only while its value is unknown. */
   const refreshUnknownVideoDurations = async (gen: number): Promise<void> => {
     if (!enrichment.isCurrent(gen)) return
 
-    const resourcesToUpdate = getItems().slice()
+    const resourcesToUpdate = getItems().flatMap(item => {
+      const path = resourceProbePath(item)
+      const duration = readEnrichmentField(item, 'duration')
+      return path && isUnknownEnrichmentValue(duration) ? [{ item, path, duration }] : []
+    })
     let updatedCount = 0
-    for (const capturedItem of resourcesToUpdate) {
-      if (!enrichment.isCurrent(gen)) return
-      const path = resourceProbePath(capturedItem)
-      const durationBefore = readEnrichmentField(capturedItem, 'duration')
-      if (!path || !isUnknownEnrichmentValue(durationBefore)) continue
+    await runWithConcurrency(
+      resourcesToUpdate,
+      MAX_CONCURRENT_VIDEO_DURATION_PROBES,
+      () => enrichment.isCurrent(gen),
+      async ({ item, path, duration: durationBefore }) => {
+        let signatureBeforeProbe: string | null = null
+        try {
+          signatureBeforeProbe = await getVideoDurationFailureSignature(path, getElectronApi)
+        } catch (error) {
+          console.warn('[GenericResourceView] 读取视频文件状态失败:', error)
+        }
+        if (!enrichment.isCurrent(gen)) return
+        const probeKey = videoDurationProbeKey(path, signatureBeforeProbe)
+        if (failedVideoDurationProbeSignatures.has(probeKey)) return
 
-      let duration: number
-      try {
-        duration = await getVideoDuration(path)
-      } catch (error) {
-        console.warn('[GenericResourceView] 获取视频时长失败:', error)
-        continue
-      }
-      if (!enrichment.isCurrent(gen)) return
-      if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) continue
+        let duration: number
+        try {
+          duration = await requestVideoDurationProbe(
+            path,
+            signatureBeforeProbe,
+            getVideoDuration,
+            () => getVideoDurationFailureSignature(path, getElectronApi),
+            () => enrichment.isCurrent(gen),
+          )
+        } catch (error) {
+          if (!enrichment.isCurrent(gen)) return
+          console.warn('[GenericResourceView] 获取视频时长失败:', error)
+          return
+        }
+        if (!enrichment.isCurrent(gen)) return
+        if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+          return
+        }
 
-      let wrote = false
-      enrichment.commit(gen, capturedItem, currentItem => {
-        if (!enrichment.isCurrent(gen)
-          || !stillMatchesProbe(currentItem, 'duration', path, durationBefore, false)) return
-        wrote = writeEnrichmentField(currentItem, 'duration', duration)
-      })
-      if (wrote) updatedCount += 1
-    }
+        let wrote = false
+        enrichment.commit(gen, item, currentItem => {
+          if (!enrichment.isCurrent(gen)
+            || !stillMatchesProbe(currentItem, 'duration', path, durationBefore, false)) return
+          wrote = writeEnrichmentField(currentItem, 'duration', duration)
+        })
+        if (wrote) updatedCount += 1
+      },
+    )
 
     if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
   }

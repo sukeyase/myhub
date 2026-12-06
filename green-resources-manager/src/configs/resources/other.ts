@@ -2,7 +2,6 @@ import { BaseResources } from './base/ResourcesDataBase'
 import { ResourceField } from './base/ResourceField'
 import {
   FormField_SelectFile,
-  FormField_SelectGameCover,
   FormField_Tags,
   FormField_Text,
   FormField_Textarea,
@@ -47,7 +46,16 @@ export class Other extends BaseResources {
 
   coverPath = new ResourceField<string>({
     saveable: true,
-    editType: new FormField_SelectGameCover("资源封面", false),
+    editType: new FormField_SelectFile("资源封面", [
+      {
+        name: "图片文件",
+        extensions: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"]
+      },
+      {
+        name: "所有文件",
+        extensions: ["*"]
+      }
+    ], false),
   })
 
   folderSize = new ResourceField<number>({
@@ -124,16 +132,19 @@ export class Other extends BaseResources {
     stats: [
       {
         type: "text",
-        field: "playTime",
-        label: "总时长:",
-        formatter: "formatPlayTime"
+        field: "fileFormat",
+        label: ""
+      },
+      {
+        type: "text",
+        field: "openCount",
+        label: "次打开"
       },
       {
         type: "text",
         field: "lastPlayed",
         label: "",
-        formatter: "formatLastPlayed",
-        showRunningStatus: false
+        formatter: "formatLastPlayed"
       }
     ],
     badge: {
@@ -162,26 +173,32 @@ export class Other extends BaseResources {
     ],
     dataRecords: [
       {
-        field: "playTime",
-        label: "总使用时长",
-        formatter: "formatPlayTime",
-        defaultValue: "0 分钟"
+        field: "fileFormat",
+        label: "文件格式",
+        formatter: undefined,
+        defaultValue: "未知"
       },
       {
-        field: "playCount",
-        label: "使用次数",
-        formatter: undefined,
+        field: "folderSize",
+        label: "文件大小",
+        formatter: "formatFolderSize",
+        defaultValue: "未知大小"
+      },
+      {
+        field: "openCount",
+        label: "打开次数",
+        formatter: (value: unknown) => `${Number(value) || 0} 次`,
         defaultValue: "0 次"
       },
       {
         field: "lastPlayed",
-        label: "最后使用",
+        label: "最后打开",
         formatter: "formatLastPlayed",
         defaultValue: "从未使用"
       },
       {
         field: "firstPlayed",
-        label: "第一次使用",
+        label: "第一次打开",
         formatter: "formatFirstPlayed",
         defaultValue: "从未使用"
       },
@@ -254,6 +271,21 @@ export class Other extends BaseResources {
 
   get playCount(): number {
     return Array.isArray(this.visitedSessions.value) ? this.visitedSessions.value.length : 0
+  }
+
+  get openCount(): number {
+    return this.playCount
+  }
+
+  get fileFormat(): string {
+    const resourcePath = String(this.resourcePath.value || "").trim()
+    if (!resourcePath) return "未知"
+    const pathParts = resourcePath.split(/[\\/]/).filter(Boolean)
+    const basename = pathParts[pathParts.length - 1] || ""
+    const extension = basename.match(/^.+\.([^.]*)$/)?.[1]
+    if (extension) return extension.toUpperCase()
+    const isDirectory = this.storageBinding.value?.entryKind === 'directory' || /[\\/]$/.test(resourcePath)
+    return isDirectory ? "文件夹" : "无扩展名"
   }
 
   getSaveData(): Record<string, any> {

@@ -235,7 +235,10 @@ async function openResourcePageEntry(): Promise<void> {
 async function selectCandidateAndOpenMetadata(): Promise<void> {
   const selectAll = getHost().find('.batch-import__select-all input[type="checkbox"]')
   expect(selectAll.exists(), 'candidate selection should be visible').toBe(true)
-  await selectAll.trigger('change')
+  const candidateBoxes = getHost().findAll('.batch-import__file-item .batch-import__checkbox')
+  if (candidateBoxes.some((box) => !(box.element as HTMLInputElement).checked)) {
+    await selectAll.trigger('change')
+  }
   await getHost().find('.batch-import__button--confirm').trigger('click')
   await getHost().vm.$nextTick()
 }

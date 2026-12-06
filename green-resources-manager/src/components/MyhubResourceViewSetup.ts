@@ -99,6 +99,7 @@ import type { FolderWindowScope, ResourceFolderData } from '../types/ResourceFol
 import type { HomeContextFolderCrumb } from '../composables/useHomeContextFolder'
 import type { HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
 import { categoryMemberRefFromItem, categoryMemberRefsFromItems } from '../utils/categoryMemberRef'
+import { applyImportedCategoryMemberships } from '../services/category-import-link'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import { buildTagSearchLocation } from '../utils/tagQueryRoute'
 import { useRoute, useRouter } from 'vue-router'
@@ -1621,7 +1622,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       return pageId
     }
 
-    const { getVideoDuration } = useVideoDuration()
+    const { getVideoDuration } = useVideoDuration({ timeout: 2_500 })
     const { getAudioDuration } = useAudioDuration()
     // 音频时长 single-flight（第22阶段）：probeKey → in-flight Promise。
     // 防止 mounted 批次与 items.length watcher 批次对同一音频并发发起重复 IPC 探测；
@@ -1686,20 +1687,29 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     }, pageWrites.track, false, true)
 
     async function prepareDroppedResources(
-      files: File[],
+      entries: Array<File | ImportCandidate>,
       seen: Set<string>,
       isCurrent: () => boolean,
+      knownStats: Map<string, Awaited<ReturnType<NonNullable<typeof window.electronAPI>['getFileStats']>>> = new Map(),
+      storageBindingKeys: Set<string> = new Set(),
     ): Promise<ImportedResources> {
       const resources: BaseResources[] = []
+      const bindingTargets: Array<{ resource: BaseResources; path: string }> = []
       let failed = 0
       let unsupported = 0
-      const descriptors = (props.pageConfig?.resourceTypes ?? [resourceType.value])
-        .map(type => PRODUCTION_RESOURCE_CLASS_MAP[type]).filter(Boolean)
+      const resourceTypes = props.pageConfig?.resourceTypes ?? [resourceType.value]
+      const descriptors = resourceTypes.flatMap(type => {
+        const descriptor = PRODUCTION_RESOURCE_CLASS_MAP[type]
+        return descriptor ? [{ type, descriptor }] : []
+      })
       const api = isElectronEnvironment.value ? window.electronAPI : undefined
 
-      for (const file of files) {
+      for (const entry of entries) {
         if (!isCurrent()) break
-        const path = api?.getPathForFile?.(file) ?? ''
+        const candidate = 'absolutePath' in entry ? entry as ImportCandidate : null
+        const file = candidate ? null : entry as File
+        const path = candidate?.absolutePath ?? (file ? api?.getPathForFile?.(file) ?? '' : '')
+        const name = candidate?.name ?? file?.name ?? ''
         const key = resourceImportKey(path)
         if (!key || seen.has(key)) {
           failed++
@@ -1707,30 +1717,37 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         }
 
         try {
-          const stats = await api?.getFileStats?.(path)
+          const stats = knownStats.get(path) ?? await api?.getFileStats?.(path)
           if (!isCurrent()) break
-          const dot = file.name.lastIndexOf('.')
-          const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : ''
-          const isFolder = stats?.isDirectory ?? (!file.type && !/\.\w+$/.test(file.name))
-          const descriptor = descriptors.find(({ resourceClass }) => {
+          const dot = name.lastIndexOf('.')
+          const extension = candidate?.extension ?? (dot >= 0 ? name.slice(dot).toLowerCase() : '')
+          const isFolder = candidate ? candidate.kind === 'folder' : (stats?.isDirectory ?? (!file?.type && !/\.\w+$/.test(name)))
+          const matching = descriptors.find(({ type, descriptor }) => {
+            if (candidate?.classifiedResourceType && candidate.classifiedResourceType !== type) return false
+            const { resourceClass } = descriptor
             const accepted: string[] = resourceClass.acceptedExtensions ?? []
             return accepted.includes('*') || (isFolder
               ? accepted.includes('<folder>')
               : accepted.some(value => value.toLowerCase() === extension))
           })
-          if (!descriptor) {
+          if (!matching) {
             unsupported++
             continue
           }
 
-          const resource: BaseResources | null = createResourceFromCandidate({
+          const importCandidate: ImportCandidate = candidate ?? {
             absolutePath: path,
-            relativePath: file.name,
+            relativePath: name,
             kind: isFolder ? 'folder' : 'file',
-            name: file.name,
+            name,
             extension: isFolder ? '' : extension,
             suggestedResourceType: null,
-          }, descriptor, [])
+          }
+          const resource: BaseResources | null = createResourceFromCandidate(
+            importCandidate,
+            matching.descriptor,
+            [],
+          )
           if (!resource) {
             failed++
             continue
@@ -1751,9 +1768,39 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           resource.fileExists.value = true
           seen.add(key)
           resources.push(resource)
+          if (storageBindingKeys.has(key)) bindingTargets.push({ resource, path })
         } catch (error) {
           console.warn('[GenericResourceView] 读取拖入的文件失败:', error)
           failed++
+        }
+      }
+
+      if (bindingTargets.length > 0 && api && isCurrent()) {
+        let outcomes: Array<{ success: boolean; data?: { binding?: unknown } }> = []
+        if (typeof api.createStorageBindingsBatch === 'function') {
+          try {
+            const batch = await api.createStorageBindingsBatch(bindingTargets.map(target => target.path))
+            if (!isCurrent()) return { resources: [], failed, unsupported }
+            if (batch?.success && Array.isArray(batch.data?.results)) outcomes = batch.data.results
+          } catch (error) {
+            console.warn('[GenericResourceView] 拖入资源 StorageBinding 批量创建失败:', error)
+          }
+        }
+
+        for (let index = 0; index < bindingTargets.length; index += 1) {
+          if (!isCurrent()) return { resources: [], failed, unsupported }
+          let outcome = outcomes[index]
+          if ((!outcome?.success || !outcome.data?.binding) && typeof api.createStorageBinding === 'function') {
+            try {
+              outcome = await api.createStorageBinding(bindingTargets[index].path)
+            } catch (error) {
+              console.warn('[GenericResourceView] 拖入资源 StorageBinding 创建失败:', error)
+            }
+          }
+          if (!isCurrent()) return { resources: [], failed, unsupported }
+          if (outcome?.success && outcome.data?.binding) {
+            bindingTargets[index].resource.storageBinding.value = outcome.data.binding
+          }
         }
       }
       return { resources, failed, unsupported }
@@ -1762,11 +1809,77 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const handleFileDrop = async (files: File[]) => {
       if (pageWrites.isPreparing() || files.length === 0) return
       const scope = captureBatchSaveScope()
+      let folderScanFailed = false
+      let folderScanEmpty = false
       try {
-        const result = await importIntoCurrentCollection(scope, resourceImportKey,
-          (seen, isCurrent) => prepareDroppedResources(files, seen, isCurrent))
+        const result = await importIntoCurrentCollection(scope, resourceImportKey, async (seen, isCurrent) => {
+          const api = isElectronEnvironment.value ? window.electronAPI : undefined
+          const expandableTypes = new Set(['Video', 'SingleImage', 'Audio', 'Novel', 'Other'])
+          const configuredTypes = props.pageConfig?.resourceTypes ?? [resourceType.value]
+          const expandableType = configuredTypes.find(type => expandableTypes.has(type))
+          const selectedEntries: Array<File | ImportCandidate> = []
+          const directories: string[] = []
+          const storageBindingKeys = new Set<string>()
+          const knownStats = new Map<string, Awaited<ReturnType<NonNullable<typeof window.electronAPI>['getFileStats']>>>()
+
+          for (const file of files) {
+            if (!isCurrent()) break
+            const path = api?.getPathForFile?.(file) ?? ''
+            if (!expandableType || !resourceImportKey(path) || typeof api?.getFileStats !== 'function') {
+              selectedEntries.push(file)
+              continue
+            }
+            try {
+              const stats = await api.getFileStats(path)
+              if (!isCurrent()) break
+              knownStats.set(path, stats)
+              if (stats?.isDirectory) directories.push(path)
+              else selectedEntries.push(file)
+            } catch {
+              selectedEntries.push(file)
+            }
+          }
+          if (!isCurrent()) return { resources: [], failed: 0, unsupported: 0 }
+
+          if (directories.length > 0 && api && typeof api.importScanSelectedSources === 'function') {
+            try {
+              const scan = await api.importScanSelectedSources({
+                source: 'drop',
+                mode: 'page',
+                pageId: currentPageId.value || props.pageConfig?.id || '',
+                resourceType: expandableType,
+                paths: directories,
+              })
+              if (!isCurrent()) return { resources: [], failed: 0, unsupported: 0 }
+              if (scan.success) {
+                for (const candidate of scan.candidates) {
+                  const key = resourceImportKey(candidate.absolutePath)
+                  if (key) storageBindingKeys.add(key)
+                }
+                selectedEntries.push(...scan.candidates)
+                folderScanEmpty = scan.candidates.length === 0
+              } else folderScanFailed = true
+            } catch {
+              if (!isCurrent()) return { resources: [], failed: 0, unsupported: 0 }
+              folderScanFailed = true
+            }
+          } else if (directories.length > 0) {
+            // Old bridges keep the previous direct-folder behavior.
+            selectedEntries.push(...files.filter(file => {
+              const path = api?.getPathForFile?.(file) ?? ''
+              return directories.includes(path)
+            }))
+          }
+
+          return prepareDroppedResources(selectedEntries, seen, isCurrent, knownStats, storageBindingKeys)
+        })
         if (!result || !isBatchSaveScopeCurrent(scope)) return
         const { added, failed, unsupported } = result
+        if (folderScanFailed) {
+          notify.toast('warning', '文件夹扫描未完成', t('common.batchImport.folderDropScanFailed'))
+        } else if (folderScanEmpty && added === 0 && failed === 0 && unsupported === 0) {
+          notify.toast('info', '没有可导入文件', t('common.batchImport.folderDropScanEmpty'))
+        }
         if (added > 0) {
           const rejected = failed > 0 ? '，' + failed + ' 个失败' : ''
           const mismatched = unsupported > 0 ? '，' + unsupported + ' 个类型不匹配' : ''
@@ -4255,6 +4368,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       pages: detailPages
     })
 
+    let pendingAddCategoryIds: string[] = []
+
     async function refreshEditedFolderChild(target: ResourceMenuMutationTarget): Promise<void> {
       const folderId = target.cacheFolderId
       if (folderId === null) return
@@ -4288,6 +4403,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           return () => isBatchSaveScopeCurrent(scope)
         },
         onAdd: async (data: any) => {
+          const requestedCategoryIds = [...pendingAddCategoryIds]
           const scope = captureBatchSaveScope()
           if (!isBatchSaveScopeCurrent(scope)) return null
           const capturedPageId = pageConfig.value?.id ?? null
@@ -4340,6 +4456,36 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
                 )
                 if (!result?.ok) {
                   throw new Error(result?.message || '添加资源到页面失败')
+                }
+              }
+
+              if (requestedCategoryIds.length > 0) {
+                const member = categoryMemberRefFromItem(newItem, resourceType.value)
+                const categoryApi = window.electronAPI
+                if (member && typeof categoryApi?.categoryMembersApply === 'function') {
+                  try {
+                    const categoryList = await categoryApi.categoryList()
+                    if (!categoryList?.ok || !Array.isArray(categoryList.data?.categories)) {
+                      notify.toast('warning', t('categories.detail.title'), t('categories.importSelector.linkFailed'))
+                    } else {
+                      const allowedResourceTypesByCategory = new Map(
+                        categoryList.data.categories.map(category => [category.id, category.allowedResourceTypes]),
+                      )
+                      const linkResult = await applyImportedCategoryMemberships({
+                        api: input => categoryApi.categoryMembersApply(input),
+                        categoryIds: requestedCategoryIds,
+                        members: [member],
+                        allowedResourceTypesByCategory,
+                      })
+                      if (!linkResult.ok) {
+                        notify.toast('warning', t('categories.detail.title'), t('categories.importSelector.linkFailed'))
+                      }
+                    }
+                  } catch {
+                    notify.toast('warning', t('categories.detail.title'), t('categories.importSelector.linkFailed'))
+                  }
+                } else {
+                  notify.toast('warning', t('categories.detail.title'), t('categories.importSelector.linkFailed'))
                 }
               }
 
@@ -6944,6 +7090,12 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       // 详情面板操作处理（与右键菜单共用 handleDetailActionImpl）
       handleDetailAction: handleDetailActionImpl,
       ...resourcePage, // 展开所有方法和属性，使模板可以直接访问
+      handleAddConfirm: (data: any, categoryIds: string[] = []) => {
+        pendingAddCategoryIds = Array.isArray(categoryIds) ? [...categoryIds] : []
+        return Promise.resolve(resourcePage.handleAddConfirm(data)).finally(() => {
+          pendingAddCategoryIds = []
+        })
+      },
       // Round 23D 阶段一内部第二个步骤：覆盖 resourcePage.toolbarConfig（其 items 为页面配置，
       // 不含模式切换入口），改用本组件产出的 toolbarConfig（含网格/列表/媒体组切换入口）。
       toolbarConfig,

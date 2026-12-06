@@ -27,6 +27,7 @@ const path = require('path')
 const { resolvePageImportPolicy } = require('../services/import-policy')
 const sourceToken = require('../services/import-source-token')
 const draftSession = require('../services/import-draft-session')
+const importScanner = require('../services/import-scanner')
 
 // A native chooser needs a directory, even when its caller remembers a file.
 // Only an absent screenshot destination may be created; other presets are read-only.
@@ -205,7 +206,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
     const ext = path.extname(realPath).toLowerCase()
     const isAccepted = accepted.includes('*') || accepted.some(e => e && e !== '<folder>' && e.toLowerCase() === ext.toLowerCase())
     if (!isAccepted) return importSourceFail('EXTENSION_NOT_ACCEPTED', '该文件类型不被当前页面接受')
-    const candidate = { absolutePath: realPath, relativePath: path.basename(realPath), kind: 'file', name: path.basename(realPath), extension: ext, suggestedResourceType: null, warning: null }
+    const candidate = importScanner._internal.markLauncherNoise({ absolutePath: realPath, relativePath: path.basename(realPath), kind: 'file', name: path.basename(realPath), extension: ext, suggestedResourceType: null, warning: null }, pol.canonicalPageResourceType)
     const snap = { policyId: pol.policy.policyId, policyVersion: pol.policyVersion, strategy: pol.policy.strategy, extensionsSnapshot: pol.policy.extensions }
     const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'file', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), ext)
     if (!tok.ok) return importSourceFail(tok.code, tok.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED' ? '当前打开的导入流程过多，请关闭其他导入流程后重试' : '来源铸造失败')

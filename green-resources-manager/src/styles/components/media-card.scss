@@ -240,6 +240,101 @@
   text-align: center;
 }
 
+[data-myhub-media-card] .media-auto-preview-image {
+  object-position: center;
+}
+
+[data-myhub-media-card] .media-format-plate {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, calc(5px * var(--card-scale, 1)), 7px);
+  box-sizing: border-box;
+  color: var(--text-primary);
+  background: color-mix(
+    in srgb,
+    var(--media-card-cover-surface, var(--surface-reading-background, var(--bg-card))) 74%,
+    var(--surface-reading-background, var(--bg-card)) 26%
+  );
+  pointer-events: none;
+}
+
+[data-myhub-media-card] .media-format-plate::before {
+  position: absolute;
+  inset: 1px;
+  border: 1px solid color-mix(in srgb, var(--surface-border-color, var(--media-card-border)) 62%, transparent);
+  border-radius: inherit;
+  content: "";
+}
+
+[data-myhub-media-card] .media-format-plate__icon {
+  display: grid;
+  place-items: center;
+  width: clamp(24px, calc(34px * var(--card-scale, 1)), 44px);
+  height: clamp(24px, calc(34px * var(--card-scale, 1)), 44px);
+  color: var(--text-secondary);
+  line-height: 0;
+}
+
+[data-myhub-media-card] .media-format-plate__icon > img,
+[data-myhub-media-card] .media-format-plate__icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+[data-myhub-media-card] .media-format-plate__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 21px;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  padding: max(3px, 3px * var(--card-scale, 1)) max(7px, 8px * var(--card-scale, 1));
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--media-format-color) 34%, var(--surface-border-color, var(--media-card-border)));
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--media-format-color) 80%, var(--text-primary) 20%);
+  background: color-mix(in srgb, var(--media-format-color) 13%, transparent);
+  font-size: clamp(11px, calc(11px * var(--card-scale, 1)), 12px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  letter-spacing: 0.045em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+[data-myhub-media-card] .media-format-plate--archive {
+  --media-format-color: var(--warning-color, #a66b18);
+}
+
+[data-myhub-media-card] .media-format-plate--executable {
+  --media-format-color: var(--danger-color, #b42318);
+}
+
+[data-myhub-media-card] .media-format-plate--document {
+  --media-format-color: var(--color-primary, var(--primary-color, #3976cf));
+}
+
+[data-myhub-media-card] .media-format-plate--media {
+  --media-format-color: var(--success-color, #2f855a);
+}
+
+[data-myhub-media-card] .media-format-plate--code {
+  --media-format-color: var(--accent-color, var(--color-accent, #3976cf));
+}
+
+[data-myhub-media-card] .media-format-plate--data {
+  --media-format-color: var(--text-secondary);
+}
+
 [data-myhub-media-card] .media-info {
   flex: 1 1 auto;
   min-width: 0;

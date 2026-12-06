@@ -10,12 +10,15 @@
  */
 import { reactive } from 'vue'
 import {
-  executeBatchImport, getScanStrategy, normalizePathForComparison,
-  type BatchImportDependencies, type ResourceClassDescriptor,
+  executeBatchImport, executeSmartBatchImport, getScanStrategy, normalizePathForComparison,
+  canonicalSmartImportIdentity, resolveSmartImportTargetPageId,
+  type BatchImportDependencies, type ResourceClassDescriptor, type SmartBatchImportEntry, type SmartBatchImportRequest,
 } from '../services/BatchImportService'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
 import type { ImportCandidate, BatchImportSummary, BatchImportRequest, GroupDraft, ConfirmDraftGroup, ConfirmDraftRole, GroupCommitResult, ConfirmDraftMember, ImportWarning } from '../types/batch-import'
 import type { GroupCandidateData } from '../types/MediaGroup'
+import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
+import { applyImportedCategoryMemberships } from '../services/category-import-link'
 
 // ---- types ----
 export type CoordinatorPhase =
@@ -30,7 +33,10 @@ export interface CoordinatorState {
   targetFolderContext: { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null
   mgPageId: string; scanError: string; importError: string
   sourceToken: string; groupDraft: GroupDraft | null; groupCommit: GroupCommitResult | null
-  groupingEnabled: boolean; draftConfirm: ConfirmDraftGroup[]; groupingError: string
+  groupingEnabled: boolean; groupingAvailable: boolean; groupingScanPending: boolean
+  draftConfirm: ConfirmDraftGroup[]; groupingError: string
+  smartMode: boolean; defaultCategoryIds: string[]
+  categoryLinkResult: { ok: boolean; addedCount: number; message?: string } | null
 }
 
 export interface ResourcePageImportContext {
@@ -50,6 +56,23 @@ interface ActiveOp {
   /** v10：操作级不可变目标快照（含 folderTags 数组深拷贝）。confirm 只从该快照读目标归属。 */
   targetContext: { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null
   cleanupOnce: { count: number; run(): void }
+  smartMode?: boolean
+  smartOptions?: OpenSmartImportOptions
+  categoryId?: string
+  allowedResourceTypes?: string[]
+  categoryPolicies?: Map<string, string[]>
+  categoryPoliciesPromise?: Promise<Map<string, string[]>>
+  onImported?: (s: BatchImportSummary) => Promise<void>
+}
+
+export interface OpenSmartImportOptions {
+  source: 'files' | 'folder' | 'drop'
+  paths?: string[]
+  target?: ResourcePageImportContext
+  categoryId?: string
+  /** Frozen canonical identities for the target custom category; [] means unrestricted. */
+  allowedResourceTypes?: string[]
+  onImported?: (s: BatchImportSummary) => Promise<void>
 }
 
 /** 深拷贝 targetFolderContext（folderTags 数组复制），使操作目标不受后续外部修改影响。 */
@@ -135,7 +158,9 @@ function es(): CoordinatorState {
     loading: false, showSummary: false, summary: null,
     targetFolderContext: null, mgPageId: '', scanError: '', importError: '',
     sourceToken: '', groupDraft: null, groupCommit: null, warnings: [],
-    groupingEnabled: false, draftConfirm: [], groupingError: '',
+    groupingEnabled: false, groupingAvailable: false, groupingScanPending: false,
+    draftConfirm: [], groupingError: '',
+    smartMode: false, defaultCategoryIds: [], categoryLinkResult: null,
   }
 }
 function resolveRCM(rt: string) {
@@ -144,19 +169,34 @@ function resolveRCM(rt: string) {
   return PRODUCTION_RESOURCE_CLASS_MAP[c] || undefined
 }
 /** 受信批量导入专用 IPC 子集（来自全局 Window.electronAPI，不引入 any）。 */
-type ElectronImportIpc = Pick<
+type BaseElectronImportIpc = Pick<
   NonNullable<typeof window.electronAPI>,
   | 'importSelectFolderSource' | 'importScanFolderSource' | 'importSelectFileSource' | 'importBuildFileCandidate'
   | 'mediaGroupStartDraftScanFromImportSource' | 'mediaGroupCommitDraft' | 'mediaGroupRevokeDraft'
-  | 'importSourceRelease' | 'selectFolder' | 'scanImportCandidates' | 'createStorageBinding'
+  | 'importSourceRelease' | 'selectFolder' | 'scanImportCandidates' | 'createStorageBinding' | 'createStorageBindingsBatch'
 >
+type SelectedSourceScanResult =
+  | { success: true; candidates: ImportCandidate[]; warnings: ImportWarning[]; rootPath: string; sourceToken?: string }
+  | { success: false; code: string; message: string }
+type ElectronImportIpc = BaseElectronImportIpc & {
+  importScanSelectedSources?: (input: {
+    source: 'files' | 'folder' | 'drop'; mode: 'page' | 'auto'; pageId?: string; resourceType?: string; paths?: string[]
+  }) => Promise<SelectedSourceScanResult>
+  sqliteGetPageData?: (pageId: string) => Promise<{ ok: boolean; data?: Array<any>; message?: string }>
+  sqliteBatchAddResourcesToPages?: (entries: SmartBatchImportEntry[]) => Promise<{ ok: boolean; count?: number; code?: string; message?: string }>
+  categoryList?: () => Promise<{ ok: boolean; data?: { categories?: Array<{ id: string; allowedResourceTypes?: string[] }> }; code?: string; message?: string }>
+  categoryMembersApply?: (input: { members: Array<{ resourceType: string; resourceId: string }>; addCategoryIds: string[]; removeCategoryIds: string[] }) => Promise<{ ok: boolean; data?: { addedCount?: number }; code?: string; message?: string }>
+  listImageFiles?: (path: string) => Promise<{ success: boolean; files?: string[] }>
+  listImageFilesInArchive?: (path: string) => Promise<{ success: boolean; files?: string[] }>
+}
 function getIpc(): ElectronImportIpc | null {
   if (typeof window === 'undefined') return null
   return window.electronAPI ?? null
 }
 function isEl() { return !!getIpc() }
 function bd(ctx: ResourcePageImportContext): BatchImportDependencies {
-  return {
+  const ipc = getIpc()
+  const deps: BatchImportDependencies = {
     resourceClassMap: PRODUCTION_RESOURCE_CLASS_MAP,
     getExistingItems: () => ctx.existingItems.value,
     createStorageBinding: async (p: string) => {
@@ -165,6 +205,90 @@ function bd(ctx: ResourcePageImportContext): BatchImportDependencies {
       return ipc.createStorageBinding(p)
     },
     isElectron: isEl(),
+  }
+  if (typeof ipc?.createStorageBindingsBatch === 'function') {
+    deps.createStorageBindingsBatch = (paths) => ipc.createStorageBindingsBatch(paths)
+  }
+  return deps
+}
+
+function canonicalAllowedTypes(types: unknown): string[] {
+  if (!Array.isArray(types)) return []
+  return [...new Set(types.map(canonicalSmartImportIdentity).filter((value): value is string => Boolean(value)))].sort()
+}
+
+async function readCategoryPolicies(
+  ipc: ElectronImportIpc,
+  fallback?: { categoryId?: string; allowedResourceTypes?: string[] },
+): Promise<Map<string, string[]>> {
+  const policies = new Map<string, string[]>()
+  if (typeof ipc.categoryList === 'function') {
+    try {
+      const result = await ipc.categoryList()
+      for (const category of result?.ok ? result.data?.categories || [] : []) {
+        if (!category || typeof category.id !== 'string' || !category.id.startsWith('custom-')) continue
+        if (!Array.isArray(category.allowedResourceTypes)) continue
+        policies.set(category.id, canonicalAllowedTypes(category.allowedResourceTypes))
+      }
+    } catch {
+      // Optional category metadata must not block ordinary batch scanning.
+    }
+  }
+  if (fallback?.categoryId && !policies.has(fallback.categoryId) && Array.isArray(fallback.allowedResourceTypes)) {
+    policies.set(fallback.categoryId, canonicalAllowedTypes(fallback.allowedResourceTypes))
+  }
+  return policies
+}
+
+function extractPageImportItems(data: Array<any>): Array<{ resourcePath?: string }> {
+  const items: Array<{ resourcePath?: string }> = []
+  for (const row of data || []) {
+    if (!row || typeof row !== 'object') continue
+    const resourcePath = row.resourcePath && typeof row.resourcePath === 'object' && 'value' in row.resourcePath
+      ? row.resourcePath.value
+      : row.resourcePath
+    if (typeof resourcePath === 'string' && resourcePath.trim()) items.push({ resourcePath })
+  }
+  return items
+}
+
+async function readExistingPageImportItemsByPage(
+  ipc: ElectronImportIpc,
+  pageIds: string[],
+  fallback?: ResourcePageImportContext | null,
+): Promise<Map<string, Array<{ resourcePath?: string }>>> {
+  const trustedPageIds = [...new Set(pageIds.filter(pageId => Object.prototype.hasOwnProperty.call(PRTM, pageId)))]
+  if (trustedPageIds.length === 0) return new Map()
+  if (typeof ipc.sqliteGetPageData === 'function' && trustedPageIds.length > 0) {
+    const results = await Promise.all(trustedPageIds.map(pageId => ipc.sqliteGetPageData!(pageId)))
+    if (results.some(result => !result?.ok || !Array.isArray(result.data))) throw new Error('DATABASE_ERROR')
+    return new Map(trustedPageIds.map((pageId, index) => [pageId, extractPageImportItems(results[index].data || [])]))
+  }
+  if (fallback && trustedPageIds.length === 1 && fallback.pageId === trustedPageIds[0]) {
+    return new Map([[trustedPageIds[0], extractPageImportItems(fallback.existingItems.value || [])]])
+  }
+  throw new Error('DATABASE_ERROR')
+}
+
+function markCandidateDatabaseDuplicates(
+  candidates: ImportCandidate[],
+  existingItemsByPage: Map<string, Array<{ resourcePath?: string }>>,
+  mode: 'page' | 'auto',
+  pageId?: string,
+): void {
+  const existingPathsByPage = new Map<string, Set<string>>()
+  for (const [existingPageId, existingItems] of existingItemsByPage) {
+    const existingPaths = new Set<string>()
+    for (const item of existingItems) {
+      if (typeof item.resourcePath === 'string' && item.resourcePath.trim()) {
+        existingPaths.add(normalizePathForComparison(item.resourcePath))
+      }
+    }
+    existingPathsByPage.set(existingPageId, existingPaths)
+  }
+  for (const candidate of candidates) {
+    const targetPageId = resolveSmartImportTargetPageId(candidate, mode, pageId)
+    candidate.duplicateInDB = Boolean(targetPageId && existingPathsByPage.get(targetPageId)?.has(normalizePathForComparison(candidate.absolutePath)))
   }
 }
 
@@ -204,6 +328,15 @@ async function releaseLateFolderSource(a: ElectronImportIpc, sourceToken: string
     await a.importSourceRelease({ sourceToken })
   } catch {
     // 取消后的迟到来源只做一次尽力释放；不让清理失败触碰后续操作。
+  }
+}
+
+async function revokeLateGroupDraft(a: ElectronImportIpc, draftSessionToken: string): Promise<void> {
+  if (!draftSessionToken || typeof a.mediaGroupRevokeDraft !== 'function') return
+  try {
+    await a.mediaGroupRevokeDraft({ draftSessionToken })
+  } catch {
+    // A stale or already released draft must not affect a later import operation.
   }
 }
 
@@ -260,6 +393,70 @@ async function chooseAndScanFolder(
   return { ok: false, sourceToken: '', rootPath: fr.path, candidates: [], warnings: [], scanError: '扫描失败，请检查文件夹后重试' }
 }
 
+/** Select and scan one or more files under the existing page policy. */
+async function chooseAndScanFilesForPage(
+  a: ElectronImportIpc,
+  pageId: string,
+  resourceType: string,
+  isOperationCurrent: () => boolean,
+): Promise<FolderScanOutcome> {
+  if (typeof a.importScanSelectedSources === 'function') {
+    const result = await a.importScanSelectedSources({
+      source: 'files', mode: 'page', pageId,
+      resourceType: canonicalClassFor(pageId, resourceType),
+    })
+    if (!isOperationCurrent()) {
+      const token = (result as any)?.sourceToken
+      if ((result as any)?.success && typeof token === 'string') await releaseLateFolderSource(a, token)
+      return cancelledFolderScan()
+    }
+    if (result.success === false && result.code === 'CANCELLED') return cancelledFolderScan()
+    if (result.success === false) {
+      return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: result.message || '扫描失败，请检查来源后重试' }
+    }
+    const sourceToken = typeof (result as any).sourceToken === 'string' ? (result as any).sourceToken : ''
+    return {
+      ok: true,
+      sourceToken,
+      rootPath: result.rootPath,
+      candidates: result.candidates || [],
+      warnings: result.warnings || [],
+      scanError: '',
+    }
+  }
+
+  if (typeof a.importSelectFileSource !== 'function') {
+    return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '当前环境不支持文件选择导入' }
+  }
+  const selected = await a.importSelectFileSource({ pageId, pageResourceType: canonicalClassFor(pageId, resourceType) })
+  if (!isOperationCurrent()) {
+    if (selected.success === true) await releaseLateFolderSource(a, selected.sourceToken)
+    return cancelledFolderScan()
+  }
+  if (selected.success === false) {
+    if (selected.code === 'CANCELLED') return cancelledFolderScan()
+    return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: selected.message || '扫描失败' }
+  }
+  const built = selected.candidate
+    ? { success: true as const, candidate: selected.candidate }
+    : await a.importBuildFileCandidate({ sourceToken: selected.sourceToken })
+  if (!isOperationCurrent()) {
+    await releaseLateFolderSource(a, selected.sourceToken)
+    return cancelledFolderScan()
+  }
+  if (built.success === false) {
+    return { ok: false, sourceToken: selected.sourceToken, rootPath: selected.displayPath || '', candidates: [], warnings: [], scanError: built.message || '扫描失败' }
+  }
+  return {
+    ok: true,
+    sourceToken: selected.sourceToken,
+    rootPath: selected.displayPath || built.candidate.absolutePath,
+    candidates: [built.candidate],
+    warnings: [],
+    scanError: '',
+  }
+}
+
 /** 受信分组草稿扫描结果（结构化联合；不吞掉容量等错误）。 */
 export type GroupDraftScanResult =
   | { ok: true; groupDraft: GroupDraft }
@@ -306,12 +503,40 @@ function create() {
   const state = reactive<CoordinatorState>(es())
   let active = false; let cfLocked = false; let importing = false; let opIdC = 0
   let currentOp: ActiveOp | null = null
+  let activeGroupDraftScan: { op: ActiveOp; sourceToken: string; promise: Promise<void> } | null = null
   const reg = new Map<string, ResourcePageImportContext>()
   const waiters = new Map<string, WaiterEntry[]>()
   let gN: { toast: (t: string, title: string, msg: string) => void } | null = null
 
   function ownsCurrentOperation(op: ActiveOp): boolean {
     return active && currentOp === op && state.operationId === op.opId
+  }
+
+  function clearGroupDraftState() {
+    activeGroupDraftScan = null
+    state.groupDraft = null
+    state.groupingEnabled = false
+    state.groupingAvailable = false
+    state.groupingScanPending = false
+    state.draftConfirm = []
+    state.groupingError = ''
+  }
+
+  function prepareGroupDraftScan(a: ElectronImportIpc, pageId: string, resourceType: string, sourceToken: string) {
+    clearGroupDraftState()
+    state.groupingAvailable = Boolean(
+      sourceToken &&
+      canonicalClassFor(pageId, resourceType) === 'Video' &&
+      typeof a.mediaGroupStartDraftScanFromImportSource === 'function',
+    )
+  }
+
+  function groupDraftScanStillCurrent(run: { op: ActiveOp; sourceToken: string }): boolean {
+    return ownsCurrentOperation(run.op) &&
+      state.phase === 'selecting-candidates' &&
+      state.sourceToken === run.sourceToken &&
+      state.groupingAvailable &&
+      state.groupingEnabled
   }
 
   function nop() { opIdC += 1; state.operationId = opIdC; return opIdC }
@@ -336,7 +561,7 @@ function create() {
       try { op.cleanupOnce.run() } catch { /* run() 内部已捕获，此处兜底 */ }
       cancelW(op.opId)
     }
-    active = false; cfLocked = false; importing = false; currentOp = null
+    active = false; cfLocked = false; importing = false; currentOp = null; activeGroupDraftScan = null
     if (opts?.resetState !== false) Object.assign(state, es())
   }
 
@@ -382,6 +607,148 @@ function create() {
     })
   }
 
+  function requestGroupDraftScan(): Promise<void> {
+    const op = currentOp
+    const sourceToken = state.sourceToken
+    const ipc = getIpc()
+    if (!op || !ipc || !state.groupingAvailable || !sourceToken) {
+      state.groupingEnabled = false
+      state.groupingScanPending = false
+      return Promise.resolve()
+    }
+    if (state.groupDraft) return Promise.resolve()
+
+    const existingRun = activeGroupDraftScan
+    if (existingRun && existingRun.op === op && existingRun.sourceToken === sourceToken) {
+      state.groupingScanPending = true
+      return existingRun.promise
+    }
+
+    if (typeof ipc.mediaGroupStartDraftScanFromImportSource !== 'function') {
+      state.groupingAvailable = false
+      state.groupingEnabled = false
+      state.groupingScanPending = false
+      return Promise.resolve()
+    }
+
+    const run: { op: ActiveOp; sourceToken: string; promise: Promise<void> } = {
+      op, sourceToken, promise: Promise.resolve(),
+    }
+    state.groupingScanPending = true
+    state.groupingError = ''
+    run.promise = Promise.resolve()
+      .then(() => startGroupDraftScan(ipc, sourceToken, op.pageId, op.resourceType))
+      .then(async (result) => {
+        if (!groupDraftScanStillCurrent(run)) {
+          if (activeGroupDraftScan === run) activeGroupDraftScan = null
+          if (result.ok === true) await revokeLateGroupDraft(ipc, result.groupDraft.draftSessionToken)
+          return
+        }
+        state.groupingScanPending = false
+        state.draftConfirm = []
+        if (result.ok === true) {
+          state.groupDraft = result.groupDraft
+          state.groupingError = ''
+        } else {
+          state.groupDraft = null
+          state.groupingError = result.message
+        }
+      })
+      .catch(() => {
+        if (!groupDraftScanStillCurrent(run)) return
+        state.groupingScanPending = false
+        state.groupDraft = null
+        state.draftConfirm = []
+        state.groupingError = '分组扫描失败'
+      })
+      .finally(() => {
+        if (activeGroupDraftScan === run) activeGroupDraftScan = null
+      })
+    activeGroupDraftScan = run
+    return run.promise
+  }
+
+  async function freezeCategoryPolicies(op: ActiveOp): Promise<Map<string, string[]>> {
+    if (op.categoryPolicies) return op.categoryPolicies
+    if (op.categoryPoliciesPromise) {
+      try { op.categoryPolicies = await op.categoryPoliciesPromise } catch { op.categoryPolicies = new Map() }
+    }
+    if (!op.categoryPolicies) op.categoryPolicies = new Map()
+    return op.categoryPolicies
+  }
+
+  async function applySelectedCategories(
+    op: ActiveOp,
+    selectedIds: string[],
+    summary: BatchImportSummary,
+    candidateByPath: Map<string, ImportCandidate>,
+  ): Promise<{ ok: boolean; addedCount: number; message?: string } | null> {
+    const categoryIds = [...new Set((selectedIds || []).filter((id): id is string => typeof id === 'string' && id.length > 0))]
+    if (categoryIds.length === 0) return null
+    const ipc = getIpc()
+    if (!ipc || typeof ipc.categoryMembersApply !== 'function') {
+      return { ok: false, addedCount: 0, message: '当前环境不支持分类关联' }
+    }
+    const policies = await freezeCategoryPolicies(op)
+    const refs: Array<{ resourceType: string; resourceId: string }> = []
+    const seenRefs = new Set<string>()
+    for (const item of summary.items) {
+      if (item.status !== 'success' || !item.resourceId) continue
+      const candidate = candidateByPath.get(normalizePathForComparison(item.absolutePath))
+      const rawType = op.smartMode && !op.resourceType
+        ? (candidate as (ImportCandidate & { classifiedResourceType?: string }) | undefined)?.classifiedResourceType
+        : op.resourceType
+      const identity = canonicalSmartImportIdentity(rawType)
+      if (!identity) continue
+      const key = `${identity}\u0000${item.resourceId}`
+      if (seenRefs.has(key)) continue
+      seenRefs.add(key)
+      refs.push({ resourceType: identity, resourceId: item.resourceId })
+    }
+    return applyImportedCategoryMemberships({
+      api: input => ipc.categoryMembersApply!(input),
+      categoryIds,
+      members: refs,
+      allowedResourceTypesByCategory: policies,
+    })
+  }
+
+  async function refreshAffectedContexts(op: ActiveOp, summary: BatchImportSummary): Promise<void> {
+    const pageIds = new Set<string>()
+    if (op.smartMode) {
+      for (const item of summary.items) {
+        if (item.status !== 'success') continue
+        const candidate = state.candidates.find(value => normalizePathForComparison(value.absolutePath) === normalizePathForComparison(item.absolutePath)) as (ImportCandidate & { classifiedResourceType?: string }) | undefined
+        if (!candidate) continue
+        const pageId = resolveSmartImportTargetPageId(candidate, op.resourceType ? 'page' : 'auto', op.pageId)
+        if (pageId) pageIds.add(pageId)
+      }
+    } else if (op.pageId) {
+      pageIds.add(op.pageId)
+    }
+
+    const contexts = new Set<ResourcePageImportContext>()
+    for (const pageId of pageIds) {
+      const context = reg.get(pageId)
+      if (context) contexts.add(context)
+    }
+    if (op.context && pageIds.has(op.context.pageId)) contexts.add(op.context)
+    if (contexts.size === 0 && op.context && op.context.onImported) contexts.add(op.context)
+    for (const context of contexts) {
+      if (!context.onImported) continue
+      try { await context.onImported(summary) } catch {
+        state.importError = '导入已完成，但页面刷新失败'
+        context.notify.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
+      }
+    }
+    if (op.onImported) {
+      try { await op.onImported(summary) } catch {
+        state.importError = '导入已完成，但页面刷新失败'
+        ;(op.context?.notify || gN)?.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
+      }
+    }
+  }
+
   // ==== public API ====
   function setGN(n: typeof gN) { gN = n }
 
@@ -401,11 +768,17 @@ function create() {
     const op: ActiveOp = { opId: o, pageId: ctx.pageId, resourceType: ctx.resourceType, context: ctx, targetContext, cleanupOnce: co }
     currentOp = op
     const isOperationCurrent = () => ownsCurrentOperation(op)
+    op.categoryPoliciesPromise = readCategoryPolicies(ipc)
+    void op.categoryPoliciesPromise.then((policies) => {
+      if (isOperationCurrent()) op.categoryPolicies = policies
+    })
 
     state.visible = true; state.phase = 'scanning'; state.loading = true; state.scanError = ''
     state.candidates = []; state.rootPath = ''
+    state.sourceToken = ''; clearGroupDraftState()
     state.targetPageId = ctx.pageId; state.targetFolderContext = ctx.targetFolderContext || null
     state.mgPageId = ctx.mgPageId || ctx.pageId; state.showSummary = false; state.summary = null
+    state.smartMode = false; state.defaultCategoryIds = []; state.categoryLinkResult = null
 
     try {
       const sc = await chooseAndScanFolder(ipc, ctx.pageId, ctx.resourceType, desc, isOperationCurrent)
@@ -413,23 +786,177 @@ function create() {
       if (sc.cancelled) { dispOp(op); return false }
       if (!sc.ok) {
         state.scanError = sc.scanError || '扫描失败，请检查文件夹后重试'
-        state.sourceToken = sc.sourceToken; state.groupDraft = null
+        state.sourceToken = sc.sourceToken
+        prepareGroupDraftScan(ipc, ctx.pageId, ctx.resourceType, '')
         state.loading = false; state.phase = 'selecting-candidates'
         return false
       }
       state.candidates = sc.candidates; state.rootPath = sc.rootPath; state.sourceToken = sc.sourceToken; state.warnings = sc.warnings
-      const gd = await startGroupDraftScan(ipc, sc.sourceToken, ctx.pageId, ctx.resourceType)
-      if (!isOperationCurrent()) return false
-      if (gd.ok) {
-        state.groupDraft = gd.groupDraft; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = ''
-      } else {
-        state.groupDraft = null; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = 'message' in gd ? gd.message : ''
-      }
+      prepareGroupDraftScan(ipc, ctx.pageId, ctx.resourceType, sc.sourceToken)
       state.loading = false; state.phase = 'selecting-candidates'
       return true
     } catch {
       if (!isOperationCurrent()) return false
       state.scanError = '扫描发生异常'; state.loading = false; state.phase = 'selecting-candidates'; return false
+    }
+  }
+
+  async function openSmartImport(options: OpenSmartImportOptions): Promise<boolean> {
+    // The global Auto-Classify entry is opened from the existing page chooser.
+    // It may replace that idle chooser, but never an active scan or save.
+    if (active && state.phase === 'selecting-target' && !importing) dispOp(null)
+    if (active) return false
+    const ipc = getIpc()
+    if (!isEl() || !ipc) return false
+    const target = options.target || null
+    if (target && !vpr(target.pageId, target.resourceType)) {
+      target.notify.toast('error', '导入失败', `不支持: ${target.pageId}/${target.resourceType}`)
+      return false
+    }
+    if (options.source === 'drop' && (!Array.isArray(options.paths) || options.paths.length === 0)) return false
+
+    active = true
+    const operationId = nop()
+    const op: ActiveOp = {
+      opId: operationId,
+      pageId: target?.pageId || '',
+      resourceType: target?.resourceType || '',
+      context: target,
+      targetContext: snapshotTargetContext(target?.targetFolderContext),
+      cleanupOnce: makeCO(() => target?.onCleanup?.()),
+      smartMode: true,
+      smartOptions: {
+        ...options,
+        ...(Array.isArray(options.paths) ? { paths: [...options.paths] } : {}),
+        ...(Array.isArray(options.allowedResourceTypes) ? { allowedResourceTypes: [...options.allowedResourceTypes] } : {}),
+      },
+      categoryId: options.categoryId,
+      allowedResourceTypes: Array.isArray(options.allowedResourceTypes)
+        ? canonicalAllowedTypes(options.allowedResourceTypes)
+        : undefined,
+      onImported: options.onImported,
+    }
+    currentOp = op
+    const isOperationCurrent = () => ownsCurrentOperation(op)
+    op.categoryPoliciesPromise = readCategoryPolicies(ipc, {
+      categoryId: options.categoryId,
+      allowedResourceTypes: options.allowedResourceTypes,
+    })
+    void op.categoryPoliciesPromise.then((policies) => {
+      if (isOperationCurrent()) {
+        op.categoryPolicies = policies
+        if (!op.allowedResourceTypes && options.categoryId) {
+          op.allowedResourceTypes = policies.get(options.categoryId)
+        }
+      }
+    })
+
+    state.visible = true
+    state.phase = 'scanning'
+    state.loading = true
+    state.scanError = ''
+    state.candidates = []
+    state.rootPath = ''
+    state.warnings = []
+    state.sourceToken = ''
+    state.targetPageId = target?.pageId || ''
+    state.targetFolderContext = target?.targetFolderContext || null
+    state.mgPageId = target?.mgPageId || target?.pageId || ''
+    state.showSummary = false
+    state.summary = null
+    state.smartMode = true
+    state.defaultCategoryIds = options.categoryId ? [options.categoryId] : []
+    state.categoryLinkResult = null
+    state.importError = ''
+    state.groupCommit = null
+    clearGroupDraftState()
+
+    const desc = target ? resolveRCM(target.resourceType) : undefined
+    try {
+      let sc: FolderScanOutcome | { ok: true; sourceToken: string; rootPath: string; candidates: ImportCandidate[]; warnings: ImportWarning[]; scanError: string; cancelled?: boolean }
+      if (options.source === 'folder' && target && desc) {
+        // Reuse the trusted folder-source lifecycle so Video grouping remains available.
+        sc = await chooseAndScanFolder(ipc, target.pageId, target.resourceType, desc, isOperationCurrent)
+      } else if (options.source === 'files' && target) {
+        sc = await chooseAndScanFilesForPage(ipc, target.pageId, target.resourceType, isOperationCurrent)
+      } else if (typeof ipc.importScanSelectedSources === 'function') {
+        const scanResult = await ipc.importScanSelectedSources({
+          source: options.source,
+          mode: target ? 'page' : 'auto',
+          ...(target ? { pageId: target.pageId, resourceType: canonicalClassFor(target.pageId, target.resourceType) } : {}),
+          ...(Array.isArray(options.paths) ? { paths: [...options.paths] } : {}),
+        })
+        if (!isOperationCurrent()) {
+          const lateToken = (scanResult as any)?.sourceToken
+          if ((scanResult as any)?.success && typeof lateToken === 'string') await releaseLateFolderSource(ipc, lateToken)
+          return false
+        }
+        if (scanResult.success === false && scanResult.code === 'CANCELLED') {
+          dispOp(op)
+          return false
+        }
+        if (scanResult.success === false) {
+          sc = { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: scanResult.message || '扫描失败，请检查来源后重试' }
+        } else {
+          const sourceToken = typeof (scanResult as any).sourceToken === 'string' ? (scanResult as any).sourceToken : ''
+          sc = {
+            ok: true,
+            sourceToken,
+            rootPath: scanResult.rootPath,
+            candidates: scanResult.candidates || [],
+            warnings: scanResult.warnings || [],
+            scanError: '',
+          }
+        }
+      } else {
+        sc = { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '当前环境不支持此导入来源' }
+      }
+
+      if (!isOperationCurrent()) return false
+      if (sc.cancelled) { dispOp(op); return false }
+      if (!sc.ok) {
+        state.scanError = sc.scanError || '扫描失败，请检查来源后重试'
+        state.sourceToken = sc.sourceToken
+        state.loading = false
+        state.phase = 'selecting-candidates'
+        return false
+      }
+
+      const scanMode = target ? 'page' : 'auto'
+      const candidatePageIds = [...new Set(sc.candidates
+        .map(candidate => resolveSmartImportTargetPageId(candidate, scanMode, target?.pageId))
+        .filter((pageId): pageId is string => Boolean(pageId)))]
+      let existingSnapshot: Map<string, Array<{ resourcePath?: string }>>
+      try {
+        existingSnapshot = await readExistingPageImportItemsByPage(ipc, candidatePageIds, target)
+      } catch {
+        if (!isOperationCurrent()) return false
+        state.candidates = []
+        state.rootPath = sc.rootPath
+        state.sourceToken = sc.sourceToken
+        state.scanError = '读取现有资源失败，请重试'
+        state.loading = false
+        state.phase = 'selecting-candidates'
+        return false
+      }
+      if (!isOperationCurrent()) return false
+      markCandidateDatabaseDuplicates(sc.candidates, existingSnapshot, scanMode, target?.pageId)
+
+      state.candidates = sc.candidates
+      state.rootPath = sc.rootPath
+      state.sourceToken = sc.sourceToken
+      state.warnings = sc.warnings
+      if (target) prepareGroupDraftScan(ipc, target.pageId, target.resourceType, sc.sourceToken)
+      else clearGroupDraftState()
+      state.loading = false
+      state.phase = 'selecting-candidates'
+      return true
+    } catch {
+      if (!isOperationCurrent()) return false
+      state.scanError = '扫描发生异常'
+      state.loading = false
+      state.phase = 'selecting-candidates'
+      return false
     }
   }
 
@@ -446,10 +973,12 @@ function create() {
     state.targetPageId = ''; state.candidates = []; state.rootPath = ''
     state.loading = false; state.showSummary = false; state.summary = null
     state.targetFolderContext = null; state.mgPageId = ''; state.scanError = ''; state.importError = ''
+    state.sourceToken = ''; state.groupCommit = null; clearGroupDraftState()
+    state.smartMode = false; state.defaultCategoryIds = []; state.categoryLinkResult = null
     return true
   }
 
-  async function onTPS(opts: { pageId: string; navigateTo: (id: string) => void | Promise<void> }): Promise<boolean> {
+  async function onTPS(opts: { pageId: string; navigateTo: (id: string) => void | Promise<void>; source?: 'files' | 'folder' }): Promise<boolean> {
     const pid = opts.pageId; const o = state.operationId
     const auth = state.availablePages.find(p => p.id === pid)
     if (!auth) { state.importError = '选择的页面无效'; dispOp(currentOp); return false }
@@ -461,8 +990,17 @@ function create() {
 
     const co = makeCO(null)
     const op: ActiveOp = { opId: o, pageId: pid, resourceType: rt, context: null, targetContext: null, cleanupOnce: co }
+    if (opts.source === 'files') {
+      op.smartMode = true
+      op.smartOptions = { source: 'files' }
+    }
     currentOp = op
     const isOperationCurrent = () => ownsCurrentOperation(op)
+    const policyIpc = getIpc()
+    op.categoryPoliciesPromise = policyIpc ? readCategoryPolicies(policyIpc) : Promise.resolve(new Map())
+    void op.categoryPoliciesPromise.then((policies) => {
+      if (isOperationCurrent()) op.categoryPolicies = policies
+    })
 
     // 受保护的导航：统一 await Promise.resolve（同步 throw / 异步 reject 都覆盖）
     try {
@@ -497,24 +1035,39 @@ function create() {
     const desc = resolveRCM(rt)!
     if (!desc) { failOperation(op, '不支持的资源类型', '不支持的资源类型'); return false }
     state.phase = 'scanning'; state.loading = true; state.scanError = ''
+    state.smartMode = opts.source === 'files'
+    state.defaultCategoryIds = []
+    state.categoryLinkResult = null
+    state.sourceToken = ''; clearGroupDraftState()
     try {
-      const sc = await chooseAndScanFolder(ipc, pid, rt, desc, isOperationCurrent)
+      if (opts.source === 'files' && op.context) op.smartOptions = { source: 'files', target: op.context }
+      const sc = opts.source === 'files'
+        ? await chooseAndScanFilesForPage(ipc, pid, rt, isOperationCurrent)
+        : await chooseAndScanFolder(ipc, pid, rt, desc, isOperationCurrent)
       if (!isOperationCurrent()) return false
       if (sc.cancelled) { dispOp(op); return false }
       if (!sc.ok) {
         state.scanError = sc.scanError || '扫描失败，请检查文件夹后重试'
-        state.sourceToken = sc.sourceToken; state.groupDraft = null
+        state.sourceToken = sc.sourceToken
+        prepareGroupDraftScan(ipc, pid, rt, '')
         state.loading = false; state.phase = 'selecting-candidates'
         return false
       }
-      state.candidates = sc.candidates; state.rootPath = sc.rootPath; state.sourceToken = sc.sourceToken; state.warnings = sc.warnings
-      const gd = await startGroupDraftScan(ipc, sc.sourceToken, pid, rt)
-      if (!isOperationCurrent()) return false
-      if (gd.ok) {
-        state.groupDraft = gd.groupDraft; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = ''
-      } else {
-        state.groupDraft = null; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = 'message' in gd ? gd.message : ''
+      if (opts.source === 'files') {
+        try {
+          const existingItems = await readExistingPageImportItemsByPage(ipc, [pid], ctx)
+          if (!isOperationCurrent()) return false
+          markCandidateDatabaseDuplicates(sc.candidates, existingItems, 'page', pid)
+        } catch {
+          if (!isOperationCurrent()) return false
+          state.scanError = '读取现有资源失败，请重试'
+          state.loading = false
+          state.phase = 'selecting-candidates'
+          return false
+        }
       }
+      state.candidates = sc.candidates; state.rootPath = sc.rootPath; state.sourceToken = sc.sourceToken; state.warnings = sc.warnings
+      prepareGroupDraftScan(ipc, pid, rt, sc.sourceToken)
       state.loading = false; state.phase = 'selecting-candidates'
       return true
     } catch {
@@ -525,17 +1078,19 @@ function create() {
 
   /** strict confirm：仅 currentOp.context；输入校验 + 候选身份校验 + 权威候选解析。 */
   async function confirm(
-    sc: ImportCandidate[], ct: string[]
+    sc: ImportCandidate[], ct: string[], selectedCategoryIds?: string[],
   ): Promise<BatchImportSummary | null> {
     if (cfLocked) return null
+    if (state.groupingEnabled && state.groupingScanPending) return null
     if (!currentOp) return null
-    if (!currentOp.context) return null
+    const isSmartOperation = currentOp.smartMode === true && state.smartMode
+    if (!currentOp.context && !isSmartOperation) return null
     if (currentOp.opId !== state.operationId) return null
     if (state.phase !== 'selecting-candidates') return null
     if (importing) return null
     // v7 输入约束
     if (state.scanError) return null
-    if (!state.rootPath) return null
+    if (!state.rootPath && !isSmartOperation) return null
     if (!state.candidates || state.candidates.length === 0) return null
     if (!sc || sc.length === 0) return null
 
@@ -576,15 +1131,59 @@ function create() {
     const effectiveTags = buildEffectiveTags(ct, op.targetContext)
 
     try {
-      const req: BatchImportRequest = {
-        candidates: resolved, commonTags: effectiveTags, rootPath: state.rootPath,
-        pageResourceType: ctx.resourceType,
-        targetFolderId: cfId, syncFolderTags: cfST,
+      let result: BatchImportSummary
+      if (isSmartOperation) {
+        const ipc = getIpc()
+        if (!ipc || typeof ipc.sqliteBatchAddResourcesToPages !== 'function') throw new Error('DATABASE_ERROR')
+        const categoryPolicies = await freezeCategoryPolicies(op)
+        if (op.allowedResourceTypes === undefined && op.categoryId) {
+          op.allowedResourceTypes = categoryPolicies.get(op.categoryId)
+        }
+        if (state.operationId !== o) return null
+        const importMode = op.resourceType ? 'page' : 'auto'
+        const targetPageIds = [...new Set(resolved
+          .map(candidate => resolveSmartImportTargetPageId(candidate, importMode, op.pageId))
+          .filter((pageId): pageId is string => Boolean(pageId)))]
+        const existingItemsByPage = await readExistingPageImportItemsByPage(ipc, targetPageIds, ctx)
+        if (state.operationId !== o) return null
+        const smartRequest: SmartBatchImportRequest = {
+          candidates: resolved,
+          commonTags: effectiveTags,
+          existingItemsByPage,
+          mode: importMode,
+          ...(op.pageId ? { pageId: op.pageId } : {}),
+          ...(op.resourceType ? { pageResourceType: op.resourceType } : {}),
+          ...(op.allowedResourceTypes ? { allowedResourceTypes: [...op.allowedResourceTypes] } : {}),
+          targetFolderId: cfId,
+        }
+        const smartDeps = {
+          resourceClassMap: PRODUCTION_RESOURCE_CLASS_MAP,
+          getExistingItems: () => [...existingItemsByPage.values()].flat(),
+          createStorageBinding: async (filePath: string) => {
+            if (typeof ipc.createStorageBinding !== 'function') return { success: false, error: { code: 'NA', message: '' } }
+            return ipc.createStorageBinding(filePath)
+          },
+          ...(typeof ipc.createStorageBindingsBatch === 'function'
+            ? { createStorageBindingsBatch: (filePaths: string[]) => ipc.createStorageBindingsBatch(filePaths) }
+            : {}),
+          isElectron: true,
+          persistBatchResources: (entries: SmartBatchImportEntry[]) => ipc.sqliteBatchAddResourcesToPages!(entries),
+          chooseMangaCover: async (absolutePath: string) => {
+            const listing = await readImageResourceEntries(ipc, absolutePath)
+            return listing ? chooseImageResourceCover(absolutePath, listing) : undefined
+          },
+        }
+        result = await executeSmartBatchImport(smartRequest, smartDeps)
+      } else {
+        if (!ctx) return null
+        const req: BatchImportRequest = {
+          candidates: resolved, commonTags: effectiveTags, rootPath: state.rootPath,
+          pageResourceType: ctx.resourceType,
+          targetFolderId: cfId, syncFolderTags: cfST,
+        }
+        result = await executeBatchImport(req, bd(ctx), ctx.saveData)
       }
-      const deps = bd(ctx)
-      const result = await executeBatchImport(req, deps, ctx.saveData)
       if (state.operationId !== o) return null
-      state.summary = result; state.showSummary = true; state.loading = false; state.phase = 'summary'
 
       // T2 门禁：仅当 T1 确实成功导入至少一个资源（succeeded > 0）时允许尝试 T2。
       // T1 返回全失败摘要（succeeded=0/failed>0）或 T1 真实抛异常（外层 catch）时，mediaGroupCommitDraft 必须为 0 次；
@@ -609,26 +1208,42 @@ function create() {
         }
       }
 
+      const requestedCategories = selectedCategoryIds === undefined ? state.defaultCategoryIds : selectedCategoryIds
+      if (result.succeeded > 0 && requestedCategories.length > 0) {
+        const linkResult = await applySelectedCategories(op, requestedCategories, result, authByPath)
+        if (state.operationId !== o) return null
+        if (linkResult) {
+          result.categoryLinkResult = linkResult
+          state.categoryLinkResult = linkResult
+        }
+      }
+      state.summary = result; state.showSummary = true; state.loading = false; state.phase = 'summary'
+
       // onImported 异常：数据已保存，保留摘要 + 稳定通知 + 错误状态
-      if (result.succeeded > 0 && ctx.onImported) {
-        try {
-          await ctx.onImported(result)
-        } catch {
-          state.importError = '导入已完成，但页面刷新失败'
-          ctx.notify.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
+      if (result.succeeded > 0) {
+        if (isSmartOperation) await refreshAffectedContexts(op, result)
+        else if (ctx?.onImported) {
+          try { await ctx.onImported(result) } catch {
+            state.importError = '导入已完成，但页面刷新失败'
+            ctx.notify.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
+          }
         }
       }
       if (result.succeeded > 0) {
-        ctx.notify.toast('success', '导入完成',
+        const notify = ctx?.notify || gN
+        notify?.toast('success', '导入完成',
           `成功 ${result.succeeded} 个` + (result.duplicate > 0 ? `，重复 ${result.duplicate} 个` : '') +
           (result.skipped > 0 ? `，跳过 ${result.skipped} 个` : '') + (result.failed > 0 ? `，失败 ${result.failed} 个` : ''))
+        if (result.categoryLinkResult && !result.categoryLinkResult.ok) {
+          notify?.toast('warning', '导入完成', result.categoryLinkResult.message || '资源已保存，但分类关联失败')
+        }
       }
       // success cleanup（finally 统一执行，这里不重复）
       return result
     } catch {
       if (state.operationId !== o) return null
       state.importError = '导入过程中发生错误'; state.loading = false
-      ctx.notify.toast('error', '导入失败', '导入过程中发生错误')
+      ;(ctx?.notify || gN)?.toast('error', '导入失败', '导入过程中发生错误')
       return null
     } finally {
       if (state.operationId === o) {
@@ -643,9 +1258,13 @@ function create() {
   function close() {
     if (importing) return
     const ipc = getIpc()
+    const op = currentOp
     const draftToken = state.groupDraft?.draftSessionToken || ''
     if (ipc && typeof ipc.mediaGroupRevokeDraft === 'function' && draftToken) {
       ipc.mediaGroupRevokeDraft({ draftSessionToken: draftToken }).catch(() => {})
+    }
+    if (op?.smartMode && state.sourceToken && ipc && typeof ipc.importSourceRelease === 'function') {
+      ipc.importSourceRelease({ sourceToken: state.sourceToken }).catch(() => {})
     }
     dispOp(currentOp)
   }
@@ -654,6 +1273,11 @@ function create() {
    *  有 source token 时等待释放结果；释放失败返回可重试错误，不静默创建新 source。
    *  无 source token（旧环境/回退路径）时仅安全释放本地 operation，不发送空 token。 */
   async function releaseSource(): Promise<{ ok: boolean; message?: string }> {
+    if (state.groupingScanPending) {
+      state.groupingEnabled = false
+      state.groupingScanPending = false
+      state.draftConfirm = []
+    }
     const ipc = getIpc()
     const src = state.sourceToken
     if (src && ipc && typeof ipc.importSourceRelease === 'function') {
@@ -674,10 +1298,32 @@ function create() {
     return { ok: true }
   }
 
-  /** 用户切换“识别并分组”；关闭时清空已确认分组（零 T2）。 */
-  function setGroupingEnabled(enabled: boolean) {
-    state.groupingEnabled = !!enabled && !!state.groupDraft
-    if (!enabled) state.draftConfirm = []
+  async function retrySmartImport(): Promise<boolean> {
+    const op = currentOp
+    if (!op?.smartMode || !op.smartOptions || importing) return false
+    const options = op.smartOptions
+    const release = await releaseSource()
+    if (!release.ok) {
+      state.scanError = release.message || '释放旧导入来源失败，请重试'
+      return false
+    }
+    return openSmartImport(options)
+  }
+
+  /** 用户主动开启后才扫描媒体组草稿；关闭时保留已扫描草稿但清空确认项。 */
+  function setGroupingEnabled(enabled: boolean): Promise<void> {
+    if (!enabled) {
+      state.groupingEnabled = false
+      state.groupingScanPending = false
+      state.draftConfirm = []
+      state.groupingError = ''
+      return Promise.resolve()
+    }
+    if (!state.groupingAvailable) return Promise.resolve()
+    state.groupingEnabled = true
+    if (state.groupDraft) return Promise.resolve()
+    state.groupingError = ''
+    return requestGroupDraftScan()
   }
 
   /** 用户确认后的分组选择与角色覆盖；由 BatchImportDialog/GroupingStep 传回。 */
@@ -695,9 +1341,10 @@ function create() {
     registerPageContext,
     getRegisteredContext: (id: string) => reg.get(id),
     openForResourcePage: openForRP,
+    openSmartImport,
     openFromGlobal: openFromG,
     onTargetPageSelected: onTPS,
-    confirm, close, releaseSource,
+    confirm, close, releaseSource, retrySmartImport,
     setGroupingEnabled, setDraftConfirm,
     __resetForTest: __reset,
   }

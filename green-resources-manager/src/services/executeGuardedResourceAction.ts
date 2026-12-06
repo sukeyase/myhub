@@ -92,7 +92,9 @@ export async function executeGuardedResourceAction(
   const originalPath: string | undefined =
     BaseResources.extractPrimitiveValue(resource.resourcePath?.value || resource.resourcePath) || undefined
 
-  const resolution = await resolveResourceAvailability(binding, originalPath, false)
+  const resolution = binding
+    ? await resolveResourceAvailability(binding, originalPath, false, true)
+    : await resolveResourceAvailability(binding, originalPath, false)
 
   // resolve 失败
   if (isResolveFailure(resolution)) {
@@ -130,7 +132,9 @@ export async function executeGuardedResourceAction(
     const reqResult = coordinator.requestDialog(opId, resourceKey, currentBinding,
       async (bindingOverride?: StorageBinding) => {
         const b = bindingOverride || currentBinding
-        const res = await resolveResourceAvailability(b, originalPath, false)
+        const res = b
+          ? await resolveResourceAvailability(b, originalPath, false, true)
+          : await resolveResourceAvailability(b, originalPath, false)
         if (isResolveFailure(res)) {
           throw new GuardError(res.error.code || 'RESOLVE_FAILED', res.error.message || '解析失败')
         }

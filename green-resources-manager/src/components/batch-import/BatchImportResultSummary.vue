@@ -30,6 +30,17 @@
       {{ t('common.batchImport.summaryOutcome', { succeeded: summary.succeeded, duplicate: summary.duplicate, skipped: summary.skipped, failed: summary.failed }) }}
     </p>
 
+    <p
+      v-if="summary.categoryLinkResult"
+      class="batch-import-result__category-link"
+      :class="{ 'is-failed': !summary.categoryLinkResult.ok }"
+      role="status"
+    >
+      {{ summary.categoryLinkResult.ok
+        ? t('common.batchImport.categoryLinkSucceeded', { count: summary.categoryLinkResult.addedCount })
+        : t('common.batchImport.categoryLinkFailed') }}
+    </p>
+
     <!-- T2 分组结果 -->
     <div v-if="groupCommit" class="batch-import-result__group" role="region" :aria-label="t('common.batchImport.t2GroupCreated', { count: t2Groups })">
       <p class="batch-import-result__group-title">{{ t('common.mediaGroups.recognizeAndGroup') }}</p>
@@ -185,6 +196,21 @@ function safeItemName(p: string): string {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
+}
+
+.batch-import-result__category-link {
+  margin: 0;
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  color: var(--status-success, #15803d);
+  background: color-mix(in srgb, var(--status-success, #22c55e) 8%, var(--bg-tertiary));
+  border: 1px solid color-mix(in srgb, var(--status-success, #22c55e) 26%, var(--border-color));
+  border-radius: var(--radius-md, 8px);
+  font-size: var(--font-size-sm, 13px);
+  &.is-failed {
+    color: var(--status-warning, #b45309);
+    background: color-mix(in srgb, var(--status-warning, #f59e0b) 8%, var(--bg-tertiary));
+    border-color: color-mix(in srgb, var(--status-warning, #f59e0b) 28%, var(--border-color));
+  }
 }
 
 .batch-import-result__group {

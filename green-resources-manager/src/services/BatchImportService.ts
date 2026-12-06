@@ -59,8 +59,285 @@ export interface BatchImportDependencies {
     data?: { binding: StorageBinding }
     error?: { code: string; message: string }
   }>
+  /** Batch equivalent. Results are aligned with the input paths. */
+  createStorageBindingsBatch?: (filePaths: string[]) => Promise<{
+    success: boolean
+    data?: { results: Array<{
+      success: boolean
+      data?: { binding: StorageBinding }
+      error?: { code: string; message: string }
+    }> }
+    error?: { code: string; message: string }
+  }>
   /** 是否为 Electron 环境 */
   isElectron: boolean
+}
+
+export interface SmartBatchImportEntry {
+  pageId: string
+  resourceType: string
+  resource: Record<string, unknown>
+}
+
+export interface SmartBatchImportRequest {
+  candidates: ImportCandidate[]
+  commonTags: string[]
+  existingItemsByPage: Map<string, ExistingResourcePathLike[]>
+  /** In page mode the target page decides type. Auto mode uses the trusted scanner classification. */
+  mode: 'page' | 'auto'
+  pageId?: string
+  pageResourceType?: string
+  /** Frozen canonical identities from the target custom category; [] means unrestricted. */
+  allowedResourceTypes?: string[]
+  targetFolderId?: string
+}
+
+export interface SmartBatchImportDependencies extends BatchImportDependencies {
+  persistBatchResources: (entries: SmartBatchImportEntry[]) => Promise<{
+    ok: boolean
+    count?: number
+    code?: string
+    message?: string
+  }>
+  chooseMangaCover?: (absolutePath: string) => Promise<string | undefined>
+}
+
+const SMART_IDENTITY_ALIASES: Record<string, string> = {
+  Game: 'games', game: 'games', games: 'games',
+  Software: 'software', software: 'software', soft: 'software',
+  Image: 'manga', Manga: 'manga', manga: 'manga', image: 'manga', images: 'manga',
+  SingleImage: 'singleImage', 'single-image': 'singleImage', singleImage: 'singleImage',
+  Video: 'video', movie: 'video', video: 'video', videos: 'video',
+  Anime: 'videoFolder', animation: 'videoFolder', videoFolder: 'videoFolder',
+  Novel: 'novel', novel: 'novel', novels: 'novel',
+  Website: 'website', website: 'website', websites: 'website',
+  Audio: 'audio', audio: 'audio', AudioFolder: 'audioFolder', audioFolder: 'audioFolder',
+  Other: 'other', other: 'other',
+}
+
+const SMART_IDENTITY_CLASS: Record<string, string> = {
+  games: 'Game', software: 'Software', manga: 'Manga', singleImage: 'SingleImage',
+  video: 'Video', videoFolder: 'Anime', novel: 'Novel', website: 'Website',
+  audio: 'Audio', audioFolder: 'AudioFolder', other: 'Other',
+}
+
+const SMART_IDENTITY_PAGE: Record<string, string> = {
+  games: 'games', software: 'software', manga: 'images', singleImage: 'single-image',
+  video: 'videos', videoFolder: 'anime-series', novel: 'novels', website: 'websites',
+  audio: 'audio', audioFolder: 'audio', other: 'other',
+}
+
+/** Normalize only identities explicitly supported by the production resource registry. */
+export function canonicalSmartImportIdentity(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  return Object.prototype.hasOwnProperty.call(SMART_IDENTITY_ALIASES, raw)
+    ? SMART_IDENTITY_ALIASES[raw]
+    : null
+}
+
+/** Resolve each candidate to the one trusted page whose rows can conflict with it. */
+export function resolveSmartImportTargetPageId(
+  candidate: ImportCandidate,
+  mode: 'page' | 'auto',
+  pageId?: string,
+): string | null {
+  if (mode === 'page') return typeof pageId === 'string' && pageId ? pageId : null
+  const identity = canonicalSmartImportIdentity(
+    (candidate as ImportCandidate & { classifiedResourceType?: string }).classifiedResourceType,
+  )
+  return identity && Object.prototype.hasOwnProperty.call(SMART_IDENTITY_PAGE, identity)
+    ? SMART_IDENTITY_PAGE[identity]
+    : null
+}
+
+function setModelField(resource: any, key: string, value: unknown): void {
+  const field = resource?.[key]
+  if (field && typeof field === 'object' && 'value' in field) field.value = value
+  else if (resource && typeof resource === 'object') resource[key] = value
+}
+
+function descriptorForSmartIdentity(
+  identity: string,
+  resourceClassMap: Record<string, ResourceClassDescriptor>,
+): ResourceClassDescriptor | undefined {
+  const preferred = SMART_IDENTITY_CLASS[identity]
+  const direct = preferred ? resourceClassMap[preferred] : undefined
+  if (direct && canonicalSmartImportIdentity(direct.resourceTypeValue) === identity) return direct
+  return Object.values(resourceClassMap).find((descriptor) =>
+    canonicalSmartImportIdentity(descriptor?.resourceTypeValue) === identity,
+  )
+}
+
+function candidateMatchesDescriptor(candidate: ImportCandidate, descriptor: ResourceClassDescriptor): boolean {
+  const accepted = descriptor.resourceClass?.acceptedExtensions || []
+  return candidate.kind === 'folder'
+    ? accepted.includes('<folder>')
+    : accepted.includes('*') || accepted.some((extension: string) => extension.toLowerCase() === candidate.extension.toLowerCase())
+}
+
+/**
+ * Build and atomically persist a multi-type import. The scanner classification is
+ * only a type hint inside a fixed production whitelist; extensions are rechecked
+ * against the corresponding ResourceClass before any resource is constructed.
+ */
+export async function executeSmartBatchImport(
+  request: SmartBatchImportRequest,
+  deps: SmartBatchImportDependencies,
+): Promise<BatchImportSummary> {
+  const normalizedTags = normalizeTags(request.commonTags)
+  const existingPathSetsByPage = new Map<string, Set<string>>()
+  for (const [pageId, items] of request.existingItemsByPage) {
+    existingPathSetsByPage.set(pageId, buildExistingPathSet(() => items))
+  }
+  const seenPaths = new Set<string>()
+  const items: BatchImportItemResult[] = []
+  const entries: SmartBatchImportEntry[] = []
+  const resources: any[] = []
+  const resourceIdentities: string[] = []
+  const resourceCandidates: ImportCandidate[] = []
+  const allowed = new Set((request.allowedResourceTypes || []).map(canonicalSmartImportIdentity).filter((value): value is string => Boolean(value)))
+  const unrestricted = !request.allowedResourceTypes || request.allowedResourceTypes.length === 0
+
+  for (const candidate of request.candidates) {
+    const normPath = normalizePathForComparison(candidate.absolutePath)
+    const targetPageId = resolveSmartImportTargetPageId(candidate, request.mode, request.pageId)
+    if (targetPageId && existingPathSetsByPage.get(targetPageId)?.has(normPath)) {
+      items.push({ absolutePath: candidate.absolutePath, status: 'duplicate', reason: 'duplicateInDB' })
+      continue
+    }
+    if (seenPaths.has(normPath)) {
+      items.push({ absolutePath: candidate.absolutePath, status: 'skipped', reason: 'duplicateInBatch' })
+      continue
+    }
+
+    const candidateType = request.mode === 'page'
+      ? request.pageResourceType
+      : (candidate as ImportCandidate & { classifiedResourceType?: string }).classifiedResourceType
+    const identity = canonicalSmartImportIdentity(candidateType)
+    const descriptor = request.mode === 'page'
+      ? (request.pageResourceType
+          ? deps.resourceClassMap[request.pageResourceType] || (identity ? descriptorForSmartIdentity(identity, deps.resourceClassMap) : undefined)
+          : undefined)
+      : identity ? descriptorForSmartIdentity(identity, deps.resourceClassMap) : undefined
+    const resolvedIdentity = descriptor ? canonicalSmartImportIdentity(descriptor.resourceTypeValue) : null
+
+    if (!descriptor || !identity || !resolvedIdentity || resolvedIdentity !== identity ||
+        (!unrestricted && !allowed.has(identity)) || !candidateMatchesDescriptor(candidate, descriptor)) {
+      items.push({ absolutePath: candidate.absolutePath, status: 'skipped', reason: 'typeMismatch' })
+      continue
+    }
+
+    if (!targetPageId) {
+      items.push({ absolutePath: candidate.absolutePath, status: 'skipped', reason: 'typeMismatch' })
+      continue
+    }
+
+    let resource: any
+    try {
+      resource = createResourceFromCandidate(candidate, descriptor, normalizedTags)
+      if (request.targetFolderId) setModelField(resource, 'parentFolderId', request.targetFolderId)
+    } catch (error: any) {
+      items.push({ absolutePath: candidate.absolutePath, status: 'failed', reason: `createResourceFailed: ${error?.message || 'unknown'}` })
+      continue
+    }
+
+    seenPaths.add(normPath)
+    resources.push(resource)
+    resourceIdentities.push(identity)
+    resourceCandidates.push(candidate)
+    const resourceId = resource.id?.value ?? resource.id
+    items.push({
+      absolutePath: candidate.absolutePath,
+      status: 'success',
+      resourceName: extractResourceName(candidate),
+      ...(resourceId == null ? {} : { resourceId: String(resourceId) }),
+    })
+    entries.push({
+      pageId: targetPageId,
+      resourceType: descriptor.resourceTypeValue,
+      resource: {},
+    })
+  }
+
+  if (deps.chooseMangaCover && resources.length > 0) {
+    const mangaJobs = resourceIdentities
+      .map((identity, index) => identity === 'manga' ? index : -1)
+      .filter(index => index >= 0)
+    let next = 0
+    const workers = Array.from({ length: Math.min(3, mangaJobs.length) }, async () => {
+      while (next < mangaJobs.length) {
+        const index = mangaJobs[next++]
+        const resource = resources[index]
+        const candidate = resourceCandidates[index]
+        try {
+          const cover = await deps.chooseMangaCover(candidate.absolutePath)
+          if (cover) setModelField(resource, 'coverPath', cover)
+        } catch { /* cover discovery remains optional */ }
+      }
+    })
+    await Promise.all(workers)
+  }
+
+  if (deps.isElectron && resources.length > 0 && deps.createStorageBindingsBatch) {
+    try {
+      const result = await deps.createStorageBindingsBatch(resources.map((resource) => {
+        const path = resource.resourcePath?.value ?? resource.resourcePath
+        return typeof path === 'string' ? path : ''
+      }))
+      const bindings = result?.success ? result.data?.results : undefined
+      if (Array.isArray(bindings)) {
+        resources.forEach((resource, index) => applyBinding(resource, bindings[index]))
+      }
+    } catch (error) {
+      console.warn('[BatchImportService] StorageBinding 批量创建失败:', error)
+    }
+  } else if (deps.isElectron && deps.createStorageBinding && resources.length > 0) {
+    // Old bridges remain supported, but this path is still one-time per import.
+    for (const resource of resources) {
+      try {
+        const path = resource.resourcePath?.value ?? resource.resourcePath
+        if (typeof path === 'string') applyBinding(resource, await deps.createStorageBinding(path))
+      } catch { /* a binding failure does not discard a successfully imported resource */ }
+    }
+  }
+
+  // Rebuild payloads after optional cover and binding fields have been applied.
+  for (let index = 0; index < entries.length; index += 1) {
+    entries[index].resource = resources[index].getSaveData?.() || resources[index]
+  }
+
+  if (entries.length > 0) {
+    try {
+      const saved = await deps.persistBatchResources(entries)
+      if (!saved?.ok || saved.count !== entries.length) {
+        const reason = saved?.code || 'DATABASE_ERROR'
+        for (const item of items) {
+          if (item.status === 'success') {
+            item.status = 'failed'
+            item.reason = `saveFailed: ${reason}`
+            delete item.resourceId
+          }
+        }
+      }
+    } catch {
+      for (const item of items) {
+        if (item.status === 'success') {
+          item.status = 'failed'
+          item.reason = 'saveFailed: DATABASE_ERROR'
+          delete item.resourceId
+        }
+      }
+    }
+  }
+
+  return {
+    total: request.candidates.length,
+    succeeded: items.filter(item => item.status === 'success').length,
+    duplicate: items.filter(item => item.status === 'duplicate').length,
+    skipped: items.filter(item => item.status === 'skipped').length,
+    failed: items.filter(item => item.status === 'failed').length,
+    items,
+  }
 }
 
 // ============================================================================
@@ -247,6 +524,22 @@ export function createResourceFromCandidate(
   }
 }
 
+function applyBinding(resource: any, bindingResult: {
+  success: boolean
+  data?: { binding: StorageBinding }
+} | null | undefined): void {
+  if (!bindingResult?.success || !bindingResult.data?.binding) return
+  if (
+    resource.storageBinding &&
+    typeof resource.storageBinding === 'object' &&
+    'value' in resource.storageBinding
+  ) {
+    resource.storageBinding.value = bindingResult.data.binding
+  } else {
+    resource.storageBinding = bindingResult.data.binding
+  }
+}
+
 // ============================================================================
 // 主入口
 // ============================================================================
@@ -274,6 +567,7 @@ export async function executeBatchImport(
   const batchPathSet = new Set<string>()
   const items: BatchImportItemResult[] = []
   const resourcesToAdd: any[] = []
+  const resourcesNeedingBindings: Array<{ absolutePath: string; resource: any }> = []
 
   for (const requestCandidate of request.candidates) {
     const candidate: ImportCandidate = requestCandidate
@@ -339,26 +633,6 @@ export async function executeBatchImport(
       continue
     }
 
-    // 3e. 创建 StorageBinding（如果 Electron 环境）
-    if (deps.isElectron && deps.createStorageBinding) {
-      try {
-        const bindingResult = await deps.createStorageBinding(candidate.absolutePath)
-        if (bindingResult?.success && bindingResult.data?.binding) {
-          if (
-            resource.storageBinding &&
-            typeof resource.storageBinding === 'object' &&
-            'value' in resource.storageBinding
-          ) {
-            resource.storageBinding.value = bindingResult.data.binding
-          } else {
-            resource.storageBinding = bindingResult.data.binding
-          }
-        }
-      } catch (err) {
-        console.warn('[BatchImportService] StorageBinding 创建失败:', candidate.absolutePath, err)
-      }
-    }
-
     // 记录到批次集合
     batchPathSet.add(normPath)
     // 3f. 设置 parentFolderId（第21阶段 Round 3 v3：恢复文件夹归属）
@@ -387,6 +661,39 @@ export async function executeBatchImport(
       itemResult.resourceId = String(resourceId)
     }
     items.push(itemResult)
+    resourcesNeedingBindings.push({ absolutePath: candidate.absolutePath, resource })
+  }
+
+  // Create bindings only for entities that survived duplicate/type checks and
+  // were successfully constructed. The batch API returns one aligned result
+  // per path; a binding failure remains nonfatal as it was for the old API.
+  if (deps.isElectron && resourcesNeedingBindings.length > 0) {
+    if (deps.createStorageBindingsBatch) {
+      try {
+        const batchResult = await deps.createStorageBindingsBatch(
+          resourcesNeedingBindings.map(entry => entry.absolutePath),
+        )
+        const bindingResults = batchResult?.success ? batchResult.data?.results : undefined
+        if (Array.isArray(bindingResults)) {
+          for (let index = 0; index < resourcesNeedingBindings.length; index += 1) {
+            const bindingResult = bindingResults[index]
+            applyBinding(resourcesNeedingBindings[index].resource, bindingResult)
+          }
+        }
+      } catch (err) {
+        console.warn('[BatchImportService] StorageBinding 批量创建失败:', err)
+      }
+    } else if (deps.createStorageBinding) {
+      // Compatibility with older preload/callers that expose only the single API.
+      for (const entry of resourcesNeedingBindings) {
+        try {
+          const bindingResult = await deps.createStorageBinding(entry.absolutePath)
+          applyBinding(entry.resource, bindingResult)
+        } catch (err) {
+          console.warn('[BatchImportService] StorageBinding 创建失败:', entry.absolutePath, err)
+        }
+      }
+    }
   }
 
   // ---- 第四步：整批保存 ----

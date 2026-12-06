@@ -5,6 +5,7 @@ import i18n from '../locales'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
+import { resolveDisplayTexts } from '../utils/mediaCardPresentation'
 import { useResolvedCoverSource } from '../composables/useResolvedCoverSource'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
 import type { DetailPanelType } from '../types/detailPanel'
@@ -104,7 +105,7 @@ function format(value: any, descriptor: FieldConfig): string {
   if (formatter === 'formatPlayTime') return formatPlayTime(value)
   if (formatter === 'formatDate') return formatDate(value)
   if (formatter === 'formatLastPlayed' || formatter === 'formatFirstPlayed') {
-    return value ? formatDate(value) : '从未游玩'
+    return value ? formatDate(value) : resolveDisplayTexts(props.item).neverAccessed
   }
   return text(value, descriptor.arrayJoin)
 }
@@ -196,8 +197,9 @@ function objectiveClass(field: string): string {
 const displayStats = computed<DetailStat[]>(() => {
   const records: DetailStat[] = props.stats.length ? [...props.stats] : (config.value.dataRecords ?? []).map(descriptor => {
     const raw = configuredValue(descriptor)
+    const isAccessTime = descriptor.formatter === 'formatLastPlayed' || descriptor.formatter === 'formatFirstPlayed'
     const value = raw === undefined || raw === null || raw === ''
-      ? descriptor.defaultValue ?? format(raw, descriptor)
+      ? isAccessTime ? format(raw, descriptor) : descriptor.defaultValue ?? format(raw, descriptor)
       : format(raw, descriptor)
     return { label: descriptor.label ?? descriptor.field, value }
   })

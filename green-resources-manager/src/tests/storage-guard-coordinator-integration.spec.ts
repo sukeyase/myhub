@@ -118,7 +118,7 @@ describe('Coordinator integration (real singleton)', () => {
     const dialogShow = vi.fn((opts: { operationId: string }) => { capturedOpId = opts.operationId })
     mockGetInsertDriveDialog.mockReturnValue({ show: dialogShow })
 
-    const r = buildResource('D:\\shell.mp3')
+    const r = buildResource('D:\\shell.mp3', 'audio', { storageBinding: { value: binding } })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const shellAction = vi.fn(async (rp: string) => { await (window as any).electronAPI.openFileFolder(rp) })
 
@@ -140,6 +140,8 @@ describe('Coordinator integration (real singleton)', () => {
     expect(shellAction).toHaveBeenCalledWith(resolvedPath)
     expect(openFileFolder).toHaveBeenCalledTimes(1)
     expect(openFileFolder).toHaveBeenCalledWith(resolvedPath)
+    expect(mockResolveResourceAvailability).toHaveBeenNthCalledWith(1, binding, 'D:\\shell.mp3', false, true)
+    expect(mockResolveResourceAvailability).toHaveBeenNthCalledWith(2, binding, 'D:\\shell.mp3', false, true)
 
     let err: Error & { code?: string } | null = null
     try { await guardPromise } catch (e) { err = e as Error & { code?: string } }

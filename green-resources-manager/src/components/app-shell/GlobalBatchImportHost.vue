@@ -27,6 +27,30 @@
         <div class="batch-import__step-context" id="batch-import-step-context">
           <span class="batch-import__step-context-label">{{ t('common.batchImport.selectTargetPage') }}</span>
         </div>
+        <div class="global-batch-import__smart-actions">
+          <button type="button" class="global-batch-import__smart-button" @click="openSmartImport('files')">
+            <AppIcon name="file" decorative size="16" />
+            <span>{{ t('common.batchImport.autoClassifyFiles') }}</span>
+          </button>
+          <button type="button" class="global-batch-import__smart-button" @click="openSmartImport('folder')">
+            <AppIcon name="folder" decorative size="16" />
+            <span>{{ t('common.batchImport.autoClassifyFolder') }}</span>
+          </button>
+        </div>
+        <div class="global-batch-import__source-switch" role="group" :aria-label="t('common.batchImport.sourceChoice')">
+          <button
+            type="button"
+            :class="{ 'is-active': targetSource === 'folder' }"
+            :aria-pressed="targetSource === 'folder'"
+            @click="targetSource = 'folder'"
+          >{{ t('common.batchImport.chooseFolder') }}</button>
+          <button
+            type="button"
+            :class="{ 'is-active': targetSource === 'files' }"
+            :aria-pressed="targetSource === 'files'"
+            @click="targetSource = 'files'"
+          >{{ t('common.batchImport.chooseFiles') }}</button>
+        </div>
         <div class="target-page-list">
           <div
             v-for="page in coordinator.state.availablePages"
@@ -98,6 +122,7 @@ const { t } = useI18n()
 
 // 唯一状态机：直接复用 useBatchImportCoordinator 单例，不创建第二套状态机。
 const coordinator = useBatchImportCoordinator()
+const targetSource = ref<'folder' | 'files'>('folder')
 
 // 目标页构造：复用 useCategoryRegistryOverlay 的纯函数装饰，与 App 侧栏资源子菜单同源，
 // 禁止在宿主内复制一份漂移的 resourcePages 逻辑。
@@ -151,7 +176,12 @@ function buildBatchImportTargetPages(): Array<{ id: string; name: string; icon: 
 
 /** 侧边栏/首页入口 → 宿主公开方法：构造目标页并打开 coordinator 目标选择 */
 function openBatchImport(): void {
+  targetSource.value = 'folder'
   void coordinator.openFromGlobal(buildBatchImportTargetPages())
+}
+
+function openSmartImport(source: 'files' | 'folder'): void {
+  void coordinator.openSmartImport({ source })
 }
 
 // ---- 目标页选择与实际导入确认的衔接 ----
@@ -159,11 +189,12 @@ function onTargetPageClick(page: { id: string; name: string; resourceTypes: stri
   void coordinator.onTargetPageSelected({
     pageId: page.id,
     navigateTo: (id: string) => props.navigateTo(id),
+    source: targetSource.value,
   })
 }
 
-function onSharedBatchImportConfirm(selectedCandidates: ImportCandidate[], commonTags: string[]) {
-  void coordinator.confirm(selectedCandidates, commonTags)
+function onSharedBatchImportConfirm(selectedCandidates: ImportCandidate[], commonTags: string[], categoryIds: string[]) {
+  void coordinator.confirm(selectedCandidates, commonTags, categoryIds)
 }
 
 // ---- 焦点治理 / phase watcher / ESC（唯一所有权在宿主） ----
@@ -328,3 +359,53 @@ defineExpose({
   openBatchImport,
 })
 </script>
+
+<style scoped>
+.global-batch-import__smart-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-sm, 8px);
+  margin-bottom: var(--spacing-md, 12px);
+}
+.global-batch-import__smart-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 38%, var(--border-color));
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--bg-tertiary));
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.global-batch-import__smart-button:hover {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-tertiary));
+}
+.global-batch-import__source-switch {
+  display: flex;
+  gap: 6px;
+  margin-bottom: var(--spacing-md, 12px);
+  padding: 3px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-tertiary);
+}
+.global-batch-import__source-switch button {
+  flex: 1 1 0;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 5px);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.global-batch-import__source-switch button.is-active {
+  color: var(--text-primary);
+  border-color: var(--border-color);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, .08));
+}
+</style>

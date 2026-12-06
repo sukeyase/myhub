@@ -44,6 +44,12 @@
       :cover-key="mediaCoverKey()"
       :source="resolveImage(coverImagePath)"
       :alt="itemName"
+      :resource-path="resourcePath"
+      :resource-type="resourcePreviewResourceType"
+      :storage-binding="resourcePreviewStorageBinding"
+      :preview-revision="resourcePreviewRevision"
+      :manual-cover="resourcePreviewManualCover"
+      :auto-preview-enabled="!disguiseModeState"
       :fallback-enabled="usesResourceLibraryCoverFallback"
       :fallback-visible="resourceLibraryCoverFallbackVisible"
       :fallback-key="resourceLibraryCoverFallbackKey"
@@ -263,6 +269,31 @@ function getExecutablePath(item) {
   return getFieldValue(item?.resourcePath)
 }
 
+const mediaCardItemIdentities = new WeakMap()
+let nextMediaCardItemIdentity = 1
+
+function getCanonicalResourceType(item, fallbackType = '') {
+  const rawType = getFieldValue(item?.resourceType)
+  if (typeof rawType === 'string' && rawType.trim()) return rawType.trim().toLowerCase()
+
+  const constructorName = item?.constructor?.name
+  if (typeof constructorName === 'string' && constructorName.trim() && constructorName !== 'Object') {
+    return constructorName.trim().toLowerCase()
+  }
+  return String(fallbackType || '').trim().toLowerCase()
+}
+
+function getMediaCardItemRevision(item) {
+  if (!item || typeof item !== 'object') return String(item ?? '')
+  let identity = mediaCardItemIdentities.get(item)
+  if (!identity) {
+    identity = nextMediaCardItemIdentity++
+    mediaCardItemIdentities.set(item, identity)
+  }
+  const revisionFields = ['revision', 'updatedAt', 'modifiedAt', 'lastModifiedAt']
+    .map(field => getFieldValue(item[field]) ?? null)
+  return JSON.stringify([identity, revisionFields])
+}
 function readCachedExeIcon(cache, cacheKey) {
   if (!cache || !Object.prototype.hasOwnProperty.call(cache, cacheKey)) return null
   const icon = cache[cacheKey]
@@ -416,6 +447,12 @@ export default {
         coverKey,
         coverSource: this.resolveImage(this.coverImagePath),
         coverAlt: this.itemName,
+        resourcePath: this.resourcePath,
+        resourceType: this.resourcePreviewResourceType,
+        storageBinding: this.resourcePreviewStorageBinding,
+        previewRevision: this.resourcePreviewRevision,
+        manualCover: this.resourcePreviewManualCover,
+        autoPreviewEnabled: !this.disguiseModeState,
         coverFallbackVisible: this.resourceLibraryCoverFallbackVisible,
         coverFallbackKey: this.resourceLibraryCoverFallbackKey,
         coverFallbackLabel: this.resourceCoverFallbackLabel,
@@ -446,6 +483,12 @@ export default {
         coverKey,
         coverSource: this.resolveImage(this.coverImagePath),
         coverAlt: this.itemName,
+        resourcePath: this.resourcePath,
+        resourceType: this.resourcePreviewResourceType,
+        storageBinding: this.resourcePreviewStorageBinding,
+        previewRevision: this.resourcePreviewRevision,
+        manualCover: this.resourcePreviewManualCover,
+        autoPreviewEnabled: !this.disguiseModeState,
         coverFallbackVisible: this.resourceLibraryCoverFallbackVisible,
         coverFallbackKey: this.resourceLibraryCoverFallbackKey,
         coverFallbackLabel: this.resourceCoverFallbackLabel,
@@ -719,7 +762,7 @@ export default {
       }
       
       // 如果是游戏类型且没有封面，尝试使用从截图文件夹读取的图片
-      if (this.type === 'game' && this.screenshotCoverPath) {
+      if (this.isCanonicalGameResource && this.screenshotCoverPath) {
         return this.screenshotCoverPath
       }
       
@@ -740,6 +783,26 @@ export default {
     resourceLibraryDefaultCover() {
       const coverPath = this.coverImagePath
       return !coverPath || String(coverPath).trim() === ''
+    },
+    resourcePath() {
+      const value = getFieldValue(this.item?.resourcePath)
+      return typeof value === 'string' ? value : ''
+    },
+    resourcePreviewResourceType() {
+      return getCanonicalResourceType(this.item, this.type)
+    },
+    resourcePreviewStorageBinding() {
+      const value = getFieldValue(this.item?.storageBinding)
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+    },
+    resourcePreviewRevision() {
+      return getMediaCardItemRevision(this.item)
+    },
+    resourcePreviewManualCover() {
+      return this.type !== 'singleimage' && !this.resourceLibraryDefaultCover
+    },
+    isCanonicalGameResource() {
+      return ['game', 'games'].includes(getCanonicalResourceType(this.item, this.type))
     },
     // 用于模板中访问 item 字段的辅助 computed 属性
     itemName() {
@@ -786,7 +849,7 @@ export default {
         && this.legacySideEffectGeneration === identity.legacySideEffectGeneration
         && this.item === identity.item
         && this.type === identity.type
-        && this.type === 'game'
+        && this.isCanonicalGameResource
         && getFieldValue(this.item?.id) === identity.itemId
         && getFieldValue(this.item?.name) === identity.itemName
         && !getFieldValue(this.item?.coverPath)
@@ -804,7 +867,7 @@ export default {
       if (
         this.aggregateReadOnly
         || this.legacySideEffectsDisposed
-        || this.type !== 'game'
+        || !this.isCanonicalGameResource
         || !this.item
         || getFieldValue(this.item.coverPath)
       ) {
@@ -894,7 +957,7 @@ export default {
         }, 1000)
       }
 
-      if (this.type === 'game' && !getFieldValue(this.item.coverPath)) {
+      if (this.isCanonicalGameResource && !getFieldValue(this.item.coverPath)) {
         this.scheduleScreenshotCoverLoad()
       }
     },
@@ -1148,7 +1211,7 @@ export default {
     // （data-cover-fallback-step=end / display:none / 移除的 src）。只读 getThemePack()，不 acquire。
     mediaCoverKey() {
       const id = getFieldValue(this.item?.id)
-      const baseKey = `${id ?? ''}::${this.type}::${this.coverImagePath}::${this.getCurrentThemePack()}`
+      const baseKey = `${id ?? ''}::${this.type}::${this.coverImagePath}::${this.resourcePath}::${this.resourcePreviewResourceType}::${this.resourcePreviewRevision}::${this.getCurrentThemePack()}`
       return this.usesResourceLibraryCoverFallback
         ? `${baseKey}::${this.resourceLibraryCoverRenderEpoch}`
         : baseKey
@@ -1354,6 +1417,8 @@ export default {
     
   },
   created() {
+    this.disguiseModeState = isDisguiseModeEnabled()
+
     // Read the shared modern session projection in read-only aggregate cards too;
     // this does not register a second listener or mutate the item.
     if (typeof window.electronAPI?.launchGameSession === 'function') {
@@ -1444,6 +1509,12 @@ export default {
     coverImagePath() {
       this.resetResourceLibraryCoverFallback()
       if (getFieldValue(this.item?.coverPath)) this.invalidateScreenshotCoverOperation(true)
+    },
+    isCanonicalGameResource: {
+      handler() {
+        this.scheduleScreenshotCoverLoad(true)
+      },
+      flush: 'sync',
     },
     themePack(newTheme, oldTheme) {
       if (newTheme !== oldTheme) {

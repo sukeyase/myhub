@@ -44,7 +44,8 @@ import type {
   ResourceOpenWithOptionsIpcResult,
   ResourceOpenWithOptionsRequest,
 } from './types/resourceOpenWith'
-import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup } from './types/batch-import'
+import type { GetResourcePreviewInput, GetResourcePreviewResult } from './types/resourcePreview'
+import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, ImportSelectedSourcesInput, ImportSelectedSourcesResult, SqliteBatchResourcePageEntry, SqliteBatchAddResourcesToPagesResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup } from './types/batch-import'
 import type {
   CategoryRecord,
   CategoryEnvelope,
@@ -260,6 +261,7 @@ declare global {
       getResourceOpenWithOptions: (request: ResourceOpenWithOptionsRequest) => Promise<ResourceOpenWithOptionsIpcResult>
       openResourceWith: (request: OpenResourceWithRequest) => Promise<OpenResourceWithIpcResult>
       getFileIcon: (filePath: string, size?: number) => Promise<{ success: boolean; icon?: string; error?: string }>
+      getResourcePreview?: (input: GetResourcePreviewInput) => Promise<GetResourcePreviewResult>
 
       // Resource recycle bin; callers handle the optional bridge on older preload versions.
       resourceTrashPreview?: (input: { resourceRef: { resourceType: string; resourceId: string } }) => Promise<
@@ -351,6 +353,7 @@ declare global {
       importSelectFileSource: (input: { pageId: string; pageResourceType: string }) => Promise<ImportSourceSelectionResult>
       importSourceRelease: (input: { sourceToken: string }) => Promise<{ ok: true } | { ok: false; code: string }>
       importScanFolderSource: (input: { sourceToken: string }) => Promise<ImportScanResult | ImportScanError>
+      importScanSelectedSources: (input: ImportSelectedSourcesInput) => Promise<ImportSelectedSourcesResult>
       importBuildFileCandidate: (input: { sourceToken: string }) => Promise<{ success: true; candidate: ImportCandidate } | { success: false; code: string; message: string }>
       listImageFiles: (folderPath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       listImageFilesInArchive: (archivePath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -468,6 +471,7 @@ declare global {
       sqliteSaveResource: (resourceType: string, resource: any) => Promise<{ ok: boolean; message?: string }>
       /** String keeps association-only behavior; a candidate creates its row and page link atomically. */
       sqliteAddResourceToPage: (pageId: string, resourceType: string, resourceIdOrCandidate: string | ({ id: string; resourceType: string } & Record<string, any>)) => Promise<{ ok: boolean; message?: string }>
+      sqliteBatchAddResourcesToPages: (entries: SqliteBatchResourcePageEntry[]) => Promise<SqliteBatchAddResourcesToPagesResult>
       sqliteSavePageResources: (pageId: string, resources: Array<any>) => Promise<{ ok: boolean; message?: string }>
       onAppearanceCommitted: (callback: () => void) => () => void
       sqliteGetSettings: () => Promise<{ ok: boolean; settings?: any; timestamp?: string; version?: string; message?: string }>
@@ -650,7 +654,11 @@ declare global {
 
       // StorageBinding（第5阶段�?
       createStorageBinding: (filePath: string) => Promise<CreateBindingResult>
-      resolveResourcePath: (storageBinding: StorageBinding | null, originalPath?: string, isWebsite?: boolean) => Promise<ResolveResult>
+      createStorageBindingsBatch: (filePaths: string[]) => Promise<
+        | { success: true; data: { results: CreateBindingResult[] } }
+        | { success: false; error: { code: string; message: string } }
+      >
+      resolveResourcePath: (storageBinding: StorageBinding | null, originalPath?: string, isWebsite?: boolean, useFreshSnapshot?: boolean) => Promise<ResolveResult>
       rebindStorage: (reference: { resourceId: string; resourceType: string }, newPath: string, expectedOldBinding: StorageBinding | null) => Promise<RebindResult>
       bindStorageToResource: (reference: { resourceId: string; resourceType: string }, binding: StorageBinding) => Promise<BindToResourceResult>
 

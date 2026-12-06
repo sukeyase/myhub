@@ -179,6 +179,26 @@ describe('Edge cases', () => {
     expect(executeWithResolvedPath).toHaveBeenCalledTimes(1)
   })
 
+  it('requests a fresh snapshot only for actions that already have a binding', async () => {
+    mockResolveResourceAvailability.mockResolvedValue({
+      success: true, status: 'AVAILABLE', resolvedPath: 'C:\\bound.exe',
+    })
+    const bound = buildResource('C:\\bound.exe', 'game', true)
+    const binding = bound.storageBinding.value
+    await executeGuardedResourceAction(bound, 'game', executeWithResolvedPath)
+    expect(mockResolveResourceAvailability).toHaveBeenCalledTimes(1)
+    expect(mockResolveResourceAvailability).toHaveBeenCalledWith(binding, 'C:\\bound.exe', false, true)
+
+    mockResolveResourceAvailability.mockReset()
+    mockResolveResourceAvailability.mockResolvedValue({
+      success: true, status: 'AVAILABLE', resolvedPath: 'C:\\unbound.exe',
+    })
+    const unbound = buildResource('C:\\unbound.exe', 'game', false)
+    await executeGuardedResourceAction(unbound, 'game', executeWithResolvedPath)
+    expect(mockResolveResourceAvailability).toHaveBeenCalledTimes(1)
+    expect(mockResolveResourceAvailability).toHaveBeenCalledWith(null, 'C:\\unbound.exe', false)
+  })
+
   it('DRIVE_NOT_CONNECTED with no binding → throws NO_BINDING', async () => {
     mockResolveResourceAvailability.mockResolvedValue({
       success: true, status: 'DRIVE_NOT_CONNECTED', binding: null,

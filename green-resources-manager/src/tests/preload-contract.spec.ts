@@ -63,9 +63,14 @@ describe('preload contract', () => {
     api.createStorageBinding('C:\\test.txt')
     expect(invoke).toHaveBeenCalledWith('create-storage-binding', 'C:\\test.txt')
 
+    api.createStorageBindingsBatch(['C:\\one.txt', 'C:\\two.txt'])
+    expect(invoke).toHaveBeenCalledWith('create-storage-bindings-batch', ['C:\\one.txt', 'C:\\two.txt'])
+
     const b = { stableId: 'g1', version: 1 }
     api.resolveResourcePath(b, 'C:\\x', false)
-    expect(invoke).toHaveBeenCalledWith('resolve-resource-path', b, 'C:\\x', false)
+    expect(invoke).toHaveBeenCalledWith('resolve-resource-path', b, 'C:\\x', false, undefined)
+    api.resolveResourcePath(b, 'C:\\x', false, true)
+    expect(invoke).toHaveBeenLastCalledWith('resolve-resource-path', b, 'C:\\x', false, true)
 
     api.bindStorageToResource({ resourceId: 'r', resourceType: 'audio' }, b)
     expect(invoke).toHaveBeenCalledWith('bind-storage-to-resource', { resourceId: 'r', resourceType: 'audio' }, b)
@@ -94,7 +99,7 @@ describe('preload contract', () => {
 
     const b = { stableId: 'gp', version: 1 }
     api.resolveResourcePath(b, 'E:\\file.txt', true)
-    expect(invoke).toHaveBeenCalledWith('resolve-resource-path', b, 'E:\\file.txt', true)
+    expect(invoke).toHaveBeenCalledWith('resolve-resource-path', b, 'E:\\file.txt', true, undefined)
 
     api.bindStorageToResource({ resourceId: 'r2', resourceType: 'software' }, b)
     expect(invoke).toHaveBeenCalledWith('bind-storage-to-resource', { resourceId: 'r2', resourceType: 'software' }, b)

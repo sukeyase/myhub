@@ -44,6 +44,12 @@
         />
       </div>
     </div>
+
+    <CompatibleCustomCategorySelector
+      :model-value="categoryIds"
+      :resource-types="resourceTypes"
+      @update:model-value="emit('update:categoryIds', $event)"
+    />
   </div>
 </template>
 
@@ -51,20 +57,27 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BatchImportConflictBadge from './BatchImportConflictBadge.vue'
+import CompatibleCustomCategorySelector from '../category/CompatibleCustomCategorySelector.vue'
 import type { ResourceClassDescriptor } from '../../services/BatchImportService'
 import type { ImportCandidate } from '../../types/batch-import'
-import { batchImportCandidateTypeLabel } from '../../utils/batchImportDisplay'
+import { batchImportCandidateTypeLabel, batchImportResourceTypeLabel } from '../../utils/batchImportDisplay'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   descriptor?: ResourceClassDescriptor
   candidates: ImportCandidate[]
   tags: string[]
+  categoryIds?: string[]
+  resourceTypes?: string[]
   targetName: string
   rootPath: string
-}>()
+}>(), {
+  categoryIds: () => [],
+  resourceTypes: () => [],
+})
 
 const emit = defineEmits<{
   'update:tags': [value: string[]]
+  'update:categoryIds': [value: string[]]
 }>()
 
 const { t } = useI18n()
@@ -93,6 +106,8 @@ function handleTagBackspace() {
 }
 
 function typeLabel(candidate: ImportCandidate): string {
+  const classified = (candidate as ImportCandidate & { classifiedResourceType?: string }).classifiedResourceType
+  if (classified) return batchImportResourceTypeLabel(classified, t)
   return batchImportCandidateTypeLabel(candidate, t)
 }
 

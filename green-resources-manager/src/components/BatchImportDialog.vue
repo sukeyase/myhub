@@ -67,8 +67,8 @@
         <template v-else-if="showCandidatesView">
           <!-- Info bar: root path, counts -->
           <div class="batch-import__info-bar">
-            <div class="batch-import__root-path" :title="listRootPath">
-              <span class="batch-import__path-icon"></span> {{ listRootPath }}
+            <div class="batch-import__root-path" :title="displayRootPath">
+              <span class="batch-import__path-icon"></span> {{ displayRootPath }}
             </div>
             <div class="batch-import__counts">
               <span class="batch-import__count-found">{{ t('common.batchImport.foundCount', { count: listCandidates.length }) }}</span>
@@ -106,9 +106,12 @@
           :candidates="getSelectedCandidates()"
           :descriptor="targetDescriptor"
           :tags="commonTags"
+          :category-ids="selectedCategoryIds"
+          :resource-types="selectedResourceTypes"
           :target-name="targetName"
-          :root-path="listRootPath"
+          :root-path="displayRootPath"
           @update:tags="commonTags = $event"
+          @update:category-ids="selectedCategoryIds = $event"
         />
 
         <!-- 最终确认（第5步）：只读复核，进入此页前零写库 -->
@@ -124,7 +127,7 @@
           :final-tags="finalTags"
           :group-count="confirmedGroupCount"
           :member-count="confirmedMemberCount"
-          :root-path="listRootPath"
+          :root-path="displayRootPath"
         />
 
         <!-- 回退空态（兼容直接挂载 props 的测试） -->
@@ -175,7 +178,7 @@ import BatchImportMetadataStep from './batch-import/BatchImportMetadataStep.vue'
 import BatchImportConfirmStep from './batch-import/BatchImportConfirmStep.vue'
 import BatchImportResultSummary from './batch-import/BatchImportResultSummary.vue'
 import {
-  normalizeTags, preflightImportConflicts, normalizePathForComparison,
+  canonicalSmartImportIdentity, normalizeTags, preflightImportConflicts, normalizePathForComparison,
   type ImportConflictInfo,
 } from '../services/BatchImportService'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
@@ -215,7 +218,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   close: []
-  confirm: [selectedCandidates: ImportCandidate[], commonTags: string[]]
+  confirm: [selectedCandidates: ImportCandidate[], commonTags: string[], categoryIds: string[]]
 }>()
 
 const { t } = useI18n()
@@ -240,6 +243,7 @@ type LocalStep = 'candidates' | 'metadata' | 'confirm'
 const listLoading = computed(() => (isCoordDriven.value ? coordinator.state.loading : props.loading))
 const listCandidates = computed(() => (isCoordDriven.value ? coordinator.state.candidates : props.candidates))
 const listRootPath = computed(() => (isCoordDriven.value ? coordinator.state.rootPath : props.rootPath))
+const displayRootPath = computed(() => listRootPath.value || t('common.batchImport.multipleSources'))
 const listSummary = computed<BatchImportSummary | null>(() => (isCoordDriven.value ? coordinator.state.summary : props.summary))
 const listGroupCommit = computed<GroupCommitResult | null>(() => (isCoordDriven.value ? coordinator.state.groupCommit : null))
 const listMgPageId = computed(() => (isCoordDriven.value ? coordinator.state.mgPageId || coordinator.state.targetPageId : props.mgPageId))
@@ -289,6 +293,7 @@ const scanErrorMessage = computed(() => coordinator.state.scanError || '')
 const foundCount = computed(() => listCandidates.value.length)
 const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪造
 const blocking = computed(() => listLoading.value || retrying.value)
+const groupScanBlocking = computed(() => coordinator.state.groupingEnabled && coordinator.state.groupingScanPending)
 
 // ============================================================================
 // Internal state（候选选择 / 搜索 / 分组 / 公共标签 / 子步骤）
@@ -310,7 +315,18 @@ const retrying = ref(false)
 // ============================================================================
 
 const selectedCount = computed(() => selectedSet.value.size)
+const selectedCategoryIds = ref<string[]>([])
+const selectedResourceTypes = computed(() => {
+  const targetIdentity = canonicalSmartImportIdentity(registeredCtx.value?.resourceType || targetResourceType.value)
+  if (targetIdentity && (Boolean(coordinator.state.targetPageId) || Boolean(registeredCtx.value))) return [targetIdentity]
+  return [...new Set(getSelectedCandidates()
+    .map(candidate => canonicalSmartImportIdentity(coordinator.state.smartMode
+      ? candidate.classifiedResourceType
+      : candidate.classifiedResourceType || candidate.suggestedResourceType))
+    .filter((identity): identity is string => Boolean(identity)))]
+})
 let localStepFocusEpoch = 0
+let initializedReadyOperationId: number | null = null
 
 const failedItems = computed(() =>
   listSummary.value ? listSummary.value.items.filter((i) => i.status === 'failed') : [],
@@ -326,9 +342,12 @@ const targetResourceType = computed(() => {
   return coordinator.state.availablePages.find((page) => page.id === coordinator.state.targetPageId)?.resourceTypes[0] || ''
 })
 
-const localizedTargetType = computed(() => batchImportResourceTypeLabel(targetResourceType.value, t))
+const localizedTargetType = computed(() => targetResourceType.value
+  ? batchImportResourceTypeLabel(targetResourceType.value, t)
+  : coordinator.state.smartMode ? t('common.batchImport.autoClassifyLabel') : '—')
 
 const targetName = computed(() => {
+  if (coordinator.state.smartMode) return t('common.batchImport.autoClassifyLabel')
   if (props.targetName !== undefined) {
     return props.targetName.trim() ? props.targetName : localizedTargetType.value
   }
@@ -337,11 +356,11 @@ const targetName = computed(() => {
   return cachedName?.trim() ? cachedName : localizedTargetType.value
 })
 
-const sourceTypeLabel = computed(() => batchImportResourceTypeLabel(targetResourceType.value, t))
+const sourceTypeLabel = computed(() => localizedTargetType.value)
 
 /** Selected page policy is shared by candidate badges and preflight counts. */
 const targetDescriptor = computed(() => {
-  const rt = registeredCtx.value?.resourceType || ''
+  const rt = registeredCtx.value?.resourceType || targetResourceType.value
   return PRODUCTION_RESOURCE_CLASS_MAP[rt] || PRODUCTION_RESOURCE_CLASS_MAP[rt.charAt(0).toUpperCase() + rt.slice(1)]
 })
 
@@ -355,6 +374,34 @@ const confirmedMemberCount = computed(() => coordinator.state.draftConfirm.reduc
 /** 最终确认的只读 preflight 统计（可导入/重复/跳过/冲突），不写库。 */
 const confirmStats = computed(() => {
   const selected = getSelectedCandidates()
+  if (coordinator.state.smartMode) {
+    let importable = 0
+    let duplicate = 0
+    let skipped = 0
+    let conflict = 0
+    const seen = new Set<string>()
+    const typedIdentity = coordinator.state.targetPageId
+      ? canonicalSmartImportIdentity(registeredCtx.value?.resourceType || targetResourceType.value)
+      : null
+    for (const candidate of selected) {
+      const key = normalizePathForComparison(candidate.absolutePath)
+      if (candidate.warning) conflict += 1
+      if (seen.has(key)) { duplicate += 1; continue }
+      seen.add(key)
+      const duplicateFlag = Boolean((candidate as ImportCandidate & { duplicateInDB?: boolean }).duplicateInDB)
+      if (duplicateFlag) { duplicate += 1; continue }
+      const candidateType = candidate.classifiedResourceType
+      const descriptor = candidateType
+        ? PRODUCTION_RESOURCE_CLASS_MAP[candidateType]
+        : typedIdentity ? targetDescriptor.value : undefined
+      if (!descriptor) { skipped += 1; continue }
+      const result = preflightImportConflicts([candidate], descriptor)[0]
+      if (result?.code === 'importable') importable += candidate.warning ? 0 : 1
+      else if (result?.code === 'duplicateInDB' || result?.code === 'duplicateInBatch') duplicate += 1
+      else skipped += 1
+    }
+    return { importable, duplicate, skipped, conflict }
+  }
   const ctx = registeredCtx.value
   const desc = targetDescriptor.value
   const getExisting = ctx ? (() => ctx.existingItems.value) : undefined
@@ -395,7 +442,7 @@ const primaryLabel = computed(() => {
   return ''
 })
 const primaryDisabled = computed(() => {
-  if (blocking.value) return true
+  if (blocking.value || groupScanBlocking.value) return true
   if (showCandidatesView.value || showConfirmView.value) return selectedCount.value === 0
   return false
 })
@@ -472,7 +519,7 @@ function getSelectedCandidates(): ImportCandidate[] {
 
 /** 子步骤前进：候选 → 元数据 → 确认；只有“确认导入”才真正走 coordinator.confirm。 */
 function handlePrimaryAction() {
-  if (blocking.value) return
+  if (blocking.value || groupScanBlocking.value) return
   if (showCandidatesView.value) { moveToLocalStep('metadata'); return }
   if (showMetadataView.value) { moveToLocalStep('confirm'); return }
   if (showConfirmView.value) { handleConfirm() }
@@ -503,7 +550,7 @@ function handleConfirm() {
   if (localStep.value !== 'confirm') return
   const selected = getSelectedCandidates()
   if (selected.length === 0) return
-  emit('confirm', selected, [...commonTags.value])
+  emit('confirm', selected, [...commonTags.value], [...selectedCategoryIds.value])
   focusDialogContainer()
 }
 
@@ -512,6 +559,10 @@ async function handleRetryScan() {
   if (retrying.value) return
   retrying.value = true
   try {
+    if (coordinator.state.smartMode) {
+      await coordinator.retrySmartImport()
+      return
+    }
     const pid = coordinator.state.mgPageId || coordinator.state.targetPageId
     const ctx = coordinator.getRegisteredContext(pid)
     if (!ctx) return
@@ -559,11 +610,32 @@ function handleCandidateKeydown(event: KeyboardEvent) {
 // Issue 4 fix: full state reset on open
 function resetDialogState() {
   localStepFocusEpoch += 1
-  selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
+  const duplicatePaths = new Set<string>()
+  if (!coordinator.state.smartMode && targetDescriptor.value) {
+    const conflicts = preflightImportConflicts(
+      listCandidates.value,
+      targetDescriptor.value,
+      registeredCtx.value ? () => registeredCtx.value!.existingItems.value : undefined,
+    )
+    for (const conflict of conflicts) {
+      if (conflict.code === 'duplicateInDB') duplicatePaths.add(conflict.absolutePath)
+    }
+  }
+  selectedSet.value = new Set(listCandidates.value
+    .filter((candidate) => isDefaultCandidateSelected(candidate, duplicatePaths))
+    .map((candidate) => candidate.absolutePath))
   searchText.value = ''
   groupByFolder.value = false
   commonTags.value = []
+  selectedCategoryIds.value = [...coordinator.state.defaultCategoryIds]
   localStep.value = 'candidates'
+}
+
+function isDefaultCandidateSelected(candidate: ImportCandidate, duplicatePaths: Set<string>): boolean {
+  const extended = candidate as ImportCandidate & { isNoiseCandidate?: boolean; duplicateInDB?: boolean }
+  if (extended.isNoiseCandidate || extended.duplicateInDB) return false
+  if (coordinator.state.smartMode) return true // Smart scan annotates cross-table duplicates.
+  return !duplicatePaths.has(candidate.absolutePath)
 }
 
 watch(
@@ -583,6 +655,28 @@ watch(
     }
   },
   { immediate: true },
+)
+
+// The host mounts this dialog while a scan is still running. Initialize the
+// selection once when that operation publishes its first ready candidate set.
+// The operation guard keeps manual choices through grouping and list refreshes.
+watch(
+  () => ({
+    visible: props.visible,
+    operationId: coordinator.state.operationId,
+    phase: coordinator.state.phase,
+    loading: coordinator.state.loading,
+    scanError: coordinator.state.scanError,
+    candidates: listCandidates.value,
+  }),
+  (current) => {
+    if (!current.visible || !isCoordDriven.value || current.phase !== 'selecting-candidates' ||
+        current.loading || current.scanError || current.candidates.length === 0 ||
+        initializedReadyOperationId === current.operationId) return
+    initializedReadyOperationId = current.operationId
+    resetDialogState()
+  },
+  { immediate: true, flush: 'post' },
 )
 
 onBeforeUnmount(() => {

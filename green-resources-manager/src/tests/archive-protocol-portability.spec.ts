@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { createArchiveEntryUrl } from '../utils/archiveUrl'
 
 const require = createRequire(import.meta.url)
-const { parseArchiveRequestUrl, readArchiveEntryBuffer, openArchive } = require('../../electron/utils/archive-protocol')
+const { parseArchiveRequestUrl, readArchiveEntryBuffer, listArchiveEntriesFast, openArchive } = require('../../electron/utils/archive-protocol')
 const AdmZip = require('adm-zip')
 
 describe('archive URL portability', () => {
@@ -40,6 +40,7 @@ describe('archive URL portability', () => {
       const archive = new AdmZip()
       archive.addFile(entryName, bytes)
       archive.writeZip(filePath)
+      expect(await listArchiveEntriesFast(filePath)).toContain(entryName)
       expect(await readArchiveEntryBuffer(createArchiveEntryUrl(filePath, entryName))).toEqual(bytes)
       expect(await readArchiveEntryBuffer(createArchiveEntryUrl(filePath, 'missing.png'))).toEqual(Buffer.alloc(0))
     } finally {

@@ -21,7 +21,7 @@ import type { ImportCandidate } from '../types/batch-import'
 
 // Use the shipped namespace instead of a test-only translation layout.
 import commonMessages from '../locales/zh-CN/common.json'
-const i18nMessages = { 'zh-CN': { common: commonMessages } }
+const i18nMessages = { 'zh-CN': { common: commonMessages, categories: { types: { games: '游戏', videoFolder: '番剧' } } } }
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: i18nMessages })
 // CandidateGroupPanel 自身渲染已由 media-group-ui.spec.ts 单独覆盖；此处仅验证分组编排。
@@ -195,6 +195,118 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     wrapper.unmount()
   })
 
+  it('2a. 延迟扫描完成后只默认选择有效项，并保持后续手动选择', async () => {
+    let resolveScan: (v: unknown) => void = () => {}
+    const scanPromise = new Promise<unknown>((resolve) => { resolveScan = resolve })
+    installApi({ scanImpl: () => scanPromise })
+    const coordinator = useBatchImportCoordinator()
+    const valid = makeCandidate({ absolutePath: 'C:\\scan\\game.exe', name: 'game.exe' })
+    const duplicate = makeCandidate({ absolutePath: 'C:\\scan\\already.exe', name: 'already.exe' })
+    const noise = makeCandidate({
+      absolutePath: 'C:\\scan\\unins000.exe',
+      name: 'unins000.exe',
+      isNoiseCandidate: true,
+    })
+    const ctx = makeCtx({ existingItems: { value: [{ resourcePath: duplicate.absolutePath }] } })
+    coordinator.registerPageContext('games', ctx)
+    const wrapper = mountDialog()
+    await wrapper.vm.$nextTick()
+
+    const scan = coordinator.openForResourcePage(ctx)
+    await flushPromises()
+    expect(coordinator.state.phase).toBe('scanning')
+    expect(wrapper.findAll('.batch-import__file-item')).toHaveLength(0)
+
+    resolveScan({ success: true, candidates: [valid, duplicate, noise], warnings: [] })
+    await scan
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+
+    const rows = wrapper.findAll('.batch-import__file-item')
+    expect(rows).toHaveLength(3)
+    expect(rows.map(row => (row.find('input').element as HTMLInputElement).checked)).toEqual([true, false, false])
+    expect((wrapper.get('.batch-import__button--confirm').element as HTMLButtonElement).disabled).toBe(false)
+
+    await rows[0]!.find('input').setValue(false)
+    coordinator.state.candidates = [...coordinator.state.candidates]
+    await wrapper.vm.$nextTick()
+    expect((wrapper.findAll('.batch-import__file-item')[0]!.find('input').element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('2b. typed file scan uses the selected Game policy and exposes compatible custom categories', async () => {
+    const typedGame = makeCandidate({
+      absolutePath: 'C:\\scan\\typed-game.exe',
+      name: 'typed-game.exe',
+      suggestedResourceType: null,
+    })
+    const h = installApi()
+    h.api.importScanSelectedSources = vi.fn().mockResolvedValue({ success: true, candidates: [typedGame], warnings: [], rootPath: '' })
+    h.api.sqliteGetPageData = vi.fn().mockResolvedValue({ ok: true, data: [] })
+    h.api.categoryList = vi.fn().mockResolvedValue({ ok: true, data: { categories: [{
+      id: 'custom-1710000000000-1234abcd',
+      kind: 'custom',
+      displayName: 'Games only',
+      allowedResourceTypes: ['games'],
+      sortOrder: 1,
+    }] } })
+
+    const coordinator = useBatchImportCoordinator()
+    const context = makeCtx({ pageId: 'games', resourceType: 'Game' })
+    coordinator.registerPageContext('games', context)
+    const wrapper = mountDialog()
+    await coordinator.openFromGlobal([{ id: 'games', name: 'Games', icon: 'game', resourceTypes: ['Game'] }])
+    await coordinator.onTargetPageSelected({ pageId: 'games', source: 'files', navigateTo: vi.fn() })
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+
+    expect(coordinator.state.smartMode).toBe(true)
+    expect(wrapper.find('.batch-import__resource-type').text()).toBe('EXE')
+    expect((wrapper.get('.batch-import__button--confirm').element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.get('.batch-import__button--confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.compatible-category-selector__option input').attributes('disabled')).toBeUndefined()
+    await wrapper.get('.batch-import__button--confirm').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.batch-import-confirm__count--ok .batch-import-confirm__count-num').text()).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('2c. Auto Anime category compatibility uses the authoritative canonical folder identity', async () => {
+    const animeFolder = makeCandidate({
+      absolutePath: 'C:\\scan\\anime-series',
+      relativePath: 'anime-series',
+      kind: 'folder',
+      name: 'anime-series',
+      extension: '',
+      suggestedResourceType: null,
+      classifiedResourceType: 'Anime',
+    })
+    const h = installApi()
+    h.api.importScanSelectedSources = vi.fn().mockResolvedValue({ success: true, candidates: [animeFolder], warnings: [], rootPath: '' })
+    h.api.sqliteGetPageData = vi.fn().mockResolvedValue({ ok: true, data: [] })
+    h.api.categoryList = vi.fn().mockResolvedValue({ ok: true, data: { categories: [{
+      id: 'custom-1710000000000-5678abcd',
+      kind: 'custom',
+      displayName: 'Anime series',
+      allowedResourceTypes: ['videoFolder'],
+      sortOrder: 1,
+    }] } })
+
+    const coordinator = useBatchImportCoordinator()
+    const wrapper = mountDialog()
+    expect(await coordinator.openSmartImport({ source: 'files' })).toBe(true)
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    await wrapper.get('.batch-import__button--confirm').trigger('click')
+    await flushPromises()
+
+    const categoryCheckbox = wrapper.get('.compatible-category-selector__option input')
+    expect(categoryCheckbox.attributes('disabled')).toBeUndefined()
+    expect(categoryCheckbox.element).toHaveProperty('checked', false)
+    wrapper.unmount()
+  })
+
   it('3. 扫描成功展示真实候选与冲突标签（不支持 / 警告均为真实字段）', async () => {
     const unsupported = makeCandidate({ absolutePath: 'C:\\scan\\a.pdf', name: 'a.pdf', relativePath: 'a.pdf', extension: '.pdf', suggestedResourceType: null })
     const warn = makeCandidate({ absolutePath: 'C:\\scan\\b.exe', name: 'b.exe', relativePath: 'b.exe', extension: '.exe', warning: { code: 'PERMISSION_DENIED', message: '无法访问目录（权限不足）' } })
@@ -313,7 +425,7 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     wrapper.unmount()
   })
 
-  it('8. 分组建议来自受信 groupDraft 扫描（开关开启显示候选组，关闭回落普通列表），且不再调用旧媒体组 IPC', async () => {
+  it('8. 普通扫描不启动分组；用户开启后才显示受信 groupDraft，关闭回落普通列表', async () => {
     const groups = [{
       groupCandidateId: 'g1',
       displayName: '样例组',
@@ -336,16 +448,22 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await flushPromises()
     await wrapper.vm.$nextTick()
 
-    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(coordinator.state.groupingAvailable).toBe(true)
+    expect(h.mediaGroupStartDraftScanFromImportSource).not.toHaveBeenCalled()
+    expect(wrapper.find('.batch-import__file-list').exists()).toBe(true)
     // 旧链绝不调用
     expect(h.mediaGroupSelectScanRoot).not.toHaveBeenCalled()
     expect(h.mediaGroupStartScan).not.toHaveBeenCalled()
     expect(h.mediaGroupConfirmCandidates).not.toHaveBeenCalled()
 
     const groupToggle = wrapper.findAll('.batch-import-grouping__toggle input[type="checkbox"]')[0]
+    expect((groupToggle.element as HTMLInputElement).disabled).toBe(false)
     await groupToggle.setValue(true)
     await flushPromises()
     await wrapper.vm.$nextTick()
+    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
+    expect(h.mediaGroupStartDraftScanFromImportSource).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.batch-import-grouping__panel').exists()).toBe(true)
     expect(wrapper.find('.stub-group-panel').exists()).toBe(true)
 
@@ -376,6 +494,7 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toContain('未发现候选媒体组')
     expect(wrapper.find('.batch-import__file-list').exists()).toBe(true)
+    expect(h.mediaGroupStartDraftScanFromImportSource).toHaveBeenCalledTimes(1)
     expect(h.mediaGroupStartScan).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -393,6 +512,11 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await flushPromises()
     await wrapper.vm.$nextTick()
 
+    expect(h.mediaGroupStartDraftScanFromImportSource).not.toHaveBeenCalled()
+    const groupToggle = wrapper.findAll('.batch-import-grouping__toggle input[type="checkbox"]')[0]
+    await groupToggle.setValue(true)
+    await flushPromises()
+    await wrapper.vm.$nextTick()
     expect(coordinator.state.groupingError).toContain('当前导入会话过多')
     // 普通候选仍保留（容量错误不被解释为空态/不支持/普通扫描失败）
     expect(wrapper.find('.batch-import__file-list').exists()).toBe(true)
@@ -401,6 +525,165 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     expect(h.mediaGroupSelectScanRoot).not.toHaveBeenCalled()
     expect(h.mediaGroupStartScan).not.toHaveBeenCalled()
     expect(h.mediaGroupConfirmCandidates).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('开启后显示扫描中且锁住下一步；关闭后可继续，迟到草稿会撤销且不改动元数据选择', async () => {
+    const cand = makeCandidate({ absolutePath: 'C:\\scan\\a.mp4', name: 'a.mp4', relativePath: 'a.mp4', extension: '.mp4', suggestedResourceType: 'video' })
+    let resolveDraft: (value: unknown) => void = () => {}
+    const pendingDraft = new Promise<unknown>((resolve) => { resolveDraft = resolve })
+    const h = installApi({
+      trusted: true,
+      scanImpl: async () => ({ success: true, candidates: [cand], warnings: [] }),
+      draftScanImpl: async () => pendingDraft,
+    })
+    const coordinator = useBatchImportCoordinator()
+    const wrapper = mountDialog()
+    await wrapper.vm.$nextTick()
+    await coordinator.openForResourcePage(makeCtx({ pageId: 'videos', resourceType: 'Video', mgPageId: 'videos' }))
+    await flushPromises()
+
+    const groupToggle = wrapper.find('.batch-import-grouping__toggle input[type="checkbox"]')
+    const candidateToggle = wrapper.findAll('.batch-import__file-item input[type="checkbox"]')[0]
+    await candidateToggle.setValue(true)
+    await groupToggle.setValue(true)
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    expect(coordinator.state.groupingScanPending).toBe(true)
+    expect(wrapper.find('.batch-import-grouping__pending').exists()).toBe(true)
+    expect(wrapper.find('.batch-import__file-list').exists()).toBe(true)
+    expect((groupToggle.element as HTMLInputElement).disabled).toBe(false)
+    expect((wrapper.find('.batch-import__button--confirm').element as HTMLButtonElement).disabled).toBe(true)
+
+    await groupToggle.setValue(false)
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    expect(coordinator.state.groupingScanPending).toBe(false)
+    expect((wrapper.find('.batch-import__button--confirm').element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.batch-import-metadata').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已选择 1 个')
+
+    resolveDraft({ ok: true, data: { draftSessionToken: 'late-d1', groups: [], sourceOpId: 'late-op' } })
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(coordinator.state.draftConfirm).toEqual([])
+    expect(coordinator.state.phase).toBe('selecting-candidates')
+    expect(wrapper.find('.batch-import-metadata').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已选择 1 个')
+    expect(h.mediaGroupRevokeDraft).toHaveBeenCalledWith({ draftSessionToken: 'late-d1' })
+    wrapper.unmount()
+  })
+
+  it('快速关闭再开启复用当前扫描；最新启用意图收到同一草稿', async () => {
+    const groups = [{ groupCandidateId: 'g1', displayName: '样例组', confidence: 0.9, confidenceLevel: 'high' as const, members: [
+      { candidateId: 'c1', relativeDisplayPath: 'a.mp4', extension: '.mp4', suggestedRole: 'main', roleConfidence: 0.9, alreadyImported: false, alreadyGrouped: false, ambiguous: false, selected: true },
+    ] }]
+    let resolveDraft: (value: unknown) => void = () => {}
+    const pendingDraft = new Promise<unknown>((resolve) => { resolveDraft = resolve })
+    const h = installApi({
+      trusted: true,
+      scanImpl: async () => ({ success: true, candidates: [makeCandidate({ absolutePath: 'C:\\scan\\a.mp4', extension: '.mp4', suggestedResourceType: 'video' })], warnings: [] }),
+      draftScanImpl: async () => pendingDraft,
+    })
+    const coordinator = useBatchImportCoordinator()
+    const wrapper = mountDialog()
+    await wrapper.vm.$nextTick()
+    await coordinator.openForResourcePage(makeCtx({ pageId: 'videos', resourceType: 'Video', mgPageId: 'videos' }))
+    await flushPromises()
+
+    const groupToggle = wrapper.find('.batch-import-grouping__toggle input[type="checkbox"]')
+    await groupToggle.setValue(true)
+    await flushPromises()
+    await groupToggle.setValue(false)
+    await flushPromises()
+    await groupToggle.setValue(true)
+    await flushPromises()
+    expect(h.mediaGroupStartDraftScanFromImportSource).toHaveBeenCalledTimes(1)
+    expect(coordinator.state.groupingScanPending).toBe(true)
+
+    resolveDraft({ ok: true, data: { draftSessionToken: 'd-quick-toggle', groups, sourceOpId: 'op-quick-toggle' } })
+    await flushPromises()
+    expect(coordinator.state.groupDraft?.draftSessionToken).toBe('d-quick-toggle')
+    expect(coordinator.state.groupingEnabled).toBe(true)
+    expect(coordinator.state.groupingScanPending).toBe(false)
+    expect(h.mediaGroupRevokeDraft).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('重开导入对话框后旧来源的迟到分组草稿只撤销、不污染新操作', async () => {
+    let resolveOldDraft: (value: unknown) => void = () => {}
+    const oldDraft = new Promise<unknown>((resolve) => { resolveOldDraft = resolve })
+    const h = installApi({
+      trusted: true,
+      scanImpl: async () => ({ success: true, candidates: [makeCandidate({ absolutePath: 'C:\\scan\\a.mp4', extension: '.mp4', suggestedResourceType: 'video' })], warnings: [] }),
+      draftScanImpl: async () => oldDraft,
+    })
+    const coordinator = useBatchImportCoordinator()
+    const wrapper = mountDialog()
+    await wrapper.vm.$nextTick()
+    const ctx = makeCtx({ pageId: 'videos', resourceType: 'Video', mgPageId: 'videos' })
+    await coordinator.openForResourcePage(ctx)
+    await flushPromises()
+    const groupToggle = wrapper.find('.batch-import-grouping__toggle input[type="checkbox"]')
+    await groupToggle.setValue(true)
+    await flushPromises()
+    const oldOperationId = coordinator.state.operationId
+
+    coordinator.close()
+    await flushPromises()
+    await coordinator.openForResourcePage(ctx)
+    await flushPromises()
+    const newOperationId = coordinator.state.operationId
+    expect(newOperationId).not.toBe(oldOperationId)
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(coordinator.state.groupingEnabled).toBe(false)
+    expect(coordinator.state.groupingScanPending).toBe(false)
+
+    resolveOldDraft({ ok: true, data: { draftSessionToken: 'stale-after-reopen', groups: [], sourceOpId: 'stale-op' } })
+    await flushPromises()
+    expect(coordinator.state.operationId).toBe(newOperationId)
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(coordinator.state.groupingEnabled).toBe(false)
+    expect(coordinator.state.groupingScanPending).toBe(false)
+    expect(h.mediaGroupRevokeDraft).toHaveBeenCalledWith({ draftSessionToken: 'stale-after-reopen' })
+    expect(h.mediaGroupStartDraftScanFromImportSource).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('协调器在桥接提供批量 StorageBinding 时将整批路径交给批量回调', async () => {
+    const cand = makeCandidate()
+    const h = installApi({ scanImpl: async () => ({ success: true, candidates: [cand], warnings: [] }) })
+    const batchBindings = vi.fn(async (paths: string[]) => ({
+      success: true,
+      data: { results: paths.map(() => ({ success: true, data: { binding: {
+        version: 1 as const,
+        stableId: 'volser:ABCD-1234',
+        identitySource: 'volume-serial' as const,
+        identityReliable: true,
+        relativePath: 'game.exe',
+        entryKind: 'file' as const,
+        originalDriveLetter: 'C:',
+        volumeLabelHint: 'test',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      } } })) },
+    }))
+    Object.assign(h.api, { createStorageBindingsBatch: batchBindings })
+    const coordinator = useBatchImportCoordinator()
+    const wrapper = mountDialog()
+    await wrapper.vm.$nextTick()
+    await coordinator.openForResourcePage(makeCtx())
+    await flushPromises()
+
+    const result = await coordinator.confirm([cand], [])
+    await flushPromises()
+    expect(result?.succeeded).toBe(1)
+    expect(batchBindings).toHaveBeenCalledTimes(1)
+    expect(batchBindings).toHaveBeenCalledWith([cand.absolutePath])
+    expect(h.createStorageBinding).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -418,7 +701,8 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await coordinator.openForResourcePage(ctx)
     await flushPromises()
     await wrapper.vm.$nextTick()
-    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(h.mediaGroupStartDraftScanFromImportSource).not.toHaveBeenCalled()
     // 默认分组关闭 → confirm 不触发 T2
     const res = await coordinator.confirm([cand], [])
     await flushPromises()
@@ -443,7 +727,7 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await flushPromises()
     await wrapper.vm.$nextTick()
     // 用户开启分组并确认：c1 main + c2 覆盖为 gallery；c3 取消（不进入）
-    coordinator.setGroupingEnabled(true)
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [
       { candidateId: 'c1', role: 'main' }, { candidateId: 'c2', role: 'gallery' },
     ] }])
@@ -573,8 +857,8 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await coordinator.openForResourcePage(ctx)
     await flushPromises()
     await wrapper.vm.$nextTick()
-    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
-    coordinator.setGroupingEnabled(true)
+    expect(coordinator.state.groupDraft).toBeNull()
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }, { candidateId: 'c2', role: 'gallery' }] }])
     const res = await coordinator.confirm([cand], [])
     await flushPromises()
@@ -602,8 +886,8 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await coordinator.openForResourcePage(ctx)
     await flushPromises()
     await wrapper.vm.$nextTick()
-    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
-    coordinator.setGroupingEnabled(true)
+    expect(coordinator.state.groupDraft).toBeNull()
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }, { candidateId: 'c2', role: 'gallery' }] }])
     const res = await coordinator.confirm([cand], [])
     await flushPromises()
@@ -626,8 +910,8 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await coordinator.openForResourcePage(ctx)
     await flushPromises()
     await wrapper.vm.$nextTick()
-    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
-    coordinator.setGroupingEnabled(true)
+    expect(coordinator.state.groupDraft).toBeNull()
+    await coordinator.setGroupingEnabled(true)
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }, { candidateId: 'c2', role: 'gallery' }] }])
     const res = await coordinator.confirm([cand], [])
     await flushPromises()
@@ -654,7 +938,8 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await coordinator.openForResourcePage(ctx)
     await flushPromises()
     await wrapper.vm.$nextTick()
-    expect(coordinator.state.groupDraft?.groups.length).toBe(1)
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(h.mediaGroupStartDraftScanFromImportSource).not.toHaveBeenCalled()
     coordinator.setDraftConfirm([{ groupCandidateId: 'g1', displayName: '样例组', members: [{ candidateId: 'c1', role: 'main' }] }])
     const res = await coordinator.confirm([cand], [])
     await flushPromises()
@@ -706,6 +991,9 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     const coordinator = useBatchImportCoordinator()
     await coordinator.openForResourcePage(makeCtx({ pageId: 'videos', resourceType: 'Video', mgPageId: 'videos' }))
     await flushPromises()
+    expect(coordinator.state.groupDraft).toBeNull()
+    expect(h.mediaGroupRevokeDraft).not.toHaveBeenCalled()
+    await coordinator.setGroupingEnabled(true)
     expect(coordinator.state.groupDraft?.groups.length).toBe(1)
     coordinator.close()
     await flushPromises()

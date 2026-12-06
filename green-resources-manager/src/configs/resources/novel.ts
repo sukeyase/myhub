@@ -2,7 +2,6 @@ import { BaseResources } from './base/ResourcesDataBase'
 import { ResourceField } from './base/ResourceField'
 import {
   FormField_SelectFile,
-  FormField_SelectGameCover,
   FormField_Tags,
   FormField_Text,
   FormField_Textarea,
@@ -49,7 +48,16 @@ export class Novel extends BaseResources {
 
   coverPath = new ResourceField<string>({
     saveable: true,
-    editType: new FormField_SelectGameCover("封面图片", false),
+    editType: new FormField_SelectFile("封面图片", [
+      {
+        name: "图片文件",
+        extensions: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"]
+      },
+      {
+        name: "所有文件",
+        extensions: ["*"]
+      }
+    ], false),
   })
 
   publishYear = new ResourceField<string>({

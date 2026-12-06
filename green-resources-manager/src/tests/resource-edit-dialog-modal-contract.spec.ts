@@ -3,6 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { Game } from '../configs/resources/game'
 import { __resetThemeAssetsForTest } from '../composables/themeAssets/useThemeAssets'
+import i18n from '../locales'
+import type { CategoryRecord } from '../types/category'
 import ResourcesEditDialog from '../components/ResourcesEditDialog.vue'
 import TagSelectionPanel from '../components/TagSelectionPanel.vue'
 
@@ -160,9 +162,62 @@ describe('resource confirmation ownership', () => {
     expect(confirmation).toHaveBeenCalledTimes(2)
     expect(harness.onConfirmCollector).toHaveBeenCalledTimes(1)
     expect(harness.onConfirmCollector.mock.calls[0][0].id).toEqual(expect.any(String))
+    expect(harness.wrapper.emitted('confirm')?.[0]).toHaveLength(1)
     submitVisibleDialog()
     await flushPromises()
     expect(harness.onConfirmCollector).toHaveBeenCalledTimes(1)
+  })
+
+  it('emits selected custom category ids only when add-category selection is enabled', async () => {
+    const category: CategoryRecord = {
+      id: 'custom-1234567890-deadbeef',
+      kind: 'custom',
+      displayName: 'QA category',
+      icon: 'folder',
+      color: '',
+      description: '',
+      allowedResourceTypes: [],
+      parentId: null,
+      sortOrder: 1,
+      isHidden: false,
+      version: 1,
+      createdAt: 't',
+      updatedAt: 't',
+    }
+    ;(window as any).electronAPI = {
+      categoryList: vi.fn(async () => ({ ok: true, data: { categories: [category] } })),
+    }
+    const wrapper = mount(ResourcesEditDialog, {
+      attachTo: document.body,
+      props: {
+        visible: true,
+        mode: 'add',
+        resourceClass: Game,
+        isElectronEnvironment: false,
+        enableCustomCategorySelection: true,
+        customValidation: () => true,
+      },
+      global: {
+        plugins: [i18n],
+        mocks: { $t: (key: string) => key },
+        stubs: {
+          AppIcon: true,
+          ResourceMetadataForm: { template: '<div />' },
+          TagSelectionPanel: { template: '<aside />' },
+        },
+      },
+    })
+    mountedWrappers.add(wrapper)
+    await flushPromises()
+    const categoryCheckbox = requiredDialogNode('.compatible-category-selector__option input') as HTMLInputElement
+    categoryCheckbox.checked = true
+    categoryCheckbox.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    submitVisibleDialog()
+    await flushPromises()
+
+    expect(wrapper.emitted('confirm')?.[0]?.[1]).toEqual([category.id])
+    expect(wrapper.emitted('confirm')?.[0]).toHaveLength(2)
   })
 })
 
@@ -222,6 +277,7 @@ afterEach(() => {
   for (const overlay of ownedOverlayNodes) overlay.remove()
   ownedOverlayNodes.clear()
   for (const host of applicationHosts.splice(0)) host.remove()
+  delete (window as any).electronAPI
 
   const remainingAppearanceListeners = appearanceBoundary.handlers.size
   appearanceBoundary.handlers.clear()

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, protocol } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, shell, protocol, nativeImage } = require('electron')
 const { autoUpdater } = require('electron-updater')
 const path = require('path')
 
@@ -26,6 +26,7 @@ const achievementStateHandlers = require('./ipc/achievement-state-handlers')
 const { registerDatabaseSnapshotHandlers } = require('./ipc/database-snapshot-handlers')
 const { createDatabaseSnapshotSourceFactory } = require('./services/database-snapshot-source')
 const mediaHandlers = require('./ipc/media-handlers')
+const resourcePreviewHandlers = require('./ipc/resource-preview-handlers')
 const resourceTrashHandlers = require('./ipc/resource-trash-handlers')
 const tabHandlers = require('./ipc/tab-handlers')
 const round23NativeWindowWitnessHandlers = require('./ipc/round23-native-window-witness')
@@ -498,6 +499,11 @@ if (!gotTheLock) {
 
     // 注册媒体相关的 IPC 处理器
     mediaHandlers.registerIpcHandlers(ipcMain, shell, pathUtils)
+    resourcePreviewHandlers.registerResourcePreviewIpcHandlers(ipcMain, {
+      app,
+      nativeImage,
+      getSaveDataDirectory: () => sqlite.getSaveDataDirectory(),
+    })
     resourceTrashHandlers.registerResourceTrashIpcHandlers(ipcMain, { shell })
     
     // 注册标签页相关的 IPC 处理器
@@ -613,6 +619,9 @@ if (!gotTheLock) {
     
     // 保存页面资源（批量）
     secureHandle(ipcMain, 'sqlite-save-page-resources', (event, pageId, resources) => sqlite.savePageResources(pageId, resources, notifyResourceTagsCommitted))
+
+    // 原子追加多类型资源与系统页面索引；不重写既有页面链接。
+    secureHandle(ipcMain, 'sqlite-batch-add-resources-to-pages', (event, entries) => sqlite.batchAddResourcesToPages(entries, notifyResourceTagsCommitted))
     
     // 从数据库删除资源
     secureHandle(ipcMain, 'sqlite-delete-resource', (event, tableName, resourceId) => sqlite.deleteResourceFromTable(tableName, resourceId, notifyResourceTagsCommitted))

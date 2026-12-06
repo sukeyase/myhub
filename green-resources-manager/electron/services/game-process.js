@@ -1050,6 +1050,7 @@ function createGameStorageBindingService() {
   const { createStorageBindingService } = require('./storage-binding-service')
   return createStorageBindingService({
     listVolumes: resolver.listStorageVolumes,
+    listVolumesFresh: resolver.listStorageVolumesFresh,
     getPathInfo: resolver.getStorageInfoForPath,
     normalizeDriveLetter: resolver.normalizeDriveLetter,
     pathApi: path.win32,
@@ -1064,7 +1065,7 @@ async function resolveStoredGameResourcePath(record) {
   }
   try {
     const storageBinding = readStoredResourceField(record, 'storageBinding') || null
-    const result = await createGameStorageBindingService().resolveResourcePath(storageBinding, resourcePath)
+    const result = await createGameStorageBindingService().resolveResourcePath(storageBinding, resourcePath, false, storageBinding ? { useFreshSnapshot: true } : undefined)
     if (!result || result.success !== true || result.status !== 'AVAILABLE' ||
         typeof result.resolvedPath !== 'string' || !path.win32.isAbsolute(result.resolvedPath)) {
       return { ok: false, code: 'GAME_SESSION_CHANGED' }

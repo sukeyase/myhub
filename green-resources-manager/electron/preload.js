@@ -68,6 +68,7 @@ const electronApi = {
   importSelectFileSource: (input) => ipcRenderer.invoke('import-select-file-source', input),
   importSourceRelease: (input) => ipcRenderer.invoke('import-source-release', input),
   importScanFolderSource: (input) => ipcRenderer.invoke('import-scan-folder-source', input),
+  importScanSelectedSources: (input) => ipcRenderer.invoke('import-scan-selected-sources', input),
   importBuildFileCandidate: (input) => ipcRenderer.invoke('import-build-file-candidate', input),
   
   // Disguise image support
@@ -149,6 +150,7 @@ const electronApi = {
   sqliteAddResourceToPage: (pageId, resourceType, resourceId) => ipcRenderer.invoke('sqlite-add-resource-to-page', pageId, resourceType, resourceId),
   // Save page resources (batch)
   sqliteSavePageResources: (pageId, resources) => ipcRenderer.invoke('sqlite-save-page-resources', pageId, resources),
+  sqliteBatchAddResourcesToPages: (entries) => ipcRenderer.invoke('sqlite-batch-add-resources-to-pages', entries),
   // Delete resource from database
   sqliteDeleteResource: (tableName, resourceId) => ipcRenderer.invoke('sqlite-delete-resource', tableName, resourceId),
   // Read settings from SQLite
@@ -182,6 +184,7 @@ const electronApi = {
   
   // Get file icon
   getFileIcon: (filePath, size) => ipcRenderer.invoke('get-file-icon', filePath, size),
+  getResourcePreview: (input) => ipcRenderer.invoke('get-resource-preview', input),
   
   // Check WinRAR installation
   checkWinRARInstalled: () => ipcRenderer.invoke('check-winrar-installed'),
@@ -375,7 +378,8 @@ const electronApi = {
 
 	    // StorageBinding (Phase 5)
 	    createStorageBinding: (filePath) => ipcRenderer.invoke('create-storage-binding', filePath),
-	    resolveResourcePath: (storageBinding, originalPath, isWebsite) => ipcRenderer.invoke('resolve-resource-path', storageBinding, originalPath, isWebsite),
+	    createStorageBindingsBatch: (filePaths) => ipcRenderer.invoke('create-storage-bindings-batch', filePaths),
+	    resolveResourcePath: (storageBinding, originalPath, isWebsite, useFreshSnapshot) => ipcRenderer.invoke('resolve-resource-path', storageBinding, originalPath, isWebsite, useFreshSnapshot),
 	    rebindStorage: (reference, newPath, expectedOldBinding) => ipcRenderer.invoke('rebind-storage', reference, newPath, expectedOldBinding),
 	    bindStorageToResource: (reference, binding) => ipcRenderer.invoke('bind-storage-to-resource', reference, binding),
 

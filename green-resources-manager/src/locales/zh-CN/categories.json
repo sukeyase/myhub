@@ -158,10 +158,23 @@
     "resultNoChange": "没有需要变更的分类关系",
     "createRootHint": "快捷创建的分类将保存在根级；完整父级选择请前往分类中心。"
   },
+  "importSelector": {
+    "title": "加入自定义分类",
+    "hint": "可选一个或多个允许当前资源类型的分类。",
+    "empty": "还没有自定义分类。",
+    "loadError": "无法读取自定义分类；资源仍可正常保存。",
+    "linkFailed": "资源已保存，但分类关联失败；可稍后重试。",
+    "limitReached": "单次最多选择 32 个分类。"
+  },
   "detail": {
     "title": "分类资源",
     "description": "查看该分类下的全部资源",
     "back": "分类中心",
+    "importResources": "导入/添加资源",
+    "importFolder": "导入文件夹",
+    "previewTitle": "资源预览",
+    "openSource": "打开来源页面",
+    "dropPathFailed": "无法读取拖入文件的路径，请重试。",
     "loadMore": "加载更多",
     "loadedOf": "已加载 {loaded} / 共 {total}",
     "orphansNotice": "有 {count} 项已失效（资源已删除或数据异常），已自动跳过",

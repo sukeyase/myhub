@@ -14,6 +14,11 @@ export type ImportScanStrategy =
 /** 扫描候选项类型 */
 export type ImportCandidateKind = 'file' | 'folder'
 
+/** Canonical main-process ResourceClass names returned by Auto-Classify only. */
+export type ImportClassifiedResourceType =
+  | 'Game' | 'Software' | 'Image' | 'Manga' | 'SingleImage' | 'Video'
+  | 'Anime' | 'Novel' | 'Audio' | 'AudioFolder' | 'Website' | 'Other'
+
 /** 扫描警告（脱敏，不暴露内部堆栈） */
 export interface ImportWarning {
   /** 警告代码，如 PERMISSION_DENIED、SYMLINK_SKIPPED */
@@ -56,6 +61,12 @@ export interface ImportCandidate {
    * 无法匹配时为 null。不得将未知输入直接用作数据库表名。
    */
   suggestedResourceType: string | null
+  /** Whitelisted canonical class name; only present for automatic classification. */
+  classifiedResourceType?: ImportClassifiedResourceType
+  /** Known installers, crash handlers, and uninstallers remain visible but unselected by default. */
+  isNoiseCandidate?: boolean
+  /** True when the coordinator's targeted page snapshot already contains this path. */
+  duplicateInDB?: boolean
   /** 扫描过程中的警告（如无权限、符号链接跳过等），无警告时为 null */
   warning?: ImportWarning | null
 }
@@ -73,6 +84,31 @@ export interface ImportScanError {
   code: string
   message: string
 }
+
+/** Atomic native file/folder selection and scan request. */
+export interface ImportSelectedSourcesInput {
+  source: 'files' | 'folder' | 'drop'
+  mode: 'page' | 'auto'
+  pageId?: string
+  resourceType?: string
+  /** Drop paths obtained from electronAPI.getPathForFile; revalidated in main. */
+  paths?: string[]
+}
+
+/** Result of an atomic native source selection and scan. */
+export type ImportSelectedSourcesResult =
+  | { success: true; candidates: ImportCandidate[]; warnings: ImportWarning[]; rootPath: string }
+  | { success: false; code: string; message: string }
+
+export interface SqliteBatchResourcePageEntry {
+  pageId: string
+  resourceType: string
+  resource: Record<string, unknown>
+}
+
+export type SqliteBatchAddResourcesToPagesResult =
+  | { ok: true; count: number }
+  | { ok: false; code: string; message?: string }
 
 // ============================================================================
 // 第七阶段：批量导入请求与摘要
@@ -120,6 +156,8 @@ export interface BatchImportSummary {
   skipped: number
   /** 失败的数量（创建/保存异常） */
   failed: number
+  /** Optional result of applying custom-category memberships after import. */
+  categoryLinkResult?: { ok: boolean; addedCount: number; message?: string }
   /** 逐项结果明细 */
   items: BatchImportItemResult[]
 }

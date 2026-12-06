@@ -1428,3 +1428,106 @@ describe('createStorageResolver 集成', () => {
     expect(result.data[0].stableId).toBe(GUID_A)
   })
 })
+
+describe('storage volume cache', () => {
+  function outputFor(guid: string) {
+    return JSON.stringify([makeRawVol({ DeviceID: `\\\\?\\Volume{${guid}}\\` })])
+  }
+
+  it('keeps the factory default uncached for existing mock-call expectations', async () => {
+    const runner = vi.fn().mockResolvedValue({ success: true, stdout: outputFor(GUID_A) })
+    const resolver = createStorageResolver({ platform: 'win32', win32VolumeRunner: runner })
+
+    await resolver.listStorageVolumes()
+    await resolver.listStorageVolumes()
+
+    expect(runner).toHaveBeenCalledTimes(2)
+  })
+
+  it('caches successful snapshots and returns independent volume objects within the TTL', async () => {
+    const runner = vi.fn().mockResolvedValue({ success: true, stdout: outputFor(GUID_A) })
+    const resolver = createStorageResolver({ platform: 'win32', win32VolumeRunner: runner, cacheTtlMs: 15000 })
+
+    const first = await resolver.listStorageVolumes()
+    first.data[0].driveLetters.push('Q:')
+    const second = await resolver.listStorageVolumes()
+
+    expect(runner).toHaveBeenCalledTimes(1)
+    expect(second.data[0].driveLetters).not.toContain('Q:')
+  })
+
+  it('bypasses a cached volume A snapshot and refreshes it from volume B', async () => {
+    const runner = vi.fn()
+      .mockResolvedValueOnce({ success: true, stdout: outputFor(GUID_A) })
+      .mockResolvedValueOnce({ success: true, stdout: outputFor(GUID_B) })
+    const resolver = createStorageResolver({ platform: 'win32', win32VolumeRunner: runner, cacheTtlMs: 15000 })
+
+    const cached = await resolver.listStorageVolumes()
+    const fresh = await resolver.listStorageVolumesFresh()
+    const afterRefresh = await resolver.listStorageVolumes()
+
+    expect(cached.data[0].stableId).toBe(GUID_A)
+    expect(fresh.data[0].stableId).toBe(GUID_B)
+    expect(afterRefresh.data[0].stableId).toBe(GUID_B)
+    expect(runner).toHaveBeenCalledTimes(2)
+  })
+
+  it('bypasses and supersedes an older in-flight enumeration', async () => {
+    const resolveRequests: Array<(value: { success: boolean; stdout: string }) => void> = []
+    const runner = vi.fn(() => new Promise<{ success: boolean; stdout: string }>(resolve => { resolveRequests.push(resolve) }))
+    const resolver = createStorageResolver({ platform: 'win32', win32VolumeRunner: runner, cacheTtlMs: 15000 })
+
+    const stalePromise = resolver.listStorageVolumes()
+    const freshPromise = resolver.listStorageVolumesFresh()
+    expect(runner).toHaveBeenCalledTimes(2)
+    const joinedReadPromise = resolver.listStorageVolumes()
+    expect(runner).toHaveBeenCalledTimes(2)
+
+    resolveRequests[1]({ success: true, stdout: outputFor(GUID_B) })
+    const [fresh, joinedRead] = await Promise.all([freshPromise, joinedReadPromise])
+    resolveRequests[0]({ success: true, stdout: outputFor(GUID_A) })
+    await stalePromise
+
+    const cached = await resolver.listStorageVolumes()
+    expect(fresh.data[0].stableId).toBe(GUID_B)
+    expect(joinedRead.data[0].stableId).toBe(GUID_B)
+    expect(cached.data[0].stableId).toBe(GUID_B)
+    expect(runner).toHaveBeenCalledTimes(2)
+  })
+
+  it('merges concurrent enumerations into one in-flight request', async () => {
+    let resolveRunner: (value: { success: boolean; stdout: string }) => void = () => {}
+    const runner = vi.fn(() => new Promise<{ success: boolean; stdout: string }>(resolve => { resolveRunner = resolve }))
+    const resolver = createStorageResolver({ platform: 'win32', win32VolumeRunner: runner, cacheTtlMs: 15000 })
+
+    const firstPromise = resolver.listStorageVolumes()
+    const secondPromise = resolver.listStorageVolumes()
+    expect(runner).toHaveBeenCalledTimes(1)
+    resolveRunner({ success: true, stdout: outputFor(GUID_A) })
+
+    const [first, second] = await Promise.all([firstPromise, secondPromise])
+    expect(first.success).toBe(true)
+    expect(second.success).toBe(true)
+    expect(runner).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let a late invalidated request overwrite the newer cache', async () => {
+    const resolveRequests: Array<(value: { success: boolean; stdout: string }) => void> = []
+    const runner = vi.fn(() => new Promise<{ success: boolean; stdout: string }>(resolve => { resolveRequests.push(resolve) }))
+    const resolver = createStorageResolver({ platform: 'win32', win32VolumeRunner: runner, cacheTtlMs: 15000 })
+
+    const stalePromise = resolver.listStorageVolumes()
+    resolver.invalidateStorageVolumeCache()
+    const currentPromise = resolver.listStorageVolumes()
+    expect(runner).toHaveBeenCalledTimes(2)
+
+    resolveRequests[0]({ success: true, stdout: outputFor(GUID_A) })
+    await stalePromise
+    resolveRequests[1]({ success: true, stdout: outputFor(GUID_B) })
+    await currentPromise
+
+    const cached = await resolver.listStorageVolumes()
+    expect(cached.data[0].stableId).toBe(GUID_B)
+    expect(runner).toHaveBeenCalledTimes(2)
+  })
+})

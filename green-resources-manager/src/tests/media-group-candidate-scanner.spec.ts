@@ -345,6 +345,43 @@ describe('Scanner — existing resource detection (SC-50..SC-52)', () => {
     expect(m.alreadyImported).toBe(true)
     db.close()
   })
+  it('SC-50a: reads each resource table once, preserves table precedence, skips non-record JSON, and indexes grouped resources', () => {
+    touch('Movie.mp4')
+    const db = new (require('better-sqlite3'))(':memory:')
+    db.exec(`
+      CREATE TABLE games (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT);
+      CREATE TABLE video (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT);
+      CREATE TABLE media_group_members (id TEXT PRIMARY KEY, groupId TEXT, resourceType TEXT, resourceId TEXT, role TEXT, sortOrder INTEGER, addedAt TEXT, updatedAt TEXT);
+    `)
+    const resourcePath = path.join(rootDir, 'Movie.mp4')
+    db.prepare(`INSERT INTO games (id, jsonData, timestamp) VALUES (?,?,?)`).run('g_first', JSON.stringify({ resourceType: 'game', resourcePath }), new Date().toISOString())
+    db.prepare(`INSERT INTO games (id, jsonData, timestamp) VALUES (?,?,?)`).run('g_non_record', 'null', new Date().toISOString())
+    db.prepare(`INSERT INTO video (id, jsonData, timestamp) VALUES (?,?,?)`).run('v_second', JSON.stringify({ resourceType: 'video', resourcePath }), new Date().toISOString())
+    db.prepare(`INSERT INTO media_group_members (id, groupId, resourceType, resourceId, role) VALUES (?,?,?,?,?)`).run('gm1', 'group1', 'games', 'g_first', 'main')
+
+    const queriedTables: string[] = []
+    const countedDb = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            const tableMatch = sql.match(/^SELECT id, jsonData FROM "([^"]+)"/)
+            if (tableMatch) queriedTables.push(tableMatch[1])
+            if (sql.includes('media_group_members')) queriedTables.push('media_group_members')
+            return target.prepare(sql)
+          }
+        }
+        return (target as any)[prop]
+      },
+    })
+
+    const result = scanner.scanDirectory(rootDir, countedDb)
+    const member = result.groups[0].members.find((item: any) => item.relativeDisplayPath.includes('Movie'))
+    expect(member.alreadyImported).toBe(true)
+    expect(member.alreadyGrouped).toBe(true)
+    expect(member.existingReference).toEqual({ resourceType: 'games', resourceId: 'g_first' })
+    expect(queriedTables).toEqual(['games', 'video', 'media_group_members'])
+    db.close()
+  })
   it('SC-51a: pre-migration-006 compat — media_group_members missing, scan succeeds, not grouped', () => {
     touch('Movie.mp4')
     const db = new (require('better-sqlite3'))(':memory:')
