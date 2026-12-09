@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { isProxy, nextTick } from 'vue'
 import { deserialize, serialize } from 'node:v8'
@@ -115,6 +115,7 @@ async function mountMangaPage(
     scanImportCandidates: vi.fn(async () => ({ success: true, candidates: [CBZ_CANDIDATE], warnings: [] })),
     createStorageBinding: vi.fn(async () => bindingResult),
     getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
+    onMediaGroupsChanged: vi.fn(() => () => {}),
   }
   ;(window as any).electronAPI = api
 
@@ -212,9 +213,14 @@ afterEach(async () => {
 })
 
 describe('batch Manga CBZ payload at the real GRV IPC structured-clone boundary', () => {
-  it('saves a non-empty StorageBinding after the actual GRV context calls sqliteSavePageResources', async () => {
-    const mounted = await mountMangaPage({ success: true, data: { binding: STORAGE_BINDING } })
-    try {
+  describe('with a supported storage binding', () => {
+    let mounted: MountedMangaPage
+
+    beforeEach(async () => {
+      mounted = await mountMangaPage({ success: true, data: { binding: STORAGE_BINDING } })
+    })
+
+    it('saves a non-empty StorageBinding after the actual GRV context calls sqliteSavePageResources', async () => {
       const summary = await importThroughRealPageContext(mounted)
 
       expect(mounted.api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
@@ -230,9 +236,7 @@ describe('batch Manga CBZ payload at the real GRV IPC structured-clone boundary'
         openWith: null,
         parentFolderId: null,
       })
-    } finally {
-      unmountOwnedWrapper(mounted.wrapper)
-    }
+    })
   })
 
   it('uses a plain Manga model with a non-empty binding as a serializer positive control', () => {

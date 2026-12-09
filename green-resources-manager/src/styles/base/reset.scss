@@ -11,6 +11,11 @@
   padding: 0;
 }
 
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;

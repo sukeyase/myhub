@@ -7,6 +7,7 @@ const systemTray = require('./tray/system-tray')
 // 引入窗口模块
 const mainWindowModule = require('./window/main-window')
 const videoWindowModule = require('./window/video-window')
+const { createVideoEpisodeScopeReader } = require('./window/video-episode-scope')
 const petWindowModule = require('./window/pet-window')
 const folderWindowModule = require('./window/folder-window')
 // 引入菜单模块
@@ -39,6 +40,7 @@ const categoryHandlers = require('./ipc/category-handlers')
 const mediaGroupHandlers = require('./ipc/media-group-handlers')
 const searchHandlers = require('./ipc/search-handlers')
 const recommendationHandlers = require('./ipc/recommendation-handlers')
+const { registerFacetIpcHandlers } = require('./ipc/facet-handlers')
 const categoryLegacyImport = require('./database/category-legacy-import')
 const { configureSenderValidation } = require('./utils/validate-sender-frame')
 const { secureHandle } = require('./utils/ipc-gate')
@@ -53,12 +55,16 @@ const { createLanCoverReader } = require('./lan/lan-cover')
 const { createLanResourceReader } = require('./lan/lan-catalog')
 const { createLanFavorites } = require('./lan/lan-favorites')
 const { createLanMedia } = require('./lan/lan-media')
+const { createLanReader, createLanReadingKey } = require('./lan/lan-reader')
 const { createLanSimilarReader } = require('./lan/lan-similar')
 const { createLanDiscoveryReader } = require('./lan/lan-discovery')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 const { createMediaPlaybackService } = require('./database/media-playback')
 const { registerMediaPlaybackIpcHandlers } = require('./ipc/media-playback-handlers')
 const { createMediaPathResolver } = require('./lan/lan-media')
+const { createResourcePreviewService } = require('./services/resource-preview-service')
+const { createResourceGifAuthorizer } = require('./services/resource-gif-authorizer')
+const { createDevelopmentPreviewProtocol } = require('./utils/development-preview-protocol')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
 const pathUtils = require('./utils/path-utils')
@@ -81,6 +87,9 @@ const isDev = process.env.GRM_FORCE_PRODUCTION === '1'
   ? false
   : (process.env.NODE_ENV === 'development' || !app.isPackaged)
 
+const developmentPreviewProtocol = createDevelopmentPreviewProtocol({ enabled: isDev })
+let developmentPreviewProtocolRegistered = false
+
 require('./services/electron-early-startup').configureEarlyStartup(app)
 
 // 是否启用最小化到托盘功能
@@ -90,13 +99,20 @@ const lanCatalogStorage = {
   Database: require('better-sqlite3'),
   resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
 }
+const resourcePreviewService = createResourcePreviewService({
+  app,
+  nativeImage,
+  getSaveDataDirectory: () => sqlite.getSaveDataDirectory(),
+  authorizeAnimatedGif: createResourceGifAuthorizer(lanCatalogStorage),
+})
+const resolveDesktopMediaPath = createMediaPathResolver()
 const mediaPlayback = createMediaPlaybackService({
   Database: lanCatalogStorage.Database,
   resolveDatabasePath: lanCatalogStorage.resolveDatabasePath,
-  resolveMediaPath: createMediaPathResolver(),
+  resolveMediaPath: resolveDesktopMediaPath,
 })
 const lanCollections = createLanCollectionsReader(lanCatalogStorage)
-const readLanResourceCover = createLanCoverReader(lanCatalogStorage)
+const readLanResourceCover = createLanCoverReader({ ...lanCatalogStorage, resourcePreviewService })
 const lanMobile = createLanMobileHost({
   readLibrary: createLanLibraryReader({
     ...lanCatalogStorage, includeCoverReferences: true, includeResourceReferences: true,
@@ -114,6 +130,10 @@ const lanMobile = createLanMobileHost({
   categoryFilterEnabled: true,
   ...createLanFavorites(lanCatalogStorage),
   ...createLanMedia(lanCatalogStorage),
+  ...createLanReader({
+    ...lanCatalogStorage,
+    getReadingKey: createLanReadingKey(path.join(app.getPath('userData'), 'lan-reading-key')),
+  }),
   playbackService: mediaPlayback,
 })
 let lanMobileSuspended = false
@@ -407,6 +427,8 @@ if (!gotTheLock) {
       })
     })
 
+    if (isDev) developmentPreviewProtocolRegistered = developmentPreviewProtocol.register(protocol)
+
     // Phase 16: register web-contents-created BEFORE createWindow to catch main window
     const destroyedCleanupFns = []
     app.on('web-contents-created', (_event, wc) => {
@@ -441,7 +463,11 @@ if (!gotTheLock) {
     mainWindowModule.registerIpcHandlers(ipcMain)
     
     // 注册视频窗口相关的 IPC 处理器
-    videoWindowModule.registerIpcHandlers(ipcMain, isDev, mediaPlayback)
+    videoWindowModule.registerIpcHandlers(ipcMain, isDev, mediaPlayback, {
+      readScope: createVideoEpisodeScopeReader({ ...lanCatalogStorage, resolveMediaPath: resolveDesktopMediaPath }),
+      getFolderScope: folderWindowModule.getFolderScope,
+      resolveDatabasePath: lanCatalogStorage.resolveDatabasePath,
+    })
     registerMediaPlaybackIpcHandlers(ipcMain, {
       service: mediaPlayback,
       getVideoBinding: videoWindowModule.getPlaybackBinding,
@@ -500,9 +526,8 @@ if (!gotTheLock) {
     // 注册媒体相关的 IPC 处理器
     mediaHandlers.registerIpcHandlers(ipcMain, shell, pathUtils)
     resourcePreviewHandlers.registerResourcePreviewIpcHandlers(ipcMain, {
-      app,
-      nativeImage,
-      getSaveDataDirectory: () => sqlite.getSaveDataDirectory(),
+      service: resourcePreviewService,
+      developmentThumbnailProtocol: developmentPreviewProtocolRegistered ? developmentPreviewProtocol : null,
     })
     resourceTrashHandlers.registerResourceTrashIpcHandlers(ipcMain, { shell })
     
@@ -601,6 +626,9 @@ if (!gotTheLock) {
 
     // 注册推荐 IPC 处理器（第18阶段 Round 2 接线）
     recommendationHandlers.registerRecommendationIpcHandlers(ipcMain)
+    registerFacetIpcHandlers(ipcMain, {
+      resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
+    })
 
     const textHandlers = require('./ipc/text-handlers')
     textHandlers.registerTextIpcHandlers(ipcMain, { dbFactory })

@@ -40,8 +40,8 @@
     "description": "Manage app settings and preferences"
   },
   "collections": {
-    "name": "Collections",
-    "description": "Manage your collections"
+    "name": "Package Center",
+    "description": "Browse and manage media packages"
   },
   "resource-view": {
     "name": "Resource View",

@@ -8,6 +8,12 @@
   display: none;
 }
 
+// The card root owns its outline and shadow. Its grid wrapper stays unclipped.
+.grv-media-card--deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
 // Keep the scope and disclosure together; no second query or panel state.
 .grv-scope-controls {
   display: flex;
@@ -62,6 +68,53 @@
 
 .grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__conditions) {
   display: none;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__tag-toggle) {
+  min-height: 30px;
+  padding: 0 12px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__tag-toggle-label) {
+  font-weight: 400;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__tag-toggle[aria-expanded=true]) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__tag-toggle[aria-expanded=true] .resource-filter-summary__tag-toggle-label) {
+  color: inherit;
+  font-weight: 600;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__condition) {
+  font-size: var(--font-size-sm);
+}
+
+@media (pointer: fine) {
+  .grv-scope-controls :deep(.resource-filter-summary__condition),
+  .grv-scope-controls :deep(.resource-filter-summary__remove) {
+    min-height: 28px;
+  }
+
+  .grv-scope-controls :deep(.resource-filter-summary__remove) {
+    width: 28px;
+  }
+}
+
+@media (pointer: coarse) {
+  .grv-scope-controls :deep(.resource-filter-summary__tag-toggle) {
+    min-height: 44px;
+  }
 }
 
 .generic-resource-workspace :deep(.library-page-frame__categories) {
@@ -659,4 +712,41 @@
   color: var(--text-secondary);
   font-size: 0.75rem;
   margin-top: 4px;
+}
+
+.grv-cover-fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.grv-cover-fit__option {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.grv-cover-fit__option[aria-pressed=true] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.grv-cover-fit__option:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .grv-cover-fit__option {
+    min-height: 44px;
+  }
 }

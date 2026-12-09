@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useServiceSettingsExit } from '../../composables/useServiceSettingsExit'
+import { onRendererEvent } from '../../services/rendererEventBus'
+import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
+import { createLanPairLink, secureLanPairingAddress } from '../../utils/lanPairingLink'
+import { pairingQrPath } from '../../utils/lanPairingQr'
 import type { LanMobileStatusResult } from '../../types/lanMobile'
 import AppButton from '../common/AppButton.vue'
 import AppIcon from '../common/AppIcon.vue'
@@ -13,6 +17,9 @@ const REPLY_TIMEOUT_MS = 8000
 type LanStatus = Extract<LanMobileStatusResult, { ok: true }>
 type LanCommand = 'start' | 'stop' | 'renew'
 
+const props = defineProps<{ disguiseMode?: boolean }>()
+const cachedDisguiseMode = ref(isDisguiseModeEnabled())
+const disguiseMode = computed(() => props.disguiseMode || cachedDisguiseMode.value)
 const { t, locale } = useI18n()
 const api = window.electronAPI
 const supported = Boolean(api?.getLanMobileStatus && api.startLanMobile && api.stopLanMobile && api.renewLanMobileCode)
@@ -27,6 +34,7 @@ const codeExpired = ref(false)
 const toggleControl = ref<InstanceType<typeof AppButton> | null>(null)
 const renewControl = ref<InstanceType<typeof AppButton> | null>(null)
 let statusReading = false
+let refreshAfterRead = false
 let statusVersion = 0
 let pollTimer: number | undefined
 let expiryTimer: number | undefined
@@ -42,19 +50,9 @@ const adapterOptions = computed(() => (status.value?.interfaces ?? []).map(({ na
   value: address,
   label: t('settings.lanMobile.adapterOption', { name, address }),
 })))
-const securePairingAddress = computed(() => {
-  const address = status.value?.url
-  const fingerprint = status.value?.fingerprint
-  if (!address || !fingerprint || !/^[a-f0-9]{64}$/i.test(fingerprint)) return undefined
-  try {
-    const parsed = new URL(address)
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.pathname !== '/' ||
-        parsed.search || parsed.hash !== `#sha256=${fingerprint.toLowerCase()}`) return undefined
-    return address
-  } catch {
-    return undefined
-  }
-})
+const credentialsAvailable = computed(() => !disguiseMode.value && !statusFailed.value && !activeCommand.value)
+const securePairingAddress = computed(() => !credentialsAvailable.value ? undefined :
+  secureLanPairingAddress(status.value?.url, status.value?.fingerprint))
 const readableFingerprint = computed(() => {
   const fingerprint = status.value?.fingerprint
   if (!fingerprint || !/^[a-f0-9]{64}$/i.test(fingerprint)) return undefined
@@ -62,8 +60,9 @@ const readableFingerprint = computed(() => {
 })
 const stateLabel = computed(() => {
   if (!supported) return 'unavailable'
+  if (statusFailed.value) return 'statusUnknown'
   if (status.value) return status.value.enabled ? 'enabled' : 'disabled'
-  return statusFailed.value ? 'statusUnknown' : 'checking'
+  return 'checking'
 })
 const timeFormatter = computed(() => new Intl.DateTimeFormat(locale.value, {
   hour: 'numeric', minute: '2-digit', second: '2-digit',
@@ -71,9 +70,18 @@ const timeFormatter = computed(() => new Intl.DateTimeFormat(locale.value, {
 const liveCode = computed(() => {
   const expiresAt = status.value?.codeExpiresAt
   const code = status.value?.code
-  if (!code || codeExpired.value || !Number.isFinite(expiresAt)) return undefined
+  if (!credentialsAvailable.value || !status.value?.enabled || !code || !/^[0-9]{6}$/.test(code) ||
+      code.length !== 6 || codeExpired.value || !Number.isFinite(expiresAt)) return undefined
   return { code, expires: timeFormatter.value.format(expiresAt) }
 })
+
+const pairLink = computed(() => {
+  const endpoint = securePairingAddress.value
+  const code = liveCode.value?.code
+  if (!endpoint || !code) return undefined
+  return createLanPairLink(endpoint, code)
+})
+const qrPath = computed(() => pairLink.value ? pairingQrPath(pairLink.value) : undefined)
 
 function applyStatus(nextStatus: LanStatus) {
   status.value = nextStatus
@@ -129,6 +137,10 @@ async function readStatus(manual = false) {
   } finally {
     statusReading = false
     readingNetwork.value = false
+    if (refreshAfterRead) {
+      refreshAfterRead = false
+      void readStatus()
+    }
   }
 }
 
@@ -146,12 +158,20 @@ function runCommand(command: LanCommand, request: () => Promise<LanMobileStatusR
       if (result.ok === true) {
         applyStatus(result)
       } else {
+        statusFailed.value = true
         error.value = result.error === 'INTERFACE_UNAVAILABLE' ? 'adapterUnavailable' : `${command}Failed`
       }
     } catch {
-      if (isServiceOwnerAlive()) error.value = `${command}Failed`
+      if (isServiceOwnerAlive()) {
+        statusFailed.value = true
+        error.value = `${command}Failed`
+      }
     } finally {
       activeCommand.value = undefined
+      if (statusFailed.value && acceptsServiceInput()) {
+        if (statusReading) refreshAfterRead = true
+        else void readStatus()
+      }
       if (focusedControl) {
         void nextTick(() => {
           if (!acceptsServiceInput()) return
@@ -174,6 +194,7 @@ function stopConnection(event: MouseEvent) {
 }
 
 function renewCode(event: MouseEvent) {
+  if (statusFailed.value) return
   runCommand('renew', () => api?.renewLanMobileCode?.(), event)
 }
 
@@ -184,13 +205,33 @@ async function copyAddress() {
   error.value = ''
   try {
     await navigator.clipboard.writeText(address)
-    if (acceptsServiceInput() && status.value?.url === address) feedback.value = 'copied'
+    if (acceptsServiceInput() && securePairingAddress.value === address) feedback.value = 'copied'
   } catch {
-    if (acceptsServiceInput() && status.value?.url === address) error.value = 'copyFailed'
+    if (acceptsServiceInput() && securePairingAddress.value === address) error.value = 'copyFailed'
   }
 }
 
-onMounted(() => { void readStatus() })
+async function copyPairLink() {
+  const link = pairLink.value
+  if (!link || !acceptsServiceInput() || (status.value?.codeExpiresAt ?? 0) <= Date.now()) return
+  feedback.value = ''
+  error.value = ''
+  try {
+    await navigator.clipboard.writeText(link)
+    if (acceptsServiceInput() && pairLink.value === link) feedback.value = 'pairLinkCopied'
+  } catch {
+    if (acceptsServiceInput() && pairLink.value === link) error.value = 'copyFailed'
+  }
+}
+
+let unsubscribeDisguiseMode: (() => void) | undefined
+onMounted(() => {
+  unsubscribeDisguiseMode = onRendererEvent('disguise-mode-changed', ({ enabled }) => {
+    cachedDisguiseMode.value = enabled
+  })
+  void readStatus()
+})
+onBeforeUnmount(() => unsubscribeDisguiseMode?.())
 </script>
 
 <template>
@@ -201,14 +242,14 @@ onMounted(() => { void readStatus() })
         <h3 id="lan-mobile-title">{{ t('settings.lanMobile.title') }}</h3>
         <p>{{ t('settings.lanMobile.networkTip') }}</p>
       </div>
-      <span class="lan-mobile__state" :class="{ 'lan-mobile__state--enabled': status?.enabled }" role="status">
+      <span class="lan-mobile__state" :class="{ 'lan-mobile__state--enabled': status?.enabled && !statusFailed }" role="status">
         {{ t(`settings.lanMobile.${stateLabel}`) }}
       </span>
     </header>
 
     <div v-if="status?.enabled" class="lan-mobile__body">
-      <p>{{ t('settings.lanMobile.pairingSteps') }}</p>
-      <div class="lan-mobile__credentials">
+      <p v-if="!disguiseMode">{{ t('settings.lanMobile.pairingSteps') }}</p>
+      <div v-if="!disguiseMode" class="lan-mobile__credentials">
         <div class="lan-mobile__credential" role="group" aria-labelledby="lan-mobile-address-label">
           <h4 id="lan-mobile-address-label">{{ t('settings.lanMobile.address') }}</h4>
           <div v-if="securePairingAddress" class="lan-mobile__address-details">
@@ -218,7 +259,7 @@ onMounted(() => { void readStatus() })
               <code>{{ readableFingerprint }}</code>
             </div>
           </div>
-          <p v-else class="lan-mobile__error" data-testid="lan-mobile-address-unavailable">
+          <p v-else-if="credentialsAvailable" class="lan-mobile__error" data-testid="lan-mobile-address-unavailable">
             {{ t('settings.lanMobile.secureAddressUnavailable') }}
           </p>
           <AppButton
@@ -232,11 +273,25 @@ onMounted(() => { void readStatus() })
             <code class="lan-mobile__code" data-testid="lan-mobile-code">{{ liveCode.code }}</code>
             <p>{{ t('settings.lanMobile.codeExpires', { time: liveCode.expires }) }}</p>
           </div>
-          <p v-else>{{ t('settings.lanMobile.noCode') }}</p>
+          <p v-else-if="credentialsAvailable">{{ t('settings.lanMobile.noCode') }}</p>
           <AppButton
             ref="renewControl" type="secondary" icon="refresh" :disabled="exitLocked || Boolean(activeCommand)"
+            :aria-disabled="statusFailed || undefined"
             @click="renewCode"
           >{{ t(activeCommand === 'renew' ? 'settings.lanMobile.renewing' : 'settings.lanMobile.renewCode') }}</AppButton>
+        </div>
+      </div>
+      <div v-if="pairLink && qrPath" class="lan-mobile__qr">
+        <svg viewBox="-4 -4 57 57" role="img" :aria-label="t('settings.lanMobile.pairQrLabel')"
+          shape-rendering="crispEdges" data-testid="lan-mobile-pair-qr">
+          <rect x="-4" y="-4" width="57" height="57" fill="#fff" />
+          <path :d="qrPath" fill="#000" />
+        </svg>
+        <div class="lan-mobile__qr-actions">
+          <p>{{ t('settings.lanMobile.pairQrHint') }}</p>
+          <AppButton type="secondary" icon="clipboard" :disabled="exitLocked" @click="copyPairLink">
+            {{ t('settings.lanMobile.copyPairLink') }}
+          </AppButton>
         </div>
       </div>
       <footer class="lan-mobile__footer">
@@ -278,7 +333,7 @@ onMounted(() => { void readStatus() })
     <div v-if="statusFailed || error || feedback" class="lan-mobile__notices">
       <p v-if="statusFailed" class="lan-mobile__error" role="status">{{ t('settings.lanMobile.statusFailed') }}</p>
       <p v-if="error" class="lan-mobile__error" role="alert">{{ t(`settings.lanMobile.${error}`) }}</p>
-      <p v-if="feedback" role="status">{{ t(`settings.lanMobile.${feedback}`) }}</p>
+      <p v-if="feedback && !disguiseMode" role="status">{{ t(`settings.lanMobile.${feedback}`) }}</p>
     </div>
   </section>
 </template>
@@ -400,6 +455,16 @@ onMounted(() => { void readStatus() })
 .lan-mobile__fingerprint code { overflow-wrap: anywhere; color: var(--text-primary); font: 600 .78rem/1.55 ui-monospace, Consolas, monospace; }
 .lan-mobile__code { font-size: clamp(1.55rem, 4.3cqi, 2.1rem); line-height: 1.05; letter-spacing: .08em; }
 .lan-mobile__code-details { display: grid; gap: .42rem; }
+
+.lan-mobile__qr {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+  row-gap: .65rem;
+  align-items: center;
+}
+.lan-mobile__qr svg { display: block; inline-size: min(100%, 228px); aspect-ratio: 1; }
+.lan-mobile__qr-actions { flex: 1 1 12rem; display: grid; gap: .65rem; justify-items: start; }
 
 .lan-mobile__actions, .lan-mobile__footer { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 .lan-mobile__footer { justify-content: space-between; }

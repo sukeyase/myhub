@@ -106,7 +106,7 @@ function emitRetry(): void {
 
 .home-category-entries__title {
   margin: 0 0 var(--spacing-lg) 0;
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: 1.35;
   color: var(--text-primary);
@@ -134,7 +134,7 @@ function emitRetry(): void {
 .home-category-entries__counts-retry {
   flex: 0 0 auto;
   min-height: 44px;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-compact);
   line-height: var(--line-height-base);
   padding: 2px var(--spacing-sm);
   border: 1px solid var(--border-color);

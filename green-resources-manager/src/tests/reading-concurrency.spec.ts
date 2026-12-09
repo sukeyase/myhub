@@ -133,6 +133,59 @@ function respondRead(service: FakeService, seq: number, text: string) {
   respond(service, 'readTextChunk', (input) => chunkResult(seq, text)(input))
 }
 
+describe('search, chapter and bookmark seek cursors', () => {
+  const match = {
+    text: '第一章', charOffset: 60, line: 3, column: 1,
+    anchorRef: { anchorId: 20, sessionId: 's1' },
+  }
+
+  it('releases each replaced cursor and retains the displayed one on failure or same-ID success', async () => {
+    const service = makeFakeService()
+    const { reading } = setup(service)
+    respondRead(service, 1, '打开后')
+    await reading.open()
+    respondRead(service, 2, '第一次跳转')
+    await reading.jumpToMatch(match)
+    respondRead(service, 3, '第二次跳转')
+    await reading.jumpToMatch(match)
+    expect(service.closeTextCursor.mock.calls).toEqual([['s1', 'cur-1'], ['s1', 'cur-2']])
+
+    respond(service, 'readTextChunk', () => ({ ok: false, code: 'INVALID_INPUT' }))
+    await reading.jumpToMatch(match)
+    expect(reading.cursorId.value).toBe('cur-3')
+    expect(reading.pageText.value).toBe('第二次跳转')
+    expect(service.closeTextCursor).toHaveBeenCalledTimes(2)
+
+    respondRead(service, 3, '原游标仍可用')
+    await reading.jumpToMatch(match)
+    expect(reading.pageText.value).toBe('原游标仍可用')
+    expect(service.closeTextCursor).toHaveBeenCalledTimes(2)
+    await reading.close()
+  })
+
+  it('releases a stale successful seek cursor and never submits a foreign session anchor', async () => {
+    const service = makeFakeService()
+    const { reading } = setup(service)
+    respondRead(service, 1, '打开后')
+    await reading.open()
+    const beforeSeek = service.readTextChunk.mock.calls.length
+    await reading.jumpToMatch({ ...match, anchorRef: { ...match.anchorRef, sessionId: 'foreign' } })
+    expect(service.readTextChunk).toHaveBeenCalledTimes(beforeSeek)
+
+    const oldResult = deferred()
+    service.readTextChunk.mockImplementationOnce(() => oldResult.promise)
+    const oldSeek = reading.jumpToMatch(match)
+    respondRead(service, 3, '最新章节')
+    await reading.jumpToMatch(match)
+    oldResult.resolve(chunkResult(2, '晚到旧章节')())
+    await oldSeek
+    expect(reading.cursorId.value).toBe('cur-3')
+    expect(reading.pageText.value).toBe('最新章节')
+    expect(service.closeTextCursor.mock.calls).toEqual([['s1', 'cur-1'], ['s1', 'cur-2']])
+    await reading.close()
+  })
+})
+
 describe('read 与 index 并发', () => {
   it('open 时 index 构建与首读使用独立 operationId，读取消不取消 index', async () => {
     const service = makeFakeService()

@@ -26,6 +26,7 @@ const messages = {
     common: {
       close: '关闭',
       cancel: '取消',
+        selectAll: '全选',
       batchImport: {
         title: '批量导入本地资源',
         rootFolder: '根目录',
@@ -34,6 +35,10 @@ const messages = {
         commonTags: '公共标签',
         commonTagsPlaceholder: '输入标签后按回车添加',
         searchPlaceholder: '搜索候选项...',
+        candidatePagination: '候选项分页',
+        previousCandidatePage: '上一页',
+        nextCandidatePage: '下一页',
+        candidatePageRange: '{start}–{end} / {total} 项',
         noCandidates: '没有找到匹配的候选项',
         importing: '正在导入...',
         importComplete: '导入完成',
@@ -54,6 +59,26 @@ const messages = {
         reasonCreateFailed: '资源创建失败',
         reasonSaveFailed: '保存失败',
         reasonUnknown: '未知原因',
+        stepCategory: '选择分类',
+        stepSource: '选择来源',
+        stepScan: '扫描与冲突',
+        stepMetadata: '元数据与标签',
+        stepConfirm: '确认导入',
+        stepStatusCompleted: '已完成',
+        stepStatusActive: '进行中',
+        stepStatusPending: '待处理',
+        workflowProgress: '导入步骤',
+        openingTarget: '正在准备所选分类',
+        sourceCandidates: '来源与候选',
+        conflictsGrouping: '冲突与分组建议',
+        importSummary: '导入摘要',
+        labelSelected: '已选择',
+        labelImportable: '可导入',
+        targetCategory: '目标分类',
+        groupDraft: '分组草案',
+        groupDraftGroups: '{count} 个组',
+        groupDraftMembers: '{count} 个成员',
+        groupConfirmSummary: '用户确认的分组：{groups} 组，成员 {members} 个',
       },
     },
   },
@@ -240,6 +265,53 @@ describe('BatchImportDialog component', () => {
     const items = wrapper.findAll('.batch-import__filename')
     expect(items).toHaveLength(1)
     expect(items[0].text()).toBe('alpha.exe')
+  })
+
+  it('limits grouped candidates to one page while keeping selection across pages and filters', async () => {
+    const candidates = Array.from({ length: 52 }, (_, index) => {
+      const name = `game-${index + 1}.exe`
+      const folder = index < 30 ? 'A' : 'B'
+      return makeCandidate({ name, absolutePath: `C:\\owned\\${folder}\\${name}`, relativePath: `${folder}/${name}` })
+    })
+    const wrapper = mountDialog({ visible: true, candidates })
+    const rows = () => wrapper.findAll('.batch-import__file-item')
+    const pages = () => wrapper.get('nav[aria-label="候选项分页"]')
+    const search = wrapper.get('.batch-import__search-input')
+    const toggleRow = (index: number) => rows()[index].get('input').trigger('change')
+    const checked = (index: number) => (rows()[index].get('input').element as HTMLInputElement).checked
+    try {
+      await wrapper.get('.batch-import__group-toggle input').setValue(true)
+      expect(rows()).toHaveLength(24)
+      expect(pages().text()).toContain('1–24 / 52')
+      expect(wrapper.get('.batch-import__group-count').text()).toBe('30')
+      await toggleRow(0)
+      await pages().findAll('button')[1].trigger('click')
+      expect(rows()).toHaveLength(24)
+      expect(pages().text()).toContain('25–48 / 52')
+      expect(wrapper.findAll('.batch-import__group-count').map(item => item.text())).toEqual(['30', '22'])
+      expect(checked(0)).toBe(true)
+      await toggleRow(0)
+      await pages().findAll('button')[1].trigger('click')
+      expect(rows()).toHaveLength(4)
+      expect(pages().findAll('button')[1].attributes('aria-disabled')).toBe('true')
+      await search.setValue('game-25.exe')
+      expect(rows()).toHaveLength(1)
+      expect(checked(0)).toBe(false)
+      await search.setValue('game-1.exe')
+      expect(rows()).toHaveLength(1)
+      expect(checked(0)).toBe(false)
+      await search.setValue('')
+      expect(pages().text()).toContain('1–24 / 52')
+      await wrapper.get('.batch-import__group-toggle input').setValue(false)
+      await pages().findAll('button')[1].trigger('click')
+      await pages().findAll('button')[1].trigger('click')
+      await wrapper.setProps({ candidates: candidates.slice(0, 30) })
+      expect(rows()).toHaveLength(6)
+      expect(pages().text()).toContain('25–30 / 30')
+      expect(checked(0)).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('错误码 localize（不直接展示原始异常文本）', async () => {

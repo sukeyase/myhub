@@ -261,9 +261,9 @@ async function handleFavorite(): Promise<void> {
 }
 
 .home-resource-card__name {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-card-title);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
+  line-height: 1.38;
   color: var(--text-primary);
   overflow: hidden;
   display: -webkit-box;
@@ -278,7 +278,7 @@ async function handleFavorite(): Promise<void> {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-base);
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

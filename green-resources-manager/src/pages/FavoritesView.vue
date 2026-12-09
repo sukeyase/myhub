@@ -9,6 +9,10 @@
       >
         <template #actions>
           <div class="favorites-header-actions">
+            <ResourceViewOptions v-model="viewMode" v-model:cover-fit="coverFit" />
+            <button v-if="creatorFilter" type="button" class="creator-filter" @click="creatorFilter = null">
+              {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
+            </button>
             <AppSearchField
               v-model="nameQuery"
               class="favorites-search-field"
@@ -152,17 +156,45 @@
       />
 
       <!-- 收藏网格：复用统一 MediaCard -->
-      <div v-else class="favorites-grid">
-        <MediaCard
-          v-for="fav in pagedItems"
-          :key="fav.canonicalType + '::' + fav.reference.resourceId"
-          :item="fav.resource"
-          :type="cardTypeFor(fav)"
-          :is-electron-environment="true"
-          @click="openResource(fav)"
-          @contextmenu.prevent="showCardMenu($event, fav)"
-        />
-      </div>
+      <ResourceLibraryCollection
+        v-else
+        :class="{ 'favorites-grid': viewMode === 'grid' }"
+        :items="pagedItems"
+        :item-key="coverIdentity"
+        :view-mode="viewMode"
+        :custom-layout-style="legacyGridStyle"
+        :single-column-on-mobile="false"
+      >
+        <template #item="{ item: fav, viewMode: itemViewMode }">
+          <MediaCard
+            :aggregate-read-only="itemViewMode !== 'grid'"
+            :resource-library-presentation="itemViewMode === 'list'"
+            :masonry="itemViewMode === 'masonry'"
+            :masonry-cover-fit="coverFit"
+            :cover-identity="coverIdentity(fav)"
+            :masonry-favorite="canFavoriteCard(fav)"
+            :favorite-pending="cardFavorite.pending.has(coverIdentity(fav))"
+            :masonry-menu-label="$t('common.resourceView.menu')"
+            @creator-click="handleCreatorClick"
+            @favorite-toggle="toggleCardFavorite(fav)"
+            @masonry-menu="showCardMenu($event, fav)"
+            :item="fav.resource"
+            :type="cardTypeFor(fav)"
+            :is-electron-environment="true"
+            :is-selected="selectedFavorite === fav"
+            :is-detail-selected="itemViewMode !== 'grid' && selectedFavorite === fav"
+            role="button"
+            tabindex="0"
+            data-quicklook-selectable="true"
+            :aria-current="selectedFavorite === fav ? 'true' : undefined"
+            :data-quicklook-key="`${fav.reference.pageId}::${fav.canonicalType}::${fav.reference.resourceId}`"
+            @click="selectFavorite(fav)"
+            @dblclick.stop="handleFavoriteDoubleClick($event, fav)"
+            @keydown.capture="handleFavoriteKeydown($event, fav)"
+            @contextmenu.prevent="showCardMenu($event, fav)"
+          />
+        </template>
+      </ResourceLibraryCollection>
 
       <!-- 分页 -->
       <div v-if="totalPages > 1" class="favorites-pagination">
@@ -182,8 +214,14 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import MediaCard from '../components/MediaCard.vue'
+import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
+import ResourceViewOptions from '../components/resource-library/ResourceViewOptions.vue'
+import { useResourceViewPreference } from '../composables/useResourceViewPreference'
+import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { navigateToEditorialFacet } from '../utils/facetRoute'
+import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
@@ -203,8 +241,10 @@ import { isFavoritableResourceType, isResourceFavorited } from '../utils/favorit
 import { isKnownCategoryIdShape } from '../utils/categoryRoute'
 import { buildResourceDeepLink } from '../utils/searchResultActions'
 import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
+import { useQuickLookContext } from '../composables/useQuickLookContext'
+import { hasBlockingShortcutOverlay, isNestedQuickLookInteractiveTarget } from '../utils/quickLookShortcutGuards'
 import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 const PAGE_SIZE = 40
@@ -236,32 +276,60 @@ function validFavoriteReference(item: HydratedFavorite): ResourceReference | nul
 
 export default defineComponent({
   name: 'FavoritesView',
-  components: { MediaCard, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
+  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
   setup() {
     const router = useRouter()
+    const route = useRoute()
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const { t } = useI18n()
     const fav = useFavorites()
     const referenceMenu = useResourceReferenceMenu<HydratedFavorite>()
+    const quickLook = useQuickLookContext()
 
+    const viewMode = useResourceViewPreference('favorites', 'masonry')
+    const coverFit = ref<'cover' | 'contain'>('cover')
+    const creatorFilter = ref<EditorialCreatorSelection | null>(null)
+    function handleCreatorClick(selection: EditorialCreatorSelection) {
+      if (!navigateToEditorialFacet(router, selection)) creatorFilter.value = selection
+    }
+    const cardFavorite = useResourceCardFavorite()
+    const coverIdentity = (item: HydratedFavorite) => JSON.stringify(['favorites', item.reference.pageId, item.canonicalType, item.reference.resourceId])
+    const canFavoriteCard = (item: HydratedFavorite) => validFavoriteReference(item) !== null
+    function toggleCardFavorite(item: HydratedFavorite) {
+      if (!canFavoriteCard(item) || !pagedItems.value.includes(item)) return
+      return cardFavorite.toggle(coverIdentity(item), item.resource)
+    }
+    const legacyGridStyle = computed(() => ({
+      gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+      gap: '14px',
+      padding: '0',
+    }))
     const currentPage = ref(1)
+    watch(creatorFilter, () => { currentPage.value = 1 })
+    const selectedFavorite = shallowRef<HydratedFavorite | null>(null)
+    const filtered = computed(() => {
+      const selection = creatorFilter.value
+      return selection ? fav.filtered.value.filter(item => matchesEditorialCreator(item.resource, selection)) : fav.filtered.value
+    })
     const totalPages = computed(() =>
-      Math.max(1, Math.ceil(fav.filtered.value.length / PAGE_SIZE))
+      Math.max(1, Math.ceil(filtered.value.length / PAGE_SIZE))
     )
     const pagedItems = computed(() => {
       const start = (currentPage.value - 1) * PAGE_SIZE
-      return fav.filtered.value.slice(start, start + PAGE_SIZE)
+      return filtered.value.slice(start, start + PAGE_SIZE)
     })
     watch(
       [currentPage, pagedItems, fav.rawItems, fav.nameQuery, fav.selectedTypes, fav.selectedTags],
       () => referenceMenu.invalidate(),
       { flush: 'sync' },
     )
-    watch(fav.filtered, () => {
+    watch(filtered, () => {
       if (currentPage.value > totalPages.value) currentPage.value = 1
+      if (selectedFavorite.value && !filtered.value.includes(selectedFavorite.value)) selectedFavorite.value = null
     })
 
     const hasActiveFilters = computed(() =>
+      creatorFilter.value !== null ||
       fav.nameQuery.value.trim() !== '' ||
       fav.selectedTypes.value.length > 0 ||
       fav.selectedTags.value.length > 0
@@ -306,6 +374,65 @@ export default defineComponent({
       if (!ref_) return
       void workspaceStartRouteNavigation.push(buildResourceDeepLink(ref_))
     }
+
+    function openFavoriteResource(item: HydratedFavorite): Promise<boolean> {
+      const ref_ = validFavoriteReference(item)
+      if (!ref_) return Promise.resolve(false)
+      const detail = buildResourceDeepLink(ref_)
+      if (typeof detail !== 'object' || detail === null || !('query' in detail)) return Promise.resolve(false)
+      return workspaceStartRouteNavigation.push({
+        ...detail,
+        query: { ...detail.query, action: 'open' },
+      })
+    }
+
+    function selectFavorite(item: HydratedFavorite): void {
+      if (!validFavoriteReference(item)) return
+      const index = filtered.value.indexOf(item)
+      if (index >= 0) currentPage.value = Math.floor(index / PAGE_SIZE) + 1
+      selectedFavorite.value = item
+    }
+
+    function handleFavoriteDoubleClick(event: MouseEvent, item: HydratedFavorite): void {
+      if (!isNestedQuickLookInteractiveTarget(event.target, event.currentTarget)) openResource(item)
+    }
+
+    function handleFavoriteKeydown(event: KeyboardEvent, item: HydratedFavorite): void {
+      if (hasBlockingShortcutOverlay(false)) return
+      const target = event.target
+      if (isNestedQuickLookInteractiveTarget(target, event.currentTarget)) return
+      if (target instanceof Element) {
+        if (target.closest('input, select, textarea, [contenteditable="true"], audio, video')) return
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        event.stopPropagation()
+        selectFavorite(item)
+        openResource(item)
+      } else if (event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space') {
+        event.preventDefault()
+        event.stopPropagation()
+        selectFavorite(item)
+        quickLook.openSelected()
+      }
+    }
+
+    const unregisterQuickLook = quickLook.register<HydratedFavorite>({
+      scope: 'favorites',
+      getOrderedItems: () => filtered.value,
+      getSelectedItem: () => selectedFavorite.value,
+      getKey: item => {
+        const reference = validFavoriteReference(item)
+        return reference ? `${reference.pageId}::${reference.resourceType}::${reference.resourceId}` : null
+      },
+      getResource: item => item.resource,
+      getResourceType: item => item.canonicalType,
+      getTitle: item => String(favoriteResourceField(item.resource?.name) ?? ''),
+      getSubtitle: item => item.canonicalType,
+      selectItem: selectFavorite,
+      openItem: item => openFavoriteResource(item),
+      isActive: () => route.name === 'favorites',
+    })
 
     function showCardMenu(event: MouseEvent, item: HydratedFavorite): void {
       const reference = validFavoriteReference(item)
@@ -362,6 +489,7 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      unregisterQuickLook()
       fav.dispose()
     })
 
@@ -372,7 +500,7 @@ export default defineComponent({
     return {
       // useFavorites 状态
       rawItems: fav.rawItems,
-      filtered: fav.filtered,
+      filtered,
       loading: fav.loading,
       loadError: fav.loadError,
       reloadFailed: fav.reloadFailed,
@@ -382,11 +510,16 @@ export default defineComponent({
       selectedTags: fav.selectedTags,
       typeOptions: fav.typeOptions,
       tagOptions: fav.tagOptions,
-      clearFilters: fav.clearFilters,
+      clearFilters: () => {
+        creatorFilter.value = null
+        fav.clearFilters()
+      },
+      viewMode, coverFit, creatorFilter, handleCreatorClick, coverIdentity, canFavoriteCard, cardFavorite, toggleCardFavorite, legacyGridStyle,
       // 本组件
       currentPage, totalPages, pagedItems,
+      selectedFavorite,
       hasActiveFilters, noticeText,
-      toggleType, toggleTag, cardTypeFor, openResource, retry,
+      toggleType, toggleTag, cardTypeFor, openResource, selectFavorite, handleFavoriteDoubleClick, handleFavoriteKeydown, retry,
       referenceMenu,
       resourceMenuVisible: referenceMenu.visible,
       resourceMenuPosition: referenceMenu.position,
@@ -653,10 +786,13 @@ export default defineComponent({
   line-height: 1.5;
 }
 
-.favorites-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 14px;
+.creator-filter {
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
 }
 
 .favorites-pagination {

@@ -154,7 +154,9 @@ async function readStandardZipDirectory(file, fileSize, maxDirectoryBytes = MAX_
     if (containsSpecialNameExtraField(extra)) return null
     if (name.includes('\ufffd')) return null
     names.push(name)
-    entries?.push({ name, flags, method, compressedSize, uncompressedSize, localHeaderOffset })
+    const unixMode = bytes.readUInt32LE(offset + 38) >>> 16
+    const linked = (unixMode & 0xf000) === 0xa000
+    entries?.push({ name, flags, method, compressedSize, uncompressedSize, localHeaderOffset, linked })
     offset += recordLength
   }
   if (offset !== bytes.length) return null
@@ -297,7 +299,21 @@ async function readArchiveEntryBuffer(requestUrl) {
   return file ? file.getData() : Buffer.alloc(0)
 }
 
+async function readZipAlbum(file, size, select, projectImage) {
+  const directory = await readStandardZipDirectory(file, size, MAX_PREVIEW_CENTRAL_DIRECTORY_BYTES, true)
+  if (!directory) return null
+  const entries = directory.entries.filter(entry => !entry.linked && [0, 8].includes(entry.method) &&
+    entry.uncompressedSize > 0 && entry.uncompressedSize <= DEFAULT_MAX_PREVIEW_ENTRY_BYTES &&
+    entry.compressedSize <= DEFAULT_MAX_PREVIEW_ENTRY_BYTES)
+  const selected = select(entries.map(entry => entry.name))
+  if (typeof selected !== 'string') return selected ?? null
+  const entry = entries.find(candidate => candidate.name === selected)
+  const bytes = await readStandardZipEntry(file, size, entry, DEFAULT_MAX_PREVIEW_ENTRY_BYTES)
+  return bytes && projectImage(selected, bytes)
+}
+
 module.exports = {
+  readZipAlbum,
   parseArchiveRequestUrl,
   readArchiveEntryBuffer,
   listArchiveEntriesFast,

@@ -2,6 +2,7 @@
 
 const { secureHandle } = require('../utils/ipc-gate')
 const { getTrustedRole } = require('../utils/trusted-webcontents')
+const { readAudioSidecar } = require('../services/audio-sidecar')
 const { LEASE_PATTERN } = require('../database/media-playback')
 
 function fail(code) { return { ok: false, code } }
@@ -74,7 +75,7 @@ function registerMediaPlaybackIpcHandlers(ipcMain, { service, getVideoBinding, a
     const role = getTrustedRole(event.sender)
     if (role === 'main' || role === 'folder') {
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
-          Reflect.ownKeys(input).length !== 2 ||
+          !Reflect.ownKeys(input).every(key => ['resourceType', 'resourceId', 'audioSourcePath'].includes(key)) ||
           !Object.prototype.hasOwnProperty.call(input, 'resourceType') ||
           !Object.prototype.hasOwnProperty.call(input, 'resourceId') ||
           input.resourceType !== 'audio' || !validResourceId(input.resourceId)) return fail('INVALID_INPUT')
@@ -82,6 +83,9 @@ function registerMediaPlaybackIpcHandlers(ipcMain, { service, getVideoBinding, a
       const begun = service.begin({
         resourceType: 'audio', resourceId: input.resourceId,
         owner, recordActivity: false,
+        ...(Object.hasOwn(input, 'audioSourcePath') && typeof input.audioSourcePath === 'string' &&
+          input.audioSourcePath.length <= 4096 && !input.audioSourcePath.includes('\0')
+          ? { audioSourcePath: input.audioSourcePath } : {}),
       })
       if (begun?.ok) trackAudioOwnerLifecycle(event.sender, owner)
       return begun
@@ -120,6 +124,22 @@ function registerMediaPlaybackIpcHandlers(ipcMain, { service, getVideoBinding, a
     if (role === 'video' && !getVideoBinding(event.sender)) return fail('STALE_LEASE')
     return service.close(input, owner)
   }, { allowedRoles: roles })
+
+  const sidecarReads = new WeakSet()
+  secureHandle(ipcMain, 'read-audio-sidecar', async (event, token, ...extra) => {
+    const unavailable = { status: 'unavailable' }
+    if (extra.length || typeof token !== 'string' || !LEASE_PATTERN.test(token) ||
+        sidecarReads.has(event.sender) || typeof service.resolveActiveAudioSource !== 'function') return unavailable
+    sidecarReads.add(event.sender)
+    try {
+      const owner = audioOwner(event)
+      const source = await service.resolveActiveAudioSource(token, owner)
+      if (!source) return unavailable
+      const rows = await readAudioSidecar(source, async () => await service.resolveActiveAudioSource(token, owner) === source)
+      if (!rows.length || await service.resolveActiveAudioSource(token, owner) !== source) return unavailable
+      return { status: 'ready', rows }
+    } catch { return unavailable } finally { sidecarReads.delete(event.sender) }
+  }, { allowedRoles: ['main', 'folder'], deny: () => ({ status: 'unavailable' }) })
 
   secureHandle(ipcMain, 'playback:video-close-ready', async event => {
     if (getTrustedRole(event.sender) !== 'video' || !getVideoBinding(event.sender)) return fail('UNAUTHORIZED')

@@ -703,3 +703,382 @@
   backdrop-filter: var(--surface-sheet-filter, none);
   -webkit-backdrop-filter: var(--surface-sheet-filter, none);
 }
+
+// 五步只读进度：所有状态均由当前 coordinator phase/localStep 映射，不可点击。
+.batch-import__workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--spacing-sm, 8px);
+  margin: 0 0 var(--spacing-lg, 16px);
+  padding: 0;
+  list-style: none;
+}
+
+.batch-import-content > .batch-import__workflow-steps {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--spacing-md, 12px) var(--spacing-lg, 20px);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.batch-import__workflow-step {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs, 4px);
+  min-width: 0;
+  color: var(--text-tertiary, var(--text-secondary));
+}
+
+.batch-import__workflow-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  color: inherit;
+  font-size: var(--font-size-xs, 12px);
+  font-weight: 700;
+}
+
+.batch-import__workflow-step-label {
+  min-width: 0;
+  color: inherit;
+  font-size: var(--font-size-xs, 12px);
+  line-height: 1.25;
+}
+
+.batch-import__workflow-step--completed {
+  color: var(--color-primary);
+
+  .batch-import__workflow-step-number {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+  }
+}
+
+.batch-import__workflow-step--active {
+  color: var(--text-primary);
+  font-weight: 600;
+
+  .batch-import__workflow-step-number {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: var(--action-primary-fg);
+  }
+}
+
+.batch-import__workflow-step--pending .batch-import__workflow-step-number {
+  background: var(--bg-tertiary);
+}
+
+// Wider candidate, metadata, confirmation and result workbench. The base
+// 680×720 shell above remains the owner for target selection and scanning.
+.batch-import-content.batch-import-content--workbench {
+  width: min(92vw, 1060px);
+  max-height: min(88vh, 820px);
+}
+
+.batch-import-content--workbench .batch-import__body {
+  min-width: 0;
+}
+
+.batch-import__workbench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(220px, 0.75fr);
+  align-items: start;
+  gap: var(--spacing-md, 12px);
+  min-width: 0;
+}
+
+.batch-import__workbench-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md, 12px);
+  min-width: 0;
+  padding: var(--spacing-md, 12px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.batch-import__workbench-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm, 8px);
+  min-width: 0;
+}
+
+.batch-import__workbench-panel-heading h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  font-weight: 650;
+}
+
+.batch-import__workbench-source,
+.batch-import__workbench-target-type {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-import__workbench-panel--candidates .batch-import__info-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--spacing-xs, 4px) var(--spacing-md, 12px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.batch-import__candidate-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.batch-import-content--workbench .batch-import__file-list {
+  max-height: min(42vh, 420px);
+  min-height: 180px;
+  background: var(--bg-secondary);
+}
+
+.batch-import-content--workbench .batch-import__file-item {
+  display: grid;
+  grid-template-columns: 18px 72px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--spacing-sm, 8px);
+  row-gap: var(--spacing-xs, 4px);
+  min-height: 84px;
+  padding: var(--spacing-sm, 8px);
+}
+
+.batch-import-content--workbench .batch-import__checkbox {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.batch-import__candidate-preview {
+  grid-column: 2;
+  grid-row: 1;
+  display: block;
+  width: 72px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary);
+}
+
+.batch-import__candidate-preview .media-image {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.batch-import__candidate-preview .media-auto-preview-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.batch-import__candidate-preview .media-format-plate {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.batch-import__candidate-format {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs, 4px);
+  width: 100%;
+  height: 100%;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.batch-import__candidate-copy {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--spacing-xs, 4px);
+  min-width: 0;
+}
+
+.batch-import__candidate-heading,
+.batch-import__candidate-details {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs, 4px);
+  min-width: 0;
+}
+
+.batch-import__candidate-heading .batch-import__filename {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 2.4em;
+  line-height: 1.2;
+  white-space: normal;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.batch-import-content--workbench .batch-import__resource-type {
+  flex: 0 0 auto;
+  max-width: 96px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 5px);
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  font-size: var(--font-size-xs, 12px);
+  line-height: 1.3;
+}
+
+.batch-import__candidate-details .batch-import__file-relpath {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.batch-import__candidate-details .batch-import__conflict-badge {
+  flex: 0 1 auto;
+  max-width: 132px;
+}
+
+.batch-import__workbench-conflict-counts,
+.batch-import__workbench-summary-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-sm, 8px);
+  margin: 0;
+}
+
+.batch-import__workbench-conflict-counts > div,
+.batch-import__workbench-summary-counts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm, 8px);
+  min-width: 0;
+  padding: var(--spacing-sm, 8px);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary);
+}
+
+.batch-import__workbench-conflict-counts dt,
+.batch-import__workbench-summary-counts dt {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import__workbench-conflict-counts dd,
+.batch-import__workbench-summary-counts dd {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.batch-import__workbench-target,
+.batch-import__workbench-draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs, 4px);
+  min-width: 0;
+  padding: var(--spacing-md, 12px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary);
+}
+
+.batch-import__workbench-target > span:first-child,
+.batch-import__workbench-draft > span {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import__workbench-target strong,
+.batch-import__workbench-draft strong {
+  color: var(--text-primary);
+  font-size: var(--font-size-sm, 13px);
+  overflow-wrap: anywhere;
+}
+
+@media (width < 860px) {
+  .batch-import__workbench-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .batch-import__workflow-steps {
+    gap: var(--spacing-xs, 4px);
+  }
+
+  .batch-import__workflow-step {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .batch-import__workflow-step-number {
+    flex-basis: 20px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .batch-import__workflow-step-label {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .batch-import-content--workbench .batch-import__file-item {
+    grid-template-columns: 16px 60px minmax(0, 1fr);
+    min-height: 84px;
+    column-gap: var(--spacing-xs, 4px);
+  }
+
+  .batch-import__candidate-preview {
+    width: 60px;
+    height: 60px;
+  }
+
+  .batch-import-content--workbench .batch-import__resource-type {
+    max-width: 74px;
+  }
+}

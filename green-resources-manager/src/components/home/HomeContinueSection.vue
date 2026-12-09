@@ -246,7 +246,7 @@ function playItemLabel(entry: HomeRecentPlayEntry): string {
 }
 
 .home-continue-section__title {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: 1.35;
   margin: 0;
@@ -260,7 +260,8 @@ function playItemLabel(entry: HomeRecentPlayEntry): string {
   padding-inline: var(--spacing-sm);
   color: var(--text-secondary);
   text-decoration: none;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   transition: color var(--duration-fast) var(--ease-out);
 }

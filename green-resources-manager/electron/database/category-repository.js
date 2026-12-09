@@ -1000,6 +1000,134 @@ function requireCustomCategory(db, categoryId) {
   if (row.kind !== 'custom') throw bizError('CUSTOM_ONLY_OPERATION')
 }
 
+/**
+ * Upsert a root custom category for a smart-import creator. All SQL uses the
+ * caller's active transaction; name normalization and category policy remain
+ * shared with the public category repository.
+ */
+function upsertCreatorRootCategoryTx(db, rawDisplayName) {
+  const name = normalizeDisplayName(rawDisplayName)
+  if (!name.ok) throw bizError('INVALID_INPUT')
+
+  const existing = db.prepare('SELECT * FROM categories WHERE nameKey = ?').get(name.nameKey)
+  if (existing) {
+    if (existing.kind !== 'custom') throw bizError('CATEGORY_NAME_TAKEN')
+    return { categoryId: existing.id, created: false }
+  }
+
+  const now = new Date().toISOString()
+  const maxOrderRow = db.prepare('SELECT COALESCE(MAX(sortOrder), 0) AS m FROM categories').get()
+  const sortOrder = (maxOrderRow ? maxOrderRow.m : 0) + 1
+  const insert = db.prepare(
+    'INSERT INTO categories ' +
+    '(id, kind, displayName, nameKey, icon, color, description, allowedResourceTypes, sortOrder, isHidden, version, createdAt, updatedAt) ' +
+    "VALUES (?, 'custom', ?, ?, '', '', '', '[]', ?, 0, 1, ?, ?)"
+  )
+
+  let lastError = null
+  for (let attempt = 0; attempt <= CUSTOM_ID_GENERATE_RETRIES; attempt++) {
+    const id = generateCustomCategoryId()
+    try {
+      insert.run(id, name.value, name.nameKey, sortOrder, now, now)
+      return { categoryId: id, created: true }
+    } catch (error) {
+      const kind = classifyConstraintError(error)
+      if (kind === 'nameKey') {
+        const raced = db.prepare('SELECT * FROM categories WHERE nameKey = ?').get(name.nameKey)
+        if (raced && raced.kind === 'custom') {
+          return { categoryId: raced.id, created: false }
+        }
+        throw bizError('CATEGORY_NAME_TAKEN')
+      }
+      if (kind === 'id') { lastError = error; continue }
+      throw error
+    }
+  }
+  throw lastError || new Error('creator category id generation exhausted')
+}
+
+/** Link trusted, newly-created smart-import resources to custom categories. */
+function linkSmartImportMembersTx(db, input) {
+  const { categoryIds, creatorCategoryName, members } = input || {}
+  if (!Array.isArray(categoryIds) || categoryIds.length > APPLY_CATEGORY_IDS_MAX ||
+      !Array.isArray(members) || members.length === 0 || members.length > 5000) {
+    throw bizError('INVALID_INPUT')
+  }
+  const targets = []
+  const seen = new Set()
+  const explicitTargets = new Set()
+  for (const id of categoryIds) {
+    if (!validateCategoryId(id) || seen.has(id)) throw bizError('INVALID_INPUT')
+    seen.add(id)
+    explicitTargets.add(id)
+    targets.push(id)
+  }
+
+  let createdCategoryId = null
+  let creatorTargetId = null
+  if (creatorCategoryName !== undefined && creatorCategoryName !== null && creatorCategoryName !== '') {
+    const upsert = upsertCreatorRootCategoryTx(db, creatorCategoryName)
+    createdCategoryId = upsert.created ? upsert.categoryId : null
+    creatorTargetId = upsert.categoryId
+    if (!seen.has(upsert.categoryId)) {
+      if (targets.length >= APPLY_CATEGORY_IDS_MAX) throw bizError('INVALID_INPUT')
+      seen.add(upsert.categoryId)
+      targets.push(upsert.categoryId)
+    }
+  }
+  if (targets.length === 0) return { categoryIds: [], changedCategoryIds: [], createdCategoryId: null, addedCount: 0, skippedCount: 0 }
+
+  const allowedByCategory = new Map()
+  for (const categoryId of targets) {
+    const row = db.prepare(
+      'SELECT id, kind, allowedResourceTypes FROM categories WHERE id = ?'
+    ).get(categoryId)
+    if (!row) throw bizError('CATEGORY_NOT_FOUND')
+    if (row.kind !== 'custom') throw bizError('CUSTOM_ONLY_OPERATION')
+    allowedByCategory.set(categoryId, parseAllowedResourceTypesStrict(row.allowedResourceTypes))
+  }
+
+  const normalizedMembers = []
+  const memberSeen = new Set()
+  for (const member of members) {
+    if (!member || typeof member !== 'object' || Array.isArray(member)) throw bizError('INVALID_INPUT')
+    const identity = canonicalResourceIdentity(member.resourceType)
+    if (!identity || !identityToTableName(identity)) throw bizError('INVALID_RESOURCE_TYPE')
+    if (!isValidResourceId(member.resourceId)) throw bizError('INVALID_INPUT')
+    const key = identity + '\u0000' + member.resourceId
+    if (memberSeen.has(key)) throw bizError('INVALID_INPUT')
+    memberSeen.add(key)
+    const resolved = assertMemberResolvable(db, identity, member.resourceId)
+    if (resolved.identity !== identity) throw bizError('RESOURCE_TYPE_MISMATCH')
+    normalizedMembers.push({ identity, resourceId: member.resourceId })
+  }
+
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO category_members (categoryId, resourceType, resourceId, addedAt) VALUES (?, ?, ?, ?)'
+  )
+  const now = new Date().toISOString()
+  let addedCount = 0
+  let skippedCount = 0
+  const changedCategoryIds = []
+  for (const categoryId of targets) {
+    const allowed = allowedByCategory.get(categoryId)
+    let categoryAddedCount = 0
+    for (const member of normalizedMembers) {
+      if (allowed.length > 0 && !allowed.includes(member.identity)) {
+        if (categoryId === creatorTargetId) throw bizError('RESOURCE_TYPE_NOT_ALLOWED')
+        if (!explicitTargets.has(categoryId)) throw bizError('RESOURCE_TYPE_NOT_ALLOWED')
+        skippedCount++
+        continue
+      }
+      const changes = insert.run(categoryId, member.identity, member.resourceId, now).changes
+      addedCount += changes
+      categoryAddedCount += changes
+    }
+    if (categoryAddedCount > 0) changedCategoryIds.push(categoryId)
+  }
+  return { categoryIds: targets, changedCategoryIds, createdCategoryId, addedCount, skippedCount }
+}
+
 /** 批量加入成员（单事务原子；严格语义，不写 pending） */
 function addMembers(input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -1726,6 +1854,8 @@ module.exports = {
   resetSystemCategory,
   deleteCategory,
   addMembers,
+  upsertCreatorRootCategoryTx,
+  linkSmartImportMembersTx,
   removeMembers,
   applyMembers,
   listMembers,

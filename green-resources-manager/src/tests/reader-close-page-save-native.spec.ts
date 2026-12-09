@@ -102,4 +102,85 @@ describe('reader close and page persistence native composition', () => {
       tmp.cleanup()
     }
   })
+
+  it('reads the first bounded TXT chunk through the production handler without building an index, honoring UTF-8 BOM and session ownership', async () => {
+    const tmp = createTempDir()
+    const bookPath = tmp.writeFile('quick-look.txt', Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from('First preview line.\nSecond line.', 'utf8'),
+    ]))
+    registry.__reset()
+    configureSenderValidation({ isDev: true, indexPath: null })
+
+    const registered = new Map<string, Function>()
+    handlers.registerTextIpcHandlers({ handle: (name: string, fn: Function) => registered.set(name, fn) }, {
+      validateSender: () => true,
+      sessionRegistry: registry,
+      sqlite: {
+        getResourceById: async () => ({
+          id: 'synthetic-quick-look',
+          resourceType: 'novel',
+          resourcePath: bookPath,
+          storageBinding: null,
+          encoding: 'utf-8',
+          textFileFingerprint: null,
+        }),
+      },
+      bindingService: {
+        resolveResourcePath: async () => ({ success: true, status: 'AVAILABLE', resolvedPath: bookPath }),
+      },
+    })
+
+    const sender = makeTrustedSender({ id: 2517001 })
+    const event = { senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 2517007 }, sender }
+    const otherSender = makeTrustedSender({ id: 2517002 })
+    const otherEvent = { senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 2517008 }, sender: otherSender }
+    const invoke = async (name: string, input: unknown, target = event) => {
+      const handler = registered.get(name)
+      if (!handler) throw new Error(`Missing handler: ${name}`)
+      return await handler(target, clone(input))
+    }
+
+    try {
+      const opened = await invoke('createTextSession', {
+        resourceRef: { resourceType: 'novel', resourceId: 'synthetic-quick-look' },
+        expectedStorageBinding: null,
+      }) as { ok: boolean; sessionId?: string }
+      expect(opened.ok).toBe(true)
+      expect(opened.sessionId).toBeTruthy()
+      const sessionId = opened.sessionId!
+      expect(registry.getSession(sessionId).indexTask).toBeNull()
+
+      const chunk = await invoke('readTextChunk', {
+        sessionId,
+        maxChars: 21,
+        charOffset: 0,
+        operationId: 'quick-look-first-chunk',
+      }) as { ok: boolean; text?: string }
+      expect(chunk.ok).toBe(true)
+      expect(chunk.text).toBe('First preview line.\nS')
+      expect(registry.getSession(sessionId).indexTask).toBeNull()
+
+      const nonZero = await invoke('readTextChunk', {
+        sessionId,
+        maxChars: 5,
+        charOffset: 1,
+        operationId: 'quick-look-non-zero',
+      }) as { ok: boolean; code?: string }
+      expect(nonZero).toMatchObject({ ok: false, code: 'SESSION_NOT_FOUND' })
+
+      const wrongOwner = await invoke('readTextChunk', {
+        sessionId,
+        maxChars: 5,
+        charOffset: 0,
+        operationId: 'quick-look-wrong-owner',
+      }, otherEvent) as { ok: boolean; code?: string }
+      expect(wrongOwner).toMatchObject({ ok: false, code: 'SESSION_OWNER_MISMATCH' })
+
+      expect(await invoke('closeTextSession', { sessionId })).toMatchObject({ ok: true })
+    } finally {
+      registry.__reset()
+      tmp.cleanup()
+    }
+  })
 })

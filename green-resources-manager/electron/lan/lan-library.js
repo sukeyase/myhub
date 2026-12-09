@@ -8,13 +8,19 @@ const {
   visibleCatalogFrom, VISIBLE_CATALOG_RESOURCE,
 } = require('./lan-catalog')
 const { readLanCategory, categoryScope, hasIndexedCategoryMembers } = require('./lan-categories')
-const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
+const {
+  hasSavedCoverHint,
+  hasOriginalImageHint,
+  hasLocalPreviewHint,
+  hasExplicitCoverValue,
+  readDisguiseMode,
+} = require('./lan-cover')
 const { FAVORITE_FILTER_SQL } = require('./lan-favorites')
 const path = require('node:path')
 
 const PAGE_SIZE = 24
 
-const coverHintFields = [...COVER_FIELDS, 'favicon', 'resourcePath']
+const coverHintFields = [...COVER_FIELDS, 'favicon']
 // Only a small prefix of each possible source is needed for a hint. Full image
 // data and file access are deferred until a paired device requests the cover.
 const coverHintSql = coverHintFields.map(field => {
@@ -22,6 +28,14 @@ const coverHintSql = coverHintFields.map(field => {
   return "substr(CASE json_type(jsonData, '" + key + "') WHEN 'object' THEN json_extract(jsonData, '" +
     key + ".value') ELSE json_extract(jsonData, '" + key + "') END, 1, 4097) AS " + field
 }).join(', ')
+
+const resourcePreviewHintSql = [
+  "substr(CASE WHEN json_valid(jsonData) THEN CASE json_type(jsonData, '$.resourcePath') " +
+    "WHEN 'object' THEN json_extract(jsonData, '$.resourcePath.value') " +
+    "ELSE json_extract(jsonData, '$.resourcePath') END END, 1, 32769) AS resourcePath",
+  "substr(CASE WHEN json_valid(jsonData) AND json_type(jsonData, '$.storageBinding') = 'object' " +
+    "THEN json_extract(jsonData, '$.storageBinding') END, 1, 8193) AS storageBinding",
+].join(', ')
 
 // Durations are stored in seconds as a number or a resource field's value.
 const durationSql = `CASE WHEN type IN ('audio', 'video') THEN CASE
@@ -41,7 +55,7 @@ function tagFilter(database) {
     "WHERE json_each.type = 'text' AND lan_canonical_tag(json_each.value) = @tag)"
 }
 
-function projectLibraryRow(row, databasePath, includeCoverReferences, includeResourceReferences) {
+function projectLibraryRow(row, databasePath, includeCoverReferences, includeResourceReferences, automaticCoversAllowed = false) {
   const item = projectCatalogItem(row)
   const seconds = Math.floor(row.duration)
   if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2147483647) {
@@ -54,13 +68,17 @@ function projectLibraryRow(row, databasePath, includeCoverReferences, includeRes
   if (!includeCoverReferences) return item
   const coverFields = row.type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
   const root = path.dirname(databasePath)
-  const hasCover = coverFields.some(field => hasSavedCoverHint(row[field], root)) ||
-    (row.type === 'singleImage' && hasOriginalImageHint(row.resourcePath))
+  const hasManualCover = coverFields.some(field => hasSavedCoverHint(row[field], root))
+  const hasAutomaticCover = automaticCoversAllowed && !hasExplicitCoverValue(row, row.type) &&
+    ((row.type === 'singleImage' && hasOriginalImageHint(row.resourcePath)) ||
+      hasLocalPreviewHint(row.resourcePath, row.storageBinding))
+  const hasCover = hasManualCover || hasAutomaticCover
   if (hasCover) item.coverReference = reference
   return item
 }
 
 function readRankedCatalogItems(database, databasePath, hits) {
+  const automaticCoversAllowed = readDisguiseMode(database) === false
   const rowsByTable = new Map()
   const rows = []
   for (const hit of hits) {
@@ -69,11 +87,12 @@ function readRankedCatalogItems(database, databasePath, hits) {
     let select = rowsByTable.get(table)
     if (!select) {
       select = database.prepare('SELECT ' + listColumns + ', ' + coverHintSql +
+        ', ' + resourcePreviewHintSql +
         ' FROM (' + selectCatalogTable(table) + ') WHERE id = ? AND type = ? AND ' + VISIBLE_CATALOG_RESOURCE)
       rowsByTable.set(table, select)
     }
     const row = select.get(hit.resourceId, hit.resourceType)
-    if (row) rows.push(projectLibraryRow(row, databasePath, true, true))
+    if (row) rows.push(projectLibraryRow(row, databasePath, true, true, automaticCoversAllowed))
   }
   return rows
 }
@@ -93,6 +112,7 @@ function createLanLibraryReader({
     try {
       const tables = type ? [identityToTableName(type)] : [...RESOURCE_TABLES]
       return database.transaction(() => {
+        const automaticCoversAllowed = includeCoverReferences && readDisguiseMode(database) === false
         const scopedCategory = category === undefined ? null : readLanCategory(database, category)
         if (category !== undefined && !scopedCategory) return null
         const tagIndex = normalizedTag ? catalogTagCanonicalIndex(database) : null
@@ -115,11 +135,13 @@ function createLanLibraryReader({
         const pageQuery = 'SELECT name, type, tags, id, jsonData' + from +
           ' ORDER BY name COLLATE NOCASE, type, id LIMIT @limit OFFSET @offset'
         const rows = database.prepare(
-          'SELECT ' + listColumns + (includeCoverReferences ? ', ' + coverHintSql : '') +
+          'SELECT ' + listColumns + (includeCoverReferences ? ', ' + coverHintSql + ', ' + resourcePreviewHintSql : '') +
             ' FROM (' + pageQuery + ')',
         ).all({ ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
         return {
-          items: rows.map(row => projectLibraryRow(row, databasePath, includeCoverReferences, includeResourceReferences)),
+          items: rows.map(row => projectLibraryRow(
+            row, databasePath, includeCoverReferences, includeResourceReferences, automaticCoversAllowed,
+          )),
           total,
           page,
           pageSize: PAGE_SIZE,
@@ -145,10 +167,13 @@ function createLanCatalogItemReader({ Database, resolveDatabasePath }) {
     const database = new Database(activePath, { readonly: true, fileMustExist: true, timeout: 200 })
     try {
       const row = database.prepare(
-        'SELECT ' + listColumns + ', ' + coverHintSql + ' FROM (' + selectCatalogTable(table) + ')' +
+        'SELECT ' + listColumns + ', ' + coverHintSql + ', ' + resourcePreviewHintSql +
+          ' FROM (' + selectCatalogTable(table) + ')' +
           ' WHERE id = ? AND type = ? AND ' + VISIBLE_CATALOG_RESOURCE,
       ).get(reference.id, type)
-      return row ? projectLibraryRow(row, activePath, true, true) : null
+      return row ? projectLibraryRow(
+        row, activePath, true, true, readDisguiseMode(database) === false,
+      ) : null
     } finally {
       database.close()
     }

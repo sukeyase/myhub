@@ -38,5 +38,37 @@
     "backToStart": "返回起始頁",
     "opening": "正在開啟…",
     "failed": "無法開啟，請重試。"
+  },
+  "quickLook": {
+    "title": "快速預覽",
+    "open": "開啟資源",
+    "openSystem": "使用系統程式開啟",
+    "hidden": "偽裝模式已隱藏資源內容。",
+    "unavailable": "資源目前無法使用。",
+    "summary": "此檔案類型僅顯示資源摘要。",
+    "previewFailed": "無法建立預覽。",
+    "textLimited": "僅顯示檔案開頭的一段內容。",
+    "pdfPage": "第 1 頁，共 {count} 頁",
+    "resourceCount": "{current} / {total}",
+    "fileSize": "檔案大小：{size}",
+    "typeImage": "圖片",
+    "typeVideo": "影片",
+    "typeAudio": "音訊",
+    "typeText": "文字",
+    "typePdf": "PDF",
+    "typeSummary": "資源摘要"
+  },
+  "commandPalette": {
+    "title": "快速啟動",
+    "placeholder": "搜尋頁面、分類和最近瀏覽",
+    "pages": "頁面",
+    "categories": "自訂分類",
+    "recent": "最近瀏覽",
+    "resources": "全域搜尋",
+    "searchAll": "在所有資源中搜尋「{keyword}」",
+    "loadingRecent": "正在載入最近瀏覽…",
+    "noRecent": "目前沒有最近瀏覽記錄。",
+    "noResults": "找不到符合的結果。",
+    "searchFailed": "資源搜尋目前無法使用。"
   }
 }

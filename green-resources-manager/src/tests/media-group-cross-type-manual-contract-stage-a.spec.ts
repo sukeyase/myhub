@@ -436,6 +436,34 @@ describe('MediaGroup manual cross-type contract Stage A', () => {
     expect(captureResourceFacts(resources)).toEqual(resourcesBefore)
   })
 
+  it('allows image and GIF main resources only on their compatible owner pages', () => {
+    withOwnedTransaction((db) => {
+      seedResource(db, 'manga', 'image-owner-manga', 'manga', 'images')
+      seedResource(db, 'singleImage', 'image-owner-companion', 'singleImage', 'single-image')
+      seedResource(db, 'singleImage', 'gif-owner-main', 'singleImage', 'single-image')
+      seedResource(db, 'singleImage', 'gif-owner-companion', 'singleImage', 'single-image')
+    })
+
+    const mangaGroup = expectOk(repo.createGroup({
+      pageId: 'images',
+      members: [
+        { resourceType: 'manga', resourceId: 'image-owner-manga', role: 'main' },
+        { resourceType: 'singleImage', resourceId: 'image-owner-companion', role: 'gallery' },
+      ],
+    }))
+    expect(expectOk(repo.getGroupById(mangaGroup.groupId)).members.map(member => member.role))
+      .toEqual(['main', 'gallery'])
+
+    const gifGroup = expectOk(repo.createGroup({
+      pageId: 'single-image',
+      members: [
+        { resourceType: 'singleImage', resourceId: 'gif-owner-main', role: 'main' },
+        { resourceType: 'singleImage', resourceId: 'gif-owner-companion', role: 'gallery' },
+      ],
+    }))
+    expect(expectOk(repo.getGroupById(gifGroup.groupId)).pageId).toBe('single-image')
+  })
+
   it('applies system and custom main-page policy with stable errors and no writes on rejection', () => {
     const customGamesPage = 'custom-1000000000000-deadbeef'
     const customUnlimitedPage = 'custom-1000000000000-eeeeffff'
@@ -893,9 +921,9 @@ describe('MediaGroup manual cross-type contract Stage A', () => {
 
     expect(getCompatibleRoles('video')).toEqual(['main', 'alternateVideo'])
     expect(getCompatibleRolesForAddMember('video')).toEqual(['alternateVideo'])
-    expect(getCompatibleRoles('singleImage')).toEqual(['cover', 'gallery'])
+    expect(getCompatibleRoles('singleImage')).toEqual(['main', 'cover', 'gallery'])
     expect(getCompatibleRolesForAddMember('singleImage')).toEqual(['cover', 'gallery'])
-    expect(getCompatibleRoles('manga')).toEqual(['cover', 'gallery'])
+    expect(getCompatibleRoles('manga')).toEqual(['main', 'cover', 'gallery'])
     expect(getCompatibleRolesForAddMember('manga')).toEqual(['cover', 'gallery'])
     expect(getCompatibleRoles('audio')).toEqual(['audioTrack'])
     expect(getCompatibleRolesForAddMember('audio')).toEqual(['audioTrack'])

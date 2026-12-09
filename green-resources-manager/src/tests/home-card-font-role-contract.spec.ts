@@ -34,7 +34,7 @@ type Role = {
   className: string
   tag: string
   typography: Typography
-  basePixels: 12 | 14
+  basePixels: 12 | 13 | 14 | 15
 }
 
 function stylePreprocessOptions(
@@ -187,22 +187,22 @@ const prominentRoles: Role[] = [
     component: recent,
     className: 'home-recent-strip__name',
     tag: 'span',
-    typography: { fontSize: '0.875rem', fontWeight: '500', lineHeight: '1.5' },
-    basePixels: 14,
+    typography: { fontSize: '0.9375rem', fontWeight: '600', lineHeight: '1.5' },
+    basePixels: 15,
   },
   {
     component: resource,
     className: 'home-resource-card__name',
     tag: 'span',
-    typography: { fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5' },
-    basePixels: 14,
+    typography: { fontSize: '0.9375rem', fontWeight: '600', lineHeight: '1.38' },
+    basePixels: 15,
   },
   {
     component: packageCard,
     className: 'home-package-card__title',
     tag: 'h3',
-    typography: { fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5' },
-    basePixels: 14,
+    typography: { fontSize: '0.9375rem', fontWeight: '600', lineHeight: '1.38' },
+    basePixels: 15,
   },
   {
     component: packageCard,
@@ -215,8 +215,8 @@ const prominentRoles: Role[] = [
     component: packageCard,
     className: 'home-package-card__view-all',
     tag: 'button',
-    typography: { fontSize: '0.875rem', fontWeight: '500', lineHeight: '1.5' },
-    basePixels: 14,
+    typography: { fontSize: '0.75rem', fontWeight: '500', lineHeight: '1.5' },
+    basePixels: 12,
   },
 ]
 
@@ -291,8 +291,10 @@ afterEach(() => {
 })
 
 describe('首页资源卡和最近浏览字号角色', () => {
-  it('binds 14px titles and actions to real template consumers', () => {
+  it('binds 15px work titles and 12px auxiliary actions to real template consumers', () => {
     expect(tokenValue('--font-size-base')).toBe('0.875rem')
+    expect(tokenValue('--font-size-card-title')).toBe('0.9375rem')
+    expect(tokenValue('--font-size-compact')).toBe('0.8125rem')
     expect(tokenValue('--font-weight-medium')).toBe('500')
     expect(tokenValue('--font-weight-semibold')).toBe('600')
     expect(tokenValue('--line-height-base')).toBe('1.5')

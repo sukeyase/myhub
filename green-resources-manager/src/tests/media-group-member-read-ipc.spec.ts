@@ -752,7 +752,7 @@ describe('media-group-read-members public IPC', () => {
     expect(broadcastCalls).toEqual([])
   })
 
-  it('forwards the exact preload input once and registers the existing eighteen channels plus one', async () => {
+  it('forwards the exact preload input once and registers all twenty-two media-group channels', async () => {
     const expectedChannels = [
       'media-group-create',
       'media-group-get',
@@ -773,10 +773,13 @@ describe('media-group-read-members public IPC', () => {
       'media-group-commit-draft',
       'media-group-revoke-draft',
       'media-group-read-members',
+      'media-group-commit-smart-packages',
+      'media-group-list-gallery',
+      'media-group-read-gallery',
     ]
     const ipc = registerHandlers()
-    expect(ipc.channels).toHaveLength(19)
-    expect(new Set(ipc.channels).size).toBe(19)
+    expect(ipc.channels).toHaveLength(22)
+    expect(new Set(ipc.channels).size).toBe(22)
     expect([...ipc.channels].sort()).toEqual([...expectedChannels].sort())
 
     const preloadSource = readFileSync(new URL('../../electron/preload.js', import.meta.url), 'utf8')

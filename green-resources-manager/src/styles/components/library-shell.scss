@@ -528,15 +528,15 @@
   }
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list {
+.resource-library-collection .resource-collection__items--list {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list > .resource-collection__item {
+.resource-library-collection .resource-collection__items--list > .resource-collection__item {
   width: 100%;
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library {
+.resource-library-collection .resource-collection__items--list .media-card--resource-library {
   display: grid;
   grid-template-columns: minmax(6rem, 8.5rem) minmax(0, 1fr);
   align-items: stretch;
@@ -544,7 +544,7 @@
   max-width: 100%;
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library .media-image {
+.resource-library-collection .resource-collection__items--list .media-card--resource-library .media-image {
   grid-column: 1;
   grid-row: 1;
   height: 100%;
@@ -552,7 +552,7 @@
   aspect-ratio: 16 / 9;
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library .media-info {
+.resource-library-collection .resource-collection__items--list .media-card--resource-library .media-info {
   grid-column: 2;
   grid-row: 1;
   display: flex;
@@ -562,20 +562,20 @@
   padding: var(--spacing-md, 0.75rem) var(--spacing-lg, 1rem);
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library .media-title {
+.resource-library-collection .resource-collection__items--list .media-card--resource-library .media-title {
   min-width: 0;
 }
 
-.generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library .media-overlay {
+.resource-library-collection .resource-collection__items--list .media-card--resource-library .media-overlay {
   min-width: 0;
 }
 
 @media (max-width: 50rem) {
-  .generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library {
+  .resource-library-collection .resource-collection__items--list .media-card--resource-library {
     grid-template-columns: minmax(5rem, 6.5rem) minmax(0, 1fr);
   }
 
-  .generic-resource-workspace .resource-library-collection .resource-collection__items--list .media-card--resource-library .media-info {
+  .resource-library-collection .resource-collection__items--list .media-card--resource-library .media-info {
     padding: var(--spacing-sm, 0.5rem) var(--spacing-md, 0.75rem);
   }
 }
@@ -631,15 +631,14 @@
 .generic-resource-workspace .grm-desktop-toolbar {
   padding: var(--spacing-xs) var(--workspace-gutter, 1.25rem) var(--spacing-sm);
   margin: 0;
-  border-block-end: 1px solid var(--border-color);
-  background: var(--bg-card);
+  border-block-end: 0;
+  background: transparent;
 }
 .generic-resource-workspace .grm-desktop-toolbar__group--secondary {
   margin-inline-start: auto;
 }
 .generic-resource-workspace .grm-desktop-toolbar__action,
-.generic-resource-workspace .grm-desktop-toolbar__sort,
-.generic-resource-workspace .grm-desktop-toolbar__search {
+.generic-resource-workspace .grm-desktop-toolbar__sort {
   border-radius: var(--radius-lg);
   box-shadow: none;
 }
@@ -662,6 +661,20 @@
 .generic-resource-workspace .grm-desktop-toolbar__search-input {
   text-align: start;
 }
+.generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search,
+.generic-resource-workspace .grm-desktop-toolbar .grm-desktop-toolbar__search {
+  --app-search-field-control-size: 2.25rem;
+}
+.generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search .app-search-field__input,
+.generic-resource-workspace .grm-desktop-toolbar .grm-desktop-toolbar__search .app-search-field__input {
+  padding-block: 0;
+}
+.generic-resource-workspace .fun-pagination__info-text,
+.generic-resource-workspace .fun-pagination__info-range,
+.generic-resource-workspace .fun-pagination__jump-input,
+.generic-resource-workspace .resource-filter-summary__tag-toggle-count {
+  font-variant-numeric: tabular-nums;
+}
 .generic-resource-workspace .layout-control input[type="range"] {
   accent-color: var(--color-primary);
 }
@@ -670,6 +683,13 @@
   border-color: transparent;
   border-radius: var(--radius-lg);
   background: var(--bg-page);
+}
+
+@media (pointer: coarse) {
+  .generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search,
+  .generic-resource-workspace .grm-desktop-toolbar .grm-desktop-toolbar__search {
+    --app-search-field-control-size: 2.75rem;
+  }
 }
 
 /* Pagination is a status/control strip, not another framed content card. */

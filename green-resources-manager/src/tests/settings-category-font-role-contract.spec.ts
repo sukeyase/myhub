@@ -174,6 +174,7 @@ function compileScss(relativePath: string): postcss.Root {
 const settingsStyle = compileScopedSfcStyle('pages/SettingsView.vue', 'data-v-settings-font-role-contract')
 const generalStyle = compileScopedSfcStyle('components/settings/GeneralSettings.vue', 'data-v-general-font-role-contract')
 const categoryStyle = compileScopedSfcStyle('pages/CategoryCenterView.vue', 'data-v-category-font-role-contract')
+const categoryCardStyle = compileScopedSfcStyle('components/category/center/CategoryCard.vue', 'data-v-category-card-font-role-contract')
 const sharedSearchStyle = compileScopedSfcStyle('components/common/AppSearchField.vue', 'data-v-shared-search-font-role-contract')
 const sharedHeaderStyle = compileScopedSfcStyle('components/common/AppPageHeader.vue', 'data-v-header-font-role-contract')
 const resetStyle = compileScss('styles/base/reset.scss')
@@ -207,9 +208,9 @@ afterEach(() => {
 })
 
 describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
-  it('uses the frozen 20/16/14/12 roles at wide and compact widths', () => {
+  it('keeps settings roles while elevating shared page, category, and category-card headings', () => {
     expectTypography(sharedHeaderStyle, scopedSelector(sharedHeaderStyle, '.app-page-header__title'), {
-      fontSize: '1.25rem', fontWeight: '600', lineHeight: '1.25',
+      fontSize: '1.5rem', fontWeight: '700', lineHeight: '1.25',
     })
     const headerDescription = unconditionalRule(
       sharedHeaderStyle,
@@ -291,8 +292,23 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
       lineHeight: resolveTypeTokenChain(declaration(sharedSearchInput, 'line-height')),
     }).toEqual({ fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5' })
     expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-section-title'), {
-      fontSize: '1rem', fontWeight: '600', lineHeight: '1.35',
+      fontSize: '1.125rem', fontWeight: '600', lineHeight: '1.35',
     })
+    expectTypography(categoryCardStyle, scopedSelector(categoryCardStyle, '.category-card-name'), {
+      fontSize: '0.9375rem', fontWeight: '600', lineHeight: '1.25',
+    })
+    const illustratedCategoryName = unconditionalRule(
+      categoryCardStyle,
+      scopedSelector(categoryCardStyle, '.category-card--illustrated .category-card-name'),
+      'font-size',
+    )
+    expect(resolveTypeToken(declaration(illustratedCategoryName, 'font-size'))).toBe('0.9375rem')
+    expectNoDeclaration(illustratedCategoryName, 'font-weight')
+    for (const selector of ['.category-card-count', '.category-card-parent-path']) {
+      const role = unconditionalRule(categoryCardStyle, scopedSelector(categoryCardStyle, selector), 'font-size')
+      expect(resolveTypeToken(declaration(role, 'font-size'))).toBe('0.75rem')
+      expect(declaration(role, 'color')).toBe('var(--text-secondary)')
+    }
     expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-center-notice'), {
       fontSize: '0.75rem', fontWeight: '400', lineHeight: '1.5',
     })
@@ -314,8 +330,9 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
     expect(rootPixels).toBe(16 * fontScale)
 
     const roles = [
-      { style: sharedHeaderStyle, selector: scopedSelector(sharedHeaderStyle, '.app-page-header__title'), basePixels: 20 },
-      { style: categoryStyle, selector: scopedSelector(categoryStyle, '.category-section-title'), basePixels: 16 },
+      { style: sharedHeaderStyle, selector: scopedSelector(sharedHeaderStyle, '.app-page-header__title'), basePixels: 24 },
+      { style: categoryStyle, selector: scopedSelector(categoryStyle, '.category-section-title'), basePixels: 18 },
+      { style: categoryCardStyle, selector: scopedSelector(categoryCardStyle, '.category-card-name'), basePixels: 15 },
       { style: settingsStyle, selector: scopedSelector(settingsStyle, '.settings-category__label'), basePixels: 14 },
       { style: categoryStyle, selector: scopedSelector(categoryStyle, '.category-center-notice'), basePixels: 12 },
     ]

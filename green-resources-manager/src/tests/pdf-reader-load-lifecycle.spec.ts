@@ -92,6 +92,7 @@ function createLoadingTask(pending: Deferred<PdfDocumentDouble>): LoadingTaskDou
 
 function createPdfDocument(numPages: number) {
   const page = {
+    cleanup: vi.fn(),
     getViewport: vi.fn(({ scale }: { scale: number }) => ({
       width: 600 * scale,
       height: 800 * scale,
@@ -212,11 +213,11 @@ function installViewportLayout(wrapper: VueWrapper) {
   // Model the browser's vertical layout from the requested sizes and the page gap.
   vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLCanvasElement) {
     let top = 120 - content.scrollTop
-    for (const canvas of wrapper.findAll<HTMLCanvasElement>('canvas[data-page]')) {
-      if (canvas.element === this) break
-      top += parseFloat(canvas.element.style.height || '0') + 20
+    for (const slot of wrapper.findAll<HTMLElement>('.pdf-page-slot')) {
+      if (slot.attributes('data-page-slot') === this.dataset.page) break
+      top += parseFloat(slot.element.style.height) + 16
     }
-    const height = parseFloat(this.style.height || '0')
+    const height = parseFloat(this.parentElement?.style.height || '0')
     return { top, height, bottom: top + height } as DOMRect
   })
   return { content, scrollTo }
@@ -478,6 +479,7 @@ it('renders the initially visible PDF pages into their canvases on first load', 
   const filePath = '/synthetic/C.pdf'
   const pageDoubles = new Map<number, {
     getViewport: ReturnType<typeof vi.fn>
+    cleanup: ReturnType<typeof vi.fn>
     render: ReturnType<typeof vi.fn>
   }>()
   const document: PdfDocumentDouble = {
@@ -486,6 +488,7 @@ it('renders the initially visible PDF pages into their canvases on first load', 
       let page = pageDoubles.get(pageNumber)
       if (!page) {
         page = {
+          cleanup: vi.fn(),
           getViewport: vi.fn(({ scale }: { scale: number }) => ({
             width: 600 * scale,
             height: 800 * scale,
@@ -520,9 +523,9 @@ it('renders the initially visible PDF pages into their canvases on first load', 
   expect(wrapper.find('.pdf-pages').exists()).toBe(true)
 
   const canvases = wrapper.findAll<HTMLCanvasElement>('canvas[data-page]')
-  expect(canvases.map(({ element }) => Number(element.dataset.page))).toEqual([1, 2])
+  expect(canvases.map(({ element }) => Number(element.dataset.page))).toEqual([1, 2, 3])
 
-  for (const pageNumber of [1, 2]) {
+  for (const pageNumber of [1, 2, 3]) {
     const page = pageDoubles.get(pageNumber)
     const canvas = wrapper.get(`canvas[data-page="${pageNumber}"]`).element as HTMLCanvasElement
     const context = contextByCanvas.get(canvas)
@@ -578,7 +581,7 @@ it('restores the saved page viewport after close and reopen, once neighboring ca
 
   expect(reopened.get('.page-info').text()).toContain('第 2 / 3 页')
   expect(reopened.findAll('canvas').map(canvas => canvas.attributes('data-page'))).toEqual(['1', '2', '3'])
-  expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 820, behavior: 'auto' })
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 816, behavior: 'auto' })
   expect((reopened.get('canvas[data-page="2"]').element as HTMLCanvasElement).getBoundingClientRect().top).toBe(120)
   expect(reopened.emitted('page-changed')).toBeUndefined()
 })
@@ -594,11 +597,11 @@ it('keeps the page actually being read and its relative offset when zooming and 
   await flushMicrotasks()
 
   // The selected page is still 2, but the reader has scrolled a quarter into page 3.
-  expect(content.scrollTop).toBe(820)
-  content.scrollTop = 1840
+  expect(content.scrollTop).toBe(816)
+  content.scrollTop = 1832
   scrollTo.mockClear()
 
-  for (const [button, top] of [['放大', 2290], ['缩小', 1840], ['缩小', 1390], ['重置缩放', 1840]] as const) {
+  for (const [button, top] of [['放大', 2282], ['缩小', 1832], ['缩小', 1382], ['重置缩放', 1832]] as const) {
     await wrapper.get(`button[title="${button}"]`).trigger('click')
     await flushMicrotasks()
     expect(scrollTo).toHaveBeenLastCalledWith({ top, behavior: 'auto' })
@@ -620,7 +623,7 @@ it('keeps the original zoom anchor through partial redraws and gives explicit na
   const { content, scrollTo } = installViewportLayout(wrapper)
   await flushMicrotasks()
 
-  content.scrollTop = 1020 // One quarter of the way into page 2.
+  content.scrollTop = 1016 // One quarter of the way into page 2.
   const zoomIn = wrapper.get('button[title="放大"]')
   const firstZoom = deferred<void>()
   const laterZoom = deferred<void>()
@@ -629,24 +632,24 @@ it('keeps the original zoom anchor through partial redraws and gives explicit na
     await zoomIn.trigger('click')
     await flushMicrotasks()
     expect(wrapper.get<HTMLCanvasElement>('canvas[data-page="1"]').element.style.height).toBe('1000px')
-    expect(wrapper.get<HTMLCanvasElement>('canvas[data-page="2"]').element.style.height).toBe('800px')
+    expect(wrapper.get<HTMLCanvasElement>('canvas[data-page="2"]').element.style.height).toBe('1000px')
 
     await zoomIn.trigger('click')
     firstZoom.resolve(undefined)
     await flushMicrotasks()
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'auto' })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1516, behavior: 'auto' })
 
     page.render.mockReturnValueOnce({ promise: laterZoom.promise, cancel: vi.fn() })
     await wrapper.get('button[title="缩小"]').trigger('click')
     await flushMicrotasks()
     await wrapper.get('button[title="下一页"]').trigger('click')
     await flushMicrotasks()
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1020, behavior: 'auto' })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 2032, behavior: 'auto' })
     expect(wrapper.emitted('page-changed')).toEqual([[3]])
 
     laterZoom.resolve(undefined)
     await flushMicrotasks()
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1020, behavior: 'auto' })
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 2032, behavior: 'auto' })
   } finally {
     firstZoom.resolve(undefined)
     laterZoom.resolve(undefined)
@@ -664,6 +667,7 @@ it('waits for a cancelled canvas render before drawing the latest zoom', async (
   const document: PdfDocumentDouble = {
     numPages: 1,
     getPage: vi.fn(async () => ({
+      cleanup: vi.fn(),
       getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
       render,
     })),
@@ -704,16 +708,18 @@ it('reports the selected PDF page before its canvas is ready when the reader clo
   const pendingCanvas = deferred<void>()
   const cancel = vi.fn()
   const page = {
+    cleanup: vi.fn(),
     getViewport: vi.fn(() => ({ width: 600, height: 800 })),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
   }
   const delayedPage = {
+    cleanup: vi.fn(),
     getViewport: page.getViewport,
     render: vi.fn(() => ({ promise: pendingCanvas.promise, cancel })),
   }
   const document: PdfDocumentDouble = {
-    numPages: 3,
-    getPage: vi.fn(async (number: number) => number === 3 ? delayedPage : page),
+    numPages: 4,
+    getPage: vi.fn(async (number: number) => number === 4 ? delayedPage : page),
     destroy: vi.fn(async () => undefined),
   }
   const loaded = deferred<PdfDocumentDouble>()
@@ -749,5 +755,210 @@ it('reports the selected PDF page before its canvas is ready when the reader clo
     expect(pageChanged).toHaveBeenCalledExactlyOnceWith(2)
   } finally {
     pendingCanvas.resolve(undefined)
+  }
+})
+
+it('tracks a long continuous document and releases the canvases left behind', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/long.pdf'
+  const pdf = createPdfDocument(150)
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(pdf)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('C')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath)
+  const { content } = installViewportLayout(wrapper)
+  await flushMicrotasks()
+
+  expect(wrapper.findAll('.pdf-page-slot')).toHaveLength(150)
+  const oldCanvas = wrapper.get<HTMLCanvasElement>('canvas[data-page="1"]').element
+  expect(oldCanvas.width).toBeGreaterThan(0)
+
+  content.scrollTop = 816 * 123 + 120
+  await wrapper.get('.pdf-content').trigger('scroll')
+  await flushMicrotasks()
+  expect(wrapper.get('.page-info strong').text()).toBe('124')
+  expect(wrapper.findAll('canvas[data-page]').map(canvas => canvas.attributes('data-page'))).toEqual(['122', '123', '124', '125', '126'])
+  expect(oldCanvas.width).toBe(0)
+  expect(oldCanvas.height).toBe(0)
+  expect(pdf.getPage.mock.calls.length).toBeLessThan(12)
+
+  const input = wrapper.get<HTMLInputElement>('.pdf-page-input')
+  await input.setValue('146')
+  await input.trigger('keydown', { key: 'Enter' })
+  await flushMicrotasks()
+  expect(wrapper.get('.page-info strong').text()).toBe('146')
+  expect(content.scrollTop).toBe(816 * 145)
+  await wrapper.get('.pdf-content').trigger('keydown', { key: 'PageUp' })
+  expect(wrapper.emitted('page-changed')).toEqual([[124], [146], [145]])
+
+  await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+  await flushMicrotasks()
+  expect(wrapper.findAll('.pdf-thumbnail')).toHaveLength(150)
+  expect(wrapper.findAll('canvas[data-thumbnail]').length).toBeLessThan(10)
+  const thumbnail = wrapper.get<HTMLCanvasElement>('canvas[data-thumbnail]').element
+  expect(thumbnail.width).toBeLessThanOrEqual(88)
+  expect(thumbnail.height).toBeLessThanOrEqual(102)
+  await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+  expect(thumbnail.width).toBe(0)
+})
+
+it('resolves nested named and explicit outline destinations and ignores late source results', async () => {
+  installCanvasContext()
+  const pathA = '/synthetic/outline.pdf'
+  const pathB = '/synthetic/replacement.pdf'
+  const target = { num: 7, gen: 0 }
+  const staleDestination = deferred<unknown[]>()
+  const pdf = Object.assign(createPdfDocument(130), {
+    getOutline: vi.fn(async () => [{
+      title: 'Chapter', dest: null, items: [
+        { title: 'Named', dest: 'chapter-name', items: [] },
+        { title: 'Explicit', dest: [target, { name: 'Fit' }], items: [] },
+        { title: 'Late', dest: 'late', items: [] },
+      ],
+    }]),
+    getDestination: vi.fn(async (name: string) => name === 'late' ? staleDestination.promise : [117, { name: 'Fit' }]),
+    getPageIndex: vi.fn(async () => 104),
+  })
+  const readyA = deferred<PdfDocumentDouble>()
+  const readyB = deferred<PdfDocumentDouble>()
+  readyA.resolve(pdf)
+  readyB.resolve(createPdfDocument(130))
+  installReaderHarness(new Map([[pathA, syntheticPdfFile('A')], [pathB, syntheticPdfFile('B')]]), [
+    createLoadingTask(readyA), createLoadingTask(readyB),
+  ])
+  const wrapper = mountReader(pathA)
+  await flushMicrotasks()
+  await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+  const bookmarks = wrapper.findAll('.pdf-outline button')
+  expect(bookmarks.map(button => button.text())).toEqual(['Named', 'Explicit', 'Late'])
+  await bookmarks[0].trigger('click')
+  await flushMicrotasks()
+  expect(pdf.getDestination).toHaveBeenCalledWith('chapter-name')
+  expect(wrapper.get('.page-info strong').text()).toBe('118')
+  await bookmarks[1].trigger('click')
+  await flushMicrotasks()
+  expect(pdf.getPageIndex).toHaveBeenCalledExactlyOnceWith(target)
+  expect(wrapper.get('.page-info strong').text()).toBe('105')
+  await bookmarks[2].trigger('click')
+  await wrapper.setProps({ filePath: pathB })
+  staleDestination.resolve([120, { name: 'Fit' }])
+  await flushMicrotasks()
+  expect(wrapper.get('.page-info strong').text()).toBe('1')
+  expect(wrapper.find('.pdf-sidebar').exists()).toBe(false)
+  expect(wrapper.emitted('page-changed')).toEqual([[118], [105]])
+})
+
+
+it('preserves a later scroll within the same page when an outline destination finishes late', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/late-bookmark.pdf'
+  const destination = deferred<unknown[]>()
+  const pdf = Object.assign(createPdfDocument(140), {
+    getOutline: vi.fn(async () => [{ title: 'Late bookmark', dest: 'late', items: [] }]),
+    getDestination: vi.fn(() => destination.promise),
+  })
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(pdf)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('A')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath, 2)
+  const { content } = installViewportLayout(wrapper)
+  await flushMicrotasks()
+  await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+  await wrapper.get('.pdf-outline button').trigger('click')
+
+  // A queued scroll event for the initial restore is not a new navigation.
+  await wrapper.get('.pdf-content').trigger('scroll')
+  content.scrollTop += 100
+  await wrapper.get('.pdf-content').trigger('scroll')
+  destination.resolve([125, { name: 'Fit' }])
+  await flushMicrotasks()
+
+  expect(content.scrollTop).toBe(916)
+  expect(wrapper.get('.page-info strong').text()).toBe('2')
+  expect(wrapper.emitted('page-changed')).toBeUndefined()
+})
+
+it('lets an outline destination resolve during a queued programmatic scroll', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/bookmark-restore.pdf'
+  const destination = deferred<unknown[]>()
+  const pdf = Object.assign(createPdfDocument(140), {
+    getOutline: vi.fn(async () => [{ title: 'Bookmark', dest: 'bookmark', items: [] }]),
+    getDestination: vi.fn(() => destination.promise),
+  })
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(pdf)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('A')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath, 2)
+  installViewportLayout(wrapper)
+  await flushMicrotasks()
+  await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+  await wrapper.get('.pdf-outline button').trigger('click')
+  await wrapper.get('.pdf-content').trigger('scroll')
+  destination.resolve([125, { name: 'Fit' }])
+  await flushMicrotasks()
+  expect(wrapper.get('.page-info strong').text()).toBe('126')
+})
+
+it('cleans a page only after both canvases release it and cleans abandoned page work after settlement', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/cleanup.pdf'
+  const defaultPdf = createPdfDocument(140)
+  const makePage = () => ({
+    cleanup: vi.fn(),
+    getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+    render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+  })
+  const shared = makePage()
+  const canceled = makePage()
+  const late = makePage()
+  const lateGetPage = deferred<typeof late>()
+  const drawing = deferred<void>()
+  const cancel = vi.fn()
+  canceled.render.mockReturnValueOnce({ promise: drawing.promise, cancel })
+  const pdf = {
+    ...defaultPdf,
+    getPage: vi.fn(async (page: number) => {
+      if (page === 1) return shared
+      if (page === 2) return canceled
+      if (page === 3) return lateGetPage.promise
+      return makePage()
+    }),
+  }
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(pdf)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('A')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath)
+  const { content } = installViewportLayout(wrapper)
+  try {
+    await flushMicrotasks()
+    await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+    await flushMicrotasks()
+    expect(shared.render).toHaveBeenCalledTimes(2)
+    expect(pdf.getPage.mock.calls.filter(([page]) => page === 1)).toHaveLength(1)
+
+    content.scrollTop = 816 * 110
+    await wrapper.get('.pdf-content').trigger('scroll')
+    await flushMicrotasks()
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(shared.cleanup).not.toHaveBeenCalled()
+    expect(canceled.cleanup).not.toHaveBeenCalled()
+    expect(late.cleanup).not.toHaveBeenCalled()
+
+    await wrapper.get('button[aria-controls="pdf-navigation-panel"]').trigger('click')
+    await flushMicrotasks()
+    expect(shared.cleanup).toHaveBeenCalledOnce()
+    expect(canceled.cleanup).not.toHaveBeenCalled()
+
+    drawing.reject(new Error('Rendering cancelled'))
+    lateGetPage.resolve(late)
+    await flushMicrotasks()
+    expect(canceled.cleanup).toHaveBeenCalledOnce()
+    expect(late.cleanup).toHaveBeenCalledOnce()
+    expect(late.render).not.toHaveBeenCalled()
+    expect(wrapper.find('.error-content').exists()).toBe(false)
+  } finally {
+    drawing.resolve(undefined)
+    lateGetPage.resolve(late)
   }
 })

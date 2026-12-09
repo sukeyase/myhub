@@ -57,6 +57,31 @@ describe('SaveManager file persistence boundary', () => {
     expect(await saveManager.loadCollections()).toEqual(collections)
     localStorage.setItem(ownedKeys[1], '{bad json')
     expect(await saveManager.readJsonFile(ownedKeys[1])).toBe(null)
+    localStorage.setItem(saveManager.filePaths.collections, 'null')
+    await expect(saveManager.loadCollections()).rejects.toThrow('Collections data is invalid')
+  })
+
+  it('treats only an explicit native missing-file result as an empty collections document', async () => {
+    saveManager.setDataDirectory(ownedRoot)
+    const readJsonFile = vi.fn()
+      .mockResolvedValueOnce({ success: false, error: '文件不存在' })
+      .mockResolvedValueOnce({ success: false, error: 'Unexpected token in JSON' })
+      .mockResolvedValueOnce({ success: false, error: 'EACCES' })
+      .mockResolvedValueOnce({ success: true, data: null })
+      .mockResolvedValueOnce({ success: true, data: { collections: [null] } })
+      .mockResolvedValueOnce({ success: true, data: { collections: [{ videoIds: 'not-an-array' }] } })
+      .mockResolvedValueOnce({ success: true, data: { collections: [{ name: 'Legacy row without videoIds' }] } })
+    window.electronAPI = { readJsonFile } as unknown as typeof window.electronAPI
+
+    expect(await saveManager.loadCollections()).toEqual([])
+    await expect(saveManager.loadCollections()).rejects.toThrow('Collections read failed')
+    await expect(saveManager.loadCollections()).rejects.toThrow('Collections read failed')
+    await expect(saveManager.loadCollections()).rejects.toThrow('Collections data is invalid')
+    await expect(saveManager.loadCollections()).rejects.toThrow('Collections data is invalid')
+    await expect(saveManager.loadCollections()).rejects.toThrow('Collections data is invalid')
+    expect(await saveManager.loadCollections()).toEqual([{ name: 'Legacy row without videoIds' }])
+    expect(readJsonFile).toHaveBeenCalledTimes(7)
+    expect(readJsonFile).toHaveBeenCalledWith(saveManager.filePaths.collections)
   })
 
   it('uses the current thumbnail directory and skips writes when directory creation fails', async () => {

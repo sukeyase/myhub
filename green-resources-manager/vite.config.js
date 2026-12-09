@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
 
-function mainRendererCspDevPlugin() {
+export function mainRendererCspDevPlugin() {
   const mainHtmlPath = resolve(__dirname, 'index.html')
   const devConnectSources = "connect-src 'self' file: blob: ws://localhost:5173 ws://127.0.0.1:5173"
 
@@ -15,7 +15,14 @@ function mainRendererCspDevPlugin() {
         if (!context.server || resolve(context.filename || '') !== mainHtmlPath) return html
         return html.replace(
           /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")([^"]+)("\s*\/?>)/i,
-          (_match, start, policy, end) => `${start}${policy.replace("connect-src 'self' file: blob:", devConnectSources)}${end}`,
+          (_match, start, policy, end) => {
+            const devPolicy = policy
+              .replace("connect-src 'self' file: blob:", devConnectSources)
+              .replace(/(^|;\s*)img-src\s+([^;]+)/i, (_directive, prefix, sources) => (
+                `${prefix}img-src ${sources} myhub-preview:`
+              ))
+            return `${start}${devPolicy}${end}`
+          },
         )
       },
     },

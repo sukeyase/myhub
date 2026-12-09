@@ -245,7 +245,7 @@ function selectedVideoNames(): string[] {
 }
 
 async function openDialog(wrapper: MountedWrapper): Promise<{ trigger: HTMLButtonElement; dialog: HTMLElement }> {
-  const trigger = wrapper.get('.grm-desktop-collections__toolbar .grm-desktop-collections__primary-action')
+  const trigger = wrapper.get('.grm-desktop-collections__toolbar .grm-desktop-collections__secondary-action')
     .element as HTMLButtonElement
   trigger.click()
   await flushPromises()

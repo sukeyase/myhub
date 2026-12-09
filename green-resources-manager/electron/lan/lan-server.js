@@ -22,6 +22,7 @@ const MAX_RETAINED_RESOURCE_REFERENCES = 6
 const MAX_RECENT_CANDIDATES = 32
 const MAX_SESSION_RESOURCE_COVER_LINKS = MAX_SESSION_REFERENCES + MAX_RECENT_CANDIDATES + MAX_RETAINED_RESOURCE_REFERENCES
 const RECENT_HANDLES_CAPABILITY = 'recent-handles-v1'
+const READER_CAPABILITY = 'visual-reader-v1'
 const PLAYBACK_SYNC_CAPABILITY = 'playback-sync-v1'
 const MAX_MEDIA_STREAMS_PER_DEVICE = 4
 const PAIRED_HANDLE = /^[A-Za-z0-9_-]{22}$/
@@ -100,7 +101,7 @@ function stableReferenceId(session, kind, reference) {
     if (!['folder', 'group'].includes(reference.kind) ||
         typeof reference.pageId !== 'string' || !validateCategoryId(reference.pageId)) return null
     tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id])
-  } else if (kind === 'cover' && reference.kind === 'folder-cover') {
+  } else if (kind === 'cover' && ['folder-cover', 'group-cover'].includes(reference.kind)) {
     if (typeof reference.pageId !== 'string' || !validateCategoryId(reference.pageId)) return null
     tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id])
   } else {
@@ -244,7 +245,7 @@ function libraryFilter(params) {
 }
 
 function collectionFilter(params, allowCategory) {
-  const allowedKeys = allowCategory ? new Set(['category', 'page']) : new Set(['page'])
+  const allowedKeys = allowCategory ? new Set(['category', 'page', 'creator', 'media']) : new Set(['page', 'media'])
   for (const key of params.keys()) {
     if (!allowedKeys.has(key)) return null
   }
@@ -255,11 +256,27 @@ function collectionFilter(params, allowCategory) {
   if (category !== null &&
       (!allowCategory || params.getAll('category').length !== 1 ||
         (category !== '' && !validateCategoryId(category)))) return null
-  return { page, ...(category !== null && category !== '' ? { category } : {}) }
+  const creator = params.get('creator')?.normalize('NFC').trim()
+  const media = params.get('media')
+  if (params.getAll('creator').length > 1 || (creator !== undefined &&
+      (!creator || Array.from(creator).length > 120 || /[\u0000-\u001f\u007f-\u009f]/.test(creator)))) return null
+  if (params.getAll('media').length > 1 || (media !== null && !['images', 'gif', 'video'].includes(media))) return null
+  return { page, ...(category ? { category } : {}), ...(creator ? { creator } : {}), ...(media ? { media } : {}) }
 }
 
 function safeCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+function publishGroupMetadata(source) {
+  return {
+    creatorName: typeof source.creatorName === 'string' ? Array.from(source.creatorName).slice(0, 120).join('') : '',
+    mediaCounts: {
+      still: safeCount(source.mediaCounts?.still),
+      gif: safeCount(source.mediaCounts?.gif),
+      video: safeCount(source.mediaCounts?.video),
+    },
+  }
 }
 
 function safeCollectionCounts(kind, counts) {
@@ -293,10 +310,14 @@ function createLanMobileHost({
   setFavorite,
   readMediaKind,
   serveMedia,
+  readLanReader,
+  readReaderKind,
+  readReadingId,
   playbackService,
   getInterfaces = networkInterfaces,
   now = Date.now,
 }) {
+  const readerEnabled = typeof readLanReader === 'function' && typeof readResource === 'function'
   const favoritesEnabled = typeof readFavorite === 'function' && typeof setFavorite === 'function'
   const similarEnabled = typeof readSimilar === 'function' && typeof readResource === 'function'
   const homeEnabled = typeof readHome === 'function' && typeof readResource === 'function'
@@ -317,6 +338,7 @@ function createLanMobileHost({
     ...(categoryFilterEnabled ? { categoryFilterEnabled: true } : {}),
   }
   let current = null
+  let activeReaderRequests = 0
   const failure = error => ({ ok: false, error })
 
   function publishCoverReference(session, coverReference) {
@@ -335,9 +357,11 @@ function createLanMobileHost({
     return coverId
   }
 
-  function publishCatalogItem(session, { name, type, tags, durationSeconds, coverReference, resourceReference }) {
+  function publishCatalogItem(session, { name, type, tags, durationSeconds, mediaKind, coverReference, resourceReference }) {
     const item = { name, type, tags }
     if (durationSeconds) item.durationSeconds = durationSeconds
+    if ((type === 'singleImage' && ['image', 'gif'].includes(mediaKind)) ||
+        (type === 'manga' && mediaKind === 'album') || (type === 'video' && mediaKind === 'video')) item.mediaKind = mediaKind
     const coverId = publishCoverReference(session, coverReference)
     if (coverId) item.coverId = coverId
     if (readResource && resourceReference) {
@@ -361,6 +385,17 @@ function createLanMobileHost({
     return registerReference(session, 'collection', session.collections, reference)
   }
 
+  function publishCollectionCover(session, source, reference) {
+    if (reference.kind !== 'group' || !source.coverReference ||
+        !Array.isArray(source.fallbackCoverReferences) || !source.fallbackCoverReferences.length) {
+      return publishCoverReference(session, source.coverReference)
+    }
+    return publishCoverReference(session, {
+      ...reference, kind: 'group-cover',
+      candidates: [source.coverReference, ...source.fallbackCoverReferences.slice(0, 11)],
+    })
+  }
+
   function publishCollectionSummary(session, source) {
     const kind = source?.kind
     const reference = source?.collectionReference
@@ -373,13 +408,14 @@ function createLanMobileHost({
       title: typeof source.title === 'string' ? source.title.slice(0, 180) : '',
       pageId: reference.pageId,
       counts: safeCollectionCounts(kind, source.counts),
+      ...(kind === 'group' ? publishGroupMetadata(source) : {}),
       collectionId,
     }
     if (kind === 'folder') {
       const type = canonicalResourceIdentity(source.type)
       if (type && LAN_RESOURCE_TYPES.has(type)) item.type = type
     }
-    const coverId = publishCoverReference(session, source.coverReference)
+    const coverId = publishCollectionCover(session, source, reference)
     if (coverId) item.coverId = coverId
     return item
   }
@@ -451,6 +487,7 @@ function createLanMobileHost({
       collectionId,
       pageId: detail.pageId,
       counts: safeCollectionCounts(detail.kind, detail.counts),
+      ...(detail.kind === 'group' ? publishGroupMetadata(detail) : {}),
       items: Array.isArray(detail.items)
         ? detail.items.slice(0, PAGE_SIZE)
           .map(item => publishCollectionItem(session, item, detail.kind, detail.pageId))
@@ -463,12 +500,13 @@ function createLanMobileHost({
     if (detail.kind === 'folder') {
       const type = canonicalResourceIdentity(detail.type)
       if (type && LAN_RESOURCE_TYPES.has(type)) result.type = type
-      if (detail.parentReference) {
+      if (detail.parentReference?.kind === 'folder' && detail.parentReference.pageId === detail.pageId) {
         const parentId = publishCollectionHandle(session, detail.parentReference)
         if (parentId) result.parentId = parentId
       }
     }
-    const coverId = publishCoverReference(session, detail.coverReference)
+    const reference = session.collections.get(collectionId)
+    const coverId = reference && publishCollectionCover(session, detail, reference)
     if (coverId) result.coverId = coverId
     return result
   }
@@ -621,6 +659,7 @@ function createLanMobileHost({
     const serverCapabilities = []
     if (recentAckMode) serverCapabilities.push(RECENT_HANDLES_CAPABILITY)
     if (libraryId) serverCapabilities.push(PLAYBACK_SYNC_CAPABILITY)
+    if (readerEnabled) serverCapabilities.push(READER_CAPABILITY)
     state.sessions.set(token, {
       address, expiresAt: now() + SESSION_TTL, referenceSalt: randomBytes(32),
       covers: new Map(), resources: new Map(),
@@ -653,6 +692,7 @@ function createLanMobileHost({
     }
     const coverId = queryStart === -1 && /^\/api\/cover\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
     const resourceRoute = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})(?:\/(favorite|media|similar))?$/.exec(route)
+    const readerRoute = /^\/api\/(image|album|text)\/([A-Za-z0-9_-]{22})(?:\/page\/(0|[1-9][0-9]{0,5}))?$/.exec(route)
     const resourceId = resourceRoute?.[1]
     const action = resourceRoute?.[2]
     const home = queryStart === -1 && route === '/api/home'
@@ -663,7 +703,7 @@ function createLanMobileHost({
     const collectionsRoute = route === '/api/collections'
     const collectionId = /^\/api\/collection\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
     if (!home && !recent && !playbackList && !playbackResolveId && !playbackResourceId && !collectionsRoute && !collectionId &&
-        route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
+        route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId && !readerRoute) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
     const methods = action === 'media' ? ['GET', 'HEAD']
@@ -679,6 +719,63 @@ function createLanMobileHost({
     if (route === '/api/unpair') {
       revokeSession(state, token)
       return send(response, 200, { ok: true })
+    }
+    if (readerRoute) {
+      const [, kind, id, page] = readerRoute
+      if (!readerEnabled || (page !== undefined && kind !== 'album')) {
+        return send(response, 404, { error: 'NOT_FOUND' })
+      }
+      const query = queryStart === -1 ? '' : request.url.slice(queryStart + 1)
+      if ((kind !== 'text' && queryStart !== -1) ||
+          (kind === 'text' && queryStart !== -1 && !/^offset=(0|[1-9][0-9]{0,14})$/.test(query))) {
+        return send(response, 400, { error: 'INVALID_REQUEST' })
+      }
+      const reference = getResourceReference(session, id)
+      if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
+      if (session.media.size >= MAX_MEDIA_STREAMS_PER_DEVICE || activeReaderRequests >= MAX_MEDIA_STREAMS_PER_DEVICE) {
+        return send(response, 429, { error: 'MEDIA_STREAM_LIMIT' })
+      }
+      const operation = new AbortController()
+      const expiry = setTimeout(() => operation.abort(), Math.max(0, session.expiresAt - now()))
+      expiry.unref()
+      const destroyUnfinished = () => {
+        if (response.headersSent && !response.writableFinished) response.destroy()
+      }
+      const cleanup = () => {
+        if (!session.media.delete(operation)) return
+        activeReaderRequests--
+        clearTimeout(expiry)
+        operation.signal.removeEventListener('abort', destroyUnfinished)
+        response.removeListener('finish', cleanup)
+        response.removeListener('close', disconnected)
+      }
+      const disconnected = () => {
+        operation.abort()
+        cleanup()
+      }
+      operation.signal.addEventListener('abort', destroyUnfinished, { once: true })
+      response.once('finish', cleanup)
+      response.once('close', disconnected)
+      session.media.add(operation)
+      activeReaderRequests++
+      try {
+        if (!await readResource(reference)) return send(response, 404, { error: 'NOT_FOUND' })
+        const result = await readLanReader({
+          reference, kind, index: page === undefined ? undefined : Number(page),
+          offset: query ? Number(query.slice(7)) : 0, libraryId: session.libraryId, signal: operation.signal,
+        })
+        if (state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        const currentReference = getResourceReference(session, id)
+        if (!result || !currentReference || !sameReference(currentReference, reference)) {
+          return send(response, 404, { error: 'NOT_FOUND' })
+        }
+        if (result.invalid) return send(response, 400, { error: 'INVALID_REQUEST' })
+        if (result.json) return send(response, 200, result.json)
+        return sendBody(response, 200, result.bytes, result.mime)
+      } finally {
+        if (!response.headersSent || response.writableFinished || response.destroyed) cleanup()
+      }
     }
     if (recent) return updateRecentReferences(state, token, session, request, response)
 
@@ -824,6 +921,9 @@ function createLanMobileHost({
       return send(response, 200, {
         items,
         total: safeCount(catalog.total),
+        ...(Array.isArray(catalog.creators) ? {
+          creators: catalog.creators.filter(creator => typeof creator === 'string').slice(0, 256),
+        } : {}),
         page: filter.page,
         pageSize: PAGE_SIZE,
       })
@@ -839,7 +939,7 @@ function createLanMobileHost({
       if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
       session.collections.delete(collectionId)
       session.collections.set(collectionId, reference)
-      const detail = await readCollection({ collectionReference: reference, page: filter.page })
+      const detail = await readCollection({ collectionReference: reference, page: filter.page, ...(filter.media ? { media: filter.media } : {}) })
       if (state.stopping || response.destroyed) return
       if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       if (!detail || detail.kind !== reference.kind || detail.pageId !== reference.pageId) {
@@ -865,7 +965,13 @@ function createLanMobileHost({
     if (coverId) {
       const reference = getCoverReference(session, coverId)
       if (!reference || !readCover) return send(response, 404, { error: 'NOT_FOUND' })
-      const preview = await readCover(reference)
+      let preview
+      const candidates = reference.kind === 'group-cover' ? reference.candidates : [reference]
+      for (const candidate of candidates) {
+        if (state.stopping || response.destroyed || !sessionIsActive(state, token, session)) break
+        preview = await readCover(candidate)
+        if (Buffer.isBuffer(preview) && preview.length > 0 && preview.length <= MAX_THUMBNAIL_BYTES) break
+      }
       if (state.stopping || response.destroyed) return
       if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
         return send(response, 401, { error: 'UNAUTHORIZED' })
@@ -938,6 +1044,10 @@ function createLanMobileHost({
       const mediaKind = readMediaKind && serveMedia ? await readMediaKind(reference) : undefined
       if (state.stopping || response.destroyed) return
       if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+      const readerKind = readerEnabled && readReaderKind ? await readReaderKind(reference) : undefined
+      const readingId = readerKind === 'text' && readReadingId ? await readReadingId(reference, session.libraryId) : undefined
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       const { name, type, tags, description, websiteUrl } = resource
       let playbackIdentity
       if (playbackAvailable && session.playbackSyncEnabled && type === mediaKind &&
@@ -956,6 +1066,8 @@ function createLanMobileHost({
         name, type, tags, description, websiteUrl: type === 'website' ? websiteUrl : undefined,
         ...(typeof favorite === 'boolean' ? { favorite } : {}),
         ...(type === mediaKind && (mediaKind === 'audio' || mediaKind === 'video') ? { mediaKind } : {}),
+        ...(readerKind ? { readerKind } : {}),
+        ...(PAIRED_HANDLE.test(readingId ?? '') ? { readingId } : {}),
         ...(playbackIdentity ? { playbackIdentity } : {}),
         ...discoveryCapabilities,
       })

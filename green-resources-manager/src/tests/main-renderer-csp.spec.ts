@@ -3,17 +3,21 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import i18n from '../locales'
+import { mainRendererCspDevPlugin } from '../../vite.config'
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf8')
 
-function readMainPolicy(): Record<string, string[]> {
-  const html = read('index.html')
+function parsePolicy(html: string): Record<string, string[]> {
   const match = html.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i)
   if (!match) throw new Error('main renderer CSP meta tag is missing')
   return Object.fromEntries(match[1].split(';').map(part => {
     const [name, ...sources] = part.trim().split(/\s+/)
     return [name, sources]
   }))
+}
+
+function readMainPolicy(): Record<string, string[]> {
+  return parsePolicy(read('index.html'))
 }
 
 describe('main renderer Content Security Policy', () => {
@@ -70,5 +74,21 @@ describe('main renderer Content Security Policy', () => {
     expect(read('public/html/video-player.html')).toContain(
       `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src file:; base-uri 'none'; form-action 'none'">`,
     )
+  })
+
+  it('adds the preview scheme to dev img-src only, leaving release CSP unchanged', () => {
+    const html = read('index.html')
+    const indexPath = join(process.cwd(), 'index.html')
+    const transform = mainRendererCspDevPlugin().transformIndexHtml.handler
+    const developmentHtml = transform(html, { server: {}, filename: indexPath })
+    const nonDevelopmentHtml = transform(html, { filename: indexPath })
+    const otherDevEntryHtml = transform(html, { server: {}, filename: join(process.cwd(), 'pet.html') })
+    const developmentPolicy = parsePolicy(developmentHtml)
+
+    expect(developmentPolicy['img-src']).toContain('myhub-preview:')
+    expect(developmentPolicy['script-src']).not.toContain('myhub-preview:')
+    expect(parsePolicy(nonDevelopmentHtml)).toEqual(readMainPolicy())
+    expect(otherDevEntryHtml).toBe(html)
+    expect(readMainPolicy()['img-src']).not.toContain('myhub-preview:')
   })
 })

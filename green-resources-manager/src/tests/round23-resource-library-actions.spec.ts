@@ -8,6 +8,7 @@ import { useGameRunningStore } from '../stores/game-running'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import { Game } from '@resources/game.ts'
 import { Website } from '@resources/website.ts'
+import GenericResourceView from '../components/MyhubResourceView.vue'
 import { useResourceLibraryActions, type FolderContextMenuPayload, type ResourceActionOptions, type ResourceContextMenuPayload } from '../composables/useResourceLibraryActions'
 import type { ResourceFolderData } from '../types/ResourceFolder'
 import type { WorkspaceTabStateSnapshot } from '../types/workspace-tab'
@@ -859,7 +860,6 @@ describe('Round 23D step 4 — real GenericResourceView current-payload gates', 
       }
       Object.assign(window, { electronAPI: api })
       setActivePinia(createPinia())
-      const { default: GenericResourceView } = await awaitFixtureBoundary(owner, import('../components/MyhubResourceView.vue'))
       const { pageConfigLoader } = await awaitFixtureBoundary(owner, import('../configs/pages/PageConfigLoader.ts'))
       onPageConfigLoaderLoaded?.(pageConfigLoader)
       await awaitFixtureBoundary(owner, pageConfigLoader.ready())

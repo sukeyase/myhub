@@ -29,7 +29,12 @@ import {
 import type { HomePackagePreview } from '../composables/useHomePackagePreview'
 import HomePackageCard from '../components/home/HomePackageCard.vue'
 import type { CategoryRecord } from '../types/category'
-import type { MediaGroupData, MediaGroupMemberData } from '../types/MediaGroup'
+import type {
+  MediaGroupData,
+  MediaGroupGalleryReadMember,
+  MediaGroupGallerySummary,
+  MediaGroupMemberData,
+} from '../types/MediaGroup'
 import zhCNHome from '../locales/zh-CN/home.json'
 import zhTWHome from '../locales/zh-TW/home.json'
 import enHome from '../locales/en/home.json'
@@ -169,6 +174,53 @@ function installApi(categories: CategoryRecord[], opts: { sqlite?: boolean } = {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('Batch D all-media home package projection', () => {
+  it('shows an image-owned package without category/video fallback and preserves its owner route identity', async () => {
+    const summary: MediaGroupGallerySummary = {
+      id: 'image-package', pageId: 'single-image', canonicalGroupKey: 'image-key',
+      displayName: 'Still and album package', creatorName: 'Studio North', version: 7,
+      createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z',
+      memberCount: 4, creators: ['Studio North'], counts: { image: 12, gif: 1, video: 0, total: 13 },
+      cover: {
+        resourceType: 'singleImage', resourceId: 'still-main', pageId: 'single-image',
+        name: 'Cover still', resourcePath: 'C:\\media\\still-main.jpg', sourcePath: 'C:\\media\\still-main.jpg',
+        storageBinding: { stableId: 'volume-art', entryKind: 'file' },
+      },
+    }
+    const members: MediaGroupGalleryReadMember[] = [
+      {
+        memberId: 'still-main-member', role: 'main', sortOrder: 0, kind: 'still', format: 'JPG', availability: 'unknown',
+        resource: { id: 'still-main', resourceType: 'singleImage', pageId: 'single-image', name: 'Cover still', resourcePath: 'C:\\media\\still-main.jpg', storageBinding: { stableId: 'volume-art', entryKind: 'file' } },
+      },
+      {
+        memberId: 'album-member', role: 'gallery', sortOrder: 1, kind: 'album', format: 'CBZ', availability: 'unknown',
+        resource: { id: 'album-1', resourceType: 'manga', pageId: 'images', name: 'Volume one', resourcePath: 'C:\\media\\volume-one.cbz', pagesCount: 12 },
+      },
+    ]
+    const list = vi.fn(async ({ limit, offset }: { limit: number; offset: number }) => ({
+      ok: true as const, data: { groups: [summary].slice(offset, offset + limit), total: 1, offset, limit },
+    }))
+    const read = vi.fn(async ({ groupId, expectedVersion, limit, offset }: { groupId: string; expectedVersion: number; limit: number; offset: number }) => ({
+      ok: true as const,
+      data: { groupId, version: expectedVersion, pageId: 'single-image', limit, offset, total: 4, members: members.slice(offset, offset + limit) },
+    }))
+    vi.stubGlobal('electronAPI', { mediaGroupListGallery: list, mediaGroupReadGallery: read })
+
+    const preview = useHomePackagePreview()
+    await preview.load()
+
+    expect(preview.status.value).toBe('ready')
+    expect(preview.packages.value).toHaveLength(1)
+    expect(preview.packages.value[0]).toMatchObject({
+      groupId: 'image-package', pageId: 'single-image', title: 'Still and album package',
+      memberCount: 4, isMixed: true,
+      mainPreview: { resourceType: 'singleImage', resourceId: 'still-main', name: 'Cover still', resourcePath: 'C:\\media\\still-main.jpg' },
+    })
+    expect(read).toHaveBeenCalledWith({ groupId: 'image-package', expectedVersion: 7, limit: 500, offset: 0 })
+    preview.dispose()
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -1002,8 +1054,9 @@ describe('23A-08｜源码门禁', () => {
     expect(start).toBeGreaterThanOrEqual(0)
     expect(end).toBeGreaterThan(start)
     expect(src.slice(start, end)).not.toContain('.slice(')
-    // 无无界并发批量请求（实际实现为固定大小手动泵，未用 Promise.all）
-    expect(src).not.toContain('Promise.all')
+    // 无无界并发批量请求；有限 worker 池可等待全部结果 settled。
+    expect(src).not.toContain('Promise.all(')
+    expect(src).toContain('HOME_PACKAGE_QUERY_CONCURRENCY')
   })
 
   it('composable：无新增 invoke 通道、无硬编码假资源包、无 Emoji 正式图标、六类类型逃逸为零', () => {

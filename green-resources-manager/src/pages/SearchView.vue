@@ -83,6 +83,25 @@
           </aside>
 
           <section class="search-results-area">
+            <div v-if="state.total > 0" class="search-results-toolbar">
+              <span class="search-results-toolbar__count">{{ $t('search.foundResults', { count: state.total }) }}</span>
+              <div class="search-results-toolbar__layout" role="group" :aria-label="$t('search.view.label')">
+                <button
+                  type="button"
+                  class="search-view-toggle"
+                  :class="{ 'is-active': resultLayout === 'list' }"
+                  :aria-pressed="resultLayout === 'list'"
+                  @click="resultLayout = 'list'"
+                >{{ $t('search.view.list') }}</button>
+                <button
+                  type="button"
+                  class="search-view-toggle"
+                  :class="{ 'is-active': resultLayout === 'grid' }"
+                  :aria-pressed="resultLayout === 'grid'"
+                  @click="resultLayout = 'grid'"
+                >{{ $t('search.view.grid') }}</button>
+              </div>
+            </div>
             <!-- loading（AppStateBlock 共享状态块） -->
             <AppStateBlock
               v-if="state.loading && state.hits.length === 0"
@@ -108,7 +127,7 @@
             />
 
             <!-- results -->
-            <div v-else class="results-list">
+            <div v-else class="results-list" :class="`results-list--${resultLayout}`">
               <div
                 v-for="hit in state.hits"
                 :key="hitKey(hit)"
@@ -119,9 +138,13 @@
                 <!-- 资源命中 -->
                 <template v-if="hit.kind === 'resource'">
                   <div class="result-main" @click="openResource(hit)" role="button" tabindex="0" @keydown.enter="openResource(hit)">
-                    <span class="result-icon"><AppIcon name="file" decorative size="18" /></span>
+                    <SearchResourceCover
+                      :hit="hit"
+                      :disguise-mode="disguiseModeState"
+                      :layout="resultLayout === 'grid' ? 'gallery' : 'list'"
+                    />
                     <div class="result-content">
-                      <div class="result-name">{{ hit.name || hit.id }}</div>
+                      <div class="result-name"><SearchHighlightedText :text="hit.name || hit.id" :query="conditions.keyword" /></div>
                       <div class="result-meta">
                         <span>{{ $t('search.kinds.resource') }}</span>
                         <span>·</span>
@@ -129,7 +152,7 @@
                         <span v-if="hit.isFavorite" class="meta-fav"><AppIcon name="star-filled" decorative size="13" /></span>
                         <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
                       </div>
-                      <div v-if="hit.description" class="result-description">{{ hit.description }}</div>
+                      <div v-if="hit.description" class="result-description"><SearchHighlightedText :text="hit.description" :query="conditions.keyword" /></div>
                       <div v-if="hit.tags.length > 0" class="result-tags">
                         <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
                       </div>
@@ -137,7 +160,7 @@
                   </div>
                   <div class="result-actions">
                     <!-- 打开/播放/阅读/浏览：必须经 openResourceHit → executeActionHandler → executeGuardedResourceAction 守卫链 -->
-                    <button class="btn btn-primary" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
+                    <button class="btn" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
                     <button v-if="hit.resourceType !== 'website'" class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
                   </div>
                 </template>
@@ -145,9 +168,11 @@
                 <!-- 文件夹命中 -->
                 <template v-else-if="hit.kind === 'folder'">
                   <div class="result-main" @click="locateFolder(hit)">
-                    <span class="result-icon"><AppIcon name="folder" decorative size="18" /></span>
+                    <span class="result-kind-cover" :class="{ 'result-kind-cover--gallery': resultLayout === 'grid' }">
+                      <AppIcon name="folder" decorative :size="resultLayout === 'grid' ? 44 : 24" />
+                    </span>
                     <div class="result-content">
-                      <div class="result-name">{{ hit.name || hit.folderId }}</div>
+                      <div class="result-name"><SearchHighlightedText :text="hit.name || hit.folderId" :query="conditions.keyword" /></div>
                       <div class="result-meta">
                         <span>{{ $t('search.kinds.folder') }}</span>
                         <span>·</span>
@@ -157,6 +182,7 @@
                       <div v-if="hit.tags.length > 0" class="result-tags">
                         <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
                       </div>
+                      <div v-if="hit.description" class="result-description"><SearchHighlightedText :text="hit.description" :query="conditions.keyword" /></div>
                       <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
                         <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
                           {{ Number(idx) > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
@@ -165,16 +191,18 @@
                     </div>
                   </div>
                   <div class="result-actions">
-                    <button class="btn btn-primary" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
+                    <button class="btn" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
                   </div>
                 </template>
 
                 <!-- 媒体组命中 -->
                 <template v-else>
                   <div class="result-main" @click="openGroup(hit)">
-                    <span class="result-icon"><AppIcon name="video" decorative size="18" /></span>
+                    <span class="result-kind-cover" :class="{ 'result-kind-cover--gallery': resultLayout === 'grid' }">
+                      <AppIcon name="video" decorative :size="resultLayout === 'grid' ? 44 : 24" />
+                    </span>
                     <div class="result-content">
-                      <div class="result-name">{{ hit.displayName.trim() || $t('common.mediaGroups.unnamed') }}</div>
+                      <div class="result-name"><SearchHighlightedText :text="hit.displayName.trim() || $t('common.mediaGroups.unnamed')" :query="conditions.keyword" /></div>
                       <div class="result-meta">
                         <span>{{ $t('search.kinds.mediaGroup') }}</span>
                         <span>·</span>
@@ -189,13 +217,13 @@
                     </div>
                   </div>
                   <div class="result-actions">
-                    <button class="btn btn-primary" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</button>
+                    <button class="btn" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</button>
                   </div>
                 </template>
               </div>
 
               <!-- load more -->
-              <div v-if="state.hasMore" class="load-more-wrap">
+              <div v-if="state.hasMore" class="load-more-wrap" :class="{ 'load-more-wrap--grid': resultLayout === 'grid' }">
                 <button class="btn load-more-btn" :disabled="state.loading" @click="loadMore">
                   {{ state.loading ? $t('search.status.loadingMore') : $t('search.status.loadMore') }}
                 </button>
@@ -214,6 +242,7 @@
     <MediaGroupDetailPanel
       :visible="showSearchGroupDetail"
       :group="searchSelectedGroup"
+      :editable="false"
       @close="showSearchGroupDetail = false"
       @dissolve="handleSearchGroupDissolve"
     />
@@ -267,8 +296,11 @@ import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
+import SearchHighlightedText from '../components/search/SearchHighlightedText.vue'
+import SearchResourceCover from '../components/search/SearchResourceCover.vue'
 import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import notify from '../utils/NotificationService.ts'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 
 function newSourceOpId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
@@ -347,7 +379,7 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader, FunContextMenu },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
   setup() {
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     const search = useGlobalSearch()
@@ -384,6 +416,9 @@ export default defineComponent({
       searchSelectedGroup: null as any,
       /** 独立索引维护运行中（按钮禁用防重复调用） */
       reconciling: false,
+      /** 仅影响当前结果的呈现方式，不改写搜索条件或 cursor。 */
+      resultLayout: 'list' as 'list' | 'grid',
+      disguiseModeState: false,
     }
   },
   computed: {
@@ -628,6 +663,12 @@ export default defineComponent({
     loadMore() {
       this.search.loadMore()
     },
+    updateDisguiseModeState() {
+      this.disguiseModeState = isDisguiseModeEnabled()
+    },
+    handleDisguiseModeStorage(event: StorageEvent) {
+      if (event.key === 'butter-manager-settings') this.updateDisguiseModeState()
+    },
     retry() {
       this.search.retry()
     },
@@ -688,6 +729,9 @@ export default defineComponent({
     },
   },
   mounted() {
+    this.updateDisguiseModeState()
+    window.addEventListener('storage', this.handleDisguiseModeStorage)
+    window.addEventListener('disguise-mode-changed', this.updateDisguiseModeState)
     this.subscribeCategories()
     void this.loadCategories()
     const route = (this as any).$route
@@ -703,6 +747,8 @@ export default defineComponent({
   },
   beforeUnmount() {
     if (this.keywordTimeout) clearTimeout(this.keywordTimeout)
+    window.removeEventListener('storage', this.handleDisguiseModeStorage)
+    window.removeEventListener('disguise-mode-changed', this.updateDisguiseModeState)
     this.disposeCategories()
   },
 })
@@ -793,6 +839,60 @@ export default defineComponent({
   min-width: 0;
 }
 
+.search-results-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-sm);
+}
+
+.search-results-toolbar__count {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.search-results-toolbar__layout {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.search-view-toggle {
+  min-height: 2rem;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.search-view-toggle:hover:not(.is-active) {
+  background: var(--action-secondary-hover, var(--bg-hover));
+  color: var(--text-primary);
+}
+
+.search-view-toggle.is-active {
+  border-color: var(--action-secondary-border, var(--border-color));
+  background: var(--action-secondary-bg, var(--bg-card));
+  color: var(--action-secondary-fg, var(--text-primary));
+}
+
+.search-view-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 @media (max-width: 800px) {
   .search-content {
     padding: var(--spacing-lg);
@@ -805,6 +905,13 @@ export default defineComponent({
 
   .search-facets {
     width: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .search-results-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 
@@ -840,16 +947,32 @@ export default defineComponent({
   cursor: pointer;
 }
 
-.result-icon {
-  font-size: 1.3rem;
-  flex-shrink: 0;
-  margin-top: 2px;
+.result-kind-cover {
+  display: grid;
+  flex: 0 0 64px;
+  place-items: center;
+  width: 64px;
+  height: 48px;
+  margin-top: 0;
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.results-list--grid .result-kind-cover--gallery {
+  align-self: stretch;
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+  background: var(--bg-tertiary);
 }
 
 .result-content { flex: 1; min-width: 0; }
 
 .result-name {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-card-title);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-base);
   color: var(--text-primary);
@@ -917,16 +1040,76 @@ export default defineComponent({
   flex-shrink: 0;
 }
 
-:root[data-theme="b"][data-color-scheme="light"] .search-reading-surface .result-actions > .btn:not(.btn-primary),
-:root[data-theme="b"][data-color-scheme="dark"] .search-reading-surface .result-actions > .btn:not(.btn-primary) {
-  background: var(--action-secondary-bg);
-  color: var(--action-secondary-fg);
-  box-shadow: inset 0 0 0 1px var(--action-secondary-border);
+.result-actions > .btn {
+  background: var(--result-action-bg, var(--action-secondary-bg, var(--bg-card)));
+  color: var(--action-secondary-fg, var(--text-primary));
+  border: 1px solid var(--result-action-border, var(--action-secondary-border, var(--border-color)));
+  box-shadow: none;
 }
 
-:root[data-theme="b"][data-color-scheme="light"] .search-reading-surface .result-actions > .btn:not(.btn-primary):hover:not(:disabled),
-:root[data-theme="b"][data-color-scheme="dark"] .search-reading-surface .result-actions > .btn:not(.btn-primary):hover:not(:disabled) {
-  background: var(--action-secondary-hover);
+.result-actions > .btn:hover:not(:disabled) {
+  background: var(--action-secondary-hover, var(--bg-hover));
+}
+
+.results-list--list {
+  --result-action-bg: transparent;
+  --result-action-border: color-mix(in srgb, var(--action-secondary-border, var(--border-color)) 50%, transparent);
+}
+
+.results-list--list .result-item:is(:hover, :focus-within) {
+  --result-action-bg: var(--action-secondary-bg, var(--bg-card));
+  --result-action-border: var(--action-secondary-border, var(--border-color));
+}
+
+.results-list--list .result-actions > .btn:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-primary));
+  outline-offset: 2px;
+}
+
+.results-list--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  align-items: stretch;
+}
+
+.results-list--grid .result-item {
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+
+.results-list--grid .result-main {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.results-list--grid .result-content {
+  width: 100%;
+  padding: var(--spacing-md) var(--spacing-lg) 0;
+  box-sizing: border-box;
+}
+
+.results-list--grid .result-actions { padding: 0 var(--spacing-lg) var(--spacing-md); }
+
+.results-list--grid .result-name {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.results-list--grid .result-actions {
+  flex-direction: row;
+}
+
+.results-list--grid .result-actions > .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .load-more-wrap {
@@ -934,6 +1117,8 @@ export default defineComponent({
   justify-content: center;
   padding: 10px 0 4px;
 }
+
+.results-list--grid .load-more-wrap--grid { grid-column: 1 / -1; }
 
 .search-placeholder {
   text-align: center;

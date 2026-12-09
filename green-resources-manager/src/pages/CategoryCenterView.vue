@@ -1,5 +1,19 @@
 <template>
   <div class="category-center">
+    <nav v-if="discoveryAvailable" class="category-discovery-nav" :aria-label="t('views.category-center.name')">
+      <button
+        v-for="tab in facetDimensions"
+        :key="tab"
+        type="button"
+        class="category-scope__chip"
+        :class="{ 'category-scope__chip--active': dimension === tab }"
+        :aria-current="dimension === tab ? 'page' : undefined"
+        :data-testid="'category-dimension-' + tab"
+        @click="selectDimension(tab)"
+      >{{ t('categories.discovery.' + tab) }}</button>
+    </nav>
+    <CategoryDiscoveryPortal v-if="dimension !== 'collections'" :dimension="dimension" />
+    <template v-else>
     <!-- Round 23C 批 2：三栏工作区薄壳（右栏稳定引导态）。 -->
     <CategoryCenterWorkspace
       :right-open="workspacePanels.rightOpen.value"
@@ -310,6 +324,7 @@
       @close="moveDialog.visible = false"
       @move="handleMoveConfirm"
     />
+    </template>
   </div>
 </template>
 
@@ -318,6 +333,8 @@
 import { defineComponent, ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import i18n from '../locales'
 import { useRouter } from 'vue-router'
+import CategoryDiscoveryPortal from '../components/category/pixiv/CategoryDiscoveryPortal.vue'
+import { facetDimension, facetDimensions, kindByDimension, type FacetDimension } from '../components/category/pixiv/facetDimensions'
 import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 import CategoryEditDialog from '../components/category/CategoryEditDialog.vue'
 import CategoryDeleteConfirmDialog from '../components/category/CategoryDeleteConfirmDialog.vue'
@@ -346,6 +363,7 @@ import { useCategoryContextMembers } from '../composables/useCategoryContextMemb
 import { useCategoryContextTags } from '../composables/useCategoryContextTags'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { buildCategoryLocation } from '../utils/categoryRoute'
+import { hasFacetDiscovery } from '../utils/facetRoute'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import notify from '../utils/NotificationService.ts'
 import confirmService from '../utils/ConfirmService'
@@ -377,6 +395,7 @@ export default defineComponent({
     CategoryEditDialog,
     CategoryDeleteConfirmDialog,
     CategoryCenterWorkspace,
+    CategoryDiscoveryPortal,
     CategoryCard,
     CategoryRow,
     MyCategoryTreeRow,
@@ -389,6 +408,14 @@ export default defineComponent({
   },
   setup() {
     const router = useRouter()
+    const discoveryAvailable = hasFacetDiscovery()
+    const dimension = computed(() => discoveryAvailable
+      ? facetDimension(router.currentRoute.value.query.dimension ?? router.currentRoute.value.query.tab)
+      : 'collections')
+    function selectDimension(tab: FacetDimension) {
+      if (tab === dimension.value) return
+      void router.push({ name: 'category-center', query: tab === 'collections' ? { tab } : { dimension: kindByDimension[tab] } })
+    }
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
     const store = useCategories()
@@ -1035,7 +1062,10 @@ export default defineComponent({
       if (a && typeof a.onCategoriesChanged === 'function') {
         disposeContextBroadcast = a.onCategoriesChanged(onContextBroadcast)
       }
-      store.load()
+      if (dimension.value === 'collections') store.load()
+    })
+    watch(dimension, (next) => {
+      if (next === 'collections') store.load()
     })
     onBeforeUnmount(() => {
       viewDisposed = true // 卸载后晚到确认结果一律丢弃（不执行陈旧 reset）
@@ -1051,6 +1081,7 @@ export default defineComponent({
 
     return {
       t,
+      discoveryAvailable, dimension, facetDimensions, selectDimension,
       store,
       // 批 8：父级选择候选来源（对话框只读消费；Ref 顶层返回 → 模板自动解包）
       categories,
@@ -1103,6 +1134,15 @@ export default defineComponent({
   padding: 0;
   box-sizing: border-box;
 }
+.category-discovery-nav {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--spacing-md);
+  overflow-x: auto;
+  padding-inline: var(--spacing-lg);
+  border-block-end: 1px solid var(--border-color);
+}
+.category-discovery-nav button { flex: 0 0 auto; }
 .category-toolbar {
   display: flex;
   align-items: stretch;
@@ -1200,7 +1240,7 @@ export default defineComponent({
 .category-section-title {
   margin: 0 0 var(--spacing-sm);
   color: var(--text-primary);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   line-height: 1.35;
   font-weight: var(--font-weight-semibold);
 }

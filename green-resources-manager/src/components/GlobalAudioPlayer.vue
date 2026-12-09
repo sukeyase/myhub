@@ -19,16 +19,20 @@
             :aria-label="`${audioLabel('title')}: ${currentAudio?.name || ''}`" :title="currentAudio?.name || audioLabel('title')"
             aria-haspopup="dialog" :aria-expanded="compactOpen" aria-controls="compact-audio-panel" @click="toggleCompact">
       <span class="compact-player-cover">
-      <img v-if="coverSource(currentAudio?.coverPath)" :src="coverSource(currentAudio?.coverPath)" alt="" @error="markCoverFailed(currentAudio?.coverPath)">
-      <AppIcon v-else name="audio" decorative size="20" />
-      <span v-if="isPlaying" class="compact-playing-dot" aria-hidden="true" />
+          <MediaCardCover v-if="currentAudio" v-bind="coverProps(currentAudio)" class="player-cover" tag="span" thumbnail-only>
+            <img v-if="coverSource(currentAudio.coverPath)" :src="coverSource(currentAudio.coverPath)"
+                 class="compact-cover-img" alt="" @error="markCoverFailed(currentAudio.coverPath)">
+            <AppIcon v-else name="audio" decorative size="20" />
+          </MediaCardCover>
+          <AppIcon v-else name="audio" decorative size="20" />
+          <span v-if="isPlaying" class="compact-playing-dot" aria-hidden="true" />
       </span>
     </button>
     <Teleport :to="overlayReady ? overlayTarget : 'body'" :disabled="!isCompact || !overlayReady">
     <div v-show="!isCompact || (compactOpen && (currentAudio || playlist.length))" :id="isCompact ? 'compact-audio-panel' : undefined"
          :style="isCompact ? panelPosition : undefined" ref="compactPanel" class="player-presentation" :data-layout="isCompact ? 'mainbar' : 'bottom'" :class="{ 'compact-audio-panel': isCompact, 'global-audio-player--compact': isCompact }"
          :role="isCompact ? 'dialog' : undefined" :aria-label="isCompact ? audioLabel('title') : undefined"
-         @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
+         @keydown.esc.stop.prevent="closeTopPanel">
       <div v-if="isCompact" class="compact-panel-header">
         <span>{{ audioLabel(isPlaying ? 'nowPlaying' : 'currentTrack') }}</span>
         <button ref="compactClose" type="button" class="control-btn" :aria-label="audioLabel('collapse')" :title="audioLabel('collapse')" @click="closeCompact">
@@ -41,11 +45,12 @@
       <!-- 音频信息 -->
       <div class="audio-info">
         <div class="audio-thumbnail">
-          <img v-if="coverSource(currentAudio?.coverPath)"
-               :src="coverSource(currentAudio.coverPath)" @error="markCoverFailed(currentAudio.coverPath)"
-               alt=""
-               class="thumbnail-img">
-          <div v-else class="thumbnail-icon"><AppIcon name="audio" decorative size="22" /></div>
+          <MediaCardCover v-if="currentAudio" v-bind="coverProps(currentAudio)" class="player-cover" tag="span" thumbnail-only>
+            <img v-if="coverSource(currentAudio.coverPath)" :src="coverSource(currentAudio.coverPath)"
+                 class="thumbnail-img" alt="" @error="markCoverFailed(currentAudio.coverPath)">
+            <AppIcon v-else name="audio" decorative size="22" />
+          </MediaCardCover>
+          <AppIcon v-else name="audio" decorative size="22" />
         </div>
         <div class="audio-details">
           <h4 class="audio-title" :title="currentAudio?.name">{{ currentAudio ? currentAudio.name : '无音频' }}</h4>
@@ -70,6 +75,11 @@
         <button class="control-btn repeat-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }" :aria-label="repeatLabel" :title="repeatLabel">
           <span class="btn-icon"><AppIcon :name="repeatIcon" decorative size="16" /></span>
           <span v-if="repeatMode === 'one'" class="repeat-one" aria-hidden="true">1</span>
+        </button>
+        <button ref="optionsButton" type="button" class="control-btn audio-options-btn"
+                :disabled="!currentAudio" aria-label="歌词和播放选项" title="歌词和播放选项"
+                :aria-expanded="showAudioOptions" aria-controls="global-audio-options" @click="toggleAudioOptions">
+          {{ playbackRate }}×
         </button>
       </div>
 
@@ -118,8 +128,56 @@
       </button>
     </div>
 
+    <section v-if="showAudioOptions && !isHidden" id="global-audio-options" class="playlist-panel audio-options"
+             aria-label="歌词和播放选项">
+      <div class="playlist-header">
+        <h4>歌词和播放选项</h4>
+        <button type="button" class="btn-close-playlist" aria-label="关闭播放选项" @click="closeAudioOptions()">
+          <AppIcon name="close" decorative size="14" />
+        </button>
+      </div>
+      <div class="audio-option-fields">
+        <label>播放速度
+          <select :value="playbackRate" @change="setPlaybackRate">
+            <option v-for="rate in [0.75, 1, 1.25, 1.5, 2]" :key="rate" :value="rate">{{ rate }}×</option>
+          </select>
+        </label>
+        <label>睡眠定时
+          <select :value="sleepMode" @change="setSleepTimer">
+            <option value="">关闭</option>
+            <option value="15">15 分钟</option>
+            <option value="30">30 分钟</option>
+            <option value="60">60 分钟</option>
+            <option value="track">播完当前曲目</option>
+          </select>
+        </label>
+      </div>
+      <div ref="lyricList" class="playlist-content audio-lyrics" tabindex="0" role="region" aria-label="歌词和文字稿">
+        <p v-if="lyricLoading && !lyrics.length">正在读取歌词</p>
+        <div v-else-if="!lyrics.length" class="audio-lyrics-empty">
+          <MediaCardCover v-if="currentAudio" v-bind="coverProps(currentAudio)" class="player-cover lyric-fallback-cover" tag="span" thumbnail-only>
+            <img v-if="coverSource(currentAudio.coverPath)" :src="coverSource(currentAudio.coverPath)"
+                 class="thumbnail-img" alt="" @error="markCoverFailed(currentAudio.coverPath)">
+            <AppIcon v-else name="audio" decorative size="30" />
+          </MediaCardCover>
+          <div>
+            <p class="lyric-fallback-title">{{ currentAudio?.name }}</p>
+            <p v-if="currentAudio?.artist">{{ currentAudio.artist }}</p>
+            <p>没有可用的歌词或文字稿</p>
+          </div>
+        </div>
+        <template v-for="(line, index) in lyrics" :key="index">
+          <p v-if="line.time === null">{{ line.text }}</p>
+          <button v-else type="button" :aria-current="index === activeLyric ? 'true' : undefined"
+                  :disabled="!seekDuration || line.time > seekDuration" @click="seekLyric(line.time)">
+            {{ line.text }}
+          </button>
+        </template>
+      </div>
+    </section>
+
     <!-- 播放列表 -->
-    <div id="global-audio-playlist" class="playlist-panel" v-if="isCompact || (showPlaylist && !isHidden)" @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
+    <div id="global-audio-playlist" class="playlist-panel" v-if="!showAudioOptions && ((isCompact && compactOpen) || (showPlaylist && !isHidden))" @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
       <div class="playlist-header">
         <h4>播放列表</h4>
         <button v-if="!isCompact" class="btn-close-playlist" @click="closePlaylist" aria-label="关闭"><AppIcon name="close" decorative size="14" /></button>
@@ -135,11 +193,11 @@
           <button type="button" class="playlist-track" :aria-label="`播放 ${audio.name}`"
                   :aria-current="index === currentIndex ? 'true' : undefined" @click="playTrack(index)">
             <span class="item-thumbnail">
-              <img v-if="coverSource(audio.coverPath)"
-                   :src="coverSource(audio.coverPath)" @error="markCoverFailed(audio.coverPath)"
-                   alt=""
-                   class="item-thumbnail-img">
-              <span v-else class="item-thumbnail-icon"><AppIcon name="audio" decorative size="18" /></span>
+              <MediaCardCover v-bind="coverProps(audio)" class="player-cover" tag="span" thumbnail-only>
+                <img v-if="coverSource(audio.coverPath)" :src="coverSource(audio.coverPath)"
+                     class="item-thumbnail-img" alt="" @error="markCoverFailed(audio.coverPath)">
+                <AppIcon v-else name="audio" decorative size="18" />
+              </MediaCardCover>
             </span>
             <span class="item-info">
               <span class="item-title" :title="audio.name">{{ audio.name }}</span>
@@ -179,6 +237,8 @@ import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
 import { localCoverUrl } from '../utils/localCoverUrl'
 import { positionAudioPanel } from '../utils/audioPlayerPosition'
+import MediaCardCover from './media-card/MediaCardCover.vue'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import saveManager from '../utils/SaveManager'
 import { formatDuration } from '../utils/formatters'
 import { dispatchAudioPlaybackConfirmed } from '../utils/audioPlaybackConfirmation'
@@ -189,7 +249,7 @@ import { onRendererEvent } from '../services/rendererEventBus'
 
 export default {
   name: 'GlobalAudioPlayer',
-  components: { AppIcon },
+  components: { AppIcon, MediaCardCover },
   props: { mainbarTarget: { type: String, default: '' }, fallbackTarget: { type: String, default: '' }, mainbarVisible: { type: Boolean, default: true }, overlayTarget: { type: String, default: '' } },
   data() {
     return {
@@ -200,6 +260,18 @@ export default {
       panelPosition: {},
       compactOpen: false,
       failedCovers: {},
+      disguiseMode: isDisguiseModeEnabled(),
+      playbackRate: 1,
+      showAudioOptions: false,
+      lyrics: [],
+      lyricLoading: false,
+      lyricSession: null,
+      sleepMode: '',
+      sleepTimer: null,
+      sleepFadeTimer: null,
+      sleepFadeFactor: 1,
+      sleepPauseRevision: 0,
+      stoppedForSleep: false,
       layoutRevision: 0,
       isPlaying: false,
       isMuted: false,
@@ -235,6 +307,17 @@ export default {
     seekDuration() {
       return Number.isFinite(this.duration) && this.duration > 0 ? this.duration : 0
     },
+    activeLyric() {
+      let low = 0
+      let high = this.lyrics.length
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2)
+        const time = this.lyrics[mid].time
+        if (time !== null && time <= this.currentTime) low = mid + 1
+        else high = mid
+      }
+      return low - 1
+    },
     repeatLabel() {
       return { none: '循环播放：关闭', one: '循环播放：单曲循环', all: '循环播放：列表循环' }[this.repeatMode]
     },
@@ -259,10 +342,137 @@ export default {
     mainbarVisible() { this.relocateCompactEntry() },
     mainbarTarget() { this.relocateCompactEntry() },
     fallbackTarget() { this.relocateCompactEntry() },
-    isCompact() { this.compactOpen = false; this.isHidden = false; this.showPlaylist = false },
+    isCompact() { this.compactOpen = false; this.isHidden = false; this.showPlaylist = false; this.closeAudioOptions(false) },
+    activeLyric() { this.$nextTick(this.scrollActiveLyric) },
     currentAudio() { if (!this.currentAudio && !this.playlist.length) this.closeCompact() }
   },
   methods: {
+    coverProps(audio) {
+      return {
+        coverKey: String(audio.id ?? ''),
+        resourcePath: typeof audio.filePath === 'string' ? audio.filePath : '',
+        resourceType: 'Audio',
+        storageBinding: audio.storageBinding || null,
+        manualCover: Boolean(audio.coverPath),
+        autoPreviewEnabled: !this.disguiseMode,
+      }
+    },
+
+    closeTopPanel() {
+      if (this.showAudioOptions) this.closeAudioOptions()
+      else if (this.isCompact) this.closeCompact()
+      else this.closePlaylist()
+    },
+
+    closeAudioOptions(restoreFocus = true) {
+      this.showAudioOptions = false
+      if (restoreFocus) this.$nextTick(() => this.$refs.optionsButton?.focus())
+    },
+
+    toggleAudioOptions() {
+      if (this.showAudioOptions) return this.closeAudioOptions()
+      this.showPlaylist = false
+      this.showAudioOptions = true
+      void this.loadAudioLyrics()
+      this.$nextTick(() => { this.positionCompact(); this.scrollActiveLyric() })
+    },
+
+    scrollActiveLyric() {
+      const list = this.$refs.lyricList
+      const row = list?.querySelector('[aria-current="true"]')
+      if (!row) return
+      const viewport = list.getBoundingClientRect()
+      const item = row.getBoundingClientRect()
+      const top = Math.max(0, list.scrollTop + item.top - viewport.top - (viewport.height - item.height) / 2)
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      list.scrollTo({ top, behavior: reducedMotion ? 'instant' : 'smooth' })
+    },
+
+    async loadAudioLyrics() {
+      const session = this.playbackProgressSession
+      const owner = this.playbackProgressOwner
+      const read = window.electronAPI?.readAudioSidecar
+      if (!this.showAudioOptions || !session || !owner?.filePath || this.lyricSession === session.lease ||
+          this._lyricsRequest || typeof read !== 'function') return
+      this.lyrics = []
+      this.lyricSession = session.lease
+      this.lyricLoading = true
+      const lease = session.lease
+      this._lyricsRequest = lease
+      try {
+        await session.tail
+        if (this.playbackProgressSession?.lease !== session.lease || !this.isPlaybackProgressOwnerCurrent(owner)) return
+        const result = await read(session.lease)
+        if (this._layoutAlive && this.lyricSession === lease &&
+            this.playbackProgressSession?.lease === session.lease && this.isPlaybackProgressOwnerCurrent(owner)) {
+          this.lyrics = result?.status === 'ready' && Array.isArray(result.rows) ? result.rows : []
+          this.$nextTick(this.scrollActiveLyric)
+        }
+      } catch {
+        // A sidecar failure does not interrupt playback.
+      } finally {
+        this._lyricsRequest = null
+        this.lyricLoading = false
+        if (this._layoutAlive && this.lyricSession !== lease) void this.loadAudioLyrics()
+      }
+    },
+
+    seekLyric(time) {
+      this.seekTo({ target: { value: time } })
+      this.saveSeekProgress()
+    },
+
+    setPlaybackRate(event) {
+      const rate = Number(event.target.value)
+      if (![0.75, 1, 1.25, 1.5, 2].includes(rate)) return
+      this.playbackRate = rate
+      if (this.$refs.audioElement) this.$refs.audioElement.playbackRate = rate
+      try { localStorage.setItem('audio-player-playback-rate', String(rate)) } catch {}
+    },
+
+    applyPlaybackVolume() {
+      if (this.$refs.audioElement) {
+        this.$refs.audioElement.volume = this.isMuted ? 0 : this.volume * this.sleepFadeFactor
+      }
+    },
+
+    clearSleepTimer() {
+      window.clearTimeout(this.sleepTimer)
+      window.clearInterval(this.sleepFadeTimer)
+      this.sleepMode = ''
+      this.sleepTimer = null
+      this.sleepFadeTimer = null
+      this.sleepFadeFactor = 1
+      this.applyPlaybackVolume()
+    },
+
+    setSleepTimer(event) {
+      const mode = event.target.value
+      this.clearSleepTimer()
+      if (!this.currentAudio || !['15', '30', '60', 'track'].includes(mode)) return
+      this.sleepMode = mode
+      if (mode !== 'track') this.sleepTimer = window.setTimeout(() => this.fadeForSleep(), Number(mode) * 60000 - 3000)
+    },
+
+    fadeForSleep() {
+      if (this.sleepFadeTimer !== null) return
+      const start = Date.now()
+      this.sleepFadeTimer = window.setInterval(() => {
+        this.sleepFadeFactor = Math.max(0, 1 - (Date.now() - start) / 3000)
+        this.applyPlaybackVolume()
+        if (!this.sleepFadeFactor && this.sleepMode !== 'track') this.stopForSleep()
+      }, 100)
+    },
+
+    stopForSleep() {
+      this.stoppedForSleep = true
+      this.sleepPauseRevision++
+      this.acceptedPlayback = ++this.playbackSequence
+      this.$refs.audioElement?.pause()
+      this.isPlaying = false
+      this.clearSleepTimer()
+    },
+
     relocateCompactEntry() {
       const hadFocus = this.$refs.compactButton === document.activeElement || this.$refs.compactPanel?.contains(document.activeElement)
       this.closeCompact(false)
@@ -296,6 +506,7 @@ export default {
     closeCompact(restoreFocus = true) {
       if (!this.compactOpen) return
       this.compactOpen = false
+      this.closeAudioOptions(false)
       if (restoreFocus) this.$nextTick(() => this.$refs.compactButton?.focus())
     },
     onOutsidePointer(event) {
@@ -422,7 +633,7 @@ export default {
       // Only one transaction can switch or restore the actual media element.
       const commit = this.mediaCommitTail.then(() => {
         if (sequence !== this.acceptedPlayback) return false
-        return this.commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership)
+        return this.commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership, resolvedPath)
       })
       this.mediaCommitTail = commit.catch(() => {})
       return commit
@@ -458,13 +669,13 @@ export default {
         : null
     },
 
-    async beginAudioPlaybackProgress(resourceId, progress = null, ownerGeneration = 0) {
+    async beginAudioPlaybackProgress(resourceId, progress = null, ownerGeneration = 0, audioSourcePath = null) {
       const api = window.electronAPI
       if (!resourceId || typeof api?.beginPlayback !== 'function') return null
 
       let request
       try {
-        request = Promise.resolve(api.beginPlayback({ resourceType: 'audio', resourceId }))
+        request = Promise.resolve(api.beginPlayback({ resourceType: 'audio', resourceId, ...(audioSourcePath && api.readAudioSidecar ? { audioSourcePath } : {}) }))
       } catch {
         return null
       }
@@ -518,7 +729,7 @@ export default {
       }
       this.playbackProgressStartingOwner = owner
       try {
-        const session = await this.beginAudioPlaybackProgress(owner.resourceId, owner.progress, owner.generation)
+        const session = await this.beginAudioPlaybackProgress(owner.resourceId, owner.progress, owner.generation, owner.filePath)
         if (!session) return
         const terminal = owner.terminalDisposition
         if (terminal?.kind === 'error') {
@@ -540,6 +751,7 @@ export default {
         // First checkpoint is captured only after the native `playing` event
         // and lease acceptance, so failed or metadata-only opens never write.
         void this.persistCurrentPlaybackProgress(true, false)
+        void this.loadAudioLyrics()
       } finally {
         if (this.playbackProgressStartingOwner?.generation === owner.generation) {
           this.playbackProgressStartingOwner = null
@@ -672,9 +884,10 @@ export default {
       // acquired if native playback emits `playing` after restoration.
     },
 
-    async commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership = false) {
+    async commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership = false, resolvedPath = null) {
       const reset = this.playbackReset
       const oldIsPlaying = this.isPlaying
+      const sleepPauseRevision = this.sleepPauseRevision
       const realEl = this.$refs.audioElement
       const oldSrc = realEl.src
       const oldTime = realEl.currentTime || 0
@@ -702,10 +915,11 @@ export default {
         if (oldProgressSession) {
           void this.finishPlaybackProgressSession(oldProgressSession, oldTime, oldDuration, oldProgressSession.completed)
         }
-        realEl.volume = this.isMuted ? 0 : this.volume
+        this.applyPlaybackVolume()
+        realEl.playbackRate = this.playbackRate
         await this.waitForMediaReady(realEl, audioUrl)
         if (!isCurrent()) {
-          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset, sleepPauseRevision)
           this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
           this.playbackActivationPending = false
           this.startObservedRestoredPlayback()
@@ -714,7 +928,7 @@ export default {
 
         candidateProgress = await this.readAudioPlaybackProgress(candidate)
         if (!isCurrent()) {
-          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset, sleepPauseRevision)
           this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
           this.playbackActivationPending = false
           this.startObservedRestoredPlayback()
@@ -726,7 +940,7 @@ export default {
         }
         await realEl.play()
         if (!isCurrent()) {
-          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset, sleepPauseRevision)
           this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
           this.playbackActivationPending = false
           this.startObservedRestoredPlayback()
@@ -734,7 +948,7 @@ export default {
         }
       } catch {
         this.playbackProgressSession = null
-        await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+        await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset, sleepPauseRevision)
         this.restorePlaybackProgressOwner(oldCurrentAudio, oldSrc, oldProgressOwner)
         this.playbackActivationPending = false
         this.startObservedRestoredPlayback()
@@ -749,11 +963,16 @@ export default {
       } else {
         this.currentIndex = queueIndex === -1 ? candidateIndex : queueIndex
       }
+      if (this.sleepMode === 'track') this.clearSleepTimer()
+      this.lyrics = []
+      this.lyricSession = null
+      this.stoppedForSleep = false
       this.currentAudio = candidate
       const resourceId = typeof candidate?.id === 'string' ? candidate.id.trim() : ''
       const owner = resourceId ? {
         resourceId,
         source: realEl.src,
+        filePath: resolvedPath,
         generation: this.playbackProgressOwnerGeneration,
         progress: candidateProgress,
         terminalDisposition: null,
@@ -797,6 +1016,7 @@ export default {
         source,
         generation: ++this.playbackProgressOwnerGeneration,
         progress: previousOwner?.resourceId === resourceId ? previousOwner.progress : null,
+        filePath: previousOwner?.resourceId === resourceId ? previousOwner.filePath : null,
         terminalDisposition: null,
       }
       this.playbackProgressOwner = owner
@@ -809,6 +1029,7 @@ export default {
         source,
         generation: ++this.playbackProgressOwnerGeneration,
         progress: null,
+        filePath: this.playbackProgressOwner?.source === source ? this.playbackProgressOwner.filePath : null,
         terminalDisposition: null,
       }
       this.playbackProgressOwner = owner
@@ -816,7 +1037,7 @@ export default {
       return owner
     },
 
-    async restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset) {
+    async restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset, sleepPauseRevision) {
       if (reset !== this.playbackReset) return
       if (oldSrc) {
         try { await this.waitForMediaReady(realEl, oldSrc) } catch (_) {}
@@ -825,9 +1046,10 @@ export default {
       }
       if (reset !== this.playbackReset) return
       realEl.currentTime = oldTime
-      if (oldPaused) realEl.pause()
+      const stoppedForSleep = sleepPauseRevision !== this.sleepPauseRevision
+      if (oldPaused || stoppedForSleep) realEl.pause()
       else { try { await realEl.play() } catch (_) {} }
-      if (reset === this.playbackReset) this.isPlaying = oldIsPlaying
+      if (reset === this.playbackReset) this.isPlaying = sleepPauseRevision === this.sleepPauseRevision && oldIsPlaying
     },
 
     async playQueuedTrack(candidate, candidateIndex, resourceKey) {
@@ -980,6 +1202,11 @@ export default {
     },
 
     invalidatePlayback() {
+      this.clearSleepTimer()
+      this.stoppedForSleep = false
+      this.lyrics = []
+      this.lyricSession = null
+      this.closeAudioOptions(false)
       this.acceptedPlayback = ++this.playbackSequence
       this.playbackReset++
     },
@@ -1037,21 +1264,16 @@ export default {
       this.volume = Math.max(0, Math.min(1, value))
       this.isMuted = false
 
-      const audioElement = this.$refs.audioElement
-      if (audioElement) {
-        audioElement.volume = this.volume
-      }
+      this.applyPlaybackVolume()
     },
 
     toggleMute() {
       this.isMuted = !this.isMuted
-      const audioElement = this.$refs.audioElement
-      if (audioElement) {
-        audioElement.volume = this.isMuted ? 0 : this.volume
-      }
+      this.applyPlaybackVolume()
     },
 
     togglePlaylist() {
+      this.closeAudioOptions(false)
       this.showPlaylist = !this.showPlaylist
     },
 
@@ -1061,23 +1283,24 @@ export default {
     },
 
     hidePlayer() {
+      this.closeAudioOptions(false)
       this.isHidden = true
       this.showPlaylist = false
       this.$nextTick(() => this.$refs.showButton?.focus())
-      console.log('🎵 播放器已隐藏')
+      console.log('播放器已隐藏')
     },
 
     showPlayer() {
       this.isHidden = false
       this.$nextTick(() => this.$refs.hideButton?.focus())
-      console.log('🎵 播放器已显示')
+      console.log('播放器已显示')
     },
 
     onLoadedMetadata() {
       const audioElement = this.$refs.audioElement
       if (audioElement) {
         this.duration = audioElement.duration || 0
-        console.log('📊 音频元数据加载完成，时长:', this.formatTime(this.duration))
+        console.log('音频元数据加载完成，时长:', this.formatTime(this.duration))
       }
     },
 
@@ -1085,14 +1308,26 @@ export default {
       const audioElement = this.$refs.audioElement
       if (audioElement) {
         this.currentTime = audioElement.currentTime || 0
+        if (this.sleepMode === 'track' && this.seekDuration) {
+          const remaining = (this.seekDuration - this.currentTime) / this.playbackRate
+          if (remaining <= 3 && this.isPlaying) this.fadeForSleep()
+          else if (remaining > 3 && this.sleepFadeTimer !== null) {
+            window.clearInterval(this.sleepFadeTimer)
+            this.sleepFadeTimer = null
+            this.sleepFadeFactor = 1
+            this.applyPlaybackVolume()
+          }
+        }
         void this.persistCurrentPlaybackProgress()
       }
     },
 
-    async onTrackEnded() {
-      if (!this.currentAudio) return
+    async onTrackEnded(event) {
+      if (!this.currentAudio || this.playbackActivationPending) return
 
       const audioElement = this.$refs.audioElement
+      // An ended event queued before an explicit restart can arrive after the media resumes.
+      if (event?.isTrusted && !audioElement?.ended) return
       const durationSeconds = audioElement?.duration ?? this.duration
       const owner = this.playbackProgressOwner
       const startingOwner = this.playbackProgressStartingOwner
@@ -1103,7 +1338,8 @@ export default {
       }
       if (audioElement) audioElement.currentTime = 0
       this.currentTime = 0
-      const repeatsCurrent = this.repeatMode === 'one' || (this.repeatMode === 'all' && this.playlist.length === 1)
+      const stopForSleep = this.stoppedForSleep || this.sleepMode === 'track' || this.sleepFadeTimer !== null
+      const repeatsCurrent = !stopForSleep && (this.repeatMode === 'one' || (this.repeatMode === 'all' && this.playlist.length === 1))
       if (repeatsCurrent) {
         void this.persistCurrentPlaybackProgress(true, true, 0)
       } else {
@@ -1112,6 +1348,10 @@ export default {
         if (session) void this.finishPlaybackProgressSession(session, 0, audioElement?.duration ?? this.duration, true)
       }
 
+      if (stopForSleep) {
+        if (!this.stoppedForSleep) this.stopForSleep()
+        return
+      }
       if (this.repeatMode === 'one') {
         if (audioElement) {
           try {
@@ -1133,7 +1373,12 @@ export default {
     },
 
     onAudioError(event) {
-      console.error('❌ 音频播放错误:', event)
+      if (!this.playbackActivationPending) {
+        this.clearSleepTimer()
+        this.lyrics = []
+        this.lyricSession = null
+      }
+      console.error('音频播放错误:', event)
       this.isPlaying = false
       const session = this.playbackProgressSession
       const owner = this.playbackProgressOwner
@@ -1161,16 +1406,20 @@ export default {
     },
 
     onCanPlay() {
-      console.log('✅ 音频可以播放')
+      console.log('音频可以播放')
     },
 
     onWaiting() {
-      console.log('⏳ 音频缓冲中...')
+      console.log('音频缓冲中...')
     },
 
     onPlaying() {
+      if (this.stoppedForSleep) {
+        if (this.$refs.audioElement?.paused || this.playbackActivationPending) return
+        this.stoppedForSleep = false
+      }
       this.isPlaying = true
-      console.log('▶️ 音频开始播放')
+      console.log('音频开始播放')
       if (this.playbackActivationPending) {
         this.playbackActivationPlayingObserved = true
         this.playbackActivationPlayingObservedSource = this.$refs.audioElement?.src || ''
@@ -1204,11 +1453,18 @@ export default {
 
     onPause() {
       this.isPlaying = false
+      if (this.sleepMode === 'track' && this.sleepFadeTimer !== null) {
+        window.clearInterval(this.sleepFadeTimer)
+        this.sleepFadeTimer = null
+        this.sleepFadeFactor = 1
+        this.applyPlaybackVolume()
+      }
       if (!this.$refs.audioElement?.error) void this.persistCurrentPlaybackProgress(true)
-      console.log('⏸️ 音频暂停')
+      console.log('音频暂停')
     },
 
     onWindowPageHide() {
+      this.clearSleepTimer()
       const session = this.playbackProgressSession
       if (!session) return
       this.playbackProgressSession = null
@@ -1286,6 +1542,7 @@ export default {
     }
 
     this.rendererEventUnsubscribers = [
+      onRendererEvent('disguise-mode-changed', ({ enabled }) => { this.disguiseMode = enabled }),
       onRendererEvent('global-play-audio', (audio) => this.playAudio(audio)),
       onRendererEvent('global-add-to-playlist', (audio) => this.addToPlaylist(audio)),
       onRendererEvent('audio-player-layout-changed', (layout) => {
@@ -1293,6 +1550,14 @@ export default {
         this.playerLayout = layout
       }),
     ]
+
+    try {
+      const stored = Number(localStorage.getItem('audio-player-playback-rate'))
+      if ([0.75, 1, 1.25, 1.5, 2].includes(stored)) {
+        this.playbackRate = stored
+        if (audioElement) audioElement.playbackRate = stored
+      }
+    } catch {}
 
     this._layoutAlive = true
     this.$nextTick(() => {
@@ -1314,7 +1579,7 @@ export default {
     document.addEventListener('pointerdown', this.onOutsidePointer)
     document.addEventListener('focusin', this.onOutsideFocus)
     window.addEventListener('pagehide', this.onWindowPageHide)
-    console.log('🎵 全局音频播放器已初始化')
+    console.log('全局音频播放器已初始化')
   },
 
   beforeUnmount() {
@@ -1337,7 +1602,7 @@ export default {
       audioElement.src = ''
     }
 
-    console.log('🎵 全局音频播放器已销毁')
+    console.log('全局音频播放器已销毁')
   }
 }
 </script>
@@ -1345,6 +1610,18 @@ export default {
 <style scoped>
 /* One playback surface; available inline size determines control placement. */
 .audio-player-engine > audio { display: none; }
+.player-cover { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; overflow: hidden; border-radius: inherit; }
+.player-cover :deep(.media-auto-preview-image), .compact-cover-img { width: 100%; height: 100%; object-fit: cover; }
+.audio-option-fields { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 12px; }
+.audio-option-fields label { display: flex; align-items: center; gap: 5px; }
+.audio-option-fields select { color: var(--text-primary); background: var(--bg-secondary); font: inherit; }
+.audio-lyrics { max-height: 180px; }
+.audio-lyrics-empty { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.audio-lyrics-empty .lyric-fallback-cover { flex: 0 0 76px; width: 76px; height: 76px; border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--color-primary); }
+.audio-lyrics-empty .lyric-fallback-title { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
+.audio-lyrics p, .audio-lyrics button { margin: 0; padding: 5px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.audio-lyrics button { flex: 0 0 auto; text-align: start; color: inherit; background: transparent; border: 0; border-radius: var(--radius-sm); font: inherit; cursor: pointer; }
+.audio-lyrics button[aria-current] { color: var(--color-primary); background: var(--action-secondary-bg); font-weight: var(--font-weight-semibold); }
 .global-audio-player {
   position: relative;
   flex: 0 0 auto;

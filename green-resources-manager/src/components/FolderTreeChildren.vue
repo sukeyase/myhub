@@ -1,5 +1,10 @@
 <template>
-  <div class="folder-tree-children" :class="{ 'folder-tree-children--resource-library': resourceLibraryPresentation }">
+  <div
+    class="folder-tree-children"
+    :class="{ 'folder-tree-children--resource-library': resourceLibraryPresentation }"
+    :data-quicklook-folder-scope="parentFolderId || ''"
+    :data-quicklook-visible-count="visibleResources.length"
+  >
     <!-- Sub-folder cards -->
     <div v-if="childFolders.length > 0" class="sub-folders-section">
       <div v-for="folder in childFolders" :key="folder.id"

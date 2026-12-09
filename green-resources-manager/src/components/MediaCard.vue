@@ -8,6 +8,10 @@
     @contextmenu="handleCardContextMenu"
     @tag-click="handleVariantTagClick"
     @cover-error="handleImageError"
+    @aspect-ratio-change="handleEditorialCoverRatio"
+    @creator-click="$emit('creator-click', $event)"
+    @favorite-toggle="$emit('favorite-toggle', $event)"
+    @masonry-menu="$emit('masonry-menu', $event)"
   />
   <ResourceLibraryMediaCard
     v-else-if="resourceLibraryPresentation"
@@ -21,6 +25,10 @@
     @tag-click="handleVariantTagClick"
     @group-badge-click="handleGroupBadgeClick"
     @cover-error="handleImageError"
+    @aspect-ratio-change="handleEditorialCoverRatio"
+    @creator-click="$emit('creator-click', $event)"
+    @favorite-toggle="$emit('favorite-toggle', $event)"
+    @masonry-menu="$emit('masonry-menu', $event)"
   />
   <fun-card
     ref="cardRoot"
@@ -94,9 +102,17 @@
           <AppIcon name="folder" decorative size="16" />
         </div>
         <!-- Phase 16: 媒体组标识 -->
-        <div v-if="groupBadge" class="group-badge" :title="groupBadge" @click.stop="handleGroupBadgeClick">
-          <AppIcon name="link" decorative size="14" />
-        </div>
+        <button
+          v-if="groupBadge"
+          type="button"
+          class="group-badge"
+          :title="groupBadge"
+          :aria-label="i18n.global.t('collections.openGroupDetail', { name: groupBadge })"
+          @click.stop="handleGroupBadgeClick"
+        >
+          <AppIcon name="link" decorative size="13" />
+          <span class="group-badge__name">{{ groupBadge }}</span>
+        </button>
         <!-- 收藏标识 -->
         <div v-if="itemIsFavorite && !isMultiSelectMode" class="favorite-indicator" title="已收藏">
           <AppIcon name="star-filled" decorative size="16" />
@@ -120,7 +136,7 @@
         >
         <span
           v-if="scale >= 30"
-          :style="{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }"
+          class="media-title-text"
         >{{ cardTitle || displayName }}</span>
       </h3>
       <template v-if="!resourceLibrarySummaryOnly">
@@ -218,12 +234,15 @@
 </template>
 
 <script>
+import { cloneScalarStorageBinding } from './media-card/mediaCardSourceGuards'
+import { getEditorialCredit } from './media-card/editorialCredit'
 import {
   formatPlayTime,
   projectMediaCard,
   readField,
   resolveCardConfig as getCardDisplayConfig,
   unwrapField as getFieldValue,
+  formatDuration,
   isExeIconEligible,
 } from '../utils/mediaCardPresentation'
 import AppIcon from './common/AppIcon.vue'
@@ -290,9 +309,16 @@ function getMediaCardItemRevision(item) {
     identity = nextMediaCardItemIdentity++
     mediaCardItemIdentities.set(item, identity)
   }
-  const revisionFields = ['revision', 'updatedAt', 'modifiedAt', 'lastModifiedAt']
-    .map(field => getFieldValue(item[field]) ?? null)
+  const revisionFields = getMediaCardItemRevisionFields(item)
   return JSON.stringify([identity, revisionFields])
+}
+function getMediaCardItemRevisionFields(item) {
+  return ['revision', 'updatedAt', 'modifiedAt', 'lastModifiedAt']
+    .map(field => getFieldValue(item?.[field]) ?? null)
+}
+function getMediaCardDeclaredRevision(item) {
+  if (!item || typeof item !== 'object') return String(item ?? '')
+  return JSON.stringify(getMediaCardItemRevisionFields(item))
 }
 function readCachedExeIcon(cache, cacheKey) {
   if (!cache || !Object.prototype.hasOwnProperty.call(cache, cacheKey)) return null
@@ -316,6 +342,12 @@ export default {
   },
   inheritAttrs: false,
   props: {
+    masonry: Boolean,
+    coverIdentity: String,
+    masonryCoverFit: String,
+    masonryMenuLabel: String,
+    favoritePending: Boolean,
+    masonryFavorite: { type: Boolean, default: true },
     item: {
       type: Object,
       required: true
@@ -383,6 +415,11 @@ export default {
       type: String,
       default: null
     },
+    /** Stable owning group id, passed separately from the user-facing badge name. */
+    groupBadgeId: {
+      type: String,
+      default: null
+    },
     /** 聚合资源页的默认关闭只读显示与键盘入口。 */
     aggregateReadOnly: {
       type: Boolean,
@@ -394,7 +431,7 @@ export default {
       default: ''
     }
   },
-  emits: ['click', 'contextmenu', 'action', 'toggle-select', 'tag-click', 'group-badge-click'],
+  emits: ['click', 'contextmenu', 'action', 'toggle-select', 'tag-click', 'group-badge-click', 'aspect-ratio-change', 'creator-click', 'favorite-toggle', 'masonry-menu'],
   data() {
     return {
       imageCache: Object.create(null),
@@ -427,20 +464,68 @@ export default {
       legacySideEffectGeneration: 0,
       legacySideEffectsDisposed: false,
       focusedCardRootBeforeUpdate: null,
+      editorialCoverMeasurement: null,
     }
   },
   computed: {
+    editorialCoverRevision() {
+      if (!this.masonry || !this.coverIdentity || this.disguiseModeState) return ''
+      return JSON.stringify([
+        this.coverIdentity,
+        this.coverImagePath,
+        this.resourcePath,
+        this.resourcePreviewResourceType,
+        this.resourcePreviewManualCover,
+        cloneScalarStorageBinding(this.resourcePreviewStorageBinding),
+        getMediaCardDeclaredRevision(this.item),
+      ])
+    },
+    editorialCoverRatio() {
+      const measurement = this.editorialCoverMeasurement
+      if (this.editorialCoverRevision && measurement?.revision === this.editorialCoverRevision) return measurement.ratio
+      if (['image', 'singleimage', 'novel'].includes(this.type)) return 0.75
+      if (this.type === 'audio') return 1
+      return 1.33
+    },
+    editorialCardModel() {
+      if (!this.masonry) return null
+      const concealed = this.disguiseModeState
+      const itemId = getFieldValue(this.item.id)
+      const itemCategory = concealed ? undefined : getFieldValue(this.item.category)
+      const category = (typeof itemCategory === 'string' && itemCategory.trim()) || this.aggregateTypeCaption || this.resourceLibraryTypeLabel
+      const pages = Number(getFieldValue(this.item.pagesCount))
+      const duration = Number(getFieldValue(this.item.duration))
+      return {
+        coverIdentity: concealed ? undefined : this.coverIdentity,
+        coverRatioRevision: this.editorialCoverRevision,
+        animatedGifResourceId: !concealed && typeof itemId === 'string' ? itemId : undefined,
+        coverRatio: this.editorialCoverRatio,
+        foregroundReady: !concealed && this.resolveImage(this.coverImagePath) !== this.getDefaultImage(),
+        coverFit: this.masonryCoverFit,
+        credit: getEditorialCredit(concealed ? {} : this.item, category),
+        favoriteEnabled: this.masonryFavorite,
+        favoritePending: this.favoritePending,
+        menuLabel: this.masonryMenuLabel || (this.hasResourceMenu ? this.resourceMenuLabel : ''),
+        editorialPages: !concealed && this.type === 'image' && Number.isSafeInteger(pages) && pages > 0 ? pages : 0,
+        editorialDuration: !concealed && this.type === 'video' && Number.isFinite(duration) && duration > 0 ? formatDuration(duration) : '',
+        isFavorite: this.itemIsFavorite === true || this.itemIsFavorite === 1,
+      }
+    },
     aggregateCardModel() {
       const tags = this.displayTags.slice(0, this.maxDisplayTags)
       const coverKey = this.mediaCoverKey()
       const typeCaption = this.aggregateTypeCaption
       return {
         item: this.item,
+        editorial: this.editorialCardModel,
         type: this.type,
         scale: this.scale,
         title: this.aggregateCardTitle,
         accessibleLabel: this.aggregateCardAccessibleLabel,
         typeCaption,
+        showFileError: this.showFileError,
+        showArchiveIcon: this.showArchiveIcon,
+        unavailableLabel: this.resourceUnavailableLabel,
         resourceLibraryPresentation: this.resourceLibraryPresentation,
         isDetailSelected: this.isDetailSelected,
         defaultCover: this.resourceLibraryDefaultCover,
@@ -470,6 +555,7 @@ export default {
       const coverKey = this.mediaCoverKey()
       return {
         item: this.item,
+        editorial: this.editorialCardModel,
         type: this.type,
         scale: this.scale,
         title,
@@ -501,6 +587,7 @@ export default {
         unavailableLabel: this.resourceUnavailableLabel,
         isFavorite: this.itemIsFavorite,
         groupBadge: this.groupBadge,
+        groupBadgeId: this.groupBadgeId,
         showActionButton: this.showActionButton,
         actionIcon: resolveIconKey(this.actionIcon),
         resourceActionAriaLabel: this.resourceActionAriaLabel,
@@ -748,8 +835,10 @@ export default {
     // 获取封面图片路径
     // 优先使用 coverPath，如果没有则从截图文件夹读取第一张图片，最后使用默认图片
     coverImagePath() {
-      // 单图类型：直接使用图片自身（resourcePath）作为封面
+      // 单图类型默认直接使用原图；用户明确设置的封面优先。
       if (this.type === 'singleimage') {
+        const coverPath = getFieldValue(this.item.coverPath)
+        if (typeof coverPath === 'string' && coverPath.trim()) return coverPath
         const resourcePath = getFieldValue(this.item.resourcePath)
         return resourcePath || ''
       }
@@ -799,6 +888,8 @@ export default {
       return getMediaCardItemRevision(this.item)
     },
     resourcePreviewManualCover() {
+      const coverPath = getFieldValue(this.item?.coverPath)
+      if (typeof coverPath === 'string' && coverPath.trim()) return true
       return this.type !== 'singleimage' && !this.resourceLibraryDefaultCover
     },
     isCanonicalGameResource() {
@@ -831,6 +922,14 @@ export default {
     }
   },
   methods: {
+    handleEditorialCoverRatio(ratio) {
+      if (!this.editorialCoverRevision || !Number.isFinite(ratio) || ratio <= 0) return
+      this.editorialCoverMeasurement = {
+        revision: this.editorialCoverRevision,
+        ratio: Math.min(1.45, Math.max(0.72, ratio)),
+      }
+      this.$emit('aspect-ratio-change', ratio)
+    },
     getScreenshotCoverOperationIdentity() {
       const item = this.item
       return {
@@ -1017,7 +1116,7 @@ export default {
     handleGroupBadgeClick(event) {
       event?.stopPropagation?.()
       if (this.aggregateReadOnly) return
-      this.$emit('group-badge-click', this.groupBadge)
+      this.$emit('group-badge-click', this.groupBadgeId || this.groupBadge)
     },
     emitResourceAction(event) {
       if (event) {
@@ -1211,7 +1310,14 @@ export default {
     // （data-cover-fallback-step=end / display:none / 移除的 src）。只读 getThemePack()，不 acquire。
     mediaCoverKey() {
       const id = getFieldValue(this.item?.id)
-      const baseKey = `${id ?? ''}::${this.type}::${this.coverImagePath}::${this.resourcePath}::${this.resourcePreviewResourceType}::${this.resourcePreviewRevision}::${this.getCurrentThemePack()}`
+      // Resource-library and aggregate cards reset fallback state when an
+      // equivalent record instance replaces the item. Legacy cards keep their
+      // image DOM for title-only updates; previewRevision still carries object
+      // identity into MediaCardCover's asynchronous work separately.
+      const itemRevision = this.resourceLibraryPresentation || this.aggregateReadOnly
+        ? this.resourcePreviewRevision
+        : getMediaCardDeclaredRevision(this.item)
+      const baseKey = `${id ?? ''}::${this.type}::${this.coverImagePath}::${this.resourcePath}::${this.resourcePreviewResourceType}::${itemRevision}::${this.getCurrentThemePack()}`
       return this.usesResourceLibraryCoverFallback
         ? `${baseKey}::${this.resourceLibraryCoverRenderEpoch}`
         : baseKey

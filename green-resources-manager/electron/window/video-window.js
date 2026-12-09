@@ -17,19 +17,168 @@
  * ============================================================================
  */
 
-const { BrowserWindow, app } = require('electron')
+const { BrowserWindow, app, dialog } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
 const { getTrustedEntry } = require('../utils/trusted-webcontents')
 const { sameLocalPath } = require('../utils/validate-sender-frame')
 const { pathToFileURL } = require('url')
 const path = require('path')
 const fs = require('fs')
+const { validSample } = require('../ipc/media-playback-handlers')
+const { createEpisodeQueue, discoverSubtitles, readSubtitle, samePath, trustedVideo } = require('./video-window-files')
+const { validId } = require('./video-episode-scope')
 
 // 持有视频窗口的全局引用，防止被垃圾回收
 const videoWindows = []
 const playbackBindings = new WeakMap()
 const playbackCloseCoordinators = new WeakMap()
+const mediaWindows = new WeakMap()
 let playbackService = null
+let readScope = null
+let folderScopeForSender = null
+let profilePathProvider = null
+
+const fail = code => ({ ok: false, code })
+
+function profileMatches(libraryId, profilePath) {
+  if (profilePathProvider && profilePathProvider() !== profilePath) return false
+  if (!playbackService?.getLibraryId) return true
+  const current = playbackService.getLibraryId()
+  return current?.ok ? current.libraryId === libraryId : libraryId === null
+}
+
+async function verifyBinding(resourceId, filePath, libraryId) {
+  if (!playbackService || !validId(resourceId)) return null
+  const verified = await playbackService.verifyResourcePath({
+    resourceType: 'video', resourceId, filePath, ...(libraryId ? { libraryId } : {}),
+  })
+  return verified?.ok ? {
+    resourceType: 'video', resourceId: verified.reference.resourceId, libraryId: verified.libraryId,
+  } : null
+}
+
+async function initializeQueue(state) {
+  const { anchor, requestedScope } = state
+  let entries = requestedScope ? [] : undefined
+  if (readScope && requestedScope) {
+    const scoped = await readScope(requestedScope)
+    const isAnchor = entry => samePath(anchor.file, entry.file) && anchor.resourceId === entry.resourceId
+    if (scoped.some(isAnchor) || (await readScope(requestedScope, anchor)).some(isAnchor)) {
+      state.scope = requestedScope
+      entries = scoped
+    }
+  }
+  const result = await createEpisodeQueue(anchor, entries)
+  state.activeId = result.activeId
+  state.queue = result.queue
+}
+
+function currentState(sender, state) {
+  return mediaWindows.get(sender) === state && !state.isClosing() && profileMatches(state.libraryId, state.profilePath)
+}
+
+function registerBoundMediaHandlers(ipcMain) {
+  const handle = (channel, handler) => secureHandle(ipcMain, channel, async (event, ...args) => {
+    const sender = event.sender
+    const state = mediaWindows.get(sender)
+    try {
+      if (!state || !currentState(sender, state)) return fail('MEDIA_SCOPE_CHANGED')
+      return await handler(sender, state, args)
+    }
+    catch { return fail('MEDIA_UNAVAILABLE') }
+  }, { allowedRoles: ['video'] })
+
+  handle('video:list-episodes', async (sender, state, args) => {
+    if (args.length) return fail('INVALID_INPUT')
+    const shouldRefresh = !!state.queueReady
+    state.queueReady ??= initializeQueue(state)
+    await state.queueReady
+    if (!currentState(sender, state)) return fail('MEDIA_SCOPE_CHANGED')
+    let entries = [...state.queue]
+    if (state.requestedScope && !state.scope) return fail('MEDIA_SCOPE_CHANGED')
+    if (state.scope && shouldRefresh) {
+      const activeId = state.activeId
+      const active = state.queue.get(activeId)
+      const members = await readScope(state.scope)
+      const matches = (left, right) => left.resourceId === right.resourceId && samePath(left.file, right.file)
+      entries = entries.filter(([, entry]) => members.some(member => matches(entry, member)))
+      if (!entries.some(([id]) => id === activeId)) {
+        const current = active ? await readScope(state.scope, active) : []
+        if (!current.some(member => matches(active, member))) return fail('MEDIA_SCOPE_CHANGED')
+        entries.push([activeId, active])
+      }
+      if (!currentState(sender, state) || state.activeId !== activeId) return fail('MEDIA_SCOPE_CHANGED')
+    }
+    return { ok: true, activeId: state.activeId, entries: entries.map(([id, { label }]) => ({ id, label })) }
+  })
+
+  handle('video:switch-episode', async (sender, state, [id, sample, ...extra]) => {
+    if (extra.length || typeof id !== 'string' || (sample !== undefined && !validSample(sample))) return fail('INVALID_INPUT')
+    if (state.switching) return fail('BUSY')
+    const candidate = state.queue?.get(id)
+    if (!candidate || id === state.activeId) return fail('NOT_FOUND')
+    state.switching = true
+    try {
+      const file = await trustedVideo(candidate.file)
+      if (!file) return fail('MEDIA_UNAVAILABLE')
+      if (state.scope) {
+        const members = await readScope(state.scope, candidate)
+        if (!members.some(member => member.resourceId === candidate.resourceId && samePath(member.file, file))) return fail('MEDIA_SCOPE_CHANGED')
+        const active = state.queue.get(state.activeId)
+        if (!active) return fail('MEDIA_SCOPE_CHANGED')
+        const current = await readScope(state.scope, active)
+        if (!current.some(member => member.resourceId === active.resourceId && samePath(member.file, active.file))) return fail('MEDIA_SCOPE_CHANGED')
+      } else if (!await trustedVideo(state.anchor.file) || !samePath(path.dirname(file), path.dirname(state.anchor.file))) {
+        return fail('MEDIA_SCOPE_CHANGED')
+      }
+      const binding = await verifyBinding(candidate.resourceId, file, state.libraryId)
+      if (candidate.resourceId && !binding) return fail('MEDIA_SCOPE_CHANGED')
+      if (!await trustedVideo(file) || !currentState(sender, state)) return fail('MEDIA_SCOPE_CHANGED')
+      const owner = videoPlaybackOwner(sender)
+      if (sample) {
+        if (!playbackBindings.has(sender)) return fail('STALE_LEASE')
+        const updated = playbackService?.update(sample, owner)
+        if (updated?.ok) {
+          const closed = playbackService.close({ lease: sample.lease }, owner)
+          if (!closed?.ok) return fail(closed?.code || 'PLAYBACK_UNAVAILABLE')
+        } else if (updated?.code !== 'STALE_LEASE' || playbackService?.hasActiveLeaseForOwner?.(owner) !== false) {
+          return fail(updated?.code || 'PLAYBACK_UNAVAILABLE')
+        }
+      } else if (playbackService?.hasActiveLeaseForOwner?.(owner)) return fail('FINAL_SAMPLE_REQUIRED')
+      state.file = file
+      state.generation += 1
+      state.activeId = id
+      if (binding) playbackBindings.set(sender, binding)
+      else playbackBindings.delete(sender)
+      return { ok: true, activeId: id, label: candidate.label, mediaUrl: pathToFileURL(file).href, hasPlayback: !!binding }
+    } finally { state.switching = false }
+  })
+
+  handle('video:load-subtitles', async (sender, state, args) => {
+    if (args.length) return fail('INVALID_INPUT')
+    const generation = state.generation
+    const tracks = await discoverSubtitles(state.file)
+    return currentState(sender, state) && state.generation === generation
+      ? { ok: true, tracks } : fail('MEDIA_SCOPE_CHANGED')
+  })
+
+  handle('video:pick-subtitles', async (sender, state, args) => {
+    if (args.length) return fail('INVALID_INPUT')
+    if (state.picking) return fail('BUSY')
+    state.picking = true
+    try {
+      const generation = state.generation
+      const chosen = await dialog.showOpenDialog(state.window, {
+        title: '选择字幕文件', properties: ['openFile'],
+        filters: [{ name: '字幕文件', extensions: ['srt', 'vtt'] }],
+      })
+      if (chosen.canceled || chosen.filePaths?.length !== 1) return fail('CANCELLED')
+      const track = await readSubtitle(chosen.filePaths[0])
+      if (!currentState(sender, state) || state.generation !== generation) return fail('MEDIA_SCOPE_CHANGED')
+      return track ? { ok: true, tracks: [track] } : fail('INVALID_SUBTITLE')
+    } finally { state.picking = false }
+  })
+}
 
 function videoPlaybackOwner(webContents) {
   return webContents && Number.isSafeInteger(webContents.id) ? `electron:video:${webContents.id}` : null
@@ -139,6 +288,7 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
       const owner = videoPlaybackOwner(trustedContents)
       if (owner) playbackService?.closeOwner(owner)
       playbackBindings.delete(trustedContents)
+      mediaWindows.delete(trustedContents)
       playbackCloseCoordinators.delete(trustedContents)
       const { unregisterTrustedWebContents } = require('../utils/trusted-webcontents')
       unregisterTrustedWebContents(trustedContents)
@@ -154,24 +304,13 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     if (!filePath) {
       return { success: false, error: '无效的视频文件路径' }
     }
-    if (!fs.existsSync(filePath)) {
-      return { success: false, error: '视频文件不存在' }
-    }
-
-    // A renderer-supplied resource ID is only eligible for playback progress
-    // after the active database resolves it to the exact local file being opened.
-    if (playbackService && typeof options.resourceId === 'string') {
-      const verified = await playbackService.verifyResourcePath({
-        resourceType: 'video', resourceId: options.resourceId, filePath,
-      })
-      if (verified?.ok === true) {
-        playbackBinding = {
-          resourceType: 'video',
-          resourceId: verified.reference.resourceId,
-          libraryId: verified.libraryId,
-        }
-      }
-    }
+    const verifiedFile = await trustedVideo(filePath)
+    if (!verifiedFile) return { success: false, error: '视频文件不可用' }
+    const profilePath = profilePathProvider?.()
+    const profile = playbackService?.getLibraryId?.()
+    const libraryId = profile?.ok ? profile.libraryId : null
+    playbackBinding = await verifyBinding(options.resourceId, verifiedFile, libraryId)
+    if (!profileMatches(libraryId, profilePath)) return { success: false, error: '当前资料库已改变' }
 
     const appPath = app.getAppPath()
 
@@ -197,8 +336,8 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     const winOptions = {
       width: options.width || 1200,
       height: options.height || 800,
-      minWidth: 800,
-      minHeight: 600,
+      minWidth: 640,
+      minHeight: 420,
       title: options.title || '视频播放器',
       resizable: options.resizable !== false,
       minimizable: options.minimizable !== false,
@@ -221,31 +360,34 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     trustedContents = videoWindow.webContents
     const { registerTrustedWebContents } = require('../utils/trusted-webcontents')
     registerTrustedWebContents(trustedContents, 'video', { type: 'video', path: videoPlayerHtmlPath })
-    if (playbackBinding) {
-      playbackBindings.set(trustedContents, playbackBinding)
-      const finishPlaybackClose = () => {
-        if (!playbackClosePending || playbackCloseAllowed) return false
-        playbackClosePending = false
-        playbackCloseAllowed = true
-        if (playbackCloseTimer) clearTimeout(playbackCloseTimer)
-        playbackCloseTimer = null
-        setTimeout(() => {
-          if (videoWindow && !videoWindow.isDestroyed()) videoWindow.close()
-        }, 0)
-        return true
-      }
-      playbackCloseCoordinators.set(trustedContents, {
-        acknowledge: finishPlaybackClose,
-      })
-      videoWindow.on('close', event => {
-        if (playbackCloseAllowed) return
-        event.preventDefault()
-        if (playbackClosePending) return
-        playbackClosePending = true
-        trustedContents.send('playback:prepare-video-close')
-        playbackCloseTimer = setTimeout(finishPlaybackClose, 500)
-      })
+    const anchor = { file: verifiedFile, resourceId: playbackBinding?.resourceId }
+    mediaWindows.set(trustedContents, {
+      window: videoWindow, libraryId, profilePath, anchor, file: verifiedFile, generation: 0, requestedScope: options.episodeScope,
+      isClosing: () => cleaned || playbackClosePending || playbackCloseAllowed,
+    })
+    if (playbackBinding) playbackBindings.set(trustedContents, playbackBinding)
+    const finishPlaybackClose = () => {
+      if (!playbackClosePending || playbackCloseAllowed) return false
+      playbackClosePending = false
+      playbackCloseAllowed = true
+      if (playbackCloseTimer) clearTimeout(playbackCloseTimer)
+      playbackCloseTimer = null
+      setTimeout(() => {
+        if (videoWindow && !videoWindow.isDestroyed()) videoWindow.close()
+      }, 0)
+      return true
     }
+    playbackCloseCoordinators.set(trustedContents, {
+      acknowledge: finishPlaybackClose,
+    })
+    videoWindow.on('close', event => {
+      if (playbackCloseAllowed || !playbackBindings.has(trustedContents)) return
+      event.preventDefault()
+      if (playbackClosePending) return
+      playbackClosePending = true
+      playbackCloseTimer = setTimeout(finishPlaybackClose, 500)
+      try { trustedContents.send('playback:prepare-video-close') } catch { /* 由超时协调关闭 */ }
+    })
 
     videoWindows.push(videoWindow)
 
@@ -263,7 +405,7 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     videoWindow.on('destroyed', cleanup)
 
     // Round 5B-Fix 6：pathToFileURL + searchParams 构造规范 file:/// URL
-    const url = buildVideoPageUrl(videoPlayerHtmlPath, filePath, options.title, options)
+    const url = buildVideoPageUrl(videoPlayerHtmlPath, verifiedFile, options.title, options)
 
     try {
       await videoWindow.loadURL(url)
@@ -309,12 +451,21 @@ function acknowledgePlaybackClose(sender) {
  * @param {IpcMain} ipcMain - Electron IPC Main 对象
  * @param {boolean} isDev - 是否为开发环境
  */
-function registerIpcHandlers(ipcMain, isDev = false, service = null) {
+function registerIpcHandlers(ipcMain, isDev = false, service = null, scopes = {}) {
   playbackService = service && typeof service.verifyResourcePath === 'function' ? service : null
+  readScope = scopes.readScope ?? null
+  folderScopeForSender = scopes.getFolderScope ?? null
+  profilePathProvider = scopes.resolveDatabasePath ?? null
+  registerBoundMediaHandlers(ipcMain)
   // Round 5B-Fix 5：open-video-window 是“创建入口”，只允许 main / folder 角色调用
   // （普通主窗口或文件夹窗口打开视频播放器；video 窗口自身不需要再开新窗口，pet 角色拒绝）
   secureHandle(ipcMain, 'open-video-window', async (event, filePath, options = {}) => {
-    return await openVideoWindow(filePath, options, isDev)
+    const folderId = folderScopeForSender?.(event.sender)
+    const scope = options?.episodeScope
+    const episodeScope = folderId ? { kind: 'folder', id: folderId }
+      : scope && ['group', 'anime', 'folder'].includes(scope.kind) && validId(scope.id)
+        ? { kind: scope.kind, id: scope.id } : undefined
+    return await openVideoWindow(filePath, { ...options, episodeScope }, isDev)
   }, { allowedRoles: ['main', 'folder'] })
 }
 

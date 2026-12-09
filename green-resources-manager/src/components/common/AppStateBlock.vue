@@ -185,19 +185,19 @@ export default defineComponent({
 
 .app-state-block__title {
   margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-card-title);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
-  color: var(--text-primary);
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
   max-width: 100%;
 }
 
 .app-state-block__desc {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   overflow-wrap: anywhere;
   max-width: 100%;
 }

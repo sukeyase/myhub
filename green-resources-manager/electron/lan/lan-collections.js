@@ -18,10 +18,19 @@ const {
 } = require('../database/resource-identity')
 const { SYSTEM_CATEGORY_SEED } = require('../database/category-ids')
 const { PAGE_COMPATIBLE_RESOURCE_TYPES } = require('../database/resource-folder-repository')
-const { readGroupMembersTx } = require('../database/media-group-member-reader')
+const {
+  galleryMediaKind, galleryMediaCount, collectGalleryCreatorNames, MEDIA_GROUP_GALLERY_PAGE_IDENTITIES,
+} = require('../database/media-group-repository')
+const { readLanGroupMembersTx, MAX_LAN_GROUP_MEMBERS } = require('../database/media-group-member-reader')
 const { readLanCategory } = require('./lan-categories')
 const { visibleCatalogFrom, projectCatalogItem } = require('./lan-catalog')
-const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
+const {
+  hasSavedCoverHint,
+  hasOriginalImageHint,
+  hasLocalPreviewHint,
+  hasExplicitCoverValue,
+  readDisguiseMode,
+} = require('./lan-cover')
 const {
   ALLOWED_EXTENSIONS,
   COVER_FIELDS,
@@ -43,7 +52,7 @@ const PERSISTED_ROLES = Object.freeze([
   'main', 'cover', 'alternateVideo', 'gallery', 'subtitle', 'audioTrack', 'attachment',
 ])
 const PERSISTED_ROLE_SET = new Set(PERSISTED_ROLES)
-const COVER_HINT_FIELDS = [...COVER_FIELDS, 'favicon', 'resourcePath']
+const COVER_HINT_FIELDS = [...COVER_FIELDS, 'favicon', 'resourcePath', 'storageBinding']
 
 function hasTable(database, name) {
   return !!database.prepare(
@@ -186,33 +195,17 @@ function fieldValue(value) {
   return value && typeof value === 'object' && Object.hasOwn(value, 'value') ? value.value : value
 }
 
-function hasResourceCover(resource, type, root) {
+function hasResourceCover(resource, type, root, automaticCoversAllowed = false) {
   if (!resource || typeof resource !== 'object') return false
   const fields = type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
   if (fields.some(field => hasSavedCoverHint(fieldValue(resource[field]), root))) return true
-  return type === 'singleImage' && hasOriginalImageHint(fieldValue(resource.resourcePath))
+  const resourcePath = fieldValue(resource.resourcePath)
+  return automaticCoversAllowed && !hasExplicitCoverValue(resource, type) &&
+    ((type === 'singleImage' && hasOriginalImageHint(resourcePath)) ||
+      hasLocalPreviewHint(resourcePath, fieldValue(resource.storageBinding)))
 }
 
-function validatedResource(database, rawType, id) {
-  const identity = canonicalResourceIdentity(rawType)
-  const table = identity && identityToTableName(identity)
-  if (!identity || !LEAF_IDENTITIES.has(identity) || !table ||
-      !RESOURCE_TABLES.has(table) || !hasColumns(database, table, ['id', 'jsonData']) ||
-      typeof id !== 'string' || id.length === 0) return null
-  const row = database.prepare('SELECT id, jsonData FROM "' + table + '" WHERE id = ?').get(id)
-  if (!row || row.id !== id) return null
-  const data = parseObject(row.jsonData)
-  if (!data || data.id !== id || canonicalResourceIdentity(data.resourceType) !== identity) return null
-  return { identity, row, data }
-}
-
-function resourceCoverReference(database, rawType, id, databasePath) {
-  const found = validatedResource(database, rawType, id)
-  if (!found || !hasResourceCover(found.data, found.identity, path.dirname(databasePath))) return null
-  return resourceReference(id, found.identity, databasePath)
-}
-
-function selectedChildCoverReference(database, folder, databasePath) {
+function selectedChildCoverReference(database, folder, databasePath, automaticCoversAllowed) {
   const selectedId = folder?.coverResourceId
   if (folder?.coverMode !== 'child-resource' || typeof selectedId !== 'string' || !selectedId) return null
   const tables = allowedTableNames(folder.pageId, database)
@@ -226,7 +219,7 @@ function selectedChildCoverReference(database, folder, databasePath) {
     if (!data || !identity || identityToTableName(identity) !== table ||
         !allowedCanonicalTypes(folder.pageId).has(identity) ||
         data.id !== selectedId || data.parentFolderId !== folder.id ||
-        !hasResourceCover(data, identity, path.dirname(databasePath))) return null
+        !hasResourceCover(data, identity, path.dirname(databasePath), automaticCoversAllowed)) return null
     match = resourceReference(selectedId, identity, databasePath)
   }
   return match
@@ -245,7 +238,7 @@ function safeCachedFolderCoverPath(value, folderId) {
   return value
 }
 
-function folderCoverReference(database, folderRow, folder, databasePath) {
+function folderCoverReference(database, folderRow, folder, databasePath, automaticCoversAllowed) {
   if (!folderRow || !folder || typeof folderRow.id !== 'string') return null
   if (folder.coverMode === 'custom' &&
       safeCachedFolderCoverPath(folder.cachedCoverPath, folderRow.id)) {
@@ -256,22 +249,9 @@ function folderCoverReference(database, folderRow, folder, databasePath) {
       databasePath,
     }
   }
-  return selectedChildCoverReference(database, { ...folder, id: folderRow.id, pageId: folderRow.pageId }, databasePath)
-}
-
-function groupRoleCounts(database, groupIds) {
-  const result = new Map(groupIds.map(id => [id, {}]))
-  if (!groupIds.length || !hasColumns(database, 'media_group_members', ['id', 'groupId', 'role'])) return result
-  const rows = database.prepare(
-    'SELECT groupId, role, COUNT(*) AS count FROM media_group_members WHERE groupId IN (' +
-    categoryPlaceholders(groupIds) + ') GROUP BY groupId, role',
-  ).all(...groupIds)
-  for (const row of rows) {
-    if (!PERSISTED_ROLE_SET.has(row.role)) continue
-    const counts = result.get(row.groupId)
-    if (counts) counts[row.role] = row.count
-  }
-  return result
+  return selectedChildCoverReference(
+    database, { ...folder, id: folderRow.id, pageId: folderRow.pageId }, databasePath, automaticCoversAllowed,
+  )
 }
 
 function folderChildCounts(database, pageId, folderIds) {
@@ -318,11 +298,9 @@ function folderChildCounts(database, pageId, folderIds) {
   return counts
 }
 
-function resourceNameJoins(database, memberAlias) {
+function resourceNameJoins(database, memberAlias, identities = LEAF_IDENTITIES) {
   const joins = []
   const names = []
-  const identities = [...new Set(Object.values(IDENTITY_ALIAS_MAP))]
-    .filter(identity => LEAF_IDENTITIES.has(identity))
   for (const identity of identities) {
     const table = identityToTableName(identity)
     if (!table || !RESOURCE_TABLES.has(table) ||
@@ -335,9 +313,9 @@ function resourceNameJoins(database, memberAlias) {
     joins.push(' LEFT JOIN "' + table + '" AS ' + resourceAlias +
       ' ON ' + resourceAlias + '.id = ' + memberAlias + '.resourceId' +
       ' AND ' + memberAlias + '.resourceType IN (' + sqlValues(aliases) + ')' +
-      ' AND json_valid(' + json + ') = 1' +
+      ' AND CASE WHEN json_valid(' + json + ") THEN json_type(" + json + ", '$.id') = 'text'" +
       " AND json_extract(" + json + ", '$.id') = " + memberAlias + '.resourceId' +
-      " AND json_extract(" + json + ", '$.resourceType') IN (" + sqlValues(aliases) + ')')
+      " AND json_extract(" + json + ", '$.resourceType') IN (" + sqlValues(aliases) + ') END')
     names.push("CASE WHEN typeof(json_extract(" + json + ", '$.name')) = 'text' THEN json_extract(" +
       json + ", '$.name') END")
   }
@@ -347,9 +325,9 @@ function resourceNameJoins(database, memberAlias) {
   }
 }
 
-function collectionUnion(database, visibleIds) {
+function collectionUnion(database, visibleIds, folderScope = visibleIds, crossCategory, crossIdentities) {
   const parts = []
-  const systemIds = visibleIds.filter(id => CATEGORY_BY_ID.has(id))
+  const systemIds = folderScope.filter(id => CATEGORY_BY_ID.has(id))
   const folderShape = ['id', 'pageId', 'resourceType', 'jsonData']
   if (systemIds.length && hasColumns(database, 'resource_folders', folderShape)) {
     const pageFilter = folderPageFilter(systemIds, 'f')
@@ -358,7 +336,7 @@ function collectionUnion(database, visibleIds) {
       "CASE WHEN typeof(json_extract(f.jsonData, '$.name')) = 'text' " +
       "THEN substr(trim(json_extract(f.jsonData, '$.name')), 1, 180) ELSE '' END AS title, " +
       'f.resourceType AS collectionType, f.jsonData AS collectionJson, ' +
-      'NULL AS memberCount, NULL AS mainType, NULL AS mainId, NULL AS coverType, NULL AS coverId ' +
+      'NULL AS version, NULL AS creatorName ' +
       'FROM resource_folders AS f WHERE (' + pageFilter.sql + ')' +
       ' AND json_valid(f.jsonData) = 1 AND ' +
       "CASE WHEN json_valid(f.jsonData) THEN json_extract(f.jsonData, '$.parentFolderId') END IS NULL",
@@ -369,6 +347,8 @@ function collectionUnion(database, visibleIds) {
   if (visibleIds.length && hasColumns(database, 'media_groups', groupShape) &&
       hasColumns(database, 'media_group_members', ['id', 'groupId', 'resourceType', 'resourceId', 'role', 'sortOrder'])) {
     const main = resourceNameJoins(database, 'main_member')
+    const creatorColumn = hasColumns(database, 'media_groups', ['creatorName']) ? 'g.creatorName' : 'NULL'
+    const crossMember = crossIdentities && resourceNameJoins(database, 'candidate', crossIdentities)
     parts.push(
       "SELECT 'group' AS kind, g.id AS id, g.pageId AS pageId, " +
       "CASE WHEN typeof(g.displayName) = 'text' AND length(trim(g.displayName)) > 0 " +
@@ -376,36 +356,82 @@ function collectionUnion(database, visibleIds) {
       'WHEN typeof(' + main.name + ") = 'text' AND length(trim(" + main.name + ')) > 0 ' +
       'THEN substr(trim(' + main.name + "), 1, 180) ELSE '' END AS title, " +
       'NULL AS collectionType, NULL AS collectionJson, ' +
-      '(SELECT COUNT(*) FROM media_group_members AS count_member WHERE count_member.groupId = g.id) AS memberCount, ' +
-      'main_member.resourceType AS mainType, main_member.resourceId AS mainId, ' +
-      'cover_member.resourceType AS coverType, cover_member.resourceId AS coverId ' +
+      'g.version, ' + creatorColumn + ' AS creatorName ' +
       'FROM media_groups AS g ' +
       'LEFT JOIN media_group_members AS main_member ON main_member.id = (' +
       "SELECT m.id FROM media_group_members AS m WHERE m.groupId = g.id AND m.role = 'main' " +
       'ORDER BY m.sortOrder, m.id LIMIT 1) ' + main.joins +
-      ' LEFT JOIN media_group_members AS cover_member ON cover_member.id = (' +
-      "SELECT c.id FROM media_group_members AS c WHERE c.groupId = g.id AND c.role = 'cover' " +
-      'ORDER BY c.sortOrder, c.id LIMIT 1) ' +
-      'WHERE g.pageId IN (' + categoryPlaceholders(visibleIds) + ')',
+      ' WHERE g.pageId IN (' + categoryPlaceholders(visibleIds) + ')' +
+      " AND typeof(g.version) = 'integer' AND g.version BETWEEN 0 AND " + Number.MAX_SAFE_INTEGER +
+      ' AND NOT EXISTS (SELECT 1 FROM media_group_members AS overflow_member' +
+      ' WHERE overflow_member.groupId = g.id LIMIT 1 OFFSET ' + MAX_LAN_GROUP_MEMBERS + ')' +
+      (crossMember
+        ? ' AND (g.pageId = ' + sqlValues([crossCategory]) +
+          ' OR EXISTS (SELECT 1 FROM media_group_members AS candidate' + crossMember.joins +
+          ' WHERE candidate.groupId = g.id AND candidate.role IN (' + sqlValues(PERSISTED_ROLES) + ')' +
+          " AND typeof(candidate.sortOrder) = 'integer'" +
+          ' AND candidate.sortOrder BETWEEN -9007199254740991 AND 9007199254740991' +
+          ' AND lan_visible_member_name(' + crossMember.name + ') = 1))'
+        : ''),
     )
   }
   return parts
 }
 
-function readRootCollections(database, databasePath, visibleIds, page) {
+function readRootCollections(database, databasePath, visibleIds, page, creator, media, category) {
+  const automaticCoversAllowed = readDisguiseMode(database) === false
   if (!visibleIds.length) return { items: [], total: 0, page, pageSize: PAGE_SIZE }
-  const parts = collectionUnion(database, visibleIds)
+  const crossIdentities = Object.hasOwn(MEDIA_GROUP_GALLERY_PAGE_IDENTITIES, category)
+    ? MEDIA_GROUP_GALLERY_PAGE_IDENTITIES[category] : null
+  if (crossIdentities) {
+    database.function('lan_visible_member_name', { deterministic: true }, name => Number(Boolean(safeText(name))))
+  }
+  const parts = collectionUnion(database, visibleIds, category ? [category] : visibleIds, category, crossIdentities)
   if (!parts.length) return { items: [], total: 0, page, pageSize: PAGE_SIZE }
   const unionSql = '(' + parts.join(' UNION ALL ') + ')'
   const bind = parts.some(part => part.includes('FROM media_groups AS g')) ? [...visibleIds] : []
-  const total = database.prepare('SELECT COUNT(*) AS total FROM ' + unionSql).get(...bind).total
-  const rows = database.prepare(
-    'SELECT * FROM ' + unionSql +
-    ' ORDER BY title COLLATE NOCASE, title, kind, id LIMIT ? OFFSET ?',
-  ).all(...bind, PAGE_SIZE, (page - 1) * PAGE_SIZE)
-
-  const groups = rows.filter(row => row.kind === 'group')
-  const roleCounts = groupRoleCounts(database, groups.map(row => row.id))
+  const order = ' ORDER BY title COLLATE NOCASE, title, kind, id'
+  const lowerCreator = creator?.toLocaleLowerCase()
+  const creators = new Map()
+  function rememberCreator(value) {
+    const name = collectGalleryCreatorNames(null, value)[0]
+    if (name && creators.size < 256 && !creators.has(name.toLocaleLowerCase())) {
+      creators.set(name.toLocaleLowerCase(), name)
+    }
+  }
+  for (const { creatorName } of database.prepare(
+    "SELECT DISTINCT creatorName FROM " + unionSql + " WHERE kind = 'group' ORDER BY creatorName",
+  ).iterate(...bind)) {
+    rememberCreator(creatorName)
+    if (creators.size >= 256) break
+  }
+  const predicates = []
+  const filters = [...bind]
+  if (lowerCreator || media) predicates.push("kind = 'group'")
+  if (lowerCreator) {
+    database.function('lan_creator_key', { deterministic: true }, value =>
+      collectGalleryCreatorNames(null, value)[0]?.toLocaleLowerCase() ?? '')
+    predicates.push('lan_creator_key(creatorName) = ?')
+    filters.push(lowerCreator)
+  }
+  const source = ' FROM ' + unionSql + (predicates.length ? ' WHERE ' + predicates.join(' AND ') : '')
+  const offset = (page - 1) * PAGE_SIZE
+  let total
+  let rows
+  if (media) {
+    total = 0
+    rows = []
+    for (const row of database.prepare('SELECT *' + source + order).iterate(...filters)) {
+      const projection = groupProjection(database, databasePath, row, automaticCoversAllowed)
+      if (!projection?.items.some(item => matchesMedia(item, media))) continue
+      if (total >= offset && rows.length < PAGE_SIZE) rows.push({ ...row, projection })
+      total++
+    }
+  } else {
+    total = database.prepare('SELECT COUNT(*) AS total' + source).get(...filters).total
+    rows = database.prepare('SELECT *' + source + order + ' LIMIT ? OFFSET ?')
+      .all(...filters, PAGE_SIZE, offset)
+  }
   const folders = rows.filter(row => row.kind === 'folder')
   const countsByFolder = new Map()
   for (const pageId of new Set(folders.map(row => row.pageId))) {
@@ -420,7 +446,7 @@ function readRootCollections(database, databasePath, visibleIds, page) {
       const type = canonicalFolderType(row.pageId, row.collectionType)
       if (!folder || !type || !FOLDER_ID_RE.test(String(row.id))) return null
       const folderRow = { id: row.id, pageId: row.pageId }
-      const coverReference = folderCoverReference(database, folderRow, folder, databasePath)
+      const coverReference = folderCoverReference(database, folderRow, folder, databasePath, automaticCoversAllowed)
       return {
         kind: 'folder',
         title: safeText(row.title),
@@ -432,23 +458,28 @@ function readRootCollections(database, databasePath, visibleIds, page) {
       }
     }
     if (row.kind !== 'group' || !row.id) return null
-    const coverReference = resourceCoverReference(database, row.coverType, row.coverId, databasePath)
-    const counts = roleCounts.get(row.id) || {}
+    const group = row.projection ?? groupProjection(database, databasePath, row, automaticCoversAllowed)
+    if (!group) return null
+    const { counts, mediaCounts, creatorName, coverReference, fallbackCoverReferences } = group
     return {
       kind: 'group',
       title: safeText(row.title),
       pageId: row.pageId,
-      counts: { members: Number(row.memberCount) || 0, roles: counts },
+      counts, mediaCounts, creatorName,
       collectionReference: collectionReference('group', row.id, row.pageId, databasePath),
-      ...(coverReference ? { coverReference } : {}),
+      ...(coverReference ? { coverReference, fallbackCoverReferences } : {}),
     }
   }).filter(Boolean)
 
-  return { items, total, page, pageSize: PAGE_SIZE }
+  return { items, total, page, pageSize: PAGE_SIZE, creators: [...creators.values()].sort((left, right) => left.localeCompare(right)) }
 }
 
 function resourceCoverHintSql() {
   return COVER_HINT_FIELDS.map(field => {
+    if (field === 'storageBinding') {
+      return "substr(CASE WHEN json_valid(catalog.jsonData) AND json_type(catalog.jsonData, '$.storageBinding') = 'object' " +
+        "THEN json_extract(catalog.jsonData, '$.storageBinding') END, 1, 8193) AS cover_storageBinding"
+    }
     const key = '$.' + field
     const escaped = key.replace(/'/g, "''")
     return 'substr(CASE WHEN json_valid(catalog.jsonData) THEN ' +
@@ -466,7 +497,7 @@ function durationSql() {
     "THEN json_extract(catalog.jsonData, '$.duration.value') END END"
 }
 
-function projectResourceItem(row, databasePath) {
+function projectResourceItem(row, databasePath, automaticCoversAllowed) {
   const type = canonicalResourceIdentity(row.type)
   const id = typeof row.id === 'string' ? row.id : ''
   if (!type || !id) return null
@@ -482,8 +513,12 @@ function projectResourceItem(row, databasePath) {
   const resourceRef = resourceReference(id, type, databasePath)
   if (!resourceRef) return null
   const root = path.dirname(databasePath)
-  const hinted = COVER_HINT_FIELDS.some(field => hasSavedCoverHint(row['cover_' + field], root)) ||
-    (type === 'singleImage' && hasOriginalImageHint(row.cover_resourcePath))
+  const coverFields = type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
+  const manualFields = Object.fromEntries(coverFields.map(field => [field, row['cover_' + field]]))
+  const hinted = coverFields.some(field => hasSavedCoverHint(row['cover_' + field], root)) ||
+    (automaticCoversAllowed && !hasExplicitCoverValue(manualFields, type) &&
+      ((type === 'singleImage' && hasOriginalImageHint(row.cover_resourcePath)) ||
+        hasLocalPreviewHint(row.cover_resourcePath, row.cover_storageBinding)))
   const coverRef = hinted ? resourceRef : null
   return {
     kind: 'resource',
@@ -494,14 +529,16 @@ function projectResourceItem(row, databasePath) {
   }
 }
 
-function projectFolderChild(database, row, databasePath, pageId, counts) {
+function projectFolderChild(database, row, databasePath, pageId, counts, automaticCoversAllowed) {
   const type = canonicalFolderType(pageId, row.type)
   if (!type || typeof row.id !== 'string' || !FOLDER_ID_RE.test(row.id)) return null
   const title = safeText(row.name)
   const projected = projectCatalogItem({ name: title, type, tags: row.tags })
   const parsed = parseObject(row.folderJson)
   const folderRow = { id: row.id, pageId }
-  const coverReference = parsed ? folderCoverReference(database, folderRow, parsed, databasePath) : null
+  const coverReference = parsed
+    ? folderCoverReference(database, folderRow, parsed, databasePath, automaticCoversAllowed)
+    : null
   return {
     kind: 'folder',
     title,
@@ -514,7 +551,7 @@ function projectFolderChild(database, row, databasePath, pageId, counts) {
   }
 }
 
-function folderChildPage(database, folder, databasePath, page) {
+function folderChildPage(database, folder, databasePath, page, automaticCoversAllowed) {
   const pageId = folder.pageId
   const types = [...allowedCanonicalTypes(pageId)]
   const tables = allowedTableNames(pageId, database)
@@ -582,8 +619,8 @@ function folderChildPage(database, folder, databasePath, page) {
     childFolders.map(row => row.id),
   )
   const items = rows.map(row => row.kind === 'folder'
-    ? projectFolderChild(database, row, databasePath, pageId, childCounts.get(row.id))
-    : projectResourceItem(row, databasePath)).filter(Boolean)
+    ? projectFolderChild(database, row, databasePath, pageId, childCounts.get(row.id), automaticCoversAllowed)
+    : projectResourceItem(row, databasePath, automaticCoversAllowed)).filter(Boolean)
   return {
     items,
     counts: { folders: folderTotal, resources: resourceTotal },
@@ -611,7 +648,7 @@ function groupTitle(group, members) {
   return safeText(main?.resource?.name)
 }
 
-function projectGroupMember(member, databasePath) {
+function projectGroupMember(member, databasePath, automaticCoversAllowed) {
   if (!PERSISTED_ROLE_SET.has(member.role) || !Number.isSafeInteger(member.sortOrder)) return null
   if (member.status !== 'ready') {
     return {
@@ -627,11 +664,14 @@ function projectGroupMember(member, databasePath) {
   }
   const record = member.resource
   const name = safeText(record?.name)
+  if (!name) return { kind: 'resource', role: member.role, sortOrder: member.sortOrder, status: 'invalid' }
   const resource = projectCatalogItem({
     name,
     type: identity,
     tags: JSON.stringify(Array.isArray(record?.tags) ? record.tags : []),
   })
+  const mediaKind = galleryMediaKind(identity, record)
+  if (mediaKind) resource.mediaKind = mediaKind
   const durationValue = fieldValue(record?.duration)
   const duration = identity === 'audio' || identity === 'video'
     ? Math.floor(durationValue)
@@ -641,7 +681,9 @@ function projectGroupMember(member, databasePath) {
   }
   const reference = resourceReference(member.resourceId, identity, databasePath)
   if (!reference) return { kind: 'resource', role: member.role, sortOrder: member.sortOrder, status: 'invalid' }
-  const coverReference = hasResourceCover(record, identity, path.dirname(databasePath)) ? reference : null
+  const coverReference = hasResourceCover(
+    record, identity, path.dirname(databasePath), automaticCoversAllowed,
+  ) ? reference : null
   return {
     kind: 'resource',
     role: member.role,
@@ -653,29 +695,76 @@ function projectGroupMember(member, databasePath) {
   }
 }
 
-function readGroupCollection(database, databasePath, reference, page) {
+function matchesMedia(item, media) {
+  const kind = item.resource?.mediaKind
+  return media === 'images' ? kind === 'image' || kind === 'album' : kind === media
+}
+
+function groupProjection(database, databasePath, group, automaticCoversAllowed) {
+  const snapshot = readLanGroupMembersTx(database, { groupId: group.id, expectedVersion: group.version })
+  if (!snapshot?.ok) return null
+  const roleCounts = {}
+  const mediaCounts = { still: 0, gif: 0, video: 0 }
+  const candidates = []
+  const items = []
+  const seen = new Set()
+  for (const member of snapshot.data.members) {
+    const item = projectGroupMember(member, databasePath, automaticCoversAllowed)
+    if (!item) continue
+    const reference = item.resourceReference
+    const key = reference && JSON.stringify([reference.type, reference.id])
+    roleCounts[item.role] = (roleCounts[item.role] ?? 0) + 1
+    const kind = item.resource?.mediaKind
+    if (item.coverReference && (kind || item.role === 'cover')) candidates.push(item)
+    if (key && seen.has(key)) continue
+    if (key) seen.add(key)
+    items.push(item)
+    if (kind) {
+      const countKey = kind === 'album' || kind === 'image' ? 'still' : kind
+      mediaCounts[countKey] = Math.min(Number.MAX_SAFE_INTEGER,
+        mediaCounts[countKey] + galleryMediaCount(kind, member.resource))
+    }
+  }
+  const coverReferences = []
+  const seenCover = new Set()
+  const prioritized = [
+    ...candidates.filter(item => item.role === 'cover'),
+    ...candidates.filter(item => item.role === 'main'),
+    ...candidates,
+  ]
+  for (const { coverReference } of prioritized) {
+    const key = JSON.stringify([coverReference.type, coverReference.id])
+    if (seenCover.has(key)) continue
+    seenCover.add(key)
+    coverReferences.push(coverReference)
+    if (coverReferences.length >= 12) break
+  }
+  const [coverReference, ...fallbackCoverReferences] = coverReferences
+  return {
+    items, mediaCounts, coverReference, fallbackCoverReferences,
+    creatorName: collectGalleryCreatorNames(null, group.creatorName)[0] ?? '',
+    counts: { members: Object.values(roleCounts).reduce((sum, count) => sum + count, 0), roles: roleCounts },
+    title: groupTitle(group, snapshot.data.members),
+  }
+}
+
+function readGroupCollection(database, databasePath, reference, page, media) {
   if (!hasColumns(database, 'media_groups', ['id', 'pageId', 'displayName', 'version']) ||
       !hasColumns(database, 'media_group_members', ['id', 'groupId', 'resourceType', 'resourceId', 'role', 'sortOrder'])) return null
   if (!visibleCategory(database, reference.pageId)) return null
+  const creatorColumn = hasColumns(database, 'media_groups', ['creatorName']) ? 'creatorName' : 'NULL AS creatorName'
   const group = database.prepare(
-    'SELECT id, pageId, displayName, version FROM media_groups WHERE id = ? AND pageId = ?',
+    'SELECT id, pageId, displayName, version, ' + creatorColumn + ' FROM media_groups WHERE id = ? AND pageId = ?',
   ).get(reference.id, reference.pageId)
   if (!group || !Number.isSafeInteger(group.version) || group.version < 0) return null
-  const snapshot = readGroupMembersTx(database, { groupId: group.id, expectedVersion: group.version })
-  if (!snapshot?.ok) return null
-  const members = snapshot.data.members
-  const roleCounts = {}
-  for (const member of members) {
-    if (PERSISTED_ROLE_SET.has(member.role)) roleCounts[member.role] = (roleCounts[member.role] || 0) + 1
-  }
-  const items = members.map(member => projectGroupMember(member, databasePath)).filter(Boolean)
-  const title = groupTitle(group, members)
+  const projection = groupProjection(database, databasePath, group, readDisguiseMode(database) === false)
+  if (!projection) return null
+  const items = media ? projection.items.filter(item => matchesMedia(item, media)) : projection.items
   const offset = (page - 1) * PAGE_SIZE
   return {
     kind: 'group',
-    title,
+    ...projection,
     pageId: group.pageId,
-    counts: { members: items.length, roles: roleCounts },
     items: items.slice(offset, offset + PAGE_SIZE),
     total: items.length,
     page,
@@ -692,13 +781,16 @@ function readFolderCollection(database, databasePath, reference, page) {
   const folder = parseObject(row?.jsonData)
   if (!row || !folder || !canonicalFolderType(row.pageId, row.resourceType) ||
       !FOLDER_ID_RE.test(String(row.id))) return null
-  const childPage = folderChildPage(database, { ...folder, id: row.id, pageId: row.pageId }, databasePath, page)
+  const automaticCoversAllowed = readDisguiseMode(database) === false
+  const childPage = folderChildPage(
+    database, { ...folder, id: row.id, pageId: row.pageId }, databasePath, page, automaticCoversAllowed,
+  )
   const parentReference = folderParentReference(
     database,
     { ...folder, id: row.id, pageId: row.pageId },
     databasePath,
   )
-  const coverReference = folderCoverReference(database, row, folder, databasePath)
+  const coverReference = folderCoverReference(database, row, folder, databasePath, automaticCoversAllowed)
   return {
     kind: 'folder',
     title: safeText(folder.name),
@@ -791,25 +883,25 @@ function createLanCollectionsReader({ Database, resolveDatabasePath, decode = va
     }
   }
 
-  function readCollections({ category, page }) {
+  function readCollections({ category, page, creator, media }) {
     const currentPage = pageNumber(page)
     return withDatabase((database, databasePath) => {
       if (category !== undefined && category !== null && !visibleCategory(database, category)) return null
-      const visibleIds = category === undefined || category === null
+      const visibleIds = !category || Object.hasOwn(MEDIA_GROUP_GALLERY_PAGE_IDENTITIES, category)
         ? visibleCategoryIds(database)
         : [category]
-      return readRootCollections(database, databasePath, visibleIds, currentPage)
+      return readRootCollections(database, databasePath, visibleIds, currentPage, creator, media, category)
     })
   }
 
-  function readCollection({ collectionReference: reference, page }) {
+  function readCollection({ collectionReference: reference, page, media }) {
     const currentPage = pageNumber(page)
     return withDatabase((database, databasePath) => {
       if (!reference || (reference.kind !== 'folder' && reference.kind !== 'group') ||
           !validReference(reference, reference.kind, databasePath)) return null
       return reference.kind === 'folder'
         ? readFolderCollection(database, databasePath, reference, currentPage)
-        : readGroupCollection(database, databasePath, reference, currentPage)
+        : readGroupCollection(database, databasePath, reference, currentPage, media)
     })
   }
 

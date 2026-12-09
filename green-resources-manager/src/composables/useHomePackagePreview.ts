@@ -31,7 +31,12 @@ import { normalizeMediaResourceIdentity, resolveMediaPageId } from '../utils/med
 import { isKnownCategoryIdShape } from '../utils/categoryRoute'
 import { HOME_TYPE_CHIPS } from '../config/homeTypeChips'
 import type { CategoryRecord } from '../types/category'
-import type { MediaGroupData, MediaGroupMemberData } from '../types/MediaGroup'
+import type {
+  MediaGroupData,
+  MediaGroupGalleryReadMember,
+  MediaGroupGallerySummary,
+  MediaGroupMemberData,
+} from '../types/MediaGroup'
 import type { IconKey } from '../utils/iconRegistry'
 
 // ---------------------------------------------------------------------------
@@ -64,6 +69,8 @@ export interface HomePackageMember {
   readonly role: string
   readonly name: string
   readonly cover: string
+  readonly resourcePath?: string
+  readonly storageBinding?: unknown
   readonly format: string
   readonly typeLabelKey: string
   readonly iconKey: IconKey
@@ -220,7 +227,7 @@ function pickRepresentativeMembers(group: MediaGroupData): MediaGroupMemberData[
 
 /** 从真实资源行派生成员展示项。 */
 function buildMemberFromRow(
-  member: MediaGroupMemberData,
+  member: { resourceType: string; resourceId: string; role: string },
   row: Record<string, unknown> | undefined,
 ): HomePackageMember {
   const name = row ? readString(row, 'name') : ''
@@ -233,9 +240,67 @@ function buildMemberFromRow(
     role: member.role,
     name,
     cover,
+    resourcePath: row ? readString(row, 'resourcePath') : '',
+    storageBinding: row?.storageBinding,
     format,
     typeLabelKey: meta.labelKey,
     iconKey: meta.iconKey,
+  }
+}
+
+function compareGallerySummaries(a: MediaGroupGallerySummary, b: MediaGroupGallerySummary): number {
+  const timeA = new Date(a.updatedAt).getTime()
+  const timeB = new Date(b.updatedAt).getTime()
+  if (timeB !== timeA) return timeB - timeA
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+}
+
+function galleryMemberPreview(member: MediaGroupGalleryReadMember): HomePackageMember | null {
+  const resource = member.resource
+  if (!resource) return null
+  return buildMemberFromRow({
+    resourceType: resource.resourceType,
+    resourceId: resource.id,
+    role: member.role,
+  }, resource)
+}
+
+function buildGalleryPackagePreview(
+  summary: MediaGroupGallerySummary,
+  members: MediaGroupGalleryReadMember[],
+): HomePackagePreview {
+  const hydrated = members
+    .filter(member => member.resource !== null)
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+  const cover = summary.cover
+  const coverMember = cover
+    ? hydrated.find(member => member.resource?.id === cover.resourceId && member.resource.resourceType === cover.resourceType)
+    : undefined
+  const main = coverMember
+    ?? hydrated.find(member => member.role === 'cover')
+    ?? hydrated.find(member => member.role === 'main')
+    ?? hydrated[0]
+  const titleMember = hydrated.find(member => member.role === 'main') ?? main
+  const mainPreview = main ? galleryMemberPreview(main) : null
+  const titleFromMember = titleMember?.resource?.name.trim() || cover?.name || ''
+  const representativeMembers = hydrated
+    .slice(0, HOME_PACKAGE_REPRESENTATIVE_COUNT)
+    .map(galleryMemberPreview)
+    .filter((member): member is HomePackageMember => member !== null)
+  const identities = new Set(hydrated.map(member => normalizeMediaResourceIdentity(member.resource?.resourceType)).filter(Boolean))
+  const summaryMediaTypes = Number(summary.counts.image + summary.counts.gif > 0)
+    + Number(summary.counts.video > 0)
+
+  return {
+    key: summary.id,
+    groupId: summary.id,
+    pageId: summary.pageId,
+    title: summary.displayName.trim() || titleFromMember,
+    memberCount: summary.memberCount,
+    isMixed: identities.size >= 2 || summaryMediaTypes >= 2,
+    mainPreview,
+    representativeMembers,
   }
 }
 
@@ -481,6 +546,86 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
     loading.value = false
   }
 
+  /** Preferred all-media source; the category/video projection remains a compatibility fallback. */
+  async function loadGalleryCatalog(gen: number): Promise<void> {
+    const api = window.electronAPI
+    const catalogLimit = 200
+    const summaries: MediaGroupGallerySummary[] = []
+    let offset = 0
+    let total = 0
+    try {
+      do {
+        const result = await api.mediaGroupListGallery({ limit: catalogLimit, offset })
+        if (!isCurrent(gen)) return
+        if (!result || result.ok !== true || !Array.isArray(result.data?.groups)
+          || !Number.isSafeInteger(result.data.total) || result.data.total < 0) {
+          commitError(gen, result && result.ok === false ? result.code : 'GALLERY_LOAD_FAILED')
+          return
+        }
+        total = result.data.total
+        summaries.push(...result.data.groups)
+        if (result.data.groups.length === 0) {
+          if (offset < total) {
+            commitError(gen, 'GALLERY_PAGING_INCOMPLETE')
+            return
+          }
+          break
+        }
+        offset += result.data.groups.length
+      } while (offset < total)
+    } catch {
+      if (isCurrent(gen)) commitError(gen, 'GALLERY_LOAD_FAILED')
+      return
+    }
+    if (!isCurrent(gen)) return
+
+    const top = [...new Map(summaries.map(summary => [summary.id, summary])).values()]
+      .sort(compareGallerySummaries)
+      .slice(0, HOME_PACKAGE_DISPLAY_COUNT)
+    const previews: HomePackagePreview[] = []
+    let readFailed = false
+    let cursor = 0
+    const workers = Array.from({ length: Math.min(HOME_PACKAGE_QUERY_CONCURRENCY, top.length) }, async () => {
+      while (cursor < top.length && isCurrent(gen)) {
+        const summary = top[cursor++]
+        if (!summary) continue
+        try {
+          const result = await api.mediaGroupReadGallery({
+            groupId: summary.id,
+            expectedVersion: summary.version,
+            limit: 500,
+            offset: 0,
+          })
+          if (!isCurrent(gen)) return
+          if (result?.ok && result.data.groupId === summary.id && result.data.version === summary.version) {
+            previews.push(buildGalleryPackagePreview(summary, result.data.members))
+          } else {
+            readFailed = true
+          }
+        } catch {
+          if (!isCurrent(gen)) return
+          readFailed = true
+        }
+      }
+    })
+    await Promise.allSettled(workers)
+    if (!isCurrent(gen)) return
+
+    previews.sort((a, b) => {
+      const summaryA = top.find(summary => summary.id === a.groupId)
+      const summaryB = top.find(summary => summary.id === b.groupId)
+      if (!summaryA || !summaryB) return 0
+      return compareGallerySummaries(summaryA, summaryB)
+    })
+    packages.value = previews
+    failedPageIds.value = []
+    errorCode.value = readFailed ? 'GROUP_PREVIEW_READ_FAILED' : ''
+    status.value = readFailed
+      ? previews.length > 0 ? 'partial' : 'error'
+      : 'ready'
+    loading.value = false
+  }
+
   /** 全量加载：categoryList → 推导候选 → 有限并发查询全部候选页。 */
   async function load(): Promise<void> {
     const gen = ++generation
@@ -495,6 +640,11 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
     candidatePages = []
 
     const api = window.electronAPI
+    if (api && typeof api.mediaGroupListGallery === 'function'
+      && typeof api.mediaGroupReadGallery === 'function') {
+      await loadGalleryCatalog(gen)
+      return
+    }
     if (!api || typeof api.categoryList !== 'function') {
       // categoryList 能力缺失（仅测试/异常环境）：与收藏区 API_NOT_AVAILABLE 同口径，
       // 视为非用户数据失败，回落稳定空状态（不渲染假卡、不误报错误块）；
@@ -537,6 +687,11 @@ export function useHomePackagePreview(): HomePackagePreviewApi {
    */
   async function retry(): Promise<void> {
     if (loading.value) return
+    if (window.electronAPI?.mediaGroupListGallery && window.electronAPI?.mediaGroupReadGallery
+      && (status.value === 'error' || status.value === 'partial')) {
+      await load()
+      return
+    }
     if (status.value === 'error') {
       await load()
       return

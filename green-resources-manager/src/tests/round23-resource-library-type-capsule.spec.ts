@@ -13,7 +13,7 @@
  * 全部使用 mock / :memory: / 临时目录；不访问真实 SaveData；不创建 pet-data.json。
  * 新代码无类型断言逃逸与 TS 抑制注释。
  */
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { type Component, type ComponentPublicInstance } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -162,7 +162,7 @@ const GRV_STUBS: Record<string, Component> = {
   LibraryPageFrame: { template: '<div class="stub-frame"><slot name="categories" /><slot /></div>' },
   FilterSidebar: { template: '<div class="stub-filter" />' },
   AppIcon: { template: '<span class="stub-icon" />' },
-  BaseView: { template: '<div class="stub-base"><slot /></div>' },
+  BaseView: { template: '<div class="stub-base"><slot name="toolbar-secondary" /><slot /></div>' },
   FunGrid: { template: '<div class="stub-grid"><slot /></div>' },
   MediaCard: { template: '<div class="stub-card" />' },
   MediaGroupCard: { template: '<div class="stub-mg" />' },
@@ -198,6 +198,7 @@ const GRV_STUBS: Record<string, Component> = {
 }
 
 interface GrvMountOptions {
+  resourceType?: string
   pageData?: unknown[]
   pageConfigProp?: unknown
   folderWindowScope?: unknown
@@ -247,7 +248,7 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
   const w = mount(GRV, {
-    props: { resourceType: 'Game', pageConfig: opts.pageConfigProp ?? null, folderWindowScope: opts.folderWindowScope ?? null },
+    props: { resourceType: opts.resourceType ?? 'Game', pageConfig: opts.pageConfigProp ?? null, folderWindowScope: opts.folderWindowScope ?? null },
     global: { plugins: [pinia, i18nTest], stubs: { ...GRV_STUBS, ...(opts.stubs ?? {}) } },
     attachTo: document.body,
   })
@@ -381,7 +382,7 @@ describe('TypeCapsuleBar 表现组件', () => {
     expect(w.text()).not.toContain('bad-id')
   })
 
-  it('A07: 长 label 与窄容器不产生页面级横向滚动（自身横向可滚动、max-width:100%）', () => {
+  it('A07: 长 label 与窄容器不产生页面级横向滚动（换行布局与 max-width:100%）', () => {
     const longLabel = '这是一个非常非常非常长的类型名称会被截断显示在单个胶囊内而不撑破页面'
     const w = mount(TypeCapsuleBar, { props: { currentScope: 'games', scopes: [ALL_SCOPE, scope('games', longLabel), scope('images', longLabel)] } })
     const bar = w.find('.type-capsule-bar')
@@ -389,7 +390,7 @@ describe('TypeCapsuleBar 表现组件', () => {
     // 每个按钮 nowrap，容器 max-width:100% + overflow-x:auto（源码守卫，保证不溢出于页面）。
     const source = readFileSync(resolve(process.cwd(), 'src/components/resource-library/TypeCapsuleBar.vue'), 'utf8')
     expect(source).toMatch(/max-width:\s*100%/)
-    expect(source).toMatch(/overflow-x:\s*auto/)
+    expect(source).toMatch(/flex-wrap:\s*wrap/)
     expect(source).toMatch(/white-space:\s*nowrap/)
   })
 
@@ -424,6 +425,9 @@ describe('TypeCapsuleBar 表现组件', () => {
 // Part B：GenericResourceView 真实接线
 // ---------------------------------------------------------------------------
 describe('GenericResourceView 接入类型范围胶囊（Round 23D 阶段二第二个内部步骤）', () => {
+  beforeAll(async () => {
+    await import('../components/MyhubResourceView.vue')
+  })
   beforeEach(() => { setFakeRouter(); document.body.innerHTML = '' })
   afterEach(() => { delete window.electronAPI; vi.restoreAllMocks(); document.body.innerHTML = '' })
 
@@ -447,12 +451,40 @@ describe('GenericResourceView 接入类型范围胶囊（Round 23D 阶段二第�
   })
 
   it('B03: images 与 novels 页面各自的当前范围再次选择时保持 no-op', async () => {
-    const { w } = await mountGrv({ pageConfigProp: configFor('images') })
+    const { w } = await mountGrv({ resourceType: 'Image', pageConfigProp: configFor('images') })
     await w.find('[data-testid="type-capsule-compact"]').setValue('images')
     expect(routerState.fakeRouter.push).not.toHaveBeenCalled()
-    const { w: w2 } = await mountGrv({ pageConfigProp: configFor('novels') })
-    await w2.find('[data-testid="type-capsule-compact"]').setValue('novels')
-    expect(routerState.fakeRouter.push).not.toHaveBeenCalled()
+    const fill = w.get('[data-testid="resource-cover-fit-cover"]')
+    const fullImage = w.get('[data-testid="resource-cover-fit-contain"]')
+    expect(fill.attributes('aria-pressed')).toBe('true')
+    expect(fullImage.attributes('aria-pressed')).toBe('false')
+    await fullImage.trigger('click')
+    expect(fill.attributes('aria-pressed')).toBe('false')
+    expect(fullImage.attributes('aria-pressed')).toBe('true')
+    const preferenceKey = 'myhub.resource-view-mode.novels'
+    const previousPreference = localStorage.getItem(preferenceKey)
+    localStorage.removeItem(preferenceKey)
+    let novelView: typeof w | undefined
+    try {
+      const mounted = await mountGrv({ resourceType: 'Novel', pageConfigProp: configFor('novels') })
+      novelView = mounted.w
+      expect(novelView.get('[data-testid="resource-view-masonry"]').attributes('aria-pressed')).toBe('true')
+      expect(novelView.get('[data-testid="resource-cover-fit-cover"]').attributes('aria-pressed')).toBe('true')
+      const contain = novelView.get('[data-testid="resource-cover-fit-contain"]')
+      expect(contain.attributes('aria-pressed')).toBe('false')
+      await contain.trigger('click')
+      expect(contain.attributes('aria-pressed')).toBe('true')
+      await novelView.get('[data-testid="type-capsule-compact"]').setValue('novels')
+      await novelView.get('[data-testid="resource-view-grid"]').trigger('click')
+      expect(novelView.find('[data-testid="resource-cover-fit-cover"]').exists()).toBe(false)
+      expect(novelView.find('[data-testid="resource-cover-fit-contain"]').exists()).toBe(false)
+      expect(routerState.fakeRouter.push).not.toHaveBeenCalled()
+    } finally {
+      novelView?.unmount()
+      w.unmount()
+      if (previousPreference === null) localStorage.removeItem(preferenceKey)
+      else localStorage.setItem(preferenceKey, previousPreference)
+    }
   })
 
   it('B04: 点击“全部”真实调用 router.push({ name: \'resource-library\' }) 一次', async () => {

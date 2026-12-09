@@ -476,6 +476,9 @@ describe('preload contract', () => {
       ['mediaGroupConfirmCandidates', 'media-group-confirm-candidates'],
       ['mediaGroupGetByResource', 'media-group-get-by-resource'],
       ['mediaGroupReadMembers', 'media-group-read-members'],
+      ['mediaGroupCommitSmartPackages', 'media-group-commit-smart-packages'],
+      ['mediaGroupListGallery', 'media-group-list-gallery'],
+      ['mediaGroupReadGallery', 'media-group-read-gallery'],
       ['mediaGroupStartDraftScanFromImportSource', 'media-group-start-draft-scan-from-import-source'],
       ['mediaGroupCommitDraft', 'media-group-commit-draft'],
       ['mediaGroupRevokeDraft', 'media-group-revoke-draft'],
@@ -483,7 +486,7 @@ describe('preload contract', () => {
     /** 无入参 API */
     const NO_INPUT_APIS = new Set(['mediaGroupSelectScanRoot'])
 
-    it('exposes all 19 mediaGroup invoke APIs with correct channels', () => {
+    it('exposes all 22 mediaGroup invoke APIs with correct channels', () => {
       const { invoke, getApi } = mockElectron()
       loadPreload('../../electron/preload')
       const api = getApi()
@@ -555,12 +558,12 @@ describe('preload contract', () => {
       expect(removeAllListeners).not.toHaveBeenCalled()
     })
 
-    it('媒体组公开入口包含 19 个请求及变更订阅', () => {
+    it('媒体组公开入口包含 22 个请求及变更订阅', () => {
       const { getApi } = mockElectron()
       loadPreload('../../electron/preload')
       const api = getApi()
       const keys = Object.keys(api).filter((k) => k.startsWith('mediaGroup') || k === 'onMediaGroupsChanged').sort()
-      expect(keys.length).toBe(20)
+      expect(keys.length).toBe(23)
       expect(keys).toContain('onMediaGroupsChanged')
       expect(keys).toContain('mediaGroupCreate')
       expect(keys).toContain('mediaGroupConfirmCandidates')

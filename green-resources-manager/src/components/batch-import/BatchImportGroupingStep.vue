@@ -1,5 +1,96 @@
 <template>
   <div class="batch-import-grouping">
+    <section v-if="mixedPackagingAvailable" class="batch-import-grouping__packages">
+      <h4 class="batch-import-grouping__package-heading">{{ t('common.batchImport.smartPackages') }}</h4>
+      <label class="batch-import__group-label batch-import-grouping__toggle">
+        <input
+          type="checkbox"
+          :checked="mixedPackagingEnabled"
+          :disabled="disabled"
+          @change="onMixedPackagingToggle"
+        />
+        <span>{{ t('common.batchImport.smartPackagesAutomatic') }}</span>
+      </label>
+      <label v-if="mixedPackagingEnabled && hasSameKindPackages" class="batch-import__group-label batch-import-grouping__toggle">
+        <input
+          type="checkbox"
+          :checked="forceSameKindPackaging"
+          :disabled="disabled"
+          @change="onForceSameKindToggle"
+        />
+        <span>{{ t('common.batchImport.smartPackagesForceSameKind') }}</span>
+      </label>
+
+      <div v-if="mixedPackagingEnabled" class="batch-import-grouping__package-list">
+        <article v-for="pkg in mixedPackages" :key="pkg.packageId" class="batch-import-grouping__package-card">
+          <div class="batch-import-grouping__package-card-header">
+            <label class="batch-import__group-label">
+              <input
+                type="checkbox"
+                :checked="planFor(pkg.packageId)?.enabled || false"
+                :disabled="disabled || !packageAvailable(pkg)"
+                @change="onPackageToggle(pkg.packageId)"
+              />
+              <span>{{ pkg.relativePath || pkg.suggestedTitle }}</span>
+            </label>
+            <span class="batch-import-grouping__package-counts">{{ packageCountLabel(pkg) }}</span>
+          </div>
+          <p v-if="!packageAvailable(pkg)" class="batch-import-grouping__package-note">
+            {{ t('common.batchImport.smartPackagesSameKindHint') }}
+          </p>
+          <div v-if="planFor(pkg.packageId)?.enabled" class="batch-import-grouping__package-fields">
+            <label>
+              <span>{{ t('common.batchImport.smartPackagesDisplayName') }}</span>
+              <input
+                class="batch-import-grouping__package-display-name"
+                :value="planFor(pkg.packageId)?.displayName || ''"
+                maxlength="480"
+                :disabled="disabled"
+                @input="updatePlan(pkg.packageId, 'displayName', $event)"
+              />
+              <small>{{ codePointLength(planFor(pkg.packageId)?.displayName || '') }}/240</small>
+              <small v-if="!String(planFor(pkg.packageId)?.displayName || '').trim()" class="batch-import-grouping__package-error" role="alert">
+                {{ t('common.batchImport.smartPackagesDisplayNameRequired') }}
+              </small>
+              <small v-else-if="codePointLength(planFor(pkg.packageId)?.displayName || '') > 240" class="batch-import-grouping__package-error" role="alert">
+                {{ t('common.batchImport.smartPackagesDisplayNameTooLong') }}
+              </small>
+              <small>{{ t('common.batchImport.smartPackagesDisplayNameHint') }}</small>
+            </label>
+            <label>
+              <span>{{ t('common.batchImport.smartPackagesTitle') }}</span>
+              <input class="batch-import-grouping__package-title" :value="planFor(pkg.packageId)?.title" maxlength="480" :disabled="disabled" @input="updatePlan(pkg.packageId, 'title', $event)" />
+              <small>{{ codePointLength(planFor(pkg.packageId)?.title || '') }}/240</small>
+            </label>
+            <label>
+              <span>{{ t('common.batchImport.smartPackagesCreator') }}</span>
+              <input :value="planFor(pkg.packageId)?.creatorName" maxlength="160" :disabled="disabled" @input="updatePlan(pkg.packageId, 'creatorName', $event)" />
+              <small>{{ codePointLength(planFor(pkg.packageId)?.creatorName || '') }}/80</small>
+            </label>
+            <label v-if="pkg.albumEligible" class="batch-import-grouping__package-inline">
+              <span>{{ t('common.batchImport.smartPackagesStaticMode') }}</span>
+              <select :value="planFor(pkg.packageId)?.staticMode" :disabled="disabled" @change="updatePlan(pkg.packageId, 'staticMode', $event)">
+                <option value="album">{{ t('common.batchImport.smartPackagesAlbum') }}</option>
+                <option value="singles">{{ t('common.batchImport.smartPackagesSingles') }}</option>
+              </select>
+            </label>
+            <label class="batch-import__group-label">
+              <input
+                type="checkbox"
+                :checked="planFor(pkg.packageId)?.createOrLinkCategory || false"
+                :disabled="disabled || !planFor(pkg.packageId)?.creatorName.trim() || codePointLength(planFor(pkg.packageId)?.creatorName || '') > 50"
+                @change="toggleCreatorCategory(pkg.packageId)"
+              />
+              <span>{{ t('common.batchImport.smartPackagesCreatorCategory') }}</span>
+            </label>
+            <small v-if="codePointLength(planFor(pkg.packageId)?.creatorName || '') > 50" class="batch-import-grouping__package-error">
+              {{ t('common.batchImport.smartPackagesCategoryTooLong') }}
+            </small>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <!-- 识别并分组开关 -->
     <label class="batch-import__group-label batch-import-grouping__toggle">
       <input type="checkbox" :checked="enabled" @change="onToggle()" :disabled="disabled || !groupingAvailable" :aria-busy="groupingScanPending" />
@@ -57,6 +148,48 @@ const enabled = computed<boolean>(() => coordinator.state.groupingEnabled)
 const groupingAvailable = computed<boolean>(() => coordinator.state.groupingAvailable)
 const groupingScanPending = computed<boolean>(() => coordinator.state.groupingScanPending)
 const groupingError = computed<string>(() => coordinator.state.groupingError || '')
+const mixedPackagingAvailable = computed(() => coordinator.state.mixedPackagingAvailable)
+const mixedPackagingEnabled = computed(() => coordinator.state.mixedPackagingEnabled)
+const forceSameKindPackaging = computed(() => coordinator.state.forceSameKindPackaging)
+const mixedPackages = computed(() => coordinator.state.mixedPackageManifest?.packages || [])
+const hasSameKindPackages = computed(() => mixedPackages.value.some(pkg => pkg.sameKindEligible && !pkg.autoEligible))
+
+function planFor(packageId: string) {
+  return coordinator.state.mixedPackagePlans.find(plan => plan.packageId === packageId)
+}
+
+function packageAvailable(pkg: (typeof mixedPackages.value)[number]): boolean {
+  return pkg.autoEligible || (forceSameKindPackaging.value && pkg.sameKindEligible)
+}
+
+function packageCountLabel(pkg: (typeof mixedPackages.value)[number]): string {
+  return `${t('common.batchImport.smartPackagesStill', { count: pkg.counts.still })} · ${t('common.batchImport.smartPackagesGif', { count: pkg.counts.gif })} · ${t('common.batchImport.smartPackagesVideo', { count: pkg.counts.video })}`
+}
+
+function codePointLength(value: string): number { return Array.from(value).length }
+
+function onMixedPackagingToggle(event: Event) {
+  coordinator.setMixedPackagingEnabled((event.target as HTMLInputElement).checked)
+}
+
+function onForceSameKindToggle(event: Event) {
+  coordinator.setForceSameKindPackaging((event.target as HTMLInputElement).checked)
+}
+
+function onPackageToggle(packageId: string) {
+  coordinator.setMixedPackageSelection(packageId, !planFor(packageId)?.enabled)
+}
+
+function updatePlan(packageId: string, key: 'displayName' | 'title' | 'creatorName' | 'staticMode', event: Event) {
+  const target = event.target as HTMLInputElement | HTMLSelectElement
+  const value = key === 'staticMode' ? (target.value === 'album' ? 'album' : 'singles') : target.value
+  coordinator.updateMixedPackagePlan(packageId, { [key]: value } as any)
+}
+
+function toggleCreatorCategory(packageId: string) {
+  const plan = planFor(packageId)
+  if (plan) coordinator.updateMixedPackagePlan(packageId, { createOrLinkCategory: !plan.createOrLinkCategory })
+}
 
 // 用户选择 / 角色覆盖（仅用于渲染；确认结果即时回传 coordinator）
 const selectedMap = ref<Record<string, boolean>>({})
@@ -169,5 +302,83 @@ watch(() => enabled.value, (v) => { if (v) initSelection(); if (!v) coordinator.
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md, 12px);
+}
+
+.batch-import-grouping__packages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm, 8px);
+  padding-bottom: var(--spacing-md, 12px);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.batch-import-grouping__package-heading {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import-grouping__package-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm, 8px);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.batch-import-grouping__package-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm, 8px);
+  padding: var(--spacing-sm, 8px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+}
+
+.batch-import-grouping__package-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm, 8px);
+}
+
+.batch-import-grouping__package-counts,
+.batch-import-grouping__package-note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import-grouping__package-note { margin: 0; }
+
+.batch-import-grouping__package-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs, 4px);
+}
+
+.batch-import-grouping__package-fields > label:not(.batch-import__group-label) {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import-grouping__package-fields small {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import-grouping__package-error { color: var(--status-danger, #b91c1c) !important; }
+
+.batch-import-grouping__package-fields input:not([type=checkbox]),
+.batch-import-grouping__package-fields select {
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-xs, 4px) var(--spacing-sm, 8px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
 }
 </style>

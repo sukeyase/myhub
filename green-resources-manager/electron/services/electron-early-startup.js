@@ -9,6 +9,17 @@ function configureEarlyStartup(app) {
   configured = true
 
   const env = process.env
+  const isDev = env.GRM_FORCE_PRODUCTION === '1'
+    ? false
+    : (env.NODE_ENV === 'development' || !app.isPackaged)
+  if (isDev) {
+    const { protocol } = require('electron')
+    protocol.registerSchemesAsPrivileged([{
+      scheme: 'myhub-preview',
+      privileges: { standard: true, secure: true },
+    }])
+  }
+
   const softwareRequested = [env.ELECTRON_DISABLE_GPU, env.GRM_DISABLE_GPU].includes('1')
   const switches = []
   if (softwareRequested) {

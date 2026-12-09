@@ -41,6 +41,44 @@
           {{ t('reading.currentEncoding') }}: {{ encodingName(reading.encoding.value) }}
           <AppIcon name="chevron-down" decorative size="14" />
         </button>
+        <button ref="contentsButton" type="button" class="btn-reader-local" :aria-expanded="showContents" :aria-controls="contentsId"
+          :disabled="!reading.sessionId.value || !canScan" @click="toggleContents">
+          目录与书签
+        </button>
+        <div ref="appearanceAnchor" class="reader-appearance-anchor">
+          <button ref="appearanceButton" type="button" class="btn-reader-local" :aria-expanded="showAppearance" :aria-controls="appearanceId"
+            @click="showAppearance = !showAppearance">
+            阅读设置
+          </button>
+          <div v-if="showAppearance && !reading.fileChanged.value" :id="appearanceId" class="reader-local-controls reader-appearance-popover" role="region" aria-label="阅读设置">
+            <label>纸张
+              <select v-model="localAppearance.paper">
+                <option value="">跟随当前设置</option>
+                <option v-for="paper in readerPaperThemes" :key="paper.key" :value="paper.key">{{ paper.name }}</option>
+              </select>
+            </label>
+            <label>字号
+              <input type="range" min="14" max="28" :value="visibleFontSize" @input="setFontSize" />
+              <output>{{ visibleFontSize }} px</output>
+            </label>
+            <label>行高
+              <input type="range" min="1.5" max="2.2" step="0.1" :value="visibleLineHeight" @input="setLineHeight" />
+              <output>{{ visibleLineHeight }}</output>
+            </label>
+            <label>行宽
+              <select v-model.number="localAppearance.width">
+                <option v-for="width in textReaderWidths" :key="width" :value="width">{{ width }} px</option>
+              </select>
+            </label>
+            <label>字体
+              <select v-model="localAppearance.fontFamily">
+                <option value="">跟随当前设置</option>
+                <option v-for="(font, index) in textReaderFonts" :key="font" :value="font">{{ ['微软雅黑', '宋体', '等宽'][index] }}</option>
+              </select>
+            </label>
+            <label><input v-model="localAppearance.indent" type="checkbox" /> 首行缩进</label>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -107,40 +145,69 @@
       </div>
     </div>
 
-    <!-- 文本内容区域：只保存并渲染当前分块 -->
-    <div
-      class="text-content reader-paper"
-      :style="contentStyle"
-      :inert="reading.fileChanged.value"
-      :aria-hidden="reading.fileChanged.value ? 'true' : undefined"
-    >
-      <div v-if="reading.loading.value" class="loading-content">
-        <div class="loading-spinner"></div>
-        <p>{{ t('reading.reload') }}...</p>
-      </div>
-      <div v-else-if="reading.error.value" class="error-content">
-        <p class="error-message">{{ errorText(reading.error.value.code) || reading.error.value.message }}</p>
-        <TextEncodingPicker
-          v-if="showEncodingOnError(reading.error.value.code)"
-          class="error-encoding-picker"
-          :current-encoding="reading.encoding.value"
-          :detected="reading.detected.value"
-          :confidence="reading.confidence.value"
-          :candidates="reading.candidates.value"
-          :loading="reading.loading.value"
-          :error="reading.error.value"
-          @change="handleEncodingChange"
-        />
-        <button class="btn-retry" @click="handleRetry">{{ t('reading.reload') }}</button>
-      </div>
-      <div v-else class="novel-text" :style="textStyle">
-        <template v-for="(line, i) in displayLines" :key="i">
-          <span class="text-line">{{ line }}</span>
-          <br v-if="i < displayLines.length - 1" />
-        </template>
-      </div>
-      <div v-if="!reading.loading.value && !reading.error.value && displayLines.length === 0" class="no-content">
-        <p>{{ t('reading.reload') }}</p>
+    <div class="reader-body">
+      <aside v-if="showContents && !reading.fileChanged.value" :id="contentsId" class="reader-contents" aria-label="目录与书签">
+        <div class="reader-local-controls">
+          <label>筛选章节 <input v-model="chapterFilter" type="search" /></label>
+          <button type="button" class="btn-reader-local" :disabled="chapterBusy || reading.loading.value || !reading.pageText.value" @click="saveBookmark">添加书签</button>
+        </div>
+        <ul v-if="bookmarks.length" class="bookmark-list" aria-label="书签">
+          <li v-for="(entry, index) in bookmarks" :key="index">
+            <button type="button" class="btn-reader-local" :disabled="chapterBusy || reading.loading.value" @click="openBookmark(entry)">{{ entry.label }}</button>
+            <button type="button" class="btn-reader-local" :aria-label="`移除书签：${entry.label}`" :disabled="chapterBusy" @click="removeBookmark(index)">移除</button>
+          </li>
+        </ul>
+        <p v-if="contentsStatus" role="status">{{ contentsStatus }}</p>
+        <p v-if="chapters.length && !filteredChapters.length" role="status">没有匹配章节</p>
+        <ol v-if="filteredChapters.length" class="chapter-list" aria-label="章节">
+          <li v-for="chapter in filteredChapters" :key="chapter.anchorRef.anchorId">
+            <button type="button" class="search-result-item" :disabled="reading.loading.value" @click="jumpToChapter(chapter)">{{ chapter.text }}</button>
+          </li>
+        </ol>
+      </aside>
+      <div
+        class="text-content reader-paper"
+        ref="readingArea"
+        tabindex="0"
+        role="region"
+        aria-label="正文"
+        @keydown="handleReadingKey"
+        :style="contentStyle"
+        :inert="reading.fileChanged.value"
+        :aria-hidden="reading.fileChanged.value ? 'true' : undefined"
+      >
+        <div v-if="reading.loading.value" class="loading-content">
+          <div class="loading-spinner"></div>
+          <p>{{ t('reading.reload') }}...</p>
+        </div>
+        <div v-else-if="reading.error.value" class="error-content">
+          <p class="error-message">{{ errorText(reading.error.value.code) || reading.error.value.message }}</p>
+          <TextEncodingPicker
+            v-if="showEncodingOnError(reading.error.value.code)"
+            class="error-encoding-picker"
+            :current-encoding="reading.encoding.value"
+            :detected="reading.detected.value"
+            :confidence="reading.confidence.value"
+            :candidates="reading.candidates.value"
+            :loading="reading.loading.value"
+            :error="reading.error.value"
+            @change="handleEncodingChange"
+          />
+          <button class="btn-retry" @click="handleRetry">{{ t('reading.reload') }}</button>
+        </div>
+        <div v-else class="novel-text" :style="textStyle">
+          <template v-for="(block, index) in paragraphBlocks" :key="index">
+            <component :is="block.heading ? 'h4' : 'p'" class="reading-paragraph" :class="{ 'reading-paragraph--indent': localAppearance.indent }">
+              <template v-for="(line, lineIndex) in block.lines" :key="lineIndex">
+                <span class="text-line">{{ line }}</span><br v-if="lineIndex < block.lines.length - 1" />
+              </template>
+            </component>
+            <br v-if="index < paragraphBlocks.length - 1" class="paragraph-boundary" />
+          </template>
+        </div>
+        <div v-if="!reading.loading.value && !reading.error.value && displayLines.length === 0" class="no-content">
+          <p>{{ t('reading.reload') }}</p>
+        </div>
       </div>
     </div>
 
@@ -206,6 +273,11 @@ import { useTextReading } from '../composables/useTextReading'
 import saveManager from '../utils/SaveManager.ts'
 import type { TextSearchMatch } from '../types/textReading'
 import { resolveTextReaderAppearance, type TextReaderAppearance } from '../utils/textReaderAppearance'
+import { readerPaperThemes } from '../utils/readerPaperThemes'
+import {
+  readTextAppearance, readTextBookmarks, textBookmarkKey, textParagraphs, textReaderFonts, textReaderWidths,
+  TEXT_BOOKMARK_LIMIT, TEXT_READER_SETTINGS_KEY, writeLocalJson, type TextBookmark, type TextBookmarkEntry,
+} from '../utils/textReaderLocal'
 
 let nextTextReaderInstanceId = 0
 
@@ -241,6 +313,8 @@ export default {
     const searchPanelId = `text-reader-search-${instanceId}`
     const encodingPanelId = `text-reader-encoding-${instanceId}`
     const recoveryTitleId = `text-reader-recovery-title-${instanceId}`
+    const contentsId = `text-reader-contents-${instanceId}`
+    const appearanceId = `text-reader-appearance-${instanceId}`
     const initialAppearance = resolveTextReaderAppearance(props.readerSettings)
     const buildReaderSettings = (source: any, resolved: TextReaderAppearance) => ({
       fontSize: source?.fontSize || 16,
@@ -262,6 +336,24 @@ export default {
     const encodingButton = ref<HTMLButtonElement | null>(null)
     const searchInput = ref<HTMLInputElement | null>(null)
     const recoveryTitle = ref<HTMLElement | null>(null)
+    const contentsButton = ref<HTMLButtonElement | null>(null)
+    const appearanceButton = ref<HTMLButtonElement | null>(null)
+    const appearanceAnchor = ref<HTMLElement | null>(null)
+    const dismissAppearanceOutside = (event: PointerEvent) => {
+      if (showAppearance.value && event.target instanceof Node && !appearanceAnchor.value?.contains(event.target)) {
+        showAppearance.value = false
+      }
+    }
+    const readingArea = ref<HTMLElement | null>(null)
+    const showAppearance = ref(false)
+    const showContents = ref(false)
+    const localAppearance = ref(readTextAppearance())
+    watch(localAppearance, value => writeLocalJson(TEXT_READER_SETTINGS_KEY, value), { deep: true, flush: 'sync' })
+    const selectedPaper = computed(() => readerPaperThemes.find(paper => paper.key === localAppearance.value.paper))
+    const visibleFontSize = computed(() => localAppearance.value.fontSize ?? readerSettings.value.fontSize)
+    const visibleLineHeight = computed(() => localAppearance.value.lineHeight ?? readerSettings.value.lineHeight)
+    const setFontSize = (event: Event) => { localAppearance.value.fontSize = Number((event.target as HTMLInputElement).value) }
+    const setLineHeight = (event: Event) => { localAppearance.value.lineHeight = Number((event.target as HTMLInputElement).value) }
     let recoveryReturnTarget: HTMLElement | null = null
 
     const focusIfAvailable = (target: HTMLElement | null | undefined): boolean => {
@@ -334,6 +426,7 @@ export default {
         return true
       })
     })
+    const paragraphBlocks = computed(() => textParagraphs(displayLines.value))
 
     // ------------------------------------------------------------------
     // 全局阅读设置（字号/行高/配色）
@@ -367,13 +460,14 @@ export default {
     }
 
     const textStyle = computed(() => ({
-      ...(appearance.value.mode === 'custom' ? { color: appearance.value.textColor } : {}),
-      fontSize: readerSettings.value.fontSize + 'px',
-      lineHeight: readerSettings.value.lineHeight,
-      fontFamily: readerSettings.value.fontFamily,
+      ...(selectedPaper.value ? { color: selectedPaper.value.color } : appearance.value.mode === 'custom' ? { color: appearance.value.textColor } : {}),
+      fontSize: visibleFontSize.value + 'px',
+      lineHeight: visibleLineHeight.value,
+      fontFamily: localAppearance.value.fontFamily || readerSettings.value.fontFamily,
+      maxWidth: localAppearance.value.width + 'px',
     }))
 
-    const contentStyle = computed(() => appearance.value.mode === 'custom'
+    const contentStyle = computed(() => selectedPaper.value ? { backgroundColor: selectedPaper.value.background } : appearance.value.mode === 'custom'
       ? { backgroundColor: appearance.value.backgroundColor }
       : {})
 
@@ -450,6 +544,16 @@ export default {
 
     const handleLocalEscape = (): boolean => {
       if (reading.fileChanged.value) return false
+      if (showAppearance.value) {
+        showAppearance.value = false
+        focusIfAvailable(appearanceButton.value)
+        return true
+      }
+      if (showContents.value) {
+        closeContents()
+        focusIfAvailable(contentsButton.value)
+        return true
+      }
       if (showSearch.value) {
         closeSearchPanel()
         return true
@@ -492,6 +596,150 @@ export default {
 
     const handleNextPage = (event: MouseEvent) =>
       runWithFocusReturn(eventTarget(event), () => reading.nextPage())
+
+    const canScan = typeof window.electronAPI?.scanTextChapters === 'function'
+    const chapters = ref<TextSearchMatch[]>([])
+    const chapterFilter = ref('')
+    const filteredChapters = computed(() => {
+      const keyword = chapterFilter.value.trim().toLocaleLowerCase()
+      return chapters.value.filter(chapter => chapter.text.toLocaleLowerCase().includes(keyword))
+    })
+    const contentsStatus = ref('')
+    const chapterBusy = ref(false)
+    const bookmarkKey = computed(() => textBookmarkKey(props.resourceRef))
+    const bookmarks = ref(readTextBookmarks(bookmarkKey.value))
+    let contentsSession: string | null = null
+    let chapterSequence = 0
+    let pendingScan: { sessionId: string; operationId: string } | null = null
+
+    function cancelChapterWork() {
+      const operation = pendingScan
+      pendingScan = null
+      chapterBusy.value = false
+      if (operation) void window.electronAPI?.cancelTextOperation(operation).catch(() => {})
+    }
+
+    function closeContents() {
+      cancelChapterWork()
+      showContents.value = false
+    }
+
+    watch([reading.sessionId, bookmarkKey, reading.fileChanged], () => {
+      closeContents()
+      contentsSession = null
+      chapters.value = []
+      bookmarks.value = readTextBookmarks(bookmarkKey.value)
+      chapterFilter.value = ''
+      contentsStatus.value = ''
+    }, { flush: 'sync' })
+
+    async function chapterRequest(options: { bookmark?: TextBookmark; bookmarkAnchorId?: number } = {}) {
+      const sessionId = reading.sessionId.value
+      const key = bookmarkKey.value
+      if (!sessionId || chapterBusy.value || reading.fileChanged.value || textBookmarkKey(reading.getResourceRef()) !== key) return
+      const operation = { sessionId, operationId: `txt-chapters-${instanceId}-${++chapterSequence}` }
+      pendingScan = operation
+      chapterBusy.value = true
+      try {
+        const result = await window.electronAPI?.scanTextChapters?.({ ...operation, ...options })
+        if (!readerIsActive || pendingScan !== operation || reading.sessionId.value !== sessionId || bookmarkKey.value !== key) return
+        if (result?.code === 'FILE_CHANGED' || result?.code === 'SESSION_STALE') {
+          reading.showChapterFileChange(result)
+          return
+        }
+        return result
+      } catch {
+        if (pendingScan === operation) return { ok: false } as const
+      } finally {
+        if (pendingScan === operation) {
+          chapterBusy.value = false
+          pendingScan = null
+        }
+      }
+    }
+
+    async function toggleContents() {
+      if (showContents.value) {
+        closeContents()
+        return
+      }
+      showContents.value = true
+      const sessionId = reading.sessionId.value
+      if (contentsSession === sessionId) return
+      contentsStatus.value = '正在查找章节…'
+      const result = await chapterRequest()
+      if (!result || !showContents.value || reading.sessionId.value !== sessionId) return
+      if (result.ok && 'chapters' in result) {
+        contentsSession = sessionId
+        chapters.value = result.chapters ?? []
+        contentsStatus.value = result.truncated ? '显示前 2000 章' : chapters.value.length ? '' : '未找到章节'
+      } else {
+        contentsStatus.value = '无法读取目录，请重试'
+      }
+    }
+
+    async function jumpToChapter(match: TextSearchMatch) {
+      if (match.anchorRef.sessionId !== reading.sessionId.value || reading.loading.value) return
+      closeContents()
+      await reading.jumpToMatch(match)
+      if (readerIsActive && match.anchorRef.sessionId === reading.sessionId.value && !hasValidFocus(document.activeElement)) {
+        focusIfAvailable(readingArea.value)
+      }
+    }
+
+    async function saveBookmark() {
+      const bookmarkAnchorId = reading.getPageStartAnchor()
+      if (!bookmarkAnchorId) return
+      const label = Array.from(reading.pageText.value.trim().split(/\r\n|\r|\n/u)[0]).slice(0, 26).join('')
+        || `第 ${reading.pageIndex.value} 页`
+      const result = await chapterRequest({ bookmarkAnchorId })
+      if (!result) return
+      if (result.ok && 'savedBookmark' in result && result.savedBookmark) {
+        const position = result.savedBookmark
+        const duplicate = bookmarks.value.some(entry => entry.position.charOffset === position.charOffset &&
+          entry.position.mtimeMs === position.mtimeMs && entry.position.size === position.size &&
+          entry.position.encoding === position.encoding)
+        if (duplicate) {
+          contentsStatus.value = '当前位置已添加书签'
+          return
+        }
+        if (bookmarks.value.length >= TEXT_BOOKMARK_LIMIT) {
+          contentsStatus.value = '书签已达 100 条'
+          return
+        }
+        bookmarks.value = [...bookmarks.value, { label, position }]
+        writeLocalJson(bookmarkKey.value, bookmarks.value)
+        contentsStatus.value = '已保存当前页书签'
+      } else {
+        contentsStatus.value = '无法保存书签'
+      }
+    }
+
+    async function openBookmark(entry: TextBookmarkEntry) {
+      const result = await chapterRequest({ bookmark: { ...entry.position } })
+      if (!result) return
+      if (result.ok && 'bookmark' in result && result.bookmark) await jumpToChapter(result.bookmark)
+      else contentsStatus.value = '无法打开书签，请检查文件或编码是否已变化'
+    }
+
+    function removeBookmark(index: number) {
+      bookmarks.value = bookmarks.value.filter((_, bookmarkIndex) => bookmarkIndex !== index)
+      writeLocalJson(bookmarkKey.value, bookmarks.value.length ? bookmarks.value : null)
+      contentsStatus.value = '已移除书签'
+    }
+
+    async function handleReadingKey(event: KeyboardEvent) {
+      if (event.target !== readingArea.value || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        (event.shiftKey && event.key !== ' ') || reading.loading.value || reading.fileChanged.value) return
+      const isPrevious = event.key === 'ArrowLeft' || event.key === 'PageUp' || (event.key === ' ' && event.shiftKey)
+      const isNext = event.key === 'ArrowRight' || event.key === 'PageDown' || (event.key === ' ' && !event.shiftKey)
+      if (!isPrevious && !isNext) return
+      event.preventDefault()
+      if (isPrevious && reading.canGoPrevious.value) await reading.previousPage()
+      if (isNext && reading.canGoNext.value) await reading.nextPage()
+    }
+
+    watch(reading.pageText, () => { if (readingArea.value) readingArea.value.scrollTop = 0 })
 
     const handleRecover = (action: 'reset' | 'keep-percentage') => {
       void reading.recoverFromFileChange(action)
@@ -582,12 +830,15 @@ export default {
     )
 
     onMounted(async () => {
+      document.addEventListener('pointerdown', dismissAppearanceOutside, true)
       await loadGlobalSettings()
       await reading.open()
     })
 
     onBeforeUnmount(() => {
+      document.removeEventListener('pointerdown', dismissAppearanceOutside, true)
       readerIsActive = false
+      cancelChapterWork()
       focusReturnSequence += 1
       // 卸载：flush 进度 → cancel operation → close cursor → close session
       void reading.close()
@@ -596,7 +847,10 @@ export default {
     return {
       t,
       reading,
-      prepareExit: reading.prepareExit,
+      prepareExit: (attemptId: string) => {
+        closeContents()
+        return reading.prepareExit(attemptId)
+      },
       abortExit: reading.abortExit,
       commitExit: reading.commitExit,
       showEncodingPicker,
@@ -632,6 +886,36 @@ export default {
       searchInput,
       recoveryTitle,
       appearance,
+      appearanceAnchor,
+      appearanceButton,
+      appearanceId,
+      bookmarks,
+      canScan,
+      chapterBusy,
+      chapters,
+      chapterFilter,
+      contentsButton,
+      contentsId,
+      contentsStatus,
+      filteredChapters,
+      handleReadingKey,
+      jumpToChapter,
+      localAppearance,
+      openBookmark,
+      paragraphBlocks,
+      readerPaperThemes,
+      readingArea,
+      removeBookmark,
+      saveBookmark,
+      setFontSize,
+      setLineHeight,
+      showAppearance,
+      showContents,
+      textReaderFonts,
+      textReaderWidths,
+      toggleContents,
+      visibleFontSize,
+      visibleLineHeight,
     }
   },
 }
@@ -653,6 +937,8 @@ export default {
 }
 
 .reader-toolbar {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
@@ -684,10 +970,11 @@ export default {
   flex-wrap: wrap;
   justify-content: flex-end;
   min-width: 0;
+  margin-inline-start: auto;
   gap: 8px;
 }
 
-.btn-tool {
+.btn-tool, .btn-reader-local {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -707,7 +994,7 @@ export default {
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
-.btn-tool:hover:not(:disabled) {
+.btn-tool:hover:not(:disabled), .btn-reader-local:hover:not(:disabled) {
   background: var(--bg-popover);
 }
 
@@ -717,14 +1004,14 @@ export default {
   color: var(--color-primary);
 }
 
-.btn-tool:disabled,
+.btn-tool:disabled, .btn-reader-local:disabled,
 .btn-nav:disabled,
 .btn-recovery:disabled {
   opacity: 0.58;
   cursor: not-allowed;
 }
 
-.btn-tool:focus-visible,
+.btn-tool:focus-visible, .btn-reader-local:focus-visible,
 .btn-nav:focus-visible,
 .btn-recovery:focus-visible,
 .btn-retry:focus-visible,
@@ -849,8 +1136,14 @@ export default {
   background: var(--bg-card);
 }
 
+.reader-body {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
 .novel-text {
-  max-width: 72ch;
   margin-inline: auto;
   color: var(--text-primary);
   line-height: 1.6;
@@ -862,6 +1155,65 @@ export default {
 .text-line {
   white-space: pre-wrap;
 }
+
+.reading-paragraph { margin: 0; min-block-size: 1lh; }
+.reading-paragraph + .paragraph-boundary + .reading-paragraph:not(h4) { margin-block-start: 0.35em; }
+.reading-paragraph--indent:not(h4) { text-indent: 2em; }
+h4.reading-paragraph {
+  margin-block: 0.85em 0.55em;
+  font-size: 1.18em;
+  text-align: center;
+}
+h4.reading-paragraph:first-child { margin-block-start: 0; }
+.paragraph-boundary { display: none; }
+.reader-local-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 6px 12px;
+}
+.reader-local-controls label { display: inline-flex; align-items: center; gap: 4px; }
+.reader-local-controls select, .reader-local-controls input { min-width: 0; max-width: 100%; }
+.reader-local-controls select, .reader-local-controls input[type="search"] {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--reader-line, var(--border-color));
+  border-radius: 4px;
+}
+.reader-appearance-anchor { position: relative; }
+.reader-appearance-popover {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  inline-size: min(25rem, calc(100cqi - 2 * var(--reader-inset, 12px)));
+  max-block-size: min(22rem, 62dvh);
+  overflow: auto;
+  padding: 12px;
+  color: var(--text-primary);
+  background: var(--reader-chrome, var(--bg-card));
+  border: 1px solid var(--reader-line, var(--border-color));
+  border-radius: var(--radius-md, 8px);
+  box-shadow: var(--shadow-md, 0 6px 20px rgba(0, 0, 0, .18));
+}
+.reader-contents {
+  box-sizing: border-box;
+  flex: 0 0 clamp(12rem, 29cqi, 19rem);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--reader-chrome, var(--bg-card));
+  border-inline-end: 1px solid var(--reader-line, var(--border-color));
+  padding: 6px 12px;
+}
+.reader-contents .reader-local-controls { padding-inline: 0; }
+.reader-contents label { flex-wrap: wrap; }
+.chapter-list { padding-inline-start: 24px; }
+.chapter-list button { text-align: start; }
+.bookmark-list { list-style: none; padding: 0; margin: 0; }
+.bookmark-list li { display: flex; gap: 8px; align-items: center; }
 
 .loading-content,
 .error-content,
@@ -1058,6 +1410,15 @@ export default {
 }
 
 @container text-reader (max-width: 38rem) {
+  .reader-body { flex-direction: column; }
+  .reader-contents {
+    flex: 0 1 auto;
+    max-block-size: 40%;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--reader-line, var(--border-color));
+  }
+  .reader-appearance-anchor { position: static; }
+  .reader-appearance-popover { inset-inline-end: var(--reader-inset, 12px); }
   .text-navigation {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas:
@@ -1090,6 +1451,7 @@ export default {
 
 @media (prefers-reduced-motion: reduce) {
   .btn-tool,
+  .btn-reader-local,
   .btn-retry,
   .btn-recovery,
   .btn-nav {

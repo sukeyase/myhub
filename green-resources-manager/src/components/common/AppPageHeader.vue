@@ -87,9 +87,10 @@ export default defineComponent({
 .app-page-header__title {
   margin: 0;
   font-family: var(--font-family-display, var(--font-family-base));
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-title);
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
@@ -112,8 +113,8 @@ export default defineComponent({
   max-width: 100%;
 }
 
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .app-page-header--scene-readable .app-page-header__title-text,
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .app-page-header--scene-readable .app-page-header__desc-text {
+:root[data-surface-material="frosted"][data-theme="b"][data-background-source="theme"] .app-page-header--scene-readable .app-page-header__title-text,
+:root[data-surface-material="frosted"][data-theme="b"][data-background-source="theme"] .app-page-header--scene-readable .app-page-header__desc-text {
   background: var(--bg-card);
   border-radius: var(--radius-sm);
   box-shadow: 0 0 0 2px var(--bg-card);

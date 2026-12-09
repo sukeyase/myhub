@@ -28,6 +28,7 @@
 const fs = require('fs')
 const path = require('path')
 const { CLASS_IMPORT_POLICY, resolvePageImportPolicy } = require('./import-policy')
+const mixedPackageScanner = require('./mixed-package-scanner')
 
 const LAUNCHER_NOISE_PATTERN = /^(?:unins|uninstall|unitycrashhandler|crashreportclient|vc_redist|dxsetup|ndp4|vcredist)/i
 const IMAGE_EXTENSIONS = new Set(CLASS_IMPORT_POLICY.SingleImage.extensions)
@@ -732,7 +733,7 @@ async function validateSelectedPath(inputPath) {
   }
 }
 
-async function scanSelectedSources(input) {
+async function scanSelectedSources(input, options = {}) {
   if (!input || typeof input !== 'object' || !['files', 'folder', 'drop'].includes(input.source) || !['page', 'auto'].includes(input.mode)) {
     return { success: false, code: 'INVALID_INPUT', message: '参数不合法' }
   }
@@ -824,22 +825,44 @@ async function scanSelectedSources(input) {
     }
   }
 
+  // Keep the complete, main-validated leaf inventory before legacy Anime/Manga
+  // folder suppression. Smart-package mode consumes this snapshot; ordinary
+  // imports continue using the filtered candidate list below.
+  const mixedPackageScanInput = options.includeMixedPackageScan === true
+    ? {
+        candidates: candidates.slice(),
+        completeDirectoryRoots: selected.filter(item => item.kind === 'folder').map(item => item.absolutePath),
+        authorizedSources: selected.map(item => ({ kind: item.kind, absolutePath: item.absolutePath })),
+      }
+    : null
+
   if (input.mode === 'auto' && candidates.some(candidate => candidate.kind === 'folder' && (candidate.classifiedResourceType === 'Anime' || candidate.classifiedResourceType === 'AudioFolder' || candidate.classifiedResourceType === 'Manga'))) {
     const sourceFolders = candidates.filter(candidate => candidate.kind === 'folder' && (candidate.classifiedResourceType === 'Anime' || candidate.classifiedResourceType === 'AudioFolder' || candidate.classifiedResourceType === 'Manga'))
+    const sourceFolderKeys = new Set(sourceFolders.map(folder =>
+      `${folder.classifiedResourceType}\u0000${process.platform === 'win32' ? path.resolve(folder.absolutePath).toLowerCase() : path.resolve(folder.absolutePath)}`,
+    ))
     for (let i = candidates.length - 1; i >= 0; i--) {
       const candidate = candidates[i]
       if (candidate.kind !== 'file') continue
       const parentType = candidate.classifiedResourceType === 'Video' ? 'Anime' : candidate.classifiedResourceType === 'Audio' ? 'AudioFolder' : candidate.classifiedResourceType === 'SingleImage' ? 'Manga' : null
       const fileKey = process.platform === 'win32' ? candidate.absolutePath.toLowerCase() : candidate.absolutePath
-      if (parentType && !explicitlySelectedFilePaths.has(fileKey) && sourceFolders.some(folder =>
-        folder.classifiedResourceType === parentType && isDirectFileChild(folder.absolutePath, candidate.absolutePath),
-      )) {
+      const parentDirectory = path.dirname(path.resolve(candidate.absolutePath))
+      const normalizedParentDirectory = process.platform === 'win32' ? parentDirectory.toLowerCase() : parentDirectory
+      if (parentType && !explicitlySelectedFilePaths.has(fileKey) && sourceFolderKeys.has(`${parentType}\u0000${normalizedParentDirectory}`)) {
         candidates.splice(i, 1)
       }
     }
   }
   candidates.sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true }))
-  return { success: true, candidates, warnings, rootPath }
+  return {
+    success: true,
+    candidates,
+    warnings,
+    rootPath,
+    // Private main-only handoff requested by import-scanner-handlers. The IPC
+    // handler strips this field before returning data to the renderer.
+    ...(mixedPackageScanInput ? { mixedPackageScanInput } : {}),
+  }
 }
 
 /**
@@ -937,6 +960,7 @@ module.exports = {
     scanTypedMediaFolders,
     scanAutoMediaFolders,
     scanAutoImageFolders,
+    mixedPackageScanner,
     LAUNCHER_NOISE_PATTERN,
   },
 }

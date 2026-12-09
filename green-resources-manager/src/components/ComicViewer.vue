@@ -1,8 +1,8 @@
 <template>
   <Teleport to="body">
   <!-- 漫画阅读器 -->
-  <div v-if="visible" class="comic-viewer-overlay" @click="closeViewer">
-    <div class="comic-viewer-content reader-workspace" ref="viewerContent" @click.stop>
+  <div v-if="visible" class="comic-viewer-overlay" :class="{ 'rail-hidden': !showRail && !isSingleImage }" @click="closeViewer">
+    <div class="comic-viewer-content reader-workspace" ref="viewerContent" role="dialog" aria-modal="true" :aria-label="albumTitle" tabindex="-1" @click.stop>
       <!-- 阅读器头部 -->
       <div class="comic-viewer-header">
         <div class="comic-info reader-identity">
@@ -13,6 +13,25 @@
           </span>
         </div>
         <div class="comic-controls">
+          <select v-if="!isSingleImage" v-model="preferences.mode" aria-label="阅读模式" class="reader-select">
+            <option value="single">单页</option>
+            <option value="webtoon">连续</option>
+            <option value="spread">双页</option>
+          </select>
+          <select v-if="readingMode === 'single'" v-model="preferences.fit" aria-label="适应方式" class="reader-select">
+            <option value="fit">适应窗口</option>
+            <option value="width">适应宽度</option>
+            <option value="original">原始大小</option>
+          </select>
+          <template v-if="readingMode === 'spread'">
+            <select v-model="preferences.direction" aria-label="阅读方向" class="reader-select">
+              <option value="ltr">从左到右</option>
+              <option value="rtl">从右到左</option>
+            </select>
+            <label class="reader-checkbox"><input v-model="preferences.firstSolo" type="checkbox"> 首页单独显示</label>
+          </template>
+          <fun-button v-if="!isSingleImage" type="secondary" title="页面预览 (T)"
+            :aria-pressed="showRail" @click="toggleRail">页面预览</fun-button>
           <div class="reader-tool-group" role="group" aria-label="缩放">
             <fun-button
               type="tertiary"
@@ -54,7 +73,7 @@
       <!-- 阅读器主体 -->
       <div class="comic-viewer-body" ref="comicViewerBody">
         <!-- 左侧预览栏 -->
-        <div v-if="!isSingleImage" class="sidebar-preview">
+        <div v-if="!isSingleImage && showRail" class="sidebar-preview">
           <div class="sidebar-title">页面预览</div>
           <div class="thumbnail-list" ref="thumbnailList">
             <button
@@ -81,27 +100,56 @@
         </div>
         
         <!-- 主阅读区域 -->
-        <div class="main-reading-area">
-          <div class="comic-image-container" ref="imageContainer">
+        <div class="main-reading-area" @wheel="onImageWheel" @dblclick="onDoubleClick">
+          <div v-if="readingMode === 'webtoon'" class="webtoon-scroll" ref="webtoonScroll" tabindex="0"
+            aria-label="连续阅读" @scroll="onWebtoonScroll">
+            <div class="webtoon-pages" :style="{ width: webtoonWidth }">
+              <div v-for="(page, index) in pages" :key="thumbnailKey(page, index)" class="webtoon-page"
+                :style="{ aspectRatio: webtoonRatios[index] || 0.7 }"
+                :aria-current="index === currentPageIndex ? 'page' : undefined">
+                <img v-if="Math.abs(index - currentPageIndex) <= 4"
+                  :src="getThumbnailUrl(page)" :alt="'第 ' + (index + 1) + ' 页'"
+                  @load="onWebtoonImageLoad(index, $event)" @error="onImageError">
+              </div>
+            </div>
+          </div>
+          <div v-else class="comic-image-container" ref="imageContainer"
+            :class="{ 'scrollable-image': readingMode === 'single' && preferences.fit !== 'fit' }"
+            @mousedown="onImageMouseDown">
+            <div v-if="readingMode === 'spread' && currentPageImage" class="comic-spread" ref="readerImage"
+              :style="[imageTransform, { flexDirection: preferences.direction === 'rtl' ? 'row-reverse' : 'row' }]">
+              <img v-for="index in spreadPages" :key="thumbnailKey(pages[index], index)"
+                :src="index === currentPageIndex ? currentPageImage : getThumbnailUrl(pages[index])"
+                :alt="'第 ' + (index + 1) + ' 页'" class="comic-image" @error="onImageError">
+            </div>
             <img
-              v-if="currentPageImage"
+              v-else-if="currentPageImage"
               :key="mainImageKey()"
               :src="currentPageImage"
-              :alt="`第 ${currentPageIndex + 1} 页`"
+              :alt="'第 ' + (currentPageIndex + 1) + ' 页'"
               class="comic-image"
+              :class="'image-' + preferences.fit"
               ref="readerImage"
-              :style="{ transform: `translate3d(${imageOffsetX}px, ${imageOffsetY}px, 0) scale(${zoomLevel})` }"
+              :style="imageTransform"
               @error="onImageError"
-              @wheel="onImageWheel"
-              @mousedown="onImageMouseDown"
-              @mousemove="onImageMouseMove"
-              @mouseup="onImageMouseUp"
-              @mouseleave="onImageMouseUp"
             >
             <div v-else class="loading-placeholder">
               <div class="loading-spinner"></div>
               <p>加载中...</p>
             </div>
+          </div>
+          <div v-if="!isSingleImage && pages.length > 1" class="slideshow-controls"
+            :class="{ 'slideshow-playing': slideshowPlaying }" @dblclick.stop @wheel.stop>
+            <label><span class="sr-reader-only">播放间隔</span>
+              <select v-model.number="preferences.interval" class="reader-select">
+                <option :value="3">3 秒</option>
+                <option :value="5">5 秒</option>
+                <option :value="8">8 秒</option>
+              </select>
+            </label>
+            <fun-button type="secondary" title="自动播放 (空格)" @click="toggleSlideshow">
+              {{ slideshowPlaying ? '暂停' : '自动播放' }}
+            </fun-button>
           </div>
         </div>
       </div>
@@ -116,7 +164,7 @@
           <fun-button
             type="secondary"
             @click="previousPage"
-            :disabled="currentPageIndex <= 0"
+            :disabled="previousIndex < 0"
           >
             <AppIcon name="chevron-left" decorative size="16" />
             上一页
@@ -141,7 +189,7 @@
           <fun-button
             type="secondary"
             @click="nextPage"
-            :disabled="currentPageIndex >= pages.length - 1"
+            :disabled="nextIndex >= pages.length"
           >
             <AppIcon name="chevron-right" decorative size="16" />
             下一页
@@ -169,6 +217,25 @@ function comicImageUrl(path) {
 
 function pageWithin(index, pages) {
   return Math.max(0, Math.min(pages.length - 1, Number.isInteger(index) ? index : 0))
+}
+
+
+const preferenceKey = 'comic-reader-preferences'
+
+function readPreferences() {
+  let saved
+  try {
+    saved = JSON.parse(localStorage.getItem(preferenceKey))
+  } catch {
+    // Reader settings can still be used in this session.
+  }
+  return {
+    mode: ['single', 'webtoon', 'spread'].includes(saved?.mode) ? saved.mode : 'single',
+    fit: ['fit', 'width', 'original'].includes(saved?.fit) ? saved.fit : 'fit',
+    direction: saved?.direction === 'rtl' ? 'rtl' : 'ltr',
+    firstSolo: saved?.firstSolo === true,
+    interval: [3, 5, 8].includes(saved?.interval) ? saved.interval : 5
+  }
 }
 
 
@@ -201,12 +268,49 @@ export default {
       return this.pages.length === 1 &&
         BaseResources.extractPrimitiveValue(this.album?.resourceType) === 'singleImage'
     },
+    readingMode() {
+      return this.isSingleImage ? 'single' : this.preferences.mode
+    },
+    spreadStart() {
+      const firstPair = this.preferences.firstSolo ? 1 : 0
+      return this.currentPageIndex < firstPair ? 0
+        : firstPair + Math.floor((this.currentPageIndex - firstPair) / 2) * 2
+    },
+    spreadPages() {
+      const start = this.spreadStart
+      if ((start === 0 && this.preferences.firstSolo) || start + 1 >= this.pages.length) return [start]
+      return [start, start + 1]
+    },
+    nextIndex() {
+      return this.readingMode === 'spread'
+        ? this.spreadStart + this.spreadPages.length : this.currentPageIndex + 1
+    },
+    previousIndex() {
+      if (this.readingMode !== 'spread') return this.currentPageIndex - 1
+      return this.spreadStart <= 1 ? this.spreadStart - 1 : Math.max(0, this.spreadStart - 2)
+    },
+    imageTransform() {
+      return { transform: 'translate3d(' + this.imageOffsetX + 'px, ' + this.imageOffsetY + 'px, 0) scale(' + this.zoomLevel + ')' }
+    },
+    webtoonWidth() {
+      return 'calc(min(100%, 960px) * ' + this.zoomLevel + ')'
+    },
     albumTitle() {
       return BaseResources.extractPrimitiveValue(this.album?.name) || '漫画阅读器'
     }
   },
   data() {
     return {
+      preferences: readPreferences(),
+      showRail: true,
+      slideshowPlaying: false,
+      slideshowTimer: null,
+      opener: null,
+      wheelTime: -Infinity,
+      webtoonRatios: {},
+      webtoonAnchor: null,
+      webtoonProgrammaticTop: null,
+      webtoonScrollEpoch: 0,
       currentPageIndex: 0,
       currentPageImage: null,
       currentFileSize: 0,
@@ -226,10 +330,14 @@ export default {
     visible: {
       handler(visible) {
         if (visible) {
+          this.opener = document.activeElement
           this.syncPage(this.initialPageIndex)
-          document.addEventListener('keydown', this.handleKeydown)
+          this.$nextTick(() => {
+            if (this.visible) this.$refs.viewerContent?.focus()
+          })
+          document.addEventListener('keydown', this.handleKeydown, true)
         } else {
-          document.removeEventListener('keydown', this.handleKeydown)
+          document.removeEventListener('keydown', this.handleKeydown, true)
           this.cleanup()
         }
       },
@@ -241,10 +349,37 @@ export default {
       }
     },
     pages() {
+      this.webtoonRatios = {}
       if (this.visible) this.syncPage(this.currentPageIndex)
+      this.scheduleSlideshow()
+    },
+    preferences: {
+      deep: true,
+      handler() {
+        try {
+          localStorage.setItem(preferenceKey, JSON.stringify(this.preferences))
+        } catch {
+          // Settings remain available until the reader is destroyed.
+        }
+      }
+    },
+    readingMode() {
+      this.resetLayout()
+      this.scrollWebtoonToCurrent()
+      this.scheduleSlideshow()
+    },
+    'preferences.fit'() {
+      this.resetLayout()
+    },
+    'preferences.firstSolo'() {
+      if (this.readingMode === 'spread') this.scheduleSlideshow()
+    },
+    'preferences.interval'() {
+      this.scheduleSlideshow()
     },
     currentPageIndex() {
       if (this.visible) this.$nextTick(() => this.scrollThumbnailIntoView(this.currentPageIndex))
+      this.scheduleSlideshow()
     }
   },
   methods: {
@@ -253,6 +388,16 @@ export default {
     },
 
     cleanup() {
+      const content = this.$refs.viewerContent
+      const opener = this.opener
+      this.opener = null
+      if (opener?.isConnected && content?.contains(document.activeElement)) opener.focus()
+      this.stopSlideshow()
+      this.webtoonScrollEpoch++
+      this.webtoonAnchor = null
+      this.webtoonProgrammaticTop = null
+      this.webtoonRatios = {}
+      this.wheelTime = -Infinity
       this.pageImageRequest += 1
       this.currentPageIndex = 0
       this.currentPageImage = null
@@ -275,9 +420,11 @@ export default {
       this.jumpToPage = this.currentPageIndex + 1
       this.resetPan()
       void this.loadCurrentPage()
+      this.scrollWebtoonToCurrent()
+      this.resetPagedScroll()
     },
 
-    navigateTo(index) {
+    navigateTo(index, fromScroll = false) {
       if (!this.visible || !Number.isInteger(index) || index < 0 ||
           index >= this.pages.length || index === this.currentPageIndex) return
       // The parent can save the selection even if the reader closes before the image is ready.
@@ -286,6 +433,8 @@ export default {
       this.resetPan()
       this.$emit('page-change', index)
       void this.loadCurrentPage()
+      if (!fromScroll) this.scrollWebtoonToCurrent()
+      this.resetPagedScroll()
     },
 
     async loadCurrentPage() {
@@ -310,25 +459,182 @@ export default {
       void this.getFileSize(imagePath).then(size => {
         if (isCurrentPage()) this.currentFileSize = size
       })
-      this.preloadImages(index)
+      if (this.readingMode === 'webtoon') this.clearPreloadedImages()
+      else this.preloadImages(index)
     },
 
     nextPage() {
-      this.navigateTo(this.currentPageIndex + 1)
+      this.navigateTo(this.nextIndex)
     },
 
     previousPage() {
-      this.navigateTo(this.currentPageIndex - 1)
+      this.navigateTo(this.previousIndex)
     },
 
     jumpToPageNumber() {
       this.navigateTo(Number(this.jumpToPage) - 1)
     },
 
-    setZoom(value) {
-      this.zoomLevel = Math.min(3, Math.max(0.5, value))
-      if (this.zoomLevel <= 1) this.resetPan()
-      else this.$nextTick(() => this.constrainImagePosition())
+    toggleRail() {
+      if (this.isSingleImage) return
+      const anchor = this.captureWebtoonAnchor()
+      const restoreFocus = this.$refs.thumbnailList?.contains(document.activeElement)
+      this.showRail = !this.showRail
+      this.$nextTick(() => {
+        this.restoreWebtoonAnchor(anchor)
+        this.scrollThumbnailIntoView(this.currentPageIndex)
+        if (restoreFocus) this.$refs.viewerContent?.querySelector('[title="页面预览 (T)"]')?.focus()
+      })
+    },
+
+    scheduleSlideshow() {
+      clearTimeout(this.slideshowTimer)
+      this.slideshowTimer = null
+      if (!this.slideshowPlaying) return
+      if (this.nextIndex >= this.pages.length) {
+        this.stopSlideshow()
+        return
+      }
+      this.slideshowTimer = setTimeout(() => {
+        this.slideshowTimer = null
+        if (this.nextIndex >= this.pages.length) this.stopSlideshow()
+        else this.nextPage()
+      }, this.preferences.interval * 1000)
+    },
+
+    stopSlideshow() {
+      clearTimeout(this.slideshowTimer)
+      this.slideshowTimer = null
+      this.slideshowPlaying = false
+    },
+
+    toggleSlideshow() {
+      if (this.slideshowPlaying) this.stopSlideshow()
+      else if (this.nextIndex < this.pages.length) {
+        this.slideshowPlaying = true
+        this.scheduleSlideshow()
+      }
+    },
+
+    resetLayout() {
+      this.zoomLevel = 1
+      this.resetPan()
+      this.$nextTick(() => this.resetPagedScroll())
+    },
+
+    resetPagedScroll() {
+      const container = this.$refs.imageContainer
+      if (container) {
+        container.scrollTop = 0
+        container.scrollLeft = 0
+      }
+    },
+
+    scrollWebtoonToCurrent() {
+      if (this.readingMode !== 'webtoon') return
+      const epoch = ++this.webtoonScrollEpoch
+      this.webtoonAnchor = null
+      this.$nextTick(() => {
+        if (epoch !== this.webtoonScrollEpoch) return
+        const scroller = this.$refs.webtoonScroll
+        const row = scroller?.firstElementChild?.children[this.currentPageIndex]
+        if (row) this.setWebtoonScroll(scroller, row.offsetTop)
+      })
+    },
+
+    setWebtoonScroll(scroller, top) {
+      scroller.scrollTop = top
+      this.webtoonProgrammaticTop = scroller.scrollTop
+    },
+
+    webtoonIndexAt(top) {
+      const rows = this.$refs.webtoonScroll?.firstElementChild?.children
+      if (!rows?.length) return -1
+      let first = 0
+      let last = rows.length - 1
+      while (first < last) {
+        const middle = Math.ceil((first + last) / 2)
+        if (rows[middle].offsetTop <= top) first = middle
+        else last = middle - 1
+      }
+      return first
+    },
+
+    onWebtoonScroll(event) {
+      const scroller = event.currentTarget
+      if (!scroller.clientHeight || scroller.scrollTop === this.webtoonProgrammaticTop) return
+      this.webtoonProgrammaticTop = null
+      const index = this.webtoonIndexAt(scroller.scrollTop + Math.min(100, scroller.clientHeight / 4))
+      this.navigateTo(index, true)
+    },
+
+    captureWebtoonAnchor(viewportY = 0) {
+      const scroller = this.$refs.webtoonScroll
+      if (!scroller) return null
+      const top = scroller.scrollTop + viewportY
+      const index = this.webtoonIndexAt(top)
+      const row = scroller.firstElementChild?.children[index]
+      if (!row?.offsetHeight) return null
+      return { scroller, index, viewportY, fraction: (top - row.offsetTop) / row.offsetHeight }
+    },
+
+    restoreWebtoonAnchor(anchor) {
+      if (!anchor || anchor.scroller !== this.$refs.webtoonScroll) return
+      const row = anchor.scroller.firstElementChild?.children[anchor.index]
+      if (row) this.setWebtoonScroll(anchor.scroller, row.offsetTop + row.offsetHeight * anchor.fraction - anchor.viewportY)
+    },
+
+    onWebtoonImageLoad(index, event) {
+      const image = event.currentTarget
+      if (!image.naturalWidth || !image.naturalHeight || image.dataset.coverFallbackStep) return
+      const ratio = image.naturalWidth / image.naturalHeight
+      if (this.webtoonRatios[index] === ratio) return
+      if (!this.webtoonAnchor) {
+        this.webtoonAnchor = this.captureWebtoonAnchor()
+        const anchor = this.webtoonAnchor
+        this.$nextTick(() => {
+          if (this.webtoonAnchor !== anchor) return
+          this.webtoonAnchor = null
+          this.restoreWebtoonAnchor(anchor)
+        })
+      }
+      this.webtoonRatios[index] = ratio
+    },
+
+    setZoom(value, event) {
+      const zoom = Math.min(3, Math.max(0.5, value))
+      if (zoom === this.zoomLevel && event) return
+      const factor = zoom / this.zoomLevel
+      const hasPointer = Number.isFinite(event?.clientX) && Number.isFinite(event?.clientY)
+      const scroller = this.$refs.webtoonScroll
+      if (scroller) {
+        const rect = scroller.getBoundingClientRect()
+        const cursorY = hasPointer ? event.clientY - rect.top : scroller.clientHeight / 2
+        const cursorX = hasPointer ? event.clientX - rect.left : scroller.clientWidth / 2
+        const sheet = scroller.firstElementChild
+        const portionX = sheet.offsetWidth ? (cursorX + scroller.scrollLeft - sheet.offsetLeft) / sheet.offsetWidth : 0.5
+        const anchor = this.captureWebtoonAnchor(cursorY)
+        this.zoomLevel = zoom
+        this.$nextTick(() => {
+          this.restoreWebtoonAnchor(anchor)
+          scroller.scrollLeft = sheet.offsetLeft + sheet.offsetWidth * portionX - cursorX
+        })
+        return
+      }
+      const image = this.$refs.readerImage
+      if (image && hasPointer) {
+        const rect = image.getBoundingClientRect()
+        this.imageOffsetX += (1 - factor) * (event.clientX - rect.left - rect.width / 2)
+        this.imageOffsetY += (1 - factor) * (event.clientY - rect.top - rect.height / 2)
+      }
+      this.zoomLevel = zoom
+      this.constrainImagePosition()
+    },
+
+    onDoubleClick(event) {
+      if (event.target?.closest?.('img, .webtoon-page')) {
+        this.setZoom(this.zoomLevel === 1 ? 2 : 1, event)
+      }
     },
 
     zoomIn() {
@@ -434,7 +740,7 @@ export default {
     },
 
     onImageError(event) {
-      console.error('图片加载失败:', this.pages[this.currentPageIndex])
+      console.error('图片加载失败:', event?.currentTarget?.getAttribute('src'))
       // 正文页加载失败走有限回退状态机：当前主题漫画封面 → ./cover-placeholder.svg → 隐藏终止。
       // 不把漫画正文页永久替换为资源封面——每元素有界回退。
       const img = event?.currentTarget || event?.target
@@ -444,40 +750,45 @@ export default {
       })
     },
 
-    // 鼠标滚轮缩放
     onImageWheel(event) {
+      if (!event.deltaY) return
+      if (event.ctrlKey) {
+        event.preventDefault()
+        this.setZoom(this.zoomLevel + (event.deltaY < 0 ? 0.25 : -0.25), event)
+        return
+      }
+      if (this.readingMode === 'webtoon' || this.isSingleImage) return
+      const container = this.$refs.imageContainer
+      const scrollable = container?.classList.contains('scrollable-image')
+      const canScroll = scrollable && (event.deltaY < 0
+        ? container.scrollTop > 0
+        : container.scrollTop + container.clientHeight < container.scrollHeight - 1)
+      if (canScroll) {
+        this.wheelTime = performance.now()
+        return
+      }
       event.preventDefault()
-      if (event.deltaY < 0) {
-        this.zoomIn()
-      } else {
-        this.zoomOut()
+      const image = this.$refs.readerImage
+      if (image && container && !scrollable && image.offsetHeight * this.zoomLevel > container.clientHeight) {
+        this.imageOffsetY -= event.deltaY
+        this.constrainImagePosition()
+        return
       }
+      const now = performance.now()
+      if (now - this.wheelTime < 350) return
+      this.wheelTime = now
+      if (event.deltaY > 0) this.nextPage()
+      else this.previousPage()
     },
 
-    // 图片拖动相关方法
     onImageMouseDown(event) {
-      // 只有在放大状态下才允许拖动
-      if (this.zoomLevel > 1) {
-        event.preventDefault()
-        this.isDragging = true
-        this.dragStartX = event.clientX - this.imageOffsetX
-        this.dragStartY = event.clientY - this.imageOffsetY
-        
-        // 添加全局鼠标事件监听
-        document.addEventListener('mousemove', this.onDocumentMouseMove)
-        document.addEventListener('mouseup', this.onDocumentMouseUp)
-      }
-    },
-
-    onImageMouseMove(event) {
-      // 这个方法主要用于防止默认行为，实际拖动在 onDocumentMouseMove 中处理
-      if (this.isDragging) {
-        event.preventDefault()
-      }
-    },
-
-    onImageMouseUp(event) {
-      this.endDragging()
+      if (this.zoomLevel <= 1 || event.button !== 0) return
+      event.preventDefault()
+      this.isDragging = true
+      this.dragStartX = event.clientX - this.imageOffsetX
+      this.dragStartY = event.clientY - this.imageOffsetY
+      document.addEventListener('mousemove', this.onDocumentMouseMove)
+      document.addEventListener('mouseup', this.onDocumentMouseUp)
     },
 
     onDocumentMouseMove(event) {
@@ -508,12 +819,10 @@ export default {
     constrainImagePosition() {
       const image = this.$refs.readerImage
       const container = this.$refs.imageContainer
-      if (!image || !container || !image.naturalWidth || !image.naturalHeight) return
+      if (!image || !container) return
 
-      const { width, height } = container.getBoundingClientRect()
-      const fit = Math.min(1, width / image.naturalWidth, height / image.naturalHeight)
-      const limitX = Math.max(0, (image.naturalWidth * fit * this.zoomLevel - width) / 2)
-      const limitY = Math.max(0, (image.naturalHeight * fit * this.zoomLevel - height) / 2)
+      const limitX = Math.max(0, (image.offsetWidth * this.zoomLevel - container.clientWidth) / 2)
+      const limitY = Math.max(0, (image.offsetHeight * this.zoomLevel - container.clientHeight) / 2)
       this.imageOffsetX = Math.min(limitX, Math.max(-limitX, this.imageOffsetX))
       this.imageOffsetY = Math.min(limitY, Math.max(-limitY, this.imageOffsetY))
     },
@@ -521,16 +830,39 @@ export default {
     handleKeydown(event) {
       if (!this.visible || event.defaultPrevented || event.isComposing ||
           event.altKey || event.ctrlKey || event.metaKey) return
+      const content = this.$refs.viewerContent
+      if (!content || (event.target instanceof Element && event.target !== document.body && !content.contains(event.target))) return
+      if (event.key === 'Tab') {
+        const controls = Array.from(content.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex="0"]'))
+        const first = controls[0]
+        const last = controls.at(-1)
+        if (first && ((event.shiftKey && (event.target === first || event.target === content)) ||
+            (!event.shiftKey && event.target === last))) {
+          event.preventDefault()
+          const destination = event.shiftKey ? last : first
+          destination.focus()
+        }
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
+        event.stopPropagation()
         this.closeViewer()
         return
       }
       if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
 
+      if (event.key === ' ' && !this.isSingleImage && !event.target?.closest?.('button, a')) {
+        event.preventDefault()
+        if (!event.repeat) this.toggleSlideshow()
+        return
+      }
+      const rtl = this.readingMode === 'spread' && this.preferences.direction === 'rtl'
       const actions = {
-        ArrowLeft: this.previousPage,
-        ArrowRight: this.nextPage,
+        ArrowLeft: rtl ? this.nextPage : this.previousPage,
+        ArrowRight: rtl ? this.previousPage : this.nextPage,
+        t: this.toggleRail,
+        T: this.toggleRail,
         '+': this.zoomIn,
         '=': this.zoomIn,
         '-': this.zoomOut,
@@ -587,7 +919,7 @@ export default {
   },
   beforeUnmount() {
     // 清理事件监听器
-    document.removeEventListener('keydown', this.handleKeydown)
+    document.removeEventListener('keydown', this.handleKeydown, true)
     this.cleanup()
 
     // 释放主题资产租约（幂等；保留以上全部既有清理）
@@ -694,4 +1026,46 @@ export default {
 }
 @keyframes comic-page-wait { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .loading-spinner { animation: none; } }
+.rail-hidden { padding: 0; }
+.rail-hidden .comic-viewer-content { width: 100%; height: 100%; border-radius: 0; }
+.rail-hidden .comic-viewer-body { padding: 0; }
+.reader-select {
+  max-width: 100%; min-height: var(--control-min-block-size); padding-inline: 8px;
+  background: var(--bg-input, var(--bg-card)); color: var(--text-primary);
+  border: 1px solid var(--reader-line); border-radius: var(--radius-md); font: inherit;
+}
+.reader-checkbox { display: inline-flex; align-items: center; gap: 4px; }
+.reader-select:focus-visible, .reader-checkbox input:focus-visible, .webtoon-scroll:focus-visible {
+  outline: 2px solid var(--color-primary); outline-offset: -2px;
+}
+.main-reading-area { position: relative; }
+.comic-image-container.scrollable-image {
+  display: block; overflow: auto; overscroll-behavior: contain;
+}
+.scrollable-image .comic-image { margin-inline: auto; max-height: none; transform-origin: center; }
+.scrollable-image .image-width { width: 100%; }
+.scrollable-image .image-original { max-width: none; }
+.comic-spread {
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  width: 100%; height: 100%; overflow: hidden;
+}
+.comic-spread .comic-image { flex: 0 1 auto; min-width: 0; max-width: calc(50% - 1px); }
+.comic-spread .comic-image:only-child { max-width: 100%; }
+.webtoon-scroll {
+  position: relative; width: 100%; container-type: size; overflow: auto; overflow-anchor: none; overscroll-behavior: contain;
+}
+.webtoon-pages { margin-inline: auto; }
+.webtoon-page { width: 100%; }
+.webtoon-page:last-child { min-height: 100cqh; }
+.webtoon-page img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.slideshow-controls {
+  position: absolute; inset-inline-end: 8px; inset-block-end: 8px;
+  z-index: 1; display: flex; gap: 6px; padding: 4px; align-items: center;
+  background: var(--reader-chrome); border: 1px solid var(--reader-line); border-radius: var(--radius-md);
+}
+@media (hover: hover) {
+  .slideshow-playing { opacity: 0; }
+  .main-reading-area:hover .slideshow-playing, .slideshow-playing:focus-within { opacity: 1; }
+}
+.sr-reader-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

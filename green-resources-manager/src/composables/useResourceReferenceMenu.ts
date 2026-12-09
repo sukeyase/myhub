@@ -57,7 +57,7 @@ function findTrigger(event: MouseEvent): HTMLElement | null {
 function resolvePosition(event: MouseEvent, trigger: HTMLElement | null): ResourceReferenceMenuPosition {
   let x = event.clientX
   let y = event.clientY
-  if (x === 0 && y === 0 && trigger) {
+  if (trigger && ((event.type === 'click' && event.detail === 0) || (x === 0 && y === 0))) {
     const rect = trigger.getBoundingClientRect()
     x = rect.left
     y = rect.bottom

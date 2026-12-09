@@ -45,7 +45,7 @@ function mockEvent(senderId=1) {
   return { senderFrame:{parent:null,url:'file:///C:/test/dist/index.html'}, sender: senderCache[senderId] }
 }
 
-const ALL_CHANNELS = ['media-group-create','media-group-get','media-group-list','media-group-list-ungrouped','media-group-add-member','media-group-remove-member','media-group-change-role','media-group-change-main','media-group-merge','media-group-split','media-group-dissolve','media-group-select-scan-root','media-group-start-scan','media-group-confirm-candidates','media-group-get-by-resource','media-group-start-draft-scan-from-import-source','media-group-commit-draft','media-group-revoke-draft','media-group-read-members']
+const ALL_CHANNELS = ['media-group-create','media-group-get','media-group-list','media-group-list-ungrouped','media-group-add-member','media-group-remove-member','media-group-change-role','media-group-change-main','media-group-merge','media-group-split','media-group-dissolve','media-group-select-scan-root','media-group-start-scan','media-group-confirm-candidates','media-group-get-by-resource','media-group-start-draft-scan-from-import-source','media-group-commit-draft','media-group-revoke-draft','media-group-read-members','media-group-commit-smart-packages','media-group-list-gallery','media-group-read-gallery']
 
 const SOURCE_OP_ID = '00000000-0000-4000-8000-000000000000'
 
@@ -109,9 +109,9 @@ afterEach(() => {
 
 // ============================================================================
 describe('MediaGroup IPC — channels', () => {
-  it('IPC-01: 19 channels registered', () => {
+  it('IPC-01: 22 channels registered', () => {
     const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {})
-    expect(ipc.getCalls().length).toBe(19)
+    expect(ipc.getCalls().length).toBe(22)
     for (const ch of ALL_CHANNELS) expect(ipc.getCalls()).toContain(ch)
   })
 })

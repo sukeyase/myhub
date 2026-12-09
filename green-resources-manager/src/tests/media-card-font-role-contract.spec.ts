@@ -239,10 +239,10 @@ function specificityClassAttributeCount(selector: string): number {
 }
 
 const titleFontRole: ScaledFontRole = {
-  floorToken: '--font-size-sm',
-  floorFallback: '0.75rem',
-  scaledToken: '--font-size-base',
-  scaledFallback: '0.875rem',
+  floorToken: '--font-size-base',
+  floorFallback: '0.875rem',
+  scaledToken: '--font-size-card-title',
+  scaledFallback: '0.9375rem',
 }
 const auxiliaryFontRole: ScaledFontRole = {
   floorToken: '--font-size-xs',
@@ -252,12 +252,12 @@ const auxiliaryFontRole: ScaledFontRole = {
 }
 
 describe('MediaCard card-scale typography contract', () => {
-  it('compiles the 14/12 role sizes, rem floors, and 1.5 line height from the production SFC', () => {
+  it('compiles the 15/12 role sizes, rem floors, and 1.38 line height from the production SFC', () => {
     const title = roleRule('media-title')
     const titleFontSize = declarationValue(title, 'font-size')
     expectScaledFontRole(titleFontSize, titleFontRole, 'media-title')
     expect(declarationValue(title, 'font-weight')).toBe('600')
-    expect(declarationValue(title, 'line-height')).toBe('1.5')
+    expect(declarationValue(title, 'line-height')).toBe('1.38')
 
     for (const className of [
       'resource-library-cover-fallback',
@@ -285,6 +285,7 @@ describe('MediaCard card-scale typography contract', () => {
     expect(tokenValue('--font-size-xs')).toBe('0.6875rem')
     expect(tokenValue('--font-size-sm')).toBe('0.75rem')
     expect(tokenValue('--font-size-base')).toBe('0.875rem')
+    expect(tokenValue('--font-size-card-title')).toBe('0.9375rem')
   })
 
   it('keeps root fontScale on rem tokens and applies the card scale once in each card text rule', () => {
@@ -295,7 +296,7 @@ describe('MediaCard card-scale typography contract', () => {
     for (const [className, role] of [
       ['media-title', titleFontRole],
       ['media-subtitle', auxiliaryFontRole],
-      ['media-tag-clickable', titleFontRole],
+      ['media-tag-clickable', auxiliaryFontRole],
     ] as const) {
       expectScaledFontRole(
         declarationValue(roleRule(className), 'font-size'),
@@ -303,6 +304,8 @@ describe('MediaCard card-scale typography contract', () => {
         className,
       )
     }
+    expect(declarationValue(roleRule('media-tag-clickable'), 'font-weight'))
+      .toBe('var(--font-weight-regular, 400)')
 
     const clickableTagRule = findRule(
       mediaCardCompiled.root,
@@ -320,16 +323,43 @@ describe('MediaCard card-scale typography contract', () => {
       'compiled card selector for the passive FunTag consumer',
     )
     for (const [rule, role, context] of [
-      [clickableTagRule, titleFontRole, 'actionable FunTag'],
+      [clickableTagRule, auxiliaryFontRole, 'actionable FunTag'],
       [staticTagRule, auxiliaryFontRole, 'passive FunTag'],
     ] as const) {
       const value = declarationValue(rule, 'font-size')
       expectScaledFontRole(value, role, context)
+      expect(declarationValue(rule, 'font-weight'), context + ' normal weight')
+        .toBe('var(--font-weight-regular, 400)')
       expect(declarationValue(rule, 'line-height')).toBe('1.5')
     }
 
     // Happy DOM is not asked to resolve CSS max()/var(); these assertions cover
     // the compiled declarations, their rem tokens, and the single scale factors.
+  })
+
+  it('keeps secondary labels upright and aligns card numbers with tabular figures', () => {
+    const italicMediaRules: string[] = []
+    mediaCardCompiled.root.walkDecls('font-style', declaration => {
+      const parent = declaration.parent
+      if (parent.type === 'rule' && /\.(?:media-tertiary|actors-more)(?:\b|$)/.test(parent.selector)) {
+        italicMediaRules.push(parent.selector)
+      }
+    })
+    expect(italicMediaRules).toEqual([])
+
+    for (const className of [
+      'media-tag-more',
+      'stat-item',
+      'meta-item',
+      'session-time',
+      'last-read',
+      'last-watched',
+      'last-played',
+      'media-badge',
+    ]) {
+      expect(declarationValue(roleRule(className), 'font-variant-numeric'), className)
+        .toBe('tabular-nums')
+    }
   })
 
   it('uses the same title and Tag roles in ordinary and aggregate-readonly card branches', () => {
@@ -408,9 +438,22 @@ describe('material-independent resource caption sizing', () => {
     expect(rule.selector).toContain('.media-card--aggregate-readonly')
     expect(rule.selector).not.toContain('data-surface-material')
     const size = declarationValue(rule, 'font-size')
-    expect(size).toContain('clamp(')
-    expect(size).toContain('var(--font-size-base, 0.875rem) * 1.15')
-    expect(size).toContain('var(--card-scale, 1)')
+    expect(normalizeCss(size)).toBe(
+      'clamp(var(--font-size-base, 0.875rem), var(--font-size-card-title, 0.9375rem) * (0.3 + 0.7 * var(--card-scale, 1)), var(--font-size-card-title, 0.9375rem) * 1.12)',
+    )
+    expect(size.match(/var\(--card-scale, 1\)/g) ?? []).toHaveLength(1)
+    expect(normalizeCss(mediaCardStylesSource)).toContain(
+      'font-size: clamp(var(--font-size-base, 0.875rem), calc(var(--font-size-card-title, 0.9375rem) * (0.3 + 0.7 * var(--card-scale, 1))), calc(var(--font-size-card-title, 0.9375rem) * 1.12));',
+    )
+    const resourceMeta = findRule(
+      mediaCardCompiled.root,
+      selector => selector.includes('.media-card--resource-library:not(.media-card--aggregate-readonly) .resource-library-meta'),
+      'resource-library metadata role',
+    )
+    expect(declarationValue(resourceMeta, 'font-size')).toBe('var(--font-size-sm)')
+    expect(declarationValue(resourceMeta, 'font-weight')).toBe('400')
+    expect(declarationValue(resourceMeta, 'color')).toBe('var(--text-tertiary)')
+    expect(declarationValue(resourceMeta, 'flex-wrap')).toBe('nowrap')
     const materialCaptionFontRules: string[] = []
     surfaceMaterialCss.walkRules(rule => {
       const selector = rule.selector.replace(/["']/g, '')
@@ -427,7 +470,7 @@ describe('material-independent resource caption sizing', () => {
   it('keeps Home caption typography and spacing independent of material and card zoom', () => {
     const home = compileScopedSfcStyle(readSource('components', 'home', 'HomeResourceCard.vue'), 'HomeResourceCard.vue', 'home-caption-parity')
     const title = findRule(home.root, selector => selector.startsWith('.home-resource-card__name['), 'Home title')
-    expect(declarationValue(title, 'font-size')).toBe('var(--font-size-base)')
+    expect(declarationValue(title, 'font-size')).toBe('var(--font-size-card-title)')
     const info = findRule(home.root, selector => selector.startsWith('.home-resource-card__info['), 'Home caption')
     expect(declarationValue(info, 'padding')).toBe('var(--spacing-sm) var(--spacing-md)')
   })

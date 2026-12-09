@@ -105,10 +105,19 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
   flex: 1 1 auto;
 }
 
-// Size modifiers change density without reducing the shared hit target.
+// Small actions use a compact fine-pointer target and retain a touch target on coarse pointers.
 .btn-sm {
+  min-inline-size: 1.875rem;
+  min-height: 1.875rem;
   padding: var(--spacing-xs) var(--spacing-sm);
   font-size: var(--font-size-sm);
+}
+
+@media (pointer: coarse) {
+  .btn-sm {
+    min-inline-size: 2.75rem;
+    min-height: 2.75rem;
+  }
 }
 
 .btn-lg {

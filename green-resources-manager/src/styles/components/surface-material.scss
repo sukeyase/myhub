@@ -189,7 +189,7 @@
 
 /* Labels directly over bundled scenes need full semantic contrast. Preserve
    active/disabled button palettes and leave fields and artwork untouched. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .generic-resource-workspace :is(.app-page-header__desc, .type-capsule-bar__compact-label, .grm-desktop-toolbar__layout .scale-label) {
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .generic-resource-workspace :is(.app-page-header__desc, .type-capsule-bar__compact-label) {
   color: var(--text-primary);
 }
 
@@ -228,9 +228,8 @@
 
 }
 
-/* Paint only heading text, the recent link, and state copy over bundled scenes.
-   Keep section, state-root, illustration, and action-button material untouched. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+/* Keep existing text paint for B scenes outside continuous reading modules. */
+:root[data-surface-material="frosted"][data-theme="b"][data-background-source="theme"] {
   .home-scene-readable-text,
   .grm-desktop-home-recent-section .grm-desktop-home-view-more,
   .grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
@@ -377,8 +376,15 @@
   -webkit-backdrop-filter: none;
 }
 
-:root[data-surface-material] .generic-resource-workspace :is(.media-card[data-type], .media-card[data-type] > .media-info) {
+:root[data-surface-material] .generic-resource-workspace .media-card[data-type] > .media-info {
   background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace .media-card[data-type] {
+  background: var(--bg-card);
+  background: color-mix(in srgb, var(--bg-card) 90%, transparent);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

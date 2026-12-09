@@ -1,14 +1,21 @@
 <template>
-  <div class="pdf-reader">
-    <!-- PDF 工具栏（仅缩放控制） -->
+  <div class="pdf-reader" :class="{ 'pdf-reader--dim': dimPages }" @keydown="onReaderKey">
     <div class="pdf-toolbar">
       <div class="toolbar-right">
+        <button type="button" class="btn-toolbar" :disabled="!totalPages" :aria-expanded="sidebarOpen"
+          aria-controls="pdf-navigation-panel" @click="toggleSidebar">{{ outline.length ? '目录' : '缩略图' }}</button>
+        <button type="button" class="btn-toolbar" :disabled="!totalPages" :aria-pressed="fitMode === 'width'"
+          @click="changeFit('width')">适应宽度</button>
+        <button type="button" class="btn-toolbar" :disabled="!totalPages" :aria-pressed="fitMode === 'page'"
+          @click="changeFit('page')">适应页面</button>
+        <button type="button" class="btn-toolbar pdf-dim-toggle" :aria-pressed="dimPages"
+          @click="dimPages = !dimPages">柔和反色</button>
         <div class="reader-tool-group" role="group" aria-label="缩放">
-          <button type="button" class="btn-toolbar btn-zoom-step" @click="zoomOut" :disabled="scale <= 0.5" title="缩小" aria-label="缩小">
+          <button type="button" class="btn-toolbar btn-zoom-step" @click="zoomOut" :disabled="displayScale <= 0.5" title="缩小" aria-label="缩小">
             <AppIcon name="minus" decorative size="16" />
           </button>
-          <span class="zoom-info">{{ Math.round(scale * 100) }}%</span>
-          <button type="button" class="btn-toolbar btn-zoom-step" @click="zoomIn" :disabled="scale >= 3" title="放大" aria-label="放大">
+          <span class="zoom-info">{{ Math.round(displayScale * 100) }}%</span>
+          <button type="button" class="btn-toolbar btn-zoom-step" @click="zoomIn" :disabled="displayScale >= 3" title="放大" aria-label="放大">
             <AppIcon name="plus" decorative size="16" />
           </button>
         </div>
@@ -18,26 +25,43 @@
       </div>
     </div>
 
-    <!-- PDF 内容区域 -->
-    <div class="pdf-content" ref="pdfContainer" :aria-busy="loading">
-      <div v-if="loading" class="loading-content" role="status">
-        <div class="loading-spinner" aria-hidden="true"></div>
-        <p>正在加载 PDF...</p>
+    <div class="pdf-body">
+      <aside v-if="sidebarOpen" id="pdf-navigation-panel" ref="thumbnailPanel" class="pdf-sidebar"
+        :aria-label="outline.length ? 'PDF 目录' : 'PDF 缩略图'" @scroll="updateThumbnails">
+        <template v-if="outline.length">
+          <PdfOutlineList :entries="outline" @select="openDestination" />
+        </template>
+        <template v-else>
+          <button v-for="slot in slots" :key="slot.page" type="button" class="pdf-thumbnail"
+            :aria-current="slot.page === currentPage ? 'page' : undefined"
+            @click="changePage(slot.page, true)">
+            <canvas v-if="thumbnailPages.has(slot.page)" :ref="el => setThumbnailRef(el as HTMLCanvasElement | null, slot.page)"
+              :data-thumbnail="slot.page" aria-hidden="true"></canvas>
+            <span>第 {{ slot.page }} 页</span>
+          </button>
+        </template>
+      </aside>
+      <!-- PDF 内容区域 -->
+      <div class="pdf-content" ref="pdfContainer" tabindex="0" aria-label="PDF 页面" :aria-busy="loading" @scroll="onScroll">
+        <div v-if="loading" class="loading-content" role="status">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <p>正在加载 PDF...</p>
+        </div>
+        <div v-else-if="error" class="error-content" role="alert">
+          <p>加载 PDF 失败: {{ error }}</p>
+          <button type="button" class="btn-retry" @click="loadPdf">重试</button>
+        </div>
+        <div v-else class="pdf-pages">
+          <div v-for="slot in slots" :key="slot.page" class="pdf-page-slot" :data-page-slot="slot.page"
+            :style="{ width: slot.width + 'px', height: slot.height + 'px' }">
+            <canvas v-if="visiblePages.has(slot.page)"
+              :ref="el => setPageRef(el as HTMLCanvasElement | null, slot.page)" :data-page="slot.page"
+              class="pdf-page" :aria-label="'第 ' + slot.page + ' 页'"></canvas>
+          </div>
+          <div v-if="tailHeight" aria-hidden="true" :style="{ height: tailHeight + 'px' }"></div>
+        </div>
       </div>
-      <div v-else-if="error" class="error-content" role="alert">
-        <p>加载 PDF 失败: {{ error }}</p>
-        <button type="button" class="btn-retry" @click="loadPdf">重试</button>
-      </div>
-      <div v-else class="pdf-pages">
-        <canvas
-          v-for="pageNum in visiblePages"
-          :key="pageNum"
-          :ref="el => setPageRef(el as HTMLCanvasElement | null, pageNum)"
-          :data-page="pageNum"
-          class="pdf-page"
-          :aria-label="`第 ${pageNum} 页`"
-        ></canvas>
-      </div>
+
     </div>
 
     <!-- 底部导航栏 -->
@@ -49,6 +73,8 @@
       <span class="page-info" aria-live="polite">
         <template v-if="totalPages">第 <strong>{{ currentPage }}</strong> / {{ totalPages }} 页</template>
       </span>
+      <input v-model="pageInput" class="pdf-page-input" type="text" inputmode="numeric" aria-label="跳转页码"
+        :disabled="!totalPages" @keydown.enter.prevent="submitPage" @blur="pageInput = String(currentPage)" />
       <button type="button" class="btn-nav" @click="nextPage" :disabled="currentPage >= totalPages" title="下一页">
         下一页
         <AppIcon name="chevron-right" decorative size="14" />
@@ -62,6 +88,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import AppIcon from './common/AppIcon.vue'
+import PdfOutlineList, { type OutlineEntry } from './PdfOutlineList.vue'
 
 type CompatiblePromise = PromiseConstructor & {
   try?: <T>(action: () => T | PromiseLike<T>) => Promise<T>
@@ -96,6 +123,17 @@ interface ReaderRequest {
   abort: AbortController
   loadingTask?: PdfLoadingTask
   document?: PdfDocument
+  pages: Map<number, PageUse>
+}
+
+interface PageUse {
+  page: Promise<PdfPage>
+  count: number
+}
+
+interface PageSize {
+  width: number
+  height: number
 }
 
 interface CanvasRender {
@@ -149,7 +187,7 @@ function describeError(error: unknown) {
 
 export default {
   name: 'PdfReader',
-  components: { AppIcon },
+  components: { AppIcon, PdfOutlineList },
   props: {
     filePath: { type: String, required: true },
     initialPage: { type: Number, default: 1 },
@@ -163,31 +201,97 @@ export default {
     const totalPages = ref(0)
     const scale = ref(Math.min(3, Math.max(0.5, props.initialScale || 1)))
     const pdfContainer = ref<HTMLDivElement | null>(null)
+    const thumbnailPanel = ref<HTMLElement | null>(null)
+    const pageInput = ref(String(currentPage.value))
+    const sidebarOpen = ref(false)
+    const dimPages = ref(false)
+    const outline = ref<OutlineEntry[]>([])
+    const fitMode = ref<'width' | 'page' | null>(null)
+    const stageSize = ref({ width: 0, height: 0 })
+    const pageSizes = ref(new Map<number, PageSize>())
+    const visiblePages = ref(new Set<number>())
+    const thumbnailPages = ref(new Set<number>())
     const canvases = new Map<number, HTMLCanvasElement>()
+    const thumbnails = new Map<number, HTMLCanvasElement>()
     const renders = new Map<HTMLCanvasElement, CanvasRender>()
-    const visiblePages = computed(() => {
-      const first = Math.max(1, currentPage.value - 1)
-      const last = Math.min(totalPages.value, currentPage.value + 1)
-      return Array.from({ length: Math.max(0, last - first + 1) }, (_, index) => first + index)
+    const pendingDraws = new WeakMap<HTMLCanvasElement, { zoom: number }>()
+    const bufferedPages = new WeakMap<HTMLCanvasElement, () => void>()
+    const painted = new WeakMap<HTMLCanvasElement, number>()
+    const pageGap = 16
+    const thumbnailHeight = 132
+    const defaultSize = { width: 600, height: 800 }
+    const slots = computed(() => {
+      const fallback = pageSizes.value.get(1) ?? defaultSize
+      let top = 0
+      return Array.from({ length: totalPages.value }, (_, index) => {
+        const page = index + 1
+        const size = pageSizes.value.get(page) ?? fallback
+        const widthFit = stageSize.value.width / size.width
+        const heightFit = stageSize.value.height / size.height
+        let zoom = scale.value
+        if (fitMode.value && widthFit > 0) {
+          zoom = fitMode.value === 'page' && heightFit > 0 ? Math.min(widthFit, heightFit) : widthFit
+        }
+        const slot = { page, top, width: size.width * zoom, height: size.height * zoom, zoom }
+        top += slot.height + pageGap
+        return slot
+      })
+    })
+    const displayScale = computed(() => slots.value[currentPage.value - 1]?.zoom ?? scale.value)
+    const tailHeight = computed(() => {
+      const last = slots.value[slots.value.length - 1]
+      return last ? Math.max(0, stageSize.value.height - last.height - pageGap) : 0
     })
 
     let mounted = false
     let activeRequest: ReaderRequest | undefined
-    let renderRevision = 0
+    let resizeObserver: ResizeObserver | undefined
     let pendingScroll: ReadingAnchor | undefined
+    let programmaticScrollTop: number | undefined
+    let layoutRevision = 0
+    let destinationRevision = 0
 
     function owns(request: ReaderRequest) {
       return mounted && activeRequest === request && !request.abort.signal.aborted
     }
 
-    function cancelRenders() {
-      ++renderRevision
-      for (const job of renders.values()) {
-        if (job.cancelled) continue
+    function clearCanvas(canvas: HTMLCanvasElement) {
+      canvas.width = 0
+      canvas.height = 0
+      painted.delete(canvas)
+    }
+
+    function cancelCanvas(canvas: HTMLCanvasElement) {
+      pendingDraws.delete(canvas)
+      const job = renders.get(canvas)
+      if (job && !job.cancelled) {
         job.cancelled = true
         job.task.cancel()
       }
-      return renderRevision
+      clearCanvas(canvas)
+      bufferedPages.get(canvas)?.()
+      bufferedPages.delete(canvas)
+    }
+
+    function retainPage(request: ReaderRequest, document: PdfDocument, number: number) {
+      let use = request.pages.get(number)
+      if (!use) {
+        use = { page: document.getPage(number), count: 0 }
+        request.pages.set(number, use)
+      }
+      const retained = use
+      retained.count++
+      return {
+        page: retained.page,
+        release() {
+          if (--retained.count !== 0) return
+          request.pages.delete(number)
+          // The render promise and page lookup have settled before the last release.
+          void retained.page.then(page => {
+            if (!request.pages.has(number)) page.cleanup()
+          }, () => undefined)
+        },
+      }
     }
 
     function release(request: ReaderRequest | undefined) {
@@ -197,97 +301,231 @@ export default {
       if (owner) void owner.destroy().catch(() => undefined)
     }
 
+    function assignCanvas(map: Map<number, HTMLCanvasElement>, canvas: HTMLCanvasElement | null, page: number) {
+      const previous = map.get(page)
+      if (previous === canvas) return
+      if (previous) cancelCanvas(previous)
+      if (canvas) map.set(page, canvas)
+      else map.delete(page)
+    }
+
     function setPageRef(canvas: HTMLCanvasElement | null, page: number) {
-      if (canvas) canvases.set(page, canvas)
-      else canvases.delete(page)
+      assignCanvas(canvases, canvas, page)
     }
 
-    async function drawPage(document: PdfDocument, number: number, zoom: number, isCurrent: () => boolean) {
-      const page = await document.getPage(number)
-      if (!isCurrent()) return
-      const canvas = canvases.get(number)
-      if (!canvas) return
+    function setThumbnailRef(canvas: HTMLCanvasElement | null, page: number) {
+      assignCanvas(thumbnails, canvas, page)
+    }
 
-      // PDF.js permits only one render task per canvas until cancellation settles.
-      const previous = renders.get(canvas)
-      if (previous) await previous.task.promise.catch(() => undefined)
-      if (!isCurrent() || canvases.get(number) !== canvas) return
-
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('无法绘制 PDF 页面')
-      const viewport = page.getViewport({ scale: zoom })
-      const pixelRatio = window.devicePixelRatio || 1
-      canvas.width = Math.max(1, Math.ceil(viewport.width * pixelRatio))
-      canvas.height = Math.max(1, Math.ceil(viewport.height * pixelRatio))
-      canvas.style.width = viewport.width + 'px'
-      canvas.style.height = viewport.height + 'px'
-
-      const task = page.render({
-        canvas: null,
-        canvasContext: context,
-        viewport,
-        transform: pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
-      })
-      const job = { task, cancelled: false }
-      renders.set(canvas, job)
-      try {
-        await task.promise
-      } finally {
-        if (renders.get(canvas) === job) renders.delete(canvas)
+    function pageAt(offset: number) {
+      const pages = slots.value
+      let first = 0
+      let last = pages.length - 1
+      while (first < last) {
+        const middle = Math.floor((first + last) / 2)
+        if (pages[middle].top + pages[middle].height <= offset) first = middle + 1
+        else last = middle
       }
+      return pages[first]
     }
 
-    function readingTop(container: HTMLDivElement) {
-      const inset = parseFloat(getComputedStyle(container).paddingTop) || 0
-      return container.getBoundingClientRect().top + inset
+    function captureAnchor(): ReadingAnchor | undefined {
+      const offset = pdfContainer.value?.scrollTop ?? 0
+      const slot = pageAt(offset)
+      if (slot) return { page: slot.page, fraction: Math.max(0, (offset - slot.top) / slot.height) }
     }
 
-    function captureReadingAnchor(): ReadingAnchor | undefined {
+    function refreshStage() {
       const container = pdfContainer.value
       if (!container) return
-      const top = readingTop(container)
+      const style = getComputedStyle(container)
+      const padding = (value: string) => parseFloat(value) || 0
+      const width = Math.max(0, container.clientWidth - padding(style.paddingLeft) - padding(style.paddingRight))
+      const height = Math.max(0, container.clientHeight - padding(style.paddingTop) - padding(style.paddingBottom))
+      if (width === stageSize.value.width && height === stageSize.value.height) return
+      const anchor = pendingScroll ?? captureAnchor()
+      stageSize.value = { width, height }
+      if (anchor) void restoreAnchor(anchor)
+    }
 
-      for (const page of visiblePages.value) {
-        const bounds = canvases.get(page)?.getBoundingClientRect()
-        if (bounds && bounds.height > 0 && bounds.bottom > top) {
-          return { page, fraction: Math.max(0, (top - bounds.top) / bounds.height) }
-        }
+    function trackWindow(offset: number, report: boolean) {
+      const first = pageAt(offset)
+      if (!first) return
+      const bottom = offset + Math.max(1, stageSize.value.height) - 1
+      const last = pageAt(bottom) ?? first
+      const pages = new Set<number>()
+      for (let page = Math.max(1, first.page - 2); page <= Math.min(totalPages.value, last.page + 2); page++) {
+        pages.add(page)
       }
+      if (report && currentPage.value !== first.page) {
+        currentPage.value = first.page
+        emit('page-changed', first.page)
+      }
+      if (pages.size === visiblePages.value.size && [...pages].every(page => visiblePages.value.has(page))) return
+      visiblePages.value = pages
+      void drawVisible()
     }
 
-    function restoreReadingAnchor({ page, fraction }: ReadingAnchor) {
-      const container = pdfContainer.value
-      const canvas = canvases.get(page)
-      if (!container || !canvas) return
-      const bounds = canvas.getBoundingClientRect()
-      const top = container.scrollTop + bounds.top + fraction * bounds.height - readingTop(container)
-      container.scrollTo?.({ top, behavior: 'auto' })
+    function onScroll() {
+      const offset = pdfContainer.value?.scrollTop ?? 0
+      if (offset === programmaticScrollTop) return
+      programmaticScrollTop = undefined
+      ++destinationRevision
+      ++layoutRevision
+      pendingScroll = undefined
+      trackWindow(offset, true)
     }
 
-    async function renderViewport(request: ReaderRequest) {
-      const document = request.document
-      if (!document || !owns(request)) return
-      const revision = cancelRenders()
-      const isCurrent = () => owns(request) && revision === renderRevision
-      const pages = visiblePages.value
-      const zoom = scale.value
-
-      await nextTick()
-      if (!isCurrent()) return
-      try {
-        for (const number of pages) {
-          if (!isCurrent()) return
-          await drawPage(document, number, zoom, isCurrent)
-        }
-      } catch (failure) {
-        if (isCurrent()) error.value = describeError(failure)
+    async function restoreAnchor(anchor: ReadingAnchor) {
+      pendingScroll = anchor
+      const revision = ++layoutRevision
+      const slot = slots.value[anchor.page - 1]
+      if (!slot) {
+        pendingScroll = undefined
         return
       }
-      if (!isCurrent()) return
-
-      const anchor = pendingScroll
+      const top = slot.top + anchor.fraction * slot.height
+      trackWindow(top, false)
+      await nextTick()
+      if (revision !== layoutRevision || !mounted) return
+      const container = pdfContainer.value
+      if (container && Math.abs(top - container.scrollTop) >= 0.5) {
+        if (container.scrollTo) container.scrollTo({ top, behavior: 'auto' })
+        else container.scrollTop = top
+        programmaticScrollTop = container.scrollTop
+      }
       pendingScroll = undefined
-      if (anchor) restoreReadingAnchor(anchor)
+      void drawVisible()
+    }
+
+    function rememberSize(page: number, size: PageSize) {
+      if (pageSizes.value.has(page) || !size.width || !size.height) return
+      const estimated = pageSizes.value.get(1) ?? defaultSize
+      const anchor = pendingScroll ?? captureAnchor()
+      pageSizes.value.set(page, size)
+      if (anchor && (estimated.width !== size.width || estimated.height !== size.height)) void restoreAnchor(anchor)
+    }
+
+    async function paint(
+      request: ReaderRequest,
+      canvasesByPage: Map<number, HTMLCanvasElement>,
+      number: number,
+      canvas: HTMLCanvasElement,
+      zoom: number,
+      thumbnail: boolean,
+    ) {
+      const document = request.document
+      if (!document || painted.get(canvas) === zoom || pendingDraws.get(canvas)?.zoom === zoom) return
+      cancelCanvas(canvas)
+      const draw = { zoom }
+      pendingDraws.set(canvas, draw)
+      const isCurrent = () => owns(request) && canvasesByPage.get(number) === canvas && pendingDraws.get(canvas) === draw
+      let releasePage: (() => void) | undefined
+      try {
+        const waiting = renders.get(canvas)
+        if (waiting) await waiting.task.promise.catch(() => undefined)
+        if (!isCurrent()) return
+        const use = retainPage(request, document, number)
+        releasePage = use.release
+        const page = await use.page
+        if (!isCurrent()) return
+        const natural = page.getViewport({ scale: 1 })
+        rememberSize(number, natural)
+        const renderScale = thumbnail ? Math.min(88 / natural.width, 102 / natural.height) : slots.value[number - 1]?.zoom
+        if (!renderScale) return
+        const viewport = renderScale === 1 ? natural : page.getViewport({ scale: renderScale })
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('无法绘制 PDF 页面')
+        const pixelRatio = thumbnail ? 1 : Math.min(
+          window.devicePixelRatio || 1,
+          8192 / Math.max(viewport.width, viewport.height),
+          Math.sqrt(16_000_000 / (viewport.width * viewport.height)),
+        )
+        canvas.width = Math.max(1, Math.ceil(viewport.width * pixelRatio))
+        canvas.height = Math.max(1, Math.ceil(viewport.height * pixelRatio))
+        canvas.style.width = viewport.width + 'px'
+        canvas.style.height = viewport.height + 'px'
+        const task = page.render({
+          canvas: null,
+          canvasContext: context,
+          viewport,
+          transform: pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
+        })
+        const job = { task, cancelled: false }
+        renders.set(canvas, job)
+        try {
+          await task.promise
+          if (isCurrent()) {
+            painted.set(canvas, thumbnail ? zoom : renderScale)
+            bufferedPages.set(canvas, use.release)
+            releasePage = undefined
+          }
+        } finally {
+          if (renders.get(canvas) === job) renders.delete(canvas)
+        }
+      } catch (failure) {
+        if (isCurrent() && !thumbnail) error.value = describeError(failure)
+      } finally {
+        if (isCurrent()) pendingDraws.delete(canvas)
+        releasePage?.()
+      }
+    }
+
+    async function drawVisible() {
+      const request = activeRequest
+      if (!request?.document || !owns(request)) return
+      await nextTick()
+      if (!owns(request)) return
+      for (const [number, canvas] of canvases) {
+        const slot = slots.value[number - 1]
+        if (slot && visiblePages.value.has(number)) void paint(request, canvases, number, canvas, slot.zoom, false)
+      }
+    }
+
+    async function updateThumbnails(event?: Event) {
+      const request = activeRequest
+      if (!request?.document || !owns(request) || !sidebarOpen.value || outline.value.length) return
+      const panel = (event?.currentTarget as HTMLElement | undefined) ?? thumbnailPanel.value
+      const first = Math.floor((panel?.scrollTop ?? 0) / thumbnailHeight) + 1
+      const last = Math.min(totalPages.value, first + Math.ceil((panel?.clientHeight || stageSize.value.height) / thumbnailHeight) + 1)
+      thumbnailPages.value = new Set(Array.from({ length: Math.max(0, last - first + 1) }, (_, index) => first + index))
+      await nextTick()
+      if (!owns(request)) return
+      for (const [number, canvas] of thumbnails) void paint(request, thumbnails, number, canvas, 1, true)
+    }
+
+    function toggleSidebar() {
+      sidebarOpen.value = !sidebarOpen.value
+      if (sidebarOpen.value) void updateThumbnails()
+    }
+
+    async function readOutline(request: ReaderRequest, document: PdfDocument) {
+      try {
+        const entries = await document.getOutline()
+        if (owns(request)) outline.value = entries ?? []
+      } catch {
+        // A PDF with unreadable bookmarks can still use the thumbnail navigator.
+      }
+    }
+
+    async function openDestination(destination: OutlineEntry['dest']) {
+      const request = activeRequest
+      const document = request?.document
+      if (!request || !document || !destination) return
+      const revision = ++destinationRevision
+      try {
+        const explicit = typeof destination === 'string' ? await document.getDestination(destination) : destination
+        if (!explicit?.length || !owns(request) || revision !== destinationRevision) return
+        const target = explicit[0]
+        let index = -1
+        if (typeof target === 'number' && Number.isInteger(target)) index = target
+        else if (target && typeof target === 'object') index = await document.getPageIndex(target)
+        if (owns(request) && revision === destinationRevision && index >= 0 && index < totalPages.value) {
+          changePage(index + 1, true)
+        }
+      } catch {
+        // Malformed and external destinations have no page to jump to.
+      }
     }
 
     function clampPage(page: number) {
@@ -297,12 +535,19 @@ export default {
     async function loadPdf() {
       if (!mounted) return
       const previous = activeRequest
-      const request: ReaderRequest = { abort: new AbortController() }
+      const request: ReaderRequest = { abort: new AbortController(), pages: new Map() }
       activeRequest = request
-      cancelRenders()
+      ++layoutRevision
+      ++destinationRevision
+      for (const canvas of [...canvases.values(), ...thumbnails.values()]) cancelCanvas(canvas)
       release(previous)
       pendingScroll = undefined
-      canvases.clear()
+      programmaticScrollTop = undefined
+      outline.value = []
+      sidebarOpen.value = false
+      pageSizes.value = new Map()
+      visiblePages.value = new Set()
+      thumbnailPages.value = new Set()
       error.value = null
       loading.value = true
       totalPages.value = 0
@@ -320,8 +565,8 @@ export default {
         totalPages.value = document.numPages
         currentPage.value = clampPage(props.initialPage)
         loading.value = false
-        pendingScroll = { page: currentPage.value, fraction: 0 }
-        await renderViewport(request)
+        void readOutline(request, document)
+        await restoreAnchor({ page: currentPage.value, fraction: 0 })
       } catch (failure) {
         if (!owns(request)) return
         error.value = describeError(failure)
@@ -333,47 +578,82 @@ export default {
     function changePage(page: number, report: boolean) {
       const request = activeRequest
       if (!request?.document || !owns(request) || error.value) return
+      ++destinationRevision
       const next = clampPage(page)
-      if (next === currentPage.value) return
+      const changed = next !== currentPage.value
+      if (!changed && !report) return
       currentPage.value = next
-      // The parent can close while the canvases are still drawing. Record the selection now.
-      if (report) emit('page-changed', next)
-      pendingScroll = { page: next, fraction: 0 }
-      void renderViewport(request)
+      pageInput.value = String(next)
+      // The parent can close while the canvases are still drawing.
+      if (changed && report) emit('page-changed', next)
+      void restoreAnchor({ page: next, fraction: 0 })
+    }
+
+    function submitPage() {
+      const query = pageInput.value.trim()
+      const page = /^\d+$/.test(query) ? Number(query) : NaN
+      if (Number.isFinite(page)) changePage(page, true)
+      pageInput.value = String(currentPage.value)
+    }
+
+    function onReaderKey(event: KeyboardEvent) {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
+      const keys: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, PageUp: -1, ArrowRight: 1, ArrowDown: 1, PageDown: 1 }
+      if (!(event.key in keys) || !totalPages.value) return
+      event.preventDefault()
+      changePage(currentPage.value + keys[event.key], true)
+    }
+
+    function changeFit(mode: 'width' | 'page') {
+      const anchor = pendingScroll ?? captureAnchor()
+      fitMode.value = mode
+      if (anchor) void restoreAnchor(anchor)
     }
 
     function changeScale(next: number) {
       if (!mounted) return
       const zoom = Math.min(3, Math.max(0.5, next))
-      if (zoom === scale.value) return
-      // A superseded render may already have resized a neighboring canvas.
-      pendingScroll ??= captureReadingAnchor()
+      if (zoom === scale.value && !fitMode.value) return
+      const anchor = pendingScroll ?? captureAnchor()
+      fitMode.value = null
       scale.value = zoom
       emit('scale-changed', zoom)
-      if (activeRequest && !error.value) void renderViewport(activeRequest)
+      if (anchor) void restoreAnchor(anchor)
     }
 
     watch(() => props.filePath, () => { void loadPdf() })
+    watch(stageSize, () => { void updateThumbnails() })
     watch(() => props.initialPage, page => changePage(page, false))
+    watch(currentPage, page => { pageInput.value = String(page) })
     onMounted(() => {
       mounted = true
+      refreshStage()
+      if (typeof ResizeObserver !== 'undefined' && pdfContainer.value) {
+        resizeObserver = new ResizeObserver(refreshStage)
+        resizeObserver.observe(pdfContainer.value)
+      }
       void loadPdf()
     })
     onBeforeUnmount(() => {
       mounted = false
-      cancelRenders()
+      resizeObserver?.disconnect()
+      for (const canvas of [...canvases.values(), ...thumbnails.values()]) cancelCanvas(canvas)
       release(activeRequest)
       activeRequest = undefined
       canvases.clear()
+      thumbnails.clear()
     })
 
     return {
-      loading, error, currentPage, totalPages, scale, pdfContainer, visiblePages,
-      setPageRef, loadPdf,
+      loading, error, currentPage, totalPages, displayScale, pdfContainer, visiblePages,
+      slots, tailHeight, outline, thumbnailPanel, sidebarOpen, toggleSidebar, openDestination, thumbnailPages, updateThumbnails,
+      setPageRef, setThumbnailRef, loadPdf, changePage, onScroll, onReaderKey, pageInput, submitPage,
+      dimPages, fitMode, changeFit,
       previousPage: () => changePage(currentPage.value - 1, true),
       nextPage: () => changePage(currentPage.value + 1, true),
-      zoomIn: () => changeScale(scale.value + 0.25),
-      zoomOut: () => changeScale(scale.value - 0.25),
+      zoomIn: () => changeScale(displayScale.value + 0.25),
+      zoomOut: () => changeScale(displayScale.value - 0.25),
       resetZoom: () => changeScale(1),
     }
   },
@@ -478,7 +758,66 @@ export default {
 }
 .page-info strong { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
 
+.pdf-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pdf-sidebar {
+  flex: 0 0 min(14rem, 44%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--reader-chrome, var(--bg-card));
+  border-inline-end: 1px solid var(--reader-line, var(--border-color));
+}
+
+.pdf-thumbnail {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 100%;
+  height: 132px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-bottom: 1px solid var(--reader-line, var(--border-color));
+  font: inherit;
+  cursor: pointer;
+}
+
+.pdf-thumbnail[aria-current="page"],
+.btn-toolbar[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background: var(--action-secondary-hover, var(--bg-tertiary));
+}
+
+.pdf-sidebar button:focus-visible,
+.pdf-page-input:focus-visible,
+.pdf-content:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.pdf-page-input {
+  width: 4.5em;
+  min-height: var(--control-min-block-size);
+  text-align: center;
+  color: inherit;
+  font: inherit;
+  background: var(--reader-group, var(--bg-card));
+  border: 1px solid var(--reader-line, var(--border-color));
+  border-radius: var(--radius-md);
+}
+
+.pdf-dim-toggle { display: none; }
+:global([data-color-scheme="dark"] .pdf-dim-toggle) { display: inline-flex; }
+:global([data-color-scheme="dark"] .pdf-reader--dim :is(.pdf-page-slot, .pdf-thumbnail canvas)) {
+  filter: invert(86%) hue-rotate(180deg);
+}
+
 .pdf-content {
+  overflow-anchor: none;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -492,17 +831,19 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--reader-inset, 16px);
+  gap: 16px;
   width: max-content;
   min-width: 100%;
 }
 
-.pdf-page {
+.pdf-page-slot {
   display: block;
   flex: none;
   background: #fff;
   box-shadow: 0 0 0 1px var(--reader-line, var(--border-color)), var(--reader-paper-shadow, var(--shadow-md));
 }
+
+.pdf-page { display: block; max-width: 100%; max-height: 100%; }
 
 .loading-content,
 .error-content {

@@ -1,3 +1,8 @@
+import ResourceViewOptions from './resource-library/ResourceViewOptions.vue'
+import { defaultResourceViewMode, useResourceViewPreference, type ResourceViewMode } from '../composables/useResourceViewPreference'
+import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
+import { matchesEditorialCreator, type EditorialCreatorSelection } from './media-card/editorialCredit'
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
 import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance, nextTick, toRaw, h, type ComponentInjectOptions, type ComponentOptionsMixin, type ExtractPropTypes, type RenderFunction, type SetupContext, type SlotsType } from 'vue'
 import BaseView from './BaseView.vue'
@@ -124,11 +129,15 @@ import { hydrateFolder } from '../composables/useFolderHydration'
 import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } from '../composables/recommendationFeedbackOwner'
 import type { RecommendationContext, RecommendationHit } from '../types/recommendation'
 import { useResourceFilter } from '../composables/useResourceFilter'
+import { useQuickLookContext } from '../composables/useQuickLookContext'
+import { hasBlockingShortcutOverlay, isNestedQuickLookInteractiveTarget } from '../utils/quickLookShortcutGuards'
 import { useMyhubFilterBridge } from './myhub-resource-view/useMyhubFilterBridge'
 import { useMyhubResourceWriteScope } from './myhub-resource-view/useMyhubResourceWriteScope'
 import { getBatchSaveErrorMessage, useMyhubBulkActions } from './myhub-resource-view/useMyhubBulkActions'
 import { useMyhubMediaGroupActions } from './myhub-resource-view/useMyhubMediaGroupActions'
 import { useMyhubMediaGroupReadProjection } from './myhub-resource-view/useMyhubMediaGroupReadProjection'
+import { useMediaGroupCardBadges } from '../composables/useMediaGroupCardBadges'
+import { foldRepeatedStillMembers } from '../utils/foldRepeatedStillMembers'
 import { useMyhubFolderState } from './myhub-resource-view/useMyhubFolderState'
 import { useMyhubFolderCoordinator } from './myhub-resource-view/useMyhubFolderCoordinator'
 import { useMyhubScraper } from './myhub-resource-view/useMyhubScraper'
@@ -176,7 +185,7 @@ import GroupSplitDialog from './GroupSplitDialog.vue'
 import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
 import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
-import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup } from '../utils/mediaResourceIdentity'
+import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup, canViewMediaGroupsForResourcePage, isAnimatedGifResource } from '../utils/mediaResourceIdentity'
 import { mediaCardTypeForResource, resolveChildInstances } from '../utils/resourceTypeRegistry'
 
 type TextReaderExitOwner = Pick<UseTextReading, 'prepareExit' | 'abortExit' | 'commitExit'>
@@ -389,6 +398,7 @@ const resourceViewComponents = {
     ResourceContextPanel,
     ResourceLibraryContextContent,
     ResourceLibraryCollection,
+    ResourceViewOptions,
     ResourceLibraryFolderTree,
     TypeCapsuleBar,
     ResourceFilterSummary,
@@ -716,9 +726,16 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     // ==========================================================================
     // Phase 16: Media groups mode
     // Phase 16: Media groups mode。
-    // Round 23D 阶段一内部第二个步骤：viewMode 扩展为 grid | list | groups 三种真实状态。
-    // grid 与 list 消费同一份 paginatedItems/选择身份/分页/搜索/排序/过滤结果；groups 走原 FunGrid 与媒体组状态。
-    const viewMode = ref<'grid' | 'list' | 'groups'>('grid')
+    const viewMode = ref<ResourceViewMode | 'groups'>('grid')
+    const creatorFilter = ref<EditorialCreatorSelection | null>(null)
+    function handleCreatorClick(selection: EditorialCreatorSelection) {
+      if (!navigateToEditorialFacet(router, selection)) creatorFilter.value = selection
+    }
+    function handleDetailTagClick(tag: string) {
+      if (!navigateToFacet(router, 'tag', tag)) handleTagClick(tag)
+    }
+    const cardFavorite = useResourceCardFavorite()
+    const collapseRepeatedStills = ref(false)
     const mg = useMediaGroups()
     const showGroupCreateDialog = ref(false)
     const showGroupDetailPanel = ref(false)
@@ -791,28 +808,29 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       const toolbarPage = toolbarPageConfig.value
       const pageToolbar = resolvedToolbarConfig.value
       const baseItems = pageToolbar?.items ?? []
-      const modeButtons: ToolbarModeButton[] = [
-        {
-          id: 'toggle-grid-list',
-          type: 'button',
-          buttonType: 'secondary',
-          icon: viewMode.value === 'list' ? 'category-center' : 'clipboard',
-          label: viewMode.value === 'list' ? '网格' : '列表',
-          action: 'toggleGridList',
-        },
-      ]
-      if (canUseMediaGroups.value) {
+      const modeButtons: ToolbarModeButton[] = []
+      if (canViewMediaGroups.value) {
         modeButtons.push({
           id: 'toggle-groups-mode',
           type: 'button',
           buttonType: 'secondary',
           icon: viewMode.value === 'groups' ? 'clipboard' : 'category-center',
-          label: viewMode.value === 'groups' ? '网格' : '媒体组',
+          label: viewMode.value === 'groups' ? t('common.resourceView.' + preferredViewMode.value) : '媒体组',
           action: 'toggleViewMode',
         })
       }
       if (canUseMediaGroups.value && viewMode.value === 'groups') {
         modeButtons.push({ id: 'create-group', type: 'button', icon: 'plus', label: '创建媒体组', action: 'showGroupCreateDialog' })
+      }
+      if (currentPageId.value === 'single-image' && viewMode.value !== 'groups') {
+        modeButtons.push({
+          id: 'toggle-collapse-repeated-stills',
+          type: 'button',
+          buttonType: 'secondary',
+          icon: collapseRepeatedStills.value ? 'link' : 'single-image',
+          label: t(collapseRepeatedStills.value ? 'collections.expandRepeatedStills' : 'collections.collapseRepeatedStills'),
+          action: 'toggleCollapseRepeatedStills',
+        })
       }
       // 右侧控制（多选/布局/排序）：页面基础 items 已含时不再重复添加，避免重复渲染。
       const rightControls: ToolbarModeButton[] = []
@@ -835,41 +853,39 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     // Supplemental, read-only projection. Never enters items or collection/save/filter owners.
     function toggleViewMode() {
       if (viewMode.value === 'groups') {
-        viewMode.value = 'grid'
-      } else if (canUseMediaGroups.value) {
+        viewMode.value = preferredViewMode.value
+      } else if (canViewMediaGroups.value) {
         viewMode.value = 'groups'
         mg.fetchGroups(currentPageId.value)
         mg.fetchUngrouped(currentPageId.value)
-        if (!groupsSubscribed) {
-          groupsSubscribed = true
-          mg.subscribe((payload) => {
-            if (payload.pageId === currentPageId.value || payload.invalidateScope === 'page') {
-              mg.fetchGroups(currentPageId.value)
-              mg.fetchUngrouped(currentPageId.value)
-            }
-          })
-        }
+        subscribeToMediaGroupChanges()
       }
     }
 
     // 网格 <-> 列表切换：只更新 viewMode，不调用 sqliteGetPageData/folderList，不创建第二套加载流程。
     function toggleGridList() {
-      viewMode.value = viewMode.value === 'list' ? 'grid' : 'list'
+      setCollectionViewMode(viewMode.value === 'list' ? 'grid' : 'list')
     }
 
     const showGroupContextMenu = ref(false)
     const groupContextMenuPos = ref({ x: 0, y: 0 })
     const groupContextMenuElement = ref<HTMLElement | null>(null)
-    const groupContextMenuItems = computed<ResourceGroupContextMenuItem[]>(() => [
-      { l: t('common.mediaGroups.openDetail'), a: 'openDetail' },
-      { l: t('common.mediaGroups.play'), a: 'play' },
-      { l: t('common.mediaGroups.addMember'), a: 'addMember' },
-      { l: t('common.mediaGroups.changeMain'), a: 'changeMain' },
-      { l: t('common.mediaGroups.merge'), a: 'merge' },
-      { l: t('common.mediaGroups.split'), a: 'split' },
-      { type: 'sep' },
-      { l: t('common.mediaGroups.dissolve'), a: 'dissolve', danger: true },
-    ])
+    const groupContextMenuItems = computed<ResourceGroupContextMenuItem[]>(() => {
+      const items: ResourceGroupContextMenuItem[] = [
+        { l: t('common.mediaGroups.openDetail'), a: 'openDetail' },
+      ]
+      if (selectedGroup.value?.pageId !== currentPageId.value || !canUseMediaGroups.value) return items
+      items.push(
+        { l: t('common.mediaGroups.play'), a: 'play' },
+        { l: t('common.mediaGroups.addMember'), a: 'addMember' },
+        { l: t('common.mediaGroups.changeMain'), a: 'changeMain' },
+        { l: t('common.mediaGroups.merge'), a: 'merge' },
+        { l: t('common.mediaGroups.split'), a: 'split' },
+        { type: 'sep' },
+        { l: t('common.mediaGroups.dissolve'), a: 'dissolve', danger: true },
+      )
+      return items
+    })
     let groupContextMenuGeneration = 0
 
     function isFolderDeletePreviewLeaf(preview: unknown): boolean {
@@ -967,6 +983,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       const currentGroup = selectedGroup.value
       closeGroupContextMenu()
       if (!currentGroup && !(action === 'play' && menuGroup)) return
+      if (action !== 'openDetail' && currentGroup && !canEditSelectedMediaGroup.value) return
       switch (action) {
         case 'openDetail': if (currentGroup) openGroupDetail(currentGroup, true); break
         case 'addMember': handleGroupAddMember(); break
@@ -1102,10 +1119,48 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     // Phase 15: reactive pageId for tree and picker
     const currentPageId = computed(() => pageConfig.value?.id || '')
+    const preferredViewMode = useResourceViewPreference(currentPageId, () => defaultResourceViewMode(currentPageId.value))
+    watch(currentPageId, () => {
+      viewMode.value = preferredViewMode.value
+      creatorFilter.value = null
+    }, { immediate: true, flush: 'sync' })
+
+    function setCollectionViewMode(mode: ResourceViewMode) {
+      preferredViewMode.value = mode
+      viewMode.value = mode
+    }
+
+    const libraryCoverFits = ['cover', 'contain'] as const
+    const libraryCoverFit = ref<(typeof libraryCoverFits)[number]>('cover')
+    const showLibraryCoverFit = computed(() =>
+      viewMode.value === 'masonry' || (!isFolderWindow.value && viewMode.value !== 'groups'
+        && (currentPageId.value === 'images' || currentPageId.value === 'single-image')),
+    )
+    function getLibraryCoverShape(cardType: string) {
+      if (isFolderWindow.value) return undefined
+      switch (cardType) {
+        case 'image':
+        case 'singleimage':
+        case 'novel':
+          return 'portrait'
+        case 'audio':
+          return 'square'
+        case 'video':
+          return 'landscape'
+        default:
+          return undefined
+      }
+    }
     // GenericResourceView resolves system pages. A companion type (e.g. an image)
     // can belong to a group without its page supporting manual group ownership.
     const canUseMediaGroups = computed(() =>
       Boolean(currentPageId.value) && canOwnManualMediaGroup(canonicalResourceType),
+    )
+    const canViewMediaGroups = computed(() =>
+      Boolean(currentPageId.value) && canViewMediaGroupsForResourcePage(canonicalResourceType),
+    )
+    const canEditSelectedMediaGroup = computed(() =>
+      Boolean(selectedGroup.value) && selectedGroup.value?.pageId === currentPageId.value && canUseMediaGroups.value,
     )
     const filterPresentationScopeKey = computed(() => currentPageId.value || canonicalResourceType)
     watch(filterPresentationScopeKey, (scopeKey) => filterPresentation.setScopeKey(scopeKey), { immediate: true })
@@ -1203,6 +1258,60 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       groupDialogCandidateResources,
       groupSectionResources,
     } = groupReadProjection
+    const groupCardBadgeProjection = useMediaGroupCardBadges({
+      pageId: currentPageId,
+      resourceType: computed(() => canonicalResourceType),
+    })
+    function subscribeToMediaGroupChanges(): void {
+      if (groupsSubscribed) return
+      groupsSubscribed = true
+      mg.subscribe((payload) => {
+        void groupCardBadgeProjection.refresh()
+        if (viewMode.value === 'groups' &&
+            (payload.pageId === currentPageId.value || payload.invalidateScope === 'page')) {
+          mg.fetchGroups(currentPageId.value)
+          mg.fetchUngrouped(currentPageId.value)
+        }
+      })
+    }
+    if (['videos', 'images', 'single-image'].includes(currentPageId.value) && canViewMediaGroups.value) {
+      // Grid cards use the same page-level event owner so new cross-page groups
+      // refresh badges and covers even if the user never opens group mode.
+      subscribeToMediaGroupChanges()
+    }
+    function getGroupBadge(item: unknown): string {
+      if (!item || typeof item !== 'object') return ''
+      const resource = item as { resourceType?: unknown; id?: unknown }
+      const type = BaseResources.extractPrimitiveValue(resource.resourceType)
+      const id = BaseResources.extractPrimitiveValue(resource.id)
+      const match = groupCardBadgeProjection.find(type, id)
+      if (!match) return ''
+      return match.displayName || String(i18n.global.t('common.mediaGroups.unnamed'))
+    }
+    function getGroupBadgeId(item: unknown): string | null {
+      if (!item || typeof item !== 'object') return null
+      const resource = item as { resourceType?: unknown; id?: unknown }
+      const type = BaseResources.extractPrimitiveValue(resource.resourceType)
+      const id = BaseResources.extractPrimitiveValue(resource.id)
+      return groupCardBadgeProjection.find(type, id)?.id ?? null
+    }
+    let groupBadgeOpenGeneration = 0
+    async function handleGroupBadgeClick(groupIdValue: unknown): Promise<void> {
+      const groupId = typeof groupIdValue === 'string' ? groupIdValue.trim() : ''
+      const pageId = currentPageId.value
+      if (!groupId || !pageId) return
+      const operation = ++groupBadgeOpenGeneration
+      const api = window.electronAPI
+      if (!api?.mediaGroupGet) return
+      try {
+        const result = await api.mediaGroupGet({ groupId })
+        if (operation !== groupBadgeOpenGeneration || currentPageId.value !== pageId || !result?.ok || !result.data) return
+        openGroupDetail(result.data as MediaGroupData, true)
+      } catch {
+        // A stale/deleted group badge is a no-op; group details never use the display label as identity.
+      }
+    }
+    watch(currentPageId, () => { groupBadgeOpenGeneration += 1 }, { flush: 'sync' })
 
     const isElectronEnvironment = ref(!!(typeof window !== 'undefined' && (window as any).electronAPI))
     const searchQuery = ref('')
@@ -1346,9 +1455,12 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       return instance ? resourceLibraryActions.onResourceAction(instance, options) : undefined
     }
 
-    function handleFolderTreeResourceClick(rawResource: unknown): void {
+    function handleFolderTreeResourceClick(rawResource: unknown, event?: MouseEvent): void {
       const instance = getFolderTreeResourceInstance(rawResource)
-      if (instance) showDetailAndRecordActivity(instance)
+      if (instance) {
+        if (event) rememberQuickLookFolderScope(event)
+        showDetailAndRecordActivity(instance)
+      }
     }
 
     function handleFolderTreeResourceContextMenu(event: MouseEvent, rawResource: unknown): void {
@@ -3431,7 +3543,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     }
 
     async function consumeMediaGroupDeepLink(target: { groupId: string; pageId: string }, opId: number) {
-      if (!canUseMediaGroups.value) {
+      if (!canViewMediaGroups.value) {
         notify.toast('error', i18n.global.t('common.error') as string, i18n.global.t('common.resourceReferenceInvalid') as string)
         return
       }
@@ -3443,7 +3555,11 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         return
       }
       const group = result.data
-      if (group.id !== target.groupId || group.pageId !== target.pageId) {
+      const hasCompatibleCurrentPageMember = group.members.some((member) =>
+        resolveMediaPageId(normalizeMediaResourceIdentity(member.resourceType) ?? '') === currentPageId.value,
+      )
+      if (group.id !== target.groupId || group.pageId !== target.pageId ||
+          (group.pageId !== currentPageId.value && !hasCompatibleCurrentPageMember)) {
         notify.toast('error', i18n.global.t('common.error') as string, '媒体组未找到')
         return
       }
@@ -3801,6 +3917,95 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const handleResourceAction = (resource: any, options?: ResourceActionOptions) =>
       handleResourceActionWithSource(resource, options)
 
+    const quickLookContext = useQuickLookContext()
+    const quickLookFolderScope = ref<{ folderId: string; visibleCount: number } | null>(null)
+    const quickLookResourceKey = (item: BaseResources): string | null => {
+      const reference = getResourceReferenceFromItem(item, currentPageId.value)
+      return reference ? `${reference.pageId}::${reference.resourceType}::${reference.resourceId}` : null
+    }
+    function quickLookOrderedItems(): BaseResources[] {
+      const selected = detailPanel.selectedItem.value
+      const scope = quickLookFolderScope.value
+      const cache = scope ? folderTree.childrenCache.value.get(scope.folderId) : null
+      if (selected instanceof BaseResources && scope && cache) {
+        const rows = cache.resources.slice(0, Math.max(0, scope.visibleCount))
+        const children = rows
+          .map((row: unknown) => getFolderTreeResourceInstance(row))
+          .filter((item: BaseResources | null): item is BaseResources => item instanceof BaseResources)
+        const selectedKey = quickLookResourceKey(selected)
+        if (selectedKey && children.some(item => quickLookResourceKey(item) === selectedKey)) return children
+      }
+      return resourcePage.paginatedItems.value as BaseResources[]
+    }
+    const unregisterQuickLookContext = quickLookContext.register<BaseResources>({
+      scope: 'resource-library',
+      getOrderedItems: quickLookOrderedItems,
+      getSelectedItem: () => detailPanel.selectedItem.value as BaseResources | null,
+      getKey: (item) => {
+        const reference = getResourceReferenceFromItem(item, currentPageId.value)
+        return reference ? `${reference.pageId}::${reference.resourceType}::${reference.resourceId}` : null
+      },
+      getResource: item => item,
+      getResourceType: item => String(normalizeResourceType(
+        BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType) ?? currentPageId.value,
+      ) ?? currentPageId.value),
+      getTitle: item => String(BaseResources.extractPrimitiveValue(item.name?.value ?? item.name) ?? ''),
+      getSubtitle: item => {
+        const path = BaseResources.extractPrimitiveValue(item.resourcePath?.value ?? item.resourcePath)
+        if (typeof path !== 'string') return undefined
+        return /\.([a-z0-9]{1,12})$/i.exec(path.split(/[\\/]/).pop() ?? '')?.[1]?.toUpperCase()
+      },
+      selectItem: item => detailPanel.show(item),
+      openItem: async (item, mode) => {
+        if (mode === 'system') {
+          return await handleResourceActionWithSource(item, { temporaryChoice: { mode: 'system' } })
+        }
+        return await handleResourceAction(item)
+      },
+      isActive: () => {
+        const routeName = String(route?.name ?? '')
+        return !isFolderWindow.value && (!routeName || routeName === currentPageId.value)
+      },
+    })
+    onBeforeUnmount(unregisterQuickLookContext)
+
+    function handleQuickLookKeydown(event: KeyboardEvent, item: BaseResources): void {
+      if (!(event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space')) return
+      if (isMultiSelectMode.value || hasBlockingShortcutOverlay(false)) return
+      const target = event.target
+      if (isNestedQuickLookInteractiveTarget(target, event.currentTarget)) return
+      if (target instanceof Element) {
+        if (target.closest('input, select, textarea, [contenteditable="true"], audio, video')) return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      detailPanel.show(item)
+      quickLookContext.openSelected()
+    }
+
+    function handleQuickLookRootClick(_event: MouseEvent, item: BaseResources): void {
+      quickLookFolderScope.value = null
+      showDetailAndRecordActivity(item)
+    }
+
+    function rememberQuickLookFolderScope(event: Event): void {
+      const target = event.target
+      const scopeElement = target instanceof Element ? target.closest<HTMLElement>('[data-quicklook-folder-scope]') : null
+      const folderId = scopeElement?.dataset.quicklookFolderScope?.trim() ?? ''
+      const visibleCount = Number(scopeElement?.dataset.quicklookVisibleCount)
+      quickLookFolderScope.value = folderId && Number.isFinite(visibleCount)
+        ? { folderId, visibleCount: Math.max(0, visibleCount) }
+        : null
+    }
+
+    function handleFolderTreeQuickLookKeydown(event: KeyboardEvent, rawResource: unknown): void {
+      if (!(event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space')) return
+      if (isMultiSelectMode.value || hasBlockingShortcutOverlay(false)) return
+      rememberQuickLookFolderScope(event)
+      const instance = getFolderTreeResourceInstance(rawResource)
+      if (instance) handleQuickLookKeydown(event, instance)
+    }
+
     // PLAN-030：关闭查看器与翻页统一委托给漫画查看器会话（唯一所有者）。
     // 持久化进度的 close 先 drain 该来源 owner；失败时留在查看器并保留重试状态。
     const readerFieldsAreEmpty = (session: NovelReaderSourceSession): boolean =>
@@ -4059,7 +4264,37 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     // 使用筛选 composable 的 filteredItems（已经是响应式的）
     // 直接使用 filterComposable.filteredGames，确保引用正确
-    const filteredItems = filterComposable.filteredGames
+    const filteredItems = computed(() => {
+      const selection = creatorFilter.value
+      const source = selection
+        ? filterComposable.filteredGames.value.filter(item => matchesEditorialCreator(item, selection))
+        : filterComposable.filteredGames.value
+      if (!collapseRepeatedStills.value || currentPageId.value !== 'single-image') return source
+      const identityOf = (item: unknown): { type: string; id: string; path: string } => {
+        if (!item || typeof item !== 'object') return { type: '', id: '', path: '' }
+        const row = item as { resourceType?: unknown; id?: unknown; resourcePath?: unknown }
+        const typeValue = BaseResources.extractPrimitiveValue(row.resourceType)
+        const idValue = BaseResources.extractPrimitiveValue(row.id)
+        const pathValue = BaseResources.extractPrimitiveValue(row.resourcePath)
+        return {
+          type: typeof typeValue === 'string' ? typeValue : '',
+          id: typeof idValue === 'string' ? idValue : '',
+          path: typeof pathValue === 'string' ? pathValue : '',
+        }
+      }
+      return foldRepeatedStillMembers(
+        source,
+        item => {
+          const identity = identityOf(item)
+          return normalizeMediaResourceIdentity(identity.type) === 'singleImage'
+            && !isAnimatedGifResource(identity.type, identity.path)
+        },
+        item => {
+          const identity = identityOf(item)
+          return groupCardBadgeProjection.find(identity.type, identity.id)?.id ?? null
+        },
+      )
+    })
 
     // Round 5B：动态资源页空状态语义键（仅传 EmptyStateSemanticKey 白名单键，不 acquire
     // 主题租约、不拼接路径；供 BaseView 决定受信主题插画）。
@@ -6080,7 +6315,13 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       const storageBinding = BaseResources.extractPrimitiveValue(
         (series as any).storageBinding?.value ?? (series as any).storageBinding,
       )
+      const seriesId = BaseResources.extractPrimitiveValue(series.id)
+      const episodeRoot = BaseResources.extractPrimitiveValue(series.resourcePath) ??
+        BaseResources.extractPrimitiveValue((series as any).folderPath)
+      if (typeof episodeRoot !== 'string' || !episodeRoot) return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
       const pathRef: VideoPathRef = {
+        episodeRoot,
+        ...(typeof seriesId === 'string' && seriesId ? { episodeScope: { kind: 'anime', id: seriesId } } : {}),
         name: video.name,
         filePath: video.path,
         storageBinding: storageBinding ?? null,
@@ -6352,12 +6593,17 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     // hasVisibleFolders 是“可见文件夹”唯一权威谓词（收藏过滤隐藏文件夹不计入）；
     // mountCollection 与 BaseView 的 has-visible-content 共用同一事实。
     const hasVisibleFolders = computed(() => !favoritesFilterActive.value && (folderComposable.folders.value?.length ?? 0) > 0)
+    watch(creatorFilter, () => { resourcePage.currentPage.value = 1 })
     const mountCollection = computed(() => (resourcePage.paginatedItems.value?.length ?? 0) > 0 || hasVisibleFolders.value)
     // 资源卡唯一身份 key 解析器（保留现有规范 id 语义）。
     const resourceItemKey = (item: BaseResources): string => String(item.id?.value ?? item.id)
-    // Round 23D 阶段一内部第二个步骤：资源集合只接受 grid/list 两个真实表现模式；
-    // collectionViewMode 把三态 viewMode 约束为 ResourceLibraryCollection 需要的二态（groups 走 FunGrid，不进入集合壳）。
-    const collectionViewMode = computed<'grid' | 'list'>(() => (viewMode.value === 'list' ? 'list' : 'grid'))
+    const collectionViewMode = computed(() => viewMode.value === 'groups' ? preferredViewMode.value : viewMode.value)
+    const coverIdentity = (item: BaseResources) => quickLookResourceKey(item) || JSON.stringify([currentPageId.value, resourceItemKey(item)])
+    const canFavoriteCard = (item: BaseResources) => isFavoritableResourceType(canonicalTypeOf(item))
+    function toggleCardFavorite(item: BaseResources) {
+      if (!canFavoriteCard(item) || !resourcePage.paginatedItems.value.includes(item) || !isResourceLibraryPayloadCurrent(item)) return
+      return cardFavorite.toggle(coverIdentity(item), item)
+    }
 
     // ==========================================================================
     // Round 23D 阶段一（第三个内部步骤）：专用文件夹树列 / 面包屑 / 树搜索。
@@ -6551,6 +6797,11 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         toggleViewMode()
       } else if (item.action === 'showGroupCreateDialog') {
         if (canUseMediaGroups.value) showGroupCreateDialog.value = true
+      } else if (item.action === 'toggleCollapseRepeatedStills') {
+        if (currentPageId.value === 'single-image') {
+          collapseRepeatedStills.value = !collapseRepeatedStills.value
+          resourcePage.resetToFirstPage()
+        }
       } else if (item.action === 'showAddDialog') {
         resourcePage.showAddDialogHandler()
       } else if (item.action === 'filterBySearch') {
@@ -6868,6 +7119,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     return {
       workspaceRoot,
+      libraryCoverFits,
+      libraryCoverFit,
+      showLibraryCoverFit,
+      getLibraryCoverShape,
       resourceType, // 返回 computed，保持响应式
       captureWorkspaceTabState,
       restoreWorkspaceTabState,
@@ -6881,7 +7136,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       // 第21阶段 Round 3：批量导入由 App.vue coordinator 统一管理
       batchImportCoordinator,
       // Phase 16: Media groups
-      viewMode, toggleViewMode, mg, selectedGroup,
+      viewMode, setCollectionViewMode, creatorFilter, handleCreatorClick, handleDetailTagClick, coverIdentity, canFavoriteCard, cardFavorite, toggleCardFavorite,
+      toggleViewMode, mg, selectedGroup,
       showGroupCreateDialog, showGroupDetailPanel,
       handleGroupDissolve, handleGroupCreated,
       handleGroupChangeMain, handleGroupChangeMainConfirm,
@@ -6892,6 +7148,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       handleGroupContextMenu, groupSectionResources,
       handleGroupSectionSelect, handleGroupSectionContextMenu,
       handleGroupSectionMemberSelect, handleGroupSectionUngroupedSelect,
+      getGroupBadge, getGroupBadgeId, handleGroupBadgeClick, canEditSelectedMediaGroup,
       showGroupContextMenu, groupContextMenuPos, groupContextMenuElement, groupContextMenuItems, groupMutating,
       showGroupMergeDialog, showGroupSplitDialog, mergeSourceGroups,
       showGroupAddMemberPicker, showGroupChangeMainPicker,
@@ -6917,6 +7174,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       handleBatchDeleteConfirm,
       isResourceRunning,
       handleResourceAction,
+      handleQuickLookKeydown,
+      quickLookResourceKey,
+      handleQuickLookRootClick,
+      handleFolderTreeQuickLookKeydown,
       resourceLibraryActions,
       terminateGame,
       // PLAN-030：漫画查看器会话状态与方法（同一 ref / 同一函数，不复制第二份）
@@ -7191,10 +7452,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       ...filterComposable,
       filterComposable,
       canAcceptResourceFilterInput: () => !workspaceTabDisposed,
-      // 明确暴露 filteredItems 和 paginatedItems，确保模板能正确访问
-      // 重要：使用 filterComposable.filteredGames（即 filteredItems），而不是 resourcePage.filteredItems
-      // 因为 resourcePage.filteredItems 可能没有正确响应筛选变化
-      filteredItems: filterComposable.filteredGames, // 直接使用筛选 composable 的结果
+      filteredItems,
       paginatedItems: resourcePage.paginatedItems,
       // Round 5B：动态资源页空状态语义键（传给 BaseView 决定 folder/library/search/filter 插画）
       emptyStateKind,

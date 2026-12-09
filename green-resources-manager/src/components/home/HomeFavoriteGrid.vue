@@ -335,7 +335,8 @@ onBeforeUnmount(() => {
   object-fit: contain;
 }
 .home-favorite-grid__empty :deep(.app-state-block__title) {
-  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-base);
 }
 
 /* “我的收藏”主面板：中等层级毛玻璃面板；沿用既有 home 分区面板规范（令牌 + 玻璃层）。 */
@@ -351,7 +352,7 @@ onBeforeUnmount(() => {
 
 .home-favorite-grid__title {
   margin: 0 0 var(--spacing-lg) 0;
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: 1.35;
   color: var(--text-primary);
@@ -379,7 +380,7 @@ onBeforeUnmount(() => {
 .home-favorite-grid__notice-retry {
   flex: 0 0 auto;
   min-height: 44px;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-compact);
   line-height: var(--line-height-base);
   padding: 2px var(--spacing-sm);
   border: 1px solid var(--border-color);

@@ -1,3 +1,4 @@
+import type { ResourceViewMode } from '../../composables/useResourceViewPreference'
 import { computed, onBeforeUnmount, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import { readMediaResourceRows, hydrateMediaResource, mediaResourceKey, type HydratedMemberResource } from '../../utils/mediaResourceHydration'
 import { useMediaGroups } from '../../composables/useMediaGroups'
@@ -8,7 +9,7 @@ type HydratedGroupResource = { resource: HydratedMemberResource; pageId: string 
 
 export interface MyhubMediaGroupReadProjectionOptions<TItem> {
   currentPageId: ComputedRef<string>
-  viewMode: Ref<'grid' | 'list' | 'groups'>
+  viewMode: Ref<ResourceViewMode | 'groups'>
   items: Ref<TItem[]>
   mg: ReturnType<typeof useMediaGroups>
   showGroupCreateDialog: Ref<boolean>

@@ -121,8 +121,9 @@ function handleRightToggle(open: boolean) {
 }
 
 .home-workspace-shell :deep(.app-page-header__title) {
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-2xl);
   line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-title);
 }
 
 .home-workspace-shell :deep(.app-page-header__desc) {

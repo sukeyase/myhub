@@ -5,6 +5,11 @@
   "clearSearch": "清空搜尋",
   "results": "搜尋結果",
   "foundResults": "找到 {count} 個結果",
+  "view": {
+    "label": "結果顯示方式",
+    "list": "列表",
+    "grid": "網格"
+  },
   "noResults": "未找到匹配的結果",
   "startSearch": "輸入關鍵字或選擇標籤開始搜尋...",
   "filters": {

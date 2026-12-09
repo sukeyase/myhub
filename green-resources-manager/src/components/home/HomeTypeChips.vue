@@ -350,8 +350,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-color);
   background: var(--bg-card);
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-compact);
+  font-weight: var(--font-weight-regular);
   line-height: var(--line-height-tight);
   cursor: pointer;
   transition:
@@ -430,7 +430,8 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-primary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact);
+  font-weight: var(--font-weight-regular);
   text-align: left;
   cursor: pointer;
 }

@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import HomeWorkspaceShell from '../components/home/HomeWorkspaceShell.vue'
 import HomeView from '../pages/HomeView.vue'
 import AdaptiveWorkspaceShell from '../components/ui-shell/AdaptiveWorkspaceShell.vue'
@@ -170,6 +171,34 @@ describe('HomeWorkspaceShell 三栏骨架', () => {
 })
 
 describe('HomeView 接入工作区外壳', () => {
+  it('资源包分区标题“查看全部”进入无筛选条件的 Collections 目录', async () => {
+    installElectronApiWithPackage()
+    setLanguage('zh-CN')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: HomeView },
+        { path: '/collections', name: 'collections', component: { template: '<div />' } },
+      ],
+    })
+    await router.push({ name: 'home' })
+    await router.isReady()
+    const w = mount(HomeView, {
+      global: {
+        plugins: [i18n, router],
+        stubs: { RecommendationSection: { template: '<div class="stub-recommendations" />' } },
+      },
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="home-package-view-all"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('collections')
+    expect(router.currentRoute.value.query).toEqual({})
+    w.unmount()
+  })
+
   it('套用外壳：无 #left、主内容保留、右栏初始收起', async () => {
     installElectronApi()
     setLanguage('zh-CN')

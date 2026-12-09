@@ -199,20 +199,145 @@
       .video-window-header { padding-block: 5px; }
       .video-stage { border-radius: 8px; }
     }
+
+    body { display: block; padding: 0; }
+    .video-stage {
+      --hud-top-height: 58px;
+      --hud-bottom-height: 78px;
+      --hud-top-gap: calc(var(--gutter) + var(--hud-top-height) + 8px);
+      --hud-bottom-gap: calc(var(--gutter) + var(--hud-bottom-height) + 14px);
+      width: 100%;
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+    }
+    :root { --matte: #000; --hud-tint: #132637; --hud-accent: #9bd9f2; }
+    :root[data-theme="b"] { --hud-tint: #252d20; --hud-accent: #d2e1ae; }
+    :root[data-theme="d"] { --hud-tint: #252a40; --hud-accent: #bacaff; }
+    .hud {
+      position: absolute;
+      z-index: 2;
+      inset-inline: var(--gutter);
+      color-scheme: dark;
+      color: #f5f7fb;
+      border: 1px solid #ffffff36;
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--hud-tint) 80%, transparent);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 6px 24px #0007;
+      transition: opacity 180ms ease;
+    }
+    .video-window-header { inset-block-start: var(--gutter); padding: 8px 12px; }
+    .video-window-header .video-mark { color: var(--hud-accent); background: #0003; }
+    .video-window-header #video-details { color: #d4dbe4; }
+    .video-window-header .video-identity { flex: 1; }
+    #playback-controls { inset-block-end: var(--gutter); padding: 8px 12px; }
+    #video-stage[data-idle="true"] { cursor: none; }
+    #video-stage[data-idle="true"] .hud { opacity: 0; pointer-events: none; }
+    .hud button, .hud select {
+      min-height: 32px;
+      padding: 3px 8px;
+      background: #0004;
+      border: 1px solid #ffffff30;
+      border-radius: 7px;
+      color: inherit;
+      font: inherit;
+    }
+    .hud button:hover:not(:disabled), .hud button[aria-pressed="true"] { background: #ffffff25; }
+    .hud :focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
+    .hud input { accent-color: var(--hud-accent); }
+    .control-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+    .timeline { position: relative; display: flex; align-items: center; margin-bottom: 5px; height: 24px; }
+    .timeline-track { position: absolute; inset-inline: 8px; height: 4px; border-radius: 4px; background: #ffffff33; pointer-events: none; }
+    #buffered { position: absolute; inset: 0; }
+    #buffered span { position: absolute; block-size: 100%; background: #ffffff72; }
+    #elapsed { position: absolute; inset-block: 0; background: var(--hud-accent); border-radius: inherit; }
+    #timeline { position: relative; width: 100%; margin: 0; background: transparent; appearance: none; cursor: pointer; }
+    #timeline::-webkit-slider-runnable-track { height: 20px; background: transparent; }
+    #timeline::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; background: var(--hud-accent); }
+    #timeline-preview { position: absolute; inset-block-end: 100%; transform: translateX(-50%); pointer-events: none; }
+    #timeline-preview, #volume-feedback { padding: 4px 10px; background: #15181dea; border-radius: 20px; color: #fff; }
+    #time-label { min-width: 7rem; font-variant-numeric: tabular-nums; }
+    #volume { width: 64px; }
+    #volume-feedback { position: absolute; inset: var(--hud-top-gap) auto auto 50%; transform: translateX(-50%); z-index: 1; pointer-events: none; }
+    #rate { border-radius: 16px; }
+    #subtitle-layer { position: absolute; inset: auto 6% var(--hud-bottom-gap); text-align: center; pointer-events: none; white-space: pre-line; color: #fff; font-weight: 600; text-shadow: 0 1px 4px #000, 1px 1px 2px #000, -1px -1px 2px #000; }
+    #video-stage[data-idle="true"] #subtitle-layer { bottom: 6%; }
+    #playback-status { z-index: 3; bottom: var(--hud-bottom-gap); }
+    .hud-panel {
+      inset-inline-start: auto;
+      inset-block-start: var(--hud-top-gap);
+      max-height: max(0px, calc(100% - var(--hud-top-gap) - var(--hud-bottom-gap)));
+      width: min(280px, calc(100% - 2 * var(--gutter)));
+      overflow: auto;
+      padding: 12px;
+    }
+    .hud-panel h2 { font-size: 1rem; margin: 0 0 8px; }
+    .hud-panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: 5px; }
+    #episode-list { list-style: none; margin: 8px 0 0; padding: 0; }
+    #episode-list button { margin-bottom: 3px; width: 100%; text-align: start; overflow-wrap: anywhere; }
+    #episode-list [aria-current="true"] { border-color: var(--hud-accent); }
+    .video-stage:has(.failure:not([hidden])) { background: var(--matte); }
+    .failure { margin-top: 64px; }
+    @media (prefers-reduced-motion: reduce) { .hud { transition: none; } }
+
   </style>
 </head>
 <body>
-  <header class="video-window-header">
+  <main id="video-stage" class="video-stage">
+    <header id="video-header" class="video-window-header hud">
     <span class="video-mark" aria-hidden="true"></span>
     <div class="video-identity">
       <h1 id="video-title">视频播放器</h1>
       <p id="video-details" hidden></p>
     </div>
-  </header>
-  <main class="video-stage">
-    <video id="player" controls playsinline preload="metadata" aria-labelledby="video-title" hidden>
+    <button id="queue-toggle" type="button" aria-controls="episode-drawer" aria-expanded="false" hidden>队列</button>
+    </header>
+    <video id="player" playsinline preload="metadata" aria-labelledby="video-title" hidden>
       此环境无法播放视频。
     </video>
+
+    <output id="volume-feedback" hidden></output>
+    <div id="subtitle-layer" hidden></div>
+    <section id="playback-controls" class="hud" aria-label="播放控件" hidden>
+      <div class="timeline">
+        <div class="timeline-track" aria-hidden="true"><span id="buffered"></span><span id="elapsed"></span></div>
+        <input id="timeline" type="range" min="0" max="0" step="0.01" value="0" aria-label="播放进度">
+        <output id="timeline-preview" aria-hidden="true" hidden></output>
+      </div>
+      <div class="control-row">
+        <button id="play-toggle" type="button" aria-keyshortcuts="Space">播放</button>
+        <button id="seek-back" type="button" aria-label="快退 10 秒">−10 秒</button>
+        <button id="seek-forward" type="button" aria-label="快进 10 秒">+10 秒</button>
+        <span id="time-label">0:00 / 0:00</span>
+        <button id="mute" type="button" aria-label="静音" aria-pressed="false" aria-keyshortcuts="M">音量</button>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量">
+        <button id="episode-previous" type="button" disabled hidden>上一段</button>
+        <button id="episode-next" type="button" disabled hidden>下一段</button>
+        <select id="rate" aria-label="播放倍速"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select>
+        <button id="subtitles-toggle" type="button" aria-pressed="false" disabled>字幕</button>
+        <button id="settings-toggle" type="button" aria-controls="playback-settings" aria-expanded="false">设置</button>
+        <button id="pip-toggle" type="button" aria-pressed="false" hidden>画中画</button>
+        <button id="fullscreen-toggle" type="button" aria-pressed="false" aria-keyshortcuts="F">全屏</button>
+      </div>
+    </section>
+    <section id="playback-settings" class="hud hud-panel" aria-labelledby="settings-title" hidden>
+      <h2 id="settings-title">播放设置</h2>
+      <label>画面填充<select id="fit"><option value="contain">完整显示</option><option value="cover">裁切铺满</option></select></label>
+      <label>画面比例<select id="aspect"><option value="">原始比例</option><option value="16/9">16:9</option><option value="4/3">4:3</option><option value="1/1">1:1</option></select></label>
+      <div class="control-row">
+        <button id="rotate" type="button">旋转 90°</button>
+        <button id="loop" type="button" aria-pressed="false">设定 A 点</button>
+      </div>
+      <label>字幕轨<select id="subtitle-track" disabled></select></label>
+      <label>字幕字号<select id="subtitle-size"><option value="18">小</option><option value="24" selected>中</option><option value="32">大</option></select></label>
+      <button id="subtitle-pick" type="button" hidden>选择字幕文件</button>
+    </section>
+    <section id="episode-drawer" class="hud hud-panel" aria-labelledby="episode-title" hidden>
+      <h2 id="episode-title">播放队列</h2>
+      <label><input id="episode-autoplay" type="checkbox">自动播放下一段</label>
+      <ol id="episode-list"></ol>
+    </section>
     <p id="playback-status" role="status"></p>
     <section id="playback-failure" class="failure" aria-labelledby="failure-title" hidden>
       <h2 id="failure-title">无法播放视频</h2>
@@ -231,8 +356,8 @@
     const openSystem = document.querySelector('#open-system')
     const params = new URLSearchParams(window.location.search)
     const title = params.get('title')?.trim() || '视频播放器'
-    const filePath = params.get('path') || ''
-    const extensions = new Set(['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv'])
+    let filePath = params.get('path') || ''
+    const extensions = new Set(['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'mpg', 'mpeg', '3gp', 'ogv', 'ts', 'm2ts', 'ogg'])
     const progressIntervalMs = 10000
     let progressSession = null
     let progressTail = Promise.resolve()
@@ -245,6 +370,8 @@
     let progressCloseRequested = false
     let progressClosePromise = null
     let progressStartPromise = Promise.resolve()
+    let autoplayAfterRead = false
+    let pendingEpisodeSwitch = null
 
     const theme = params.get('theme')
     const scheme = params.get('scheme')
@@ -253,7 +380,7 @@
 
     const heading = document.querySelector('#video-title')
     const details = document.querySelector('#video-details')
-    const extension = filePath.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
+    let extension = filePath.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
     document.title = title
     heading.textContent = title
     heading.title = title
@@ -286,6 +413,7 @@
       message.textContent = description
       openSystem.hidden = !canOpenExternally || typeof window.electronAPI?.openExternal !== 'function'
       failure.hidden = false
+      hud?.fail()
     }
 
     function closeOrphanProgressLease(result) {
@@ -368,8 +496,13 @@
       })().catch(() => {}).finally(() => {
         progressReady = !progressClosing
         if (!progressClosing) {
-          video.controls = true
+          video.controls = !hud
           status.textContent = ''
+          hud?.ready()
+          if (autoplayAfterRead) {
+            autoplayAfterRead = false
+            video.play().catch(() => { if (!video.error) status.textContent = '请使用播放器控件开始播放。' })
+          }
         }
       })
       return progressReadPromise
@@ -452,7 +585,9 @@
       if (progressClosePromise) return progressClosePromise
       progressClosing = true
       progressReady = false
-      progressClosePromise = closePlaybackProgress(false)
+      progressClosePromise = pendingEpisodeSwitch
+        ? pendingEpisodeSwitch.then(() => closePlaybackProgress(false))
+        : closePlaybackProgress(false)
       return progressClosePromise
     }
 
@@ -493,7 +628,11 @@
     video.addEventListener('timeupdate', () => { void savePlaybackProgress() })
     video.addEventListener('pause', () => { if (!video.error) void savePlaybackProgress(true) })
     video.addEventListener('seeked', () => { void savePlaybackProgress(true) })
-    video.addEventListener('ended', () => { closePlaybackProgress(true) })
+    video.addEventListener('ended', async () => {
+      if (hud?.loopAtEnd()) return
+      if (hud && await hud.advance()) return
+      await closePlaybackProgress(true)
+    })
     video.controls = false
     window.addEventListener('pagehide', finishVideoWindow, { once: true })
     window.addEventListener('beforeunload', finishVideoWindow, { once: true })
@@ -505,32 +644,491 @@
       }
     })
 
-    document.addEventListener('keydown', event => {
-      if (event.code === 'Escape' && document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {})
-        return
-      }
-      if (event.defaultPrevented || video.hidden || !progressReady || event.altKey || event.ctrlKey || event.metaKey ||
-          event.target instanceof Element && event.target.closest('video, button, input, select, textarea, a, [contenteditable]')) return
 
-      if (event.code === 'Space') {
-        event.preventDefault()
-        if (video.paused) {
-          video.play().catch(() => {
-            if (!video.error) status.textContent = '请使用播放器控件开始播放。'
-          })
-        } else {
-          video.pause()
+    function setupVideoHud() {
+      const get = id => document.querySelector('#' + id)
+      const stage = get('video-stage')
+      if (!stage) return null
+      const controls = get('playback-controls')
+      const header = get('video-header')
+      const settings = get('playback-settings')
+      const drawer = get('episode-drawer')
+      const settingsToggle = get('settings-toggle')
+      const queueToggle = get('queue-toggle')
+      const timeline = get('timeline')
+      const preview = get('timeline-preview')
+      const volume = get('volume')
+      const volumeFeedback = get('volume-feedback')
+      const subtitleLayer = get('subtitle-layer')
+      const subtitleToggle = get('subtitles-toggle')
+      const subtitleTrack = get('subtitle-track')
+      const api = window.electronAPI
+      let idleTimer, volumeTimer, clickTimer, rightTimer
+      let rightHoldRate = null
+      let touchingTimeline = false
+      let loopA = null
+      let loopB = null
+      let rotation = 0
+      let tracks = []
+      let subtitleEnabled = true
+      let subtitleRequest = 0
+      let generation = 0
+      let entries = []
+      let activeId
+      let switching = false
+
+      function wake() {
+        stage.dataset.idle = 'false'
+        window.clearTimeout(idleTimer)
+        const focus = document.activeElement
+        if (video.paused || !progressReady || !settings.hidden || !drawer.hidden ||
+            (focus?.closest('.hud') && focus.matches(':focus-visible')) || touchingTimeline) return
+        idleTimer = window.setTimeout(() => { stage.dataset.idle = 'true' }, 2500)
+      }
+
+      function panel(button, target, visible) {
+        target.hidden = !visible
+        button.setAttribute('aria-expanded', String(visible))
+        wake()
+      }
+
+      function formatTime(seconds) {
+        const whole = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0
+        const minutes = Math.floor(whole / 60)
+        const remainder = String(whole % 60).padStart(2, '0')
+        if (minutes < 60) return minutes + ':' + remainder
+        return Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0') + ':' + remainder
+      }
+
+      function updateTimeline() {
+        const duration = Number.isFinite(video.duration) ? video.duration : 0
+        timeline.max = String(duration)
+        timeline.disabled = duration <= 0
+        if (!touchingTimeline) timeline.value = String(video.currentTime)
+        const position = Number(timeline.value)
+        timeline.setAttribute('aria-valuetext', formatTime(position) + ' / ' + formatTime(duration))
+        get('time-label').textContent = timeline.getAttribute('aria-valuetext')
+        get('elapsed').style.width = (duration ? position / duration * 100 : 0) + '%'
+      }
+
+      function updateBuffered() {
+        const buffered = get('buffered')
+        buffered.replaceChildren()
+        if (!Number.isFinite(video.duration) || video.duration <= 0) return
+        for (let i = 0; i < video.buffered.length; i++) {
+          const span = document.createElement('span')
+          const start = video.buffered.start(i) / video.duration * 100
+          span.style.left = start + '%'
+          span.style.width = Math.max(0, Math.min(100, video.buffered.end(i) / video.duration * 100) - start) + '%'
+          buffered.append(span)
         }
-        return
       }
 
-      if ((event.code === 'ArrowLeft' || event.code === 'ArrowRight') && Number.isFinite(video.duration)) {
-        event.preventDefault()
-        const step = event.code === 'ArrowLeft' ? -10 : 10
-        video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + step))
+      function seek(position) {
+        if (progressReady && !switching && Number.isFinite(video.duration)) {
+          video.currentTime = Math.min(video.duration, Math.max(0, position))
+          updateTimeline()
+        }
       }
-    })
+
+      function play() {
+        video.play().catch(() => {
+          if (!video.error) status.textContent = '请使用播放器控件开始播放。'
+        })
+      }
+
+      function togglePlay() {
+        if (!progressReady || switching) return
+        if (video.paused) play()
+        else video.pause()
+      }
+
+      function setVolume(value) {
+        video.volume = Math.max(0, Math.min(1, value))
+        video.muted = video.volume === 0
+      }
+
+      function updateVolume(feedback = true) {
+        const level = video.muted ? 0 : video.volume
+        volume.value = String(level)
+        get('mute').setAttribute('aria-pressed', String(video.muted))
+        get('mute').textContent = video.muted ? '已静音' : '音量'
+        if (!feedback) return
+        volumeFeedback.textContent = video.muted ? '已静音' : Math.round(level * 100) + '%'
+        volumeFeedback.hidden = false
+        window.clearTimeout(volumeTimer)
+        volumeTimer = window.setTimeout(() => { volumeFeedback.hidden = true }, 850)
+      }
+
+      function toggleMute() {
+        if (video.muted && video.volume === 0) video.volume = 0.5
+        video.muted = !video.muted
+      }
+
+      function cancelRight(commit = false) {
+        if (rightTimer === undefined) return
+        window.clearTimeout(rightTimer)
+        rightTimer = undefined
+        if (rightHoldRate !== null) {
+          video.playbackRate = rightHoldRate
+          rightHoldRate = null
+        } else if (commit) seek(video.currentTime + 10)
+      }
+
+      function fullscreen() {
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+        else if (stage.requestFullscreen) void stage.requestFullscreen().catch(() => {})
+      }
+
+      function applyFraming() {
+        const rotated = rotation % 180 !== 0
+        const width = rotated ? stage.clientHeight : stage.clientWidth
+        const height = rotated ? stage.clientWidth : stage.clientHeight
+        const ratio = get('aspect').value
+        const fit = get('fit').value
+        let frameWidth = width
+        let frameHeight = height
+        if (ratio) {
+          const [w, h] = ratio.split('/').map(Number)
+          frameWidth = Math.min(width, height * w / h)
+          frameHeight = Math.min(height, width * h / w)
+        }
+        video.style.width = frameWidth + 'px'
+        video.style.height = frameHeight + 'px'
+        video.style.placeSelf = 'center'
+        video.style.objectFit = ratio ? 'fill' : fit
+        video.style.transform = 'rotate(' + rotation + 'deg)'
+      }
+
+      function updateLoop() {
+        const button = get('loop')
+        button.textContent = loopB !== null ? '清除 A–B 循环' : loopA !== null ? '设定 B 点' : '设定 A 点'
+        button.setAttribute('aria-pressed', String(loopB !== null))
+      }
+
+      function renderSubtitles() {
+        const cues = tracks[Number(subtitleTrack.value)]?.cues ?? []
+        const time = video.currentTime
+        const text = subtitleEnabled ? cues.filter(cue => cue.start <= time && time < cue.end)
+          .map(cue => cue.text).join('\n') : ''
+        subtitleLayer.textContent = text
+        subtitleLayer.hidden = !text
+      }
+
+      function updateTrackOptions() {
+        const previousTrack = subtitleTrack.value
+        subtitleTrack.replaceChildren()
+        tracks.forEach((track, index) => {
+          const option = document.createElement('option')
+          option.value = String(index)
+          option.textContent = track.label
+          subtitleTrack.append(option)
+        })
+        if (tracks[Number(previousTrack)]) subtitleTrack.value = previousTrack
+        subtitleTrack.disabled = tracks.length === 0
+        subtitleToggle.disabled = tracks.length === 0
+        subtitleToggle.setAttribute('aria-pressed', String(subtitleEnabled && tracks.length > 0))
+        renderSubtitles()
+      }
+
+      async function readSubtitles(manual = false) {
+        const request = ++subtitleRequest
+        try {
+          const result = await (manual ? api?.pickVideoSubtitles?.() : api?.loadVideoSubtitles?.())
+          if (request !== subtitleRequest || !result?.ok || !Array.isArray(result.tracks)) return
+          tracks = manual ? [...tracks, ...result.tracks] : result.tracks
+          if (manual) subtitleEnabled = true
+          updateTrackOptions()
+          if (manual && result.tracks.length) subtitleTrack.value = String(tracks.length - 1)
+          renderSubtitles()
+        } catch { /* Video stays playable when optional subtitles are unavailable. */ }
+      }
+
+      function neighbor(offset) {
+        const index = entries.findIndex(entry => entry.id === activeId)
+        return index < 0 ? undefined : entries[index + offset]
+      }
+
+      function renderQueue() {
+        const list = get('episode-list')
+        list.replaceChildren()
+        for (const entry of entries) {
+          const item = document.createElement('li')
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.textContent = entry.label
+          button.disabled = switching
+          if (entry.id === activeId) button.setAttribute('aria-current', 'true')
+          button.addEventListener('click', () => { void switchEpisode(entry) })
+          item.append(button)
+          list.append(item)
+        }
+        queueToggle.hidden = entries.length < 2
+        get('episode-previous').hidden = entries.length < 2
+        get('episode-next').hidden = entries.length < 2
+        get('episode-previous').disabled = switching || !neighbor(-1)
+        get('episode-next').disabled = switching || !neighbor(1)
+      }
+
+      async function loadQueue() {
+        const currentGeneration = generation
+        try {
+          const result = await api?.listVideoEpisodes?.()
+          if (currentGeneration !== generation || !result?.ok || !Array.isArray(result.entries)) return
+          entries = result.entries
+          activeId = result.activeId
+          renderQueue()
+        } catch { /* The current video remains available. */ }
+      }
+
+      function switchEpisode(entry, autoplay = false) {
+        const operation = performEpisodeSwitch(entry, autoplay)
+        if (!switching || pendingEpisodeSwitch) return operation
+        pendingEpisodeSwitch = operation
+        void operation.finally(() => { pendingEpisodeSwitch = null }).catch(() => {})
+        return operation
+      }
+
+      async function performEpisodeSwitch(entry, autoplay) {
+        if (!entry || entry.id === activeId || switching || progressClosing || !progressReady) return
+        const resume = autoplay || !video.paused || video.ended
+        switching = true
+        progressReady = false
+        cancelRight()
+        window.clearTimeout(clickTimer)
+        renderQueue()
+        video.pause()
+        status.textContent = '正在切换视频…'
+        try {
+          await progressStartPromise
+          await progressTail
+          if (progressClosing) return
+          const old = progressSession
+          const durationMs = Math.round(video.duration * 1000)
+          const positionMs = Math.round(video.currentTime * 1000)
+          const completed = autoplay || Boolean(old?.completed)
+          const sample = old && durationMs > 0 && positionMs >= 0 && positionMs <= durationMs ? {
+            lease: old.lease, sequence: ++old.sequence, durationMs,
+            positionMs: completed ? 0 : positionMs, completed,
+          } : undefined
+          const result = await api.switchVideoEpisode(entry.id, sample)
+          if (!result?.ok) throw new Error('episode switch failed')
+          const url = new URL(result.mediaUrl)
+          if (url.protocol !== 'file:' || url.hostname || !result.mediaUrl.startsWith('file:///')) throw new Error('invalid media URL')
+          let newPath = decodeURIComponent(url.pathname)
+          if (/^\/[a-z]:\//i.test(newPath)) newPath = newPath.slice(1).replaceAll('/', '\\')
+          if (old) old.closed = true
+          progressSession = null
+          progressSnapshot = null
+          progressTail = Promise.resolve()
+          progressReadPromise = null
+          progressStartPromise = Promise.resolve()
+          progressLastWriteAt = 0
+          ++generation
+          ++subtitleRequest
+          if (progressClosing) return
+          activeId = result.activeId
+          filePath = newPath
+          extension = filePath.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
+          document.title = heading.title = heading.textContent = result.label
+          loopA = loopB = null
+          updateLoop()
+          tracks = []
+          updateTrackOptions()
+          controls.hidden = true
+          autoplayAfterRead = resume
+          video.src = url.href
+          status.textContent = '正在读取视频…'
+          void readSubtitles()
+          return true
+        } catch {
+          if (progressClosing) return
+          progressReady = true
+          if (resume && !autoplay && !video.ended) play()
+          status.textContent = '未能切换视频。请重试。'
+        } finally {
+          switching = false
+          renderQueue()
+          wake()
+        }
+      }
+
+      const on = (id, type, listener) => get(id).addEventListener(type, listener)
+      function measureHud() {
+        stage.style.setProperty('--hud-top-height', header.offsetHeight + 'px')
+        if (!controls.hidden) stage.style.setProperty('--hud-bottom-height', controls.offsetHeight + 'px')
+      }
+      const hudSizeObserver = new ResizeObserver(measureHud)
+      hudSizeObserver.observe(header)
+      hudSizeObserver.observe(controls)
+      on('play-toggle', 'click', togglePlay)
+      on('seek-back', 'click', () => seek(video.currentTime - 10))
+      on('seek-forward', 'click', () => seek(video.currentTime + 10))
+      on('mute', 'click', toggleMute)
+      on('volume', 'input', () => setVolume(Number(volume.value)))
+      on('rate', 'change', () => {
+        cancelRight()
+        const rate = Number(get('rate').value)
+        video.defaultPlaybackRate = rate
+        video.playbackRate = rate
+      })
+      on('fullscreen-toggle', 'click', fullscreen)
+      on('settings-toggle', 'click', () => {
+        panel(queueToggle, drawer, false)
+        panel(settingsToggle, settings, settings.hidden)
+      })
+      on('queue-toggle', 'click', () => {
+        panel(settingsToggle, settings, false)
+        panel(queueToggle, drawer, drawer.hidden)
+      })
+      get('pip-toggle').hidden = !document.pictureInPictureEnabled || !video.requestPictureInPicture
+      on('pip-toggle', 'click', () => {
+        const result = document.pictureInPictureElement
+          ? document.exitPictureInPicture() : video.requestPictureInPicture()
+        void result.catch(() => {})
+      })
+      const updatePip = () => get('pip-toggle').setAttribute('aria-pressed', String(document.pictureInPictureElement === video))
+      video.addEventListener('enterpictureinpicture', updatePip)
+      video.addEventListener('leavepictureinpicture', updatePip)
+      document.addEventListener('fullscreenchange', () => {
+        get('fullscreen-toggle').setAttribute('aria-pressed', String(document.fullscreenElement === stage))
+        applyFraming()
+        wake()
+      })
+      on('fit', 'change', applyFraming)
+      on('aspect', 'change', applyFraming)
+      on('rotate', 'click', () => { rotation = (rotation + 90) % 360; applyFraming() })
+      on('loop', 'click', () => {
+        if (loopB !== null) loopA = loopB = null
+        else if (loopA === null) loopA = video.currentTime
+        else if (video.currentTime > loopA) loopB = video.currentTime
+        else status.textContent = 'B 点须晚于 A 点。'
+        updateLoop()
+      })
+      on('subtitles-toggle', 'click', () => { subtitleEnabled = !subtitleEnabled; updateTrackOptions() })
+      on('subtitle-track', 'change', renderSubtitles)
+      const sizeSubtitles = () => { subtitleLayer.style.fontSize = get('subtitle-size').value + 'px' }
+      on('subtitle-size', 'change', sizeSubtitles)
+      sizeSubtitles()
+      get('subtitle-pick').hidden = typeof api?.pickVideoSubtitles !== 'function'
+      on('subtitle-pick', 'click', () => { void readSubtitles(true) })
+      on('episode-previous', 'click', () => { void switchEpisode(neighbor(-1)) })
+      on('episode-next', 'click', () => { void switchEpisode(neighbor(1)) })
+      timeline.addEventListener('pointerdown', () => { touchingTimeline = true; wake() })
+      const finishScrub = () => { touchingTimeline = false; updateTimeline(); wake() }
+      window.addEventListener('pointerup', finishScrub)
+      window.addEventListener('pointercancel', finishScrub)
+      timeline.addEventListener('input', () => seek(Number(timeline.value)))
+      timeline.addEventListener('pointermove', event => {
+        const { left, width } = timeline.getBoundingClientRect()
+        if (!width || timeline.disabled) return
+        const fraction = Math.min(1, Math.max(0, (event.clientX - left) / width))
+        preview.textContent = formatTime(video.duration * fraction)
+        preview.style.left = 'clamp(24px, ' + fraction * 100 + '%, calc(100% - 24px))'
+        preview.hidden = false
+      })
+      timeline.addEventListener('pointerleave', () => { preview.hidden = true })
+      video.addEventListener('progress', updateBuffered)
+      video.addEventListener('durationchange', () => { updateTimeline(); updateBuffered() })
+      video.addEventListener('timeupdate', () => {
+        if (loopB !== null && video.currentTime >= loopB) seek(loopA)
+        updateTimeline()
+        renderSubtitles()
+      })
+      video.addEventListener('volumechange', () => updateVolume())
+      const updatePlay = () => { get('play-toggle').textContent = video.paused ? '播放' : '暂停'; wake() }
+      video.addEventListener('playing', updatePlay)
+      video.addEventListener('pause', () => { cancelRight(); updatePlay() })
+      stage.addEventListener('pointermove', wake)
+      stage.addEventListener('focusin', wake)
+      stage.addEventListener('focusout', () => window.setTimeout(wake, 0))
+      stage.addEventListener('wheel', event => {
+        if (!progressReady || event.deltaY === 0 || event.target.closest('.hud')) return
+        event.preventDefault()
+        setVolume((video.muted ? 0 : video.volume) - Math.sign(event.deltaY) * 0.05)
+        wake()
+      }, { passive: false })
+      const isStage = event => event.target === stage || event.target === video
+      stage.addEventListener('click', event => {
+        if (!isStage(event) || event.detail > 1) return
+        wake()
+        window.clearTimeout(clickTimer)
+        clickTimer = window.setTimeout(togglePlay, 300)
+      })
+      stage.addEventListener('dblclick', event => {
+        if (!isStage(event) || !progressReady || switching) return
+        window.clearTimeout(clickTimer)
+        fullscreen()
+      })
+      window.addEventListener('resize', applyFraming)
+      window.addEventListener('blur', () => { cancelRight(); if (touchingTimeline) finishScrub() })
+      document.addEventListener('visibilitychange', () => { if (document.hidden) cancelRight() })
+      document.addEventListener('keyup', event => {
+        if (event.code === 'ArrowRight') cancelRight(!event.altKey && !event.ctrlKey && !event.metaKey)
+      })
+      document.addEventListener('keydown', event => {
+        if (event.defaultPrevented || video.hidden) return
+        wake()
+        if (event.code === 'Escape') {
+          cancelRight()
+          if (!settings.hidden) { panel(settingsToggle, settings, false); settingsToggle.focus() }
+          else if (!drawer.hidden) { panel(queueToggle, drawer, false); queueToggle.focus() }
+          else if (document.fullscreenElement) fullscreen()
+          return
+        }
+        if (!progressReady || switching || event.altKey || event.ctrlKey || event.metaKey ||
+            event.target.closest?.('button, input, select, textarea, a, [contenteditable]')) return
+        switch (event.code) {
+          case 'Space': if (!event.repeat) togglePlay(); break
+          case 'ArrowLeft': seek(video.currentTime - 10); break
+          case 'ArrowRight':
+            if (!event.repeat && rightTimer === undefined) {
+              rightTimer = window.setTimeout(() => { rightHoldRate = video.playbackRate; video.playbackRate = 2 }, 350)
+            }
+            break
+          case 'ArrowUp': setVolume((video.muted ? 0 : video.volume) + 0.05); break
+          case 'ArrowDown': setVolume((video.muted ? 0 : video.volume) - 0.05); break
+          case 'KeyM': if (!event.repeat) toggleMute(); break
+          case 'KeyF': if (!event.repeat) fullscreen(); break
+          default: return
+        }
+        event.preventDefault()
+      })
+      return {
+        load() { applyFraming(); updateVolume(false); void loadQueue(); void readSubtitles() },
+        ready() {
+          controls.hidden = false
+          measureHud()
+          updateTimeline()
+          updateBuffered()
+          updatePlay()
+        },
+        fail() {
+          ++generation
+          ++subtitleRequest
+          cancelRight()
+          window.clearTimeout(clickTimer)
+          controls.hidden = true
+          panel(settingsToggle, settings, false)
+          panel(queueToggle, drawer, false)
+          queueToggle.hidden = true
+          subtitleLayer.hidden = true
+          wake()
+        },
+        loopAtEnd() {
+          if (loopB === null) return false
+          seek(loopA)
+          play()
+          return true
+        },
+        advance() {
+          if (get('episode-autoplay').checked) return switchEpisode(neighbor(1), true)
+          return false
+        },
+      }
+    }
+
+    const hud = setupVideoHud()
     video.addEventListener('playing', () => {
       status.textContent = ''
       if (progressSession?.completed) void savePlaybackProgress(true, false)
@@ -546,6 +1144,7 @@
       status.textContent = '正在读取视频…'
       video.hidden = false
       video.src = source.href
+      hud?.load()
     }
   </script>
 </body>

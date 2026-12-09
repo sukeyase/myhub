@@ -28,6 +28,7 @@ const MEDIA_TYPES = {
   video: new Map([
     ['.mp4', ['video/mp4', isoMedia]],
     ['.m4v', ['video/mp4', isoMedia]],
+    ['.mov', ['video/quicktime', isoMedia]],
     ['.3gp', ['video/3gpp', isoMedia]],
     ['.webm', ['video/webm', matroska]],
     ['.mkv', ['video/x-matroska', matroska]],
@@ -196,4 +197,4 @@ function createLanMedia({ Database, resolveDatabasePath, resolveMediaPath = crea
   return { readMediaKind, serveMedia }
 }
 
-module.exports = { createLanMedia, createMediaPathResolver }
+module.exports = { createLanMedia, createMediaPathResolver, isLocalPath, comparablePath, OPEN_FLAGS }

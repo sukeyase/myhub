@@ -582,8 +582,9 @@ describe('H. Search / Merge / Split real behavior', () => {
       { mediaGroupGet: vi.fn().mockResolvedValue({ ok: true, data: group }) },
     )
     try {
-      const openDetail = fixture.wrapper.find('.result-kind-mediaGroup .result-actions .btn-primary')
+      const openDetail = fixture.wrapper.find('.result-kind-mediaGroup .result-actions > button')
       expect(openDetail.exists()).toBe(true)
+      expect(openDetail.text()).toBe(fixture.i18n.global.t('search.actions.openDetail'))
       await openDetail.trigger('click')
       await flushPromises()
 

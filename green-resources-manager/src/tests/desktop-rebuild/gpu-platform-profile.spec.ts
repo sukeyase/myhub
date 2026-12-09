@@ -6,28 +6,42 @@ import { runInNewContext } from 'node:vm'
 
 const main = readFileSync(fileURLToPath(new URL('../../../electron/main.js', import.meta.url)), 'utf8')
 const source = readFileSync(fileURLToPath(new URL('../../../electron/services/electron-early-startup.js', import.meta.url)), 'utf8')
-function run(platform: string, env: Record<string, string> = {}, gpu = 'NVIDIA', repetitions = 1) {
+function run(
+  platform: string,
+  env: Record<string, string> = {},
+  gpu = 'NVIDIA',
+  repetitions = 1,
+  isPackaged = true,
+) {
   const switches: Record<string, string | undefined> = {}
+  const schemeRegistrations: Array<unknown> = []
+  const startupOrder: string[] = []
   let appended = 0
   let probes = 0
   let disabled = false
   const module = { exports: {} as { configureEarlyStartup?: (app: unknown) => void } }
   const app = {
+    isPackaged,
     disableHardwareAcceleration: () => { disabled = true },
-    commandLine: { appendSwitch: (key: string, value?: string) => { appended++; switches[key] = value } }
+    commandLine: { appendSwitch: (key: string, value?: string) => { startupOrder.push('switch'); appended++; switches[key] = value } }
   }
   runInNewContext(source, {
     module,
     process: { platform, env },
     console: { log() {} },
     require(name: string) {
-      if (name !== 'child_process') throw new Error(name)
-      return { spawnSync() { probes++; return { stdout: JSON.stringify([gpu]) } } }
+      if (name === 'child_process') return { spawnSync() { probes++; return { stdout: JSON.stringify([gpu]) } } }
+      if (name === 'electron') return {
+        protocol: {
+          registerSchemesAsPrivileged(schemes: unknown) { startupOrder.push('scheme'); schemeRegistrations.push(schemes) },
+        },
+      }
+      throw new Error(name)
     }
   })
   expect(module.exports.configureEarlyStartup).toBeTypeOf('function')
   for (let i = 0; i < repetitions; i++) expect(module.exports.configureEarlyStartup!(app)).toBeUndefined()
-  return { switches, probes, disabled, appended }
+  return { switches, probes, disabled, appended, schemeRegistrations, startupOrder }
 }
 describe('desktop GPU platform defaults', () => {
   it('uses the exported early-startup service in main and configures only once', () => {
@@ -37,6 +51,23 @@ describe('desktop GPU platform defaults', () => {
     expect(result.probes).toBe(0)
     expect(result.appended).toBe(2)
     expect(result.switches['disable-features']).toBe('CanvasOopRasterization,Vulkan')
+  })
+  it.each([
+    [{ NODE_ENV: 'development', GRM_ANGLE: 'd3d11' }, true],
+    [{}, false],
+  ])('registers the dev preview scheme before startup switches in development mode', (env, isPackaged) => {
+    const result = run('win32', env, 'NVIDIA', 1, isPackaged)
+    expect(result.schemeRegistrations).toEqual([[
+      { scheme: 'myhub-preview', privileges: { standard: true, secure: true } },
+    ]])
+    if (isPackaged) expect(result.startupOrder).toEqual(['scheme', 'switch'])
+  })
+  it('does not register the dev preview scheme when production is forced on an unpackaged app', () => {
+    const result = run('win32', {
+      GRM_FORCE_PRODUCTION: '1',
+      NODE_ENV: 'development',
+    }, 'NVIDIA', 1, false)
+    expect(result.schemeRegistrations).toEqual([])
   })
   it.each(['linux', 'darwin'])('leaves backend selection native on %s', platform => {
     const result = run(platform)

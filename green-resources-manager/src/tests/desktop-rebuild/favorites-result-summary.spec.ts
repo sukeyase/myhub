@@ -203,6 +203,18 @@ function translatedSummary(count: number, loaded: number): string {
   return i18n.global.t('common.favorites.resultSummary', { count, loaded })
 }
 
+const layoutPreferenceKey = 'myhub.resource-view-mode.favorites'
+let previousLayoutPreference: string | null
+
+beforeEach(() => {
+  previousLayoutPreference = localStorage.getItem(layoutPreferenceKey)
+  localStorage.setItem(layoutPreferenceKey, 'grid')
+})
+afterEach(() => {
+  if (previousLayoutPreference === null) localStorage.removeItem(layoutPreferenceKey)
+  else localStorage.setItem(layoutPreferenceKey, previousLayoutPreference)
+})
+
 beforeEach(() => {
   favoritesList.mockReset()
   disposeSpy.mockClear()

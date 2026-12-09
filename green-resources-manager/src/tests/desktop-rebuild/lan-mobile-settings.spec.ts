@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import LanMobileSettings from '../../components/settings/LanMobileSettings.vue'
+import { emitRendererEvent } from '../../services/rendererEventBus'
 import type { LanMobileStatusResult } from '../../types/lanMobile'
 import en from '../../locales/en/settings.json'
 import ja from '../../locales/ja/settings.json'
@@ -85,6 +86,11 @@ describe('Settings phone connection', () => {
     await flushPromises()
     expect(clipboard.writeText).toHaveBeenCalledWith(url)
     expect(wrapper.text()).toContain(en.lanMobile.copied)
+    expect(wrapper.get('[data-testid="lan-mobile-pair-qr"] path').attributes('d')).toMatch(/^M[0-9 ]+h1v1h-1z/)
+    await button(wrapper, en.lanMobile.copyPairLink).trigger('click')
+    await flushPromises()
+    expect(clipboard.writeText).toHaveBeenLastCalledWith(`myhub://pair?endpoint=${encodeURIComponent(url)}&code=012345`)
+    expect(wrapper.text()).toContain(en.lanMobile.pairLinkCopied)
 
     api.getLanMobileStatus.mockResolvedValue(online(undefined, undefined, 1))
     await vi.advanceTimersByTimeAsync(3000)
@@ -99,6 +105,7 @@ describe('Settings phone connection', () => {
     await flushPromises()
     expect(api.stopLanMobile).toHaveBeenCalledOnce()
     expect(wrapper.find('[data-testid="lan-mobile-address"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(9000)
     expect(api.getLanMobileStatus).toHaveBeenCalledTimes(2)
   })
@@ -114,12 +121,92 @@ describe('Settings phone connection', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(wrapper.find('[data-testid="lan-mobile-code"]').exists()).toBe(false)
     expect(wrapper.text()).toContain(en.lanMobile.noCode)
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(en.lanMobile.copyPairLink)
 
     wrappers.splice(wrappers.indexOf(wrapper), 1)
     wrapper.unmount()
     await vi.advanceTimersByTimeAsync(9000)
     expect(api.getLanMobileStatus).toHaveBeenCalledOnce()
     expect(api.stopLanMobile).not.toHaveBeenCalled()
+  })
+
+  it.each(['rejects', 'times out'])('withholds the old pairing details when renewal %s', async failure => {
+    vi.useFakeTimers()
+    const api = createApi()
+    let confirmStatus!: (status: LanMobileStatusResult) => void
+    api.getLanMobileStatus
+      .mockResolvedValueOnce(online('111111', Date.now() + 180_000))
+      .mockImplementation(() => new Promise(resolve => { confirmStatus = resolve }))
+    if (failure === 'times out') api.renewLanMobileCode.mockImplementation(() => new Promise(() => {}))
+    else api.renewLanMobileCode.mockRejectedValue(new Error('IPC disconnected'))
+    const wrapper = mountPanel(api)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(true)
+
+    const renew = button(wrapper, en.lanMobile.renewCode)
+    renew.element.focus()
+    await renew.trigger('click')
+    await flushPromises()
+    if (failure === 'times out') await vi.advanceTimersByTimeAsync(8000)
+    expect(api.getLanMobileStatus).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain(en.lanMobile.renewFailed)
+    expect(wrapper.find('[data-testid="lan-mobile-code"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(false)
+    expect(button(wrapper, en.lanMobile.copyAddress).element.disabled).toBe(true)
+    expect(document.activeElement).toBe(renew.element)
+
+    confirmStatus(online('222222', Date.now() + 180_000))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="lan-mobile-code"]').text()).toBe('222222')
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(true)
+  })
+
+  it('keeps the stale pairing link hidden while confirming a timed-out stop', async () => {
+    vi.useFakeTimers()
+    const api = createApi()
+    let confirmStop!: (status: LanMobileStatusResult) => void
+    api.getLanMobileStatus
+      .mockResolvedValueOnce(online('111111', Date.now() + 180_000))
+      .mockImplementation(() => new Promise(resolve => { confirmStop = resolve }))
+    api.stopLanMobile.mockImplementation(() => new Promise(() => {}))
+    const wrapper = mountPanel(api)
+    await flushPromises()
+
+    const stop = button(wrapper, en.lanMobile.stop)
+    stop.element.focus()
+    await stop.trigger('click')
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(api.getLanMobileStatus).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(en.lanMobile.copyPairLink)
+    expect(wrapper.text()).toContain(en.lanMobile.stopFailed)
+    expect(document.activeElement).toBe(stop.element)
+
+    confirmStop(offline())
+    await flushPromises()
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lan-mobile-address"]').exists()).toBe(false)
+  })
+
+  it('hides credentials and pairing actions immediately in disguise mode', async () => {
+    const api = createApi()
+    api.getLanMobileStatus.mockResolvedValue(online('012345', Date.now() + 180_000))
+    const wrapper = mountPanel(api)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(true)
+
+    emitRendererEvent('disguise-mode-changed', { enabled: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lan-mobile-address"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="lan-mobile-code"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(en.lanMobile.copyPairLink)
+    expect(button(wrapper, en.lanMobile.stop).exists()).toBe(true)
+
+    emitRendererEvent('disguise-mode-changed', { enabled: false })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="lan-mobile-pair-qr"]').exists()).toBe(true)
   })
 
   it('never presents an old HTTP status as the default copyable pairing address', async () => {

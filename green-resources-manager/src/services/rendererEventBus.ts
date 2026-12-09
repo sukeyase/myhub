@@ -7,6 +7,7 @@ export interface RendererEventPayloadMap {
   'recommendations-toggled': { enabled: boolean }
   'audio-player-layout-changed': 'mainbar' | 'bottom'
   'home-open-batch-import': void
+  'collections-open-smart-package-import': void
   'disguise-mode-changed': { enabled: boolean }
   'safety-key-changed': { enabled: boolean; url: string }
   'auto-backup-interval-changed': { interval: number }

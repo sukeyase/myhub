@@ -6,6 +6,7 @@ export const RESOURCE_FILTER_HIDDEN_LABEL = '•••'
 
 export interface ResourceFilterPresentation {
   revision: Ref<number>
+  getDisguiseMode(): boolean
   displayName(rawName: unknown): string
   setScopeKey(scopeKey: string): void
   setDisguiseMode(enabled: boolean): void
@@ -103,6 +104,10 @@ export function createResourceFilterPresentation(
 
   return {
     revision,
+    getDisguiseMode(): boolean {
+      void revision.value
+      return disguiseEnabled
+    },
     displayName,
     setScopeKey(nextScopeKey: string): void {
       const normalized = typeof nextScopeKey === 'string' ? nextScopeKey : ''

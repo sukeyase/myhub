@@ -45,7 +45,7 @@ import type {
   ResourceOpenWithOptionsRequest,
 } from './types/resourceOpenWith'
 import type { GetResourcePreviewInput, GetResourcePreviewResult } from './types/resourcePreview'
-import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, ImportSelectedSourcesInput, ImportSelectedSourcesResult, SqliteBatchResourcePageEntry, SqliteBatchAddResourcesToPagesResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup } from './types/batch-import'
+import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, ImportSelectedSourcesInput, ImportSelectedSourcesResult, SqliteBatchResourcePageEntry, SqliteBatchAddResourcesToPagesResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup, SmartPackageCommitInput, SmartPackageCommitResult } from './types/batch-import'
 import type {
   CategoryRecord,
   CategoryEnvelope,
@@ -70,6 +70,10 @@ import type {
   MediaGroupConfirmCandidate,
   MediaGroupReadMembersInput,
   MediaGroupReadMembersResult,
+  MediaGroupGalleryListInput,
+  MediaGroupGalleryListResult,
+  MediaGroupGalleryReadInput,
+  MediaGroupGalleryReadResult,
 } from './types/MediaGroup'
 import type {
   SearchQuery,
@@ -81,6 +85,10 @@ import type {
   RecommendationQueryInput,
   RecommendationResult,
 } from './types/recommendation'
+import type {
+  FacetListResult, FacetMaskedResourceItem, FacetMutationResult, FacetPinInput, FacetReclassifyInput, FacetResourceItem,
+  FacetResourceQuery, FacetSummaryInput, FacetSummaryItem,
+} from './types/facets'
 import type {
   ResourceActivity,
   ActivityAddInput,
@@ -262,6 +270,7 @@ declare global {
       openResourceWith: (request: OpenResourceWithRequest) => Promise<OpenResourceWithIpcResult>
       getFileIcon: (filePath: string, size?: number) => Promise<{ success: boolean; icon?: string; error?: string }>
       getResourcePreview?: (input: GetResourcePreviewInput) => Promise<GetResourcePreviewResult>
+      getResourcePreviewsBatch?: (inputs: GetResourcePreviewInput[]) => Promise<GetResourcePreviewResult[]>
 
       // Resource recycle bin; callers handle the optional bridge on older preload versions.
       resourceTrashPreview?: (input: { resourceRef: { resourceType: string; resourceId: string } }) => Promise<
@@ -333,7 +342,8 @@ declare global {
       // its verified resource by the main process and calls beginPlayback()
       // without an identity; the main renderer supplies the audio identity.
       readPlayback?: (identity?: PlaybackProgressIdentity) => Promise<PlaybackReadResult>
-      beginPlayback?: (identity?: PlaybackProgressIdentity) => Promise<PlaybackBeginResult>
+      beginPlayback?: (identity?: PlaybackProgressIdentity & { audioSourcePath?: string }) => Promise<PlaybackBeginResult>
+      readAudioSidecar?: (leaseToken: string) => Promise<{ status: 'ready' | 'unavailable'; rows?: Array<{ time: number | null; text: string }> }>
       updatePlayback?: (input: PlaybackProgressUpdate) => Promise<PlaybackOperationResult>
       closePlayback?: (input: { lease: string }) => Promise<PlaybackOperationResult>
       onVideoPlaybackCloseRequested?: (callback: () => void | Promise<void>) => () => void
@@ -700,6 +710,12 @@ declare global {
 
       mediaGroupList: (input: { pageId: string; limit?: number; offset?: number }) => Promise<{ ok: true; data: MediaGroupData[] } | { ok: false; code: string; message: string }>
 
+      mediaGroupListGallery: (input: MediaGroupGalleryListInput) => Promise<MediaGroupGalleryListResult>
+
+      mediaGroupReadGallery: (input: MediaGroupGalleryReadInput) => Promise<MediaGroupGalleryReadResult>
+
+      mediaGroupCommitSmartPackages: (input: SmartPackageCommitInput) => Promise<SmartPackageCommitResult>
+
       mediaGroupListUngrouped: (input: { pageId: string; limit?: number; offset?: number; scope?: 'page' }) => Promise<{ ok: true; data: Array<{ resourceType: string; resourceId: string }>; total?: number } | { ok: false; code: string; message: string }>
 
       mediaGroupAddMember: (input: { groupId: string; resourceType: string; resourceId: string; role: string; sortOrder?: number; expectedVersion: number; sourceOpId: string }) => Promise<{ ok: true; data: string } | { ok: false; code: string; message: string }>
@@ -737,12 +753,17 @@ declare global {
 
       // 本地 Tag 相似推荐（第18阶段 Round 2）
       recommendQuery: (input: RecommendationQueryInput) => Promise<RecommendationResult>
+      facetsListSummary?: (input?: FacetSummaryInput) => Promise<FacetListResult<FacetSummaryItem>>
+      facetsQueryResources?: (input?: FacetResourceQuery) => Promise<FacetListResult<FacetResourceItem | FacetMaskedResourceItem>>
+      facetsReclassify?: (input: FacetReclassifyInput) => Promise<FacetMutationResult>
+      facetsPin?: (input: FacetPinInput) => Promise<FacetMutationResult>
 
       // 文本阅读（第20阶段 Round 3，9 通道）
       createTextSession: (input: { resourceRef: { resourceType: string; resourceId: string | number }; encoding?: string; expectedStorageBinding?: unknown }) => Promise<{ ok: boolean; sessionId?: string; detected?: string; encoding?: string; confidence?: string; candidates?: Array<{ encoding: string; score: number; preview?: string }>; fileInfo?: { size: number }; resumeAnchorRef?: { anchorId: number; sessionId: string }; resumeCharOffset?: number; encodingChangeToken?: string; code?: string; message?: string }>
       closeTextSession: (input: { sessionId: string }) => Promise<{ ok: boolean; code?: string }>
       closeTextCursor: (input: { sessionId: string; cursorId: string }) => Promise<{ ok: boolean; code?: string }>
       cancelTextOperation: (input: { sessionId: string; operationId: string }) => Promise<{ ok: boolean; code?: string }>
+      scanTextChapters?: (input: { sessionId: string; operationId: string; bookmark?: import('./utils/textReaderLocal').TextBookmark; bookmarkAnchorId?: number }) => Promise<{ ok: boolean; chapters?: import('./types/textReading').TextSearchMatch[]; truncated?: boolean; bookmark?: import('./types/textReading').TextSearchMatch; savedBookmark?: import('./utils/textReaderLocal').TextBookmark; code?: string; recoveryToken?: string }>
       readTextChunk: (input: { sessionId: string; cursorId?: string; maxChars?: number; anchorId?: number; charOffset?: number; operationId: string }) => Promise<{ ok: boolean; text?: string; startAnchorRef?: { anchorId: number; sessionId: string }; endAnchorRef?: { anchorId: number; sessionId: string }; truncated?: boolean; cursorId?: string; operationId?: string; code?: string; message?: string }>
       buildTextIndex: (input: { sessionId: string; operationId: string }) => Promise<{ ok: boolean; totalChars?: number; lineCount?: number; anchorCount?: number; sparse?: boolean; operationId?: string; code?: string; fallback?: string; message?: string }>
       searchText: (input: { sessionId: string; operationId: string; query: string; maxResults?: number }) => Promise<{ ok: boolean; matches?: Array<{ text: string; charOffset: number; line: number; column: number; anchorRef: { anchorId: number; sessionId: string } }>; truncated?: boolean; operationId?: string; code?: string; message?: string }>

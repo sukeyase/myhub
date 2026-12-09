@@ -204,9 +204,11 @@ describe('desktop rebuild: ResourceFilterSummary tag disclosure', () => {
 
     const summarySource = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceFilterSummary.vue'), 'utf8')
     const toggleRule = summarySource.match(/\.resource-filter-summary__tag-toggle\s*\{([^}]*)\}/s)?.[1] ?? ''
-    expect(toggleRule).toMatch(/min-height:\s*max\(2\.75rem,\s*44px\);/)
+    expect(toggleRule).toMatch(/min-height:\s*2rem;/)
     expect(toggleRule).toMatch(/box-sizing:\s*border-box;/)
     expect(toggleRule).toMatch(/flex-wrap:\s*wrap;/)
+    const coarseToggleRule = summarySource.match(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.resource-filter-summary \.resource-filter-summary__tag-toggle\s*\{([^}]*)\}/s)?.[1] ?? ''
+    expect(coarseToggleRule).toMatch(/min-height:\s*max\(2\.75rem,\s*44px\);/)
   })
 
   it('keeps loading and empty feedback visible while folded and preserves the original prompts when opened', async () => {

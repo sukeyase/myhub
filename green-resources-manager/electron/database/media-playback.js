@@ -165,7 +165,7 @@ function createMediaPlaybackService({
     let record
     try { record = JSON.parse(row.jsonData) } catch { return { ok: false, code: 'RESOURCE_INVALID' } }
     if (!isPlainRecord(record)) return { ok: false, code: 'RESOURCE_INVALID' }
-    const rawType = fieldValue(record.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table])
+    const rawType = fieldValue(record.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[resourceType])
     if (canonicalResourceIdentity(rawType) !== resourceType) return { ok: false, code: 'RESOURCE_INVALID' }
     return { ok: true, record }
   }
@@ -332,7 +332,13 @@ function createMediaPlaybackService({
         if (!resource.ok) return resource
         const identity = ensureIdentityTx(opened.db, reference.resourceType, reference.resourceId)
         if (!identity.ok) return identity
-        return { ok: true, progress: publicProgress(identity.row) }
+        return {
+          ok: true,
+          progress: publicProgress(identity.row),
+          playbackId: identity.row.playbackId,
+          source: fieldValue(resource.record.resourcePath),
+          binding: fieldValue(resource.record.storageBinding) ?? null,
+        }
       }).immediate()
     } catch {
       return { ok: false, code: 'DATABASE_BUSY' }
@@ -349,6 +355,10 @@ function createMediaPlaybackService({
       libraryId: opened.libraryId,
       databasePath: opened.databasePath,
       reference,
+      playbackId: result.playbackId,
+      audioSourcePath: input.audioSourcePath,
+      source: result.source,
+      bindingJson: JSON.stringify(result.binding),
       lastSequence: 0,
       lastSample: null,
       started: false,
@@ -467,6 +477,13 @@ function createMediaPlaybackService({
     return { ok: true }
   }
 
+  function hasActiveLeaseForOwner(owner) {
+    for (const [leaseId, lease] of leases) {
+      if (lease.owner === owner && activeByMedia.get(lease.key) === leaseId) return true
+    }
+    return false
+  }
+
   function closeOwner(owner) {
     if (!validOwner(owner)) return 0
     let closed = 0
@@ -530,6 +547,32 @@ function createMediaPlaybackService({
     }
   }
 
+  async function resolveActiveAudioSource(token, owner) {
+    const lease = leases.get(token)
+    const isActive = () => leases.get(token) === lease && activeByMedia.get(lease.key) === token
+    if (!lease || lease.owner !== owner || lease.reference.resourceType !== 'audio' ||
+        typeof lease.audioSourcePath !== 'string' || !lease.started || !isActive()) return null
+
+    function readMatchingRecord() {
+      const opened = openActiveDatabase(lease.libraryId)
+      if (!opened.db) return null
+      try {
+        if (opened.databasePath !== lease.databasePath) return null
+        const resource = readResourceTx(opened.db, 'audio', lease.reference.resourceId)
+        if (!resource.ok || fieldValue(resource.record.resourcePath) !== lease.source ||
+            JSON.stringify(fieldValue(resource.record.storageBinding) ?? null) !== lease.bindingJson) return null
+        const identity = opened.db.prepare(
+          "SELECT playbackId FROM media_playback_state WHERE resourceType = 'audio' AND resourceId = ?",
+        ).get(lease.reference.resourceId)
+        return identity?.playbackId === lease.playbackId ? resource.record : null
+      } catch { return null } finally { closeDatabase(opened) }
+    }
+
+    if (!readMatchingRecord()) return null
+    const verified = await verifyResourcePath({ ...lease.reference, libraryId: lease.libraryId, filePath: lease.audioSourcePath })
+    return verified.ok && isActive() && readMatchingRecord() ? lease.audioSourcePath : null
+  }
+
   function inspect() {
     return { activeLeaseCount: leases.size }
   }
@@ -541,10 +584,12 @@ function createMediaPlaybackService({
     listRecent,
     readProgress,
     verifyResourcePath,
+    resolveActiveAudioSource,
     begin,
     update,
     close,
     closeOwner,
+    hasActiveLeaseForOwner,
     inspect,
   }
 }

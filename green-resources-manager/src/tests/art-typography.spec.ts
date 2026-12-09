@@ -21,9 +21,13 @@ const typographyRoot = postcss.parse(typographyCss, {
 
 const themes = ['a', 'b', 'd'] as const
 const expectedFontSelectors = themes.map(theme => `:root[data-theme="${theme}"]:lang(zh-CN)`)
-const expectedHeadingSelectors = themes.flatMap(theme =>
-  [1, 2, 3, 4].map(level => `:root[data-theme="${theme}"]:lang(zh-CN) .user-view h${level}`),
-)
+const expectedHeadingSelectors = themes.flatMap(theme => {
+  const userViewSelector = `:root[data-theme="${theme}"]:lang(zh-CN) .user-view`
+  return [
+    `${userViewSelector} h1:not(:where(.app-page-header__title))`,
+    ...[2, 3, 4].map(level => `${userViewSelector} h${level}`),
+  ]
+})
 const expectedBadgeSelectors = themes.flatMap(theme => [
   `:root[data-theme="${theme}"]:lang(zh-CN) .category-card-badge`,
   `:root[data-theme="${theme}"]:lang(zh-CN) .category-context-summary__kind`,
@@ -35,7 +39,7 @@ const displayStacks = [
   [':root[data-theme="d"]', '"Trebuchet MS"'],
 ] as const
 const displayCjkStacks = [
-  [':root[data-theme="b"]:lang(zh-CN)', '"Noto Serif SC"', '"SimSun"'],
+  [':root[data-theme="b"]:lang(zh-CN)', '"Source Han Serif SC"', '"Microsoft YaHei UI"'],
   [':root[data-theme="b"]:lang(zh-TW)', '"Noto Serif TC"', '"PMingLiU"'],
   [':root[data-theme="b"]:lang(ja)', '"Noto Serif JP"', '"Yu Mincho"'],
   [':root[data-theme="d"]:lang(zh-CN)', '"Microsoft YaHei UI"', '"Noto Sans SC"'],
@@ -82,8 +86,9 @@ describe('A/B/D 简体中文排版范围', () => {
     const rule = findRule(expectedFontSelectors)
 
     expect(declarationValue(rule, '--font-family-base')).toBe(
-      '"DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif',
+      '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
     )
+    expect(resetScss).toMatch(/:where\(button, input, select, textarea\)\s*\{\s*font:\s*inherit;\s*color:\s*inherit;\s*\}/)
     expect(resetScss).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-family-base\);/s)
     const baseFontRules = typographyRules.filter(item =>
       item.nodes?.some(node => node.type === 'decl' && node.prop === '--font-family-base'),
@@ -113,7 +118,12 @@ describe('A/B/D 页面级展示字体', () => {
       const stack = declarationValue(findRule([selector]), '--font-family-display-cjk')
       expect(stack.startsWith(preferredFamily + ',')).toBe(true)
       expect(stack).toContain(fallbackFamily)
-      expect(stack.endsWith(', var(--font-family-base)')).toBe(true)
+      if (selector === ':root[data-theme="b"]:lang(zh-CN)') {
+        expect(stack).toMatch(/, sans-serif$/)
+        expect(stack).not.toMatch(/SimSun|宋体/i)
+      } else {
+        expect(stack.endsWith(', var(--font-family-base)')).toBe(true)
+      }
     }
     for (const [selector] of displayStacks.slice(1)) {
       const stack = declarationValue(findRule([selector]), '--font-family-display')
@@ -121,12 +131,20 @@ describe('A/B/D 页面级展示字体', () => {
     }
   })
 
+  it('保留 UserView 共享页头的行高与标题字距令牌', () => {
+    expect(userView).toMatch(/<div class="user-view">\s*<[^>]+>\s*<AppPageHeader\b/)
+    expect(appPageHeader).toMatch(/<h1 class="app-page-header__title">/)
+    const titleStyle = appPageHeader.match(/\.app-page-header__title\s*\{[^}]*\}/)?.[0]
+    expect(titleStyle).toContain('line-height: var(--line-height-tight);')
+    expect(titleStyle).toContain('letter-spacing: var(--letter-spacing-title);')
+  })
+
   it('展示字体只接入共享页头 h1 并保留字体尺度和长标题换行', () => {
     expect(appPageHeader).toMatch(/<h1 class="app-page-header__title">/)
     const titleStyle = appPageHeader.match(/\.app-page-header__title\s*\{[^}]*\}/)?.[0]
     expect(titleStyle).toContain('font-family: var(--font-family-display, var(--font-family-base));')
-    expect(titleStyle).toContain('font-size: var(--font-size-xl);')
-    expect(titleStyle).toContain('font-weight: var(--font-weight-semibold);')
+    expect(titleStyle).toContain('font-size: var(--font-size-2xl);')
+    expect(titleStyle).toContain('font-weight: var(--font-weight-bold);')
     expect(titleStyle).toContain('line-height: var(--line-height-tight);')
     expect(titleStyle).toContain('overflow-wrap: anywhere;')
     expect(appPageHeader.match(/--font-family-display/g)).toHaveLength(1)

@@ -110,7 +110,7 @@ describe('quiet library card interaction contracts', () => {
 })
 
 describe('quiet library visual safety contracts', () => {
-  it('scopes semantic tokens to the pilot, retains full covers and bounds long titles', () => {
+  it('scopes semantic tokens to the pilot, uses native cover shapes and bounds long titles', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/MediaCard.vue'), 'utf8')
     const styles = readFileSync(resolve(process.cwd(), 'src/styles/components/media-card.scss'), 'utf8')
     const tokens = readFileSync(resolve(process.cwd(), 'src/styles/components/media-card-tokens.css'), 'utf8')
@@ -122,6 +122,16 @@ describe('quiet library visual safety contracts', () => {
     expect(tokens).toContain('--resource-card-title-lines: 2')
     expect(styles).toContain('object-fit: var(--resource-card-cover-fit, contain)')
     expect(styles).toContain('@media (hover: none)')
+    expect(styles).toContain('@media (hover: hover) and (pointer: fine)')
+    expect(styles).toContain('translateY(-2px)')
+    expect(styles).not.toContain('.media-image__backdrop')
+    expect(styles).toMatch(/\[data-myhub-media-card\]\.media-card--resource-library\[data-library-cover-shape=portrait\] \.media-image\s*\{\s*aspect-ratio: 3 \/ 4;/)
+    expect(styles).toContain('aspect-ratio: 1 / 1')
+    expect(styles).toContain('aspect-ratio: 16 / 9')
+    expect(styles).toContain('object-position: center 18%')
+    expect(styles).toContain('color-mix(in srgb, var(--text-primary) 4.5%, var(--bg-card))')
+    expect(styles).toContain('line-height: 1.38')
+    expect(styles).toContain('-webkit-line-clamp: 4')
     expect(styles).toContain('@media (forced-colors: active)')
     expect(styles).toContain('@media (prefers-reduced-motion: reduce)')
 
@@ -131,6 +141,120 @@ describe('quiet library visual safety contracts', () => {
     })
     expect(selectors.length).toBeGreaterThan(0)
     expect(selectors.every(selector => selector.includes('[data-myhub-media-card]'))).toBe(true)
+  })
+
+  it('uses compact 26px status badges and validates the linked-group dual box and alignment', async () => {
+    const styles = readFileSync(resolve(process.cwd(), 'src/styles/components/media-card.scss'), 'utf8')
+    const compiled = postcss.parse(compileString(styles).css)
+    const declarations = (selectorPart: string, property: string) => {
+      const values: string[] = []
+      compiled.walkRules(rule => {
+        if (!rule.selectors.some(selector => selector.includes('.media-card--resource-library') && selector.includes(selectorPart))) return
+        rule.walkDecls(property, declaration => {
+          values.push(declaration.value)
+        })
+      })
+      return values
+    }
+
+    for (const badge of ['.favorite-indicator', '.folder-indicator', '.file-error-icon', '.archive-icon']) {
+      expect(declarations(badge, 'width')).toContain('26px')
+      expect(declarations(badge, 'height')).toContain('26px')
+      expect(declarations(badge, 'border-radius')).toContain('50%')
+      expect(declarations(badge, 'backdrop-filter')).toContain('blur(8px)')
+    }
+
+    expect(declarations('.group-badge', 'min-width')).toContain('44px')
+    expect(styles).toContain('max-width: min(148px, calc(100% - var(--group-badge-left-space) - var(--group-badge-right-offset)));')
+    expect(declarations('.group-badge', 'max-width').some(value => value.includes('min(148px')
+      && value.includes('100% - var(--group-badge-left-space) - var(--group-badge-right-offset)'))).toBe(true)
+    expect(declarations('.group-badge', '--group-badge-left-space')).toContain('44px')
+    expect(declarations('.group-badge', '--group-badge-right-offset')).toContain('8px')
+    expect(declarations('.group-badge', 'height')).toContain('44px')
+    expect(declarations('.group-badge', 'min-height')).toContain('44px')
+    expect(declarations('.group-badge', 'background')).toContain('transparent')
+    expect(declarations('.group-badge', 'border')).toContain('0')
+    expect(declarations('.group-badge', 'border-radius')).toContain('0')
+    expect(declarations('.group-badge', 'appearance')).toContain('none')
+    expect(declarations('.group-badge', '-webkit-appearance')).toContain('none')
+    expect(declarations('.group-badge__visual', 'height')).toContain('26px')
+    expect(declarations('.group-badge__visual', 'max-width')).toContain('100%')
+    expect(declarations('.group-badge__visual', 'padding')).toContain('0 8px')
+    expect(declarations('.group-badge__visual', 'border-radius')).toContain('999px')
+    expect(declarations('.group-badge__visual', 'border'))
+      .toContain('1px solid color-mix(in srgb, currentColor 30%, var(--media-card-border))')
+    expect(declarations('.group-badge__visual', 'background'))
+      .toContain('color-mix(in srgb, var(--media-card-surface) 82%, transparent)')
+    expect(declarations('.group-badge__visual', 'backdrop-filter')).toContain('blur(8px)')
+    expect(declarations('.group-badge__visual', 'white-space')).toContain('nowrap')
+    expect(declarations('.group-badge__visual', 'font-size')).toContain('var(--font-size-xs, 0.6875rem)')
+    expect(declarations('.group-badge__visual > .app-icon', 'flex')).toContain('0 0 13px')
+    expect(declarations('.group-badge__name', 'text-overflow')).toContain('ellipsis')
+    expect(declarations('.favorite-indicator', 'top')).toContain('max(9px, 8px * var(--card-scale, 1))')
+    expect(styles).toContain('top: max(0px, calc(max(9px, 8px * var(--card-scale, 1)) - 9px));')
+    expect(declarations('.group-badge', 'top')).toContain('max(0px, max(9px, 8px * var(--card-scale, 1)) - 9px)')
+
+    const starTop = (scale: number) => Math.max(9, 8 * scale)
+    const targetTop = (scale: number) => Math.max(0, starTop(scale) - 9)
+    for (const scale of [0.8, 1, 1.25, 2]) {
+      expect(targetTop(scale) + 22).toBe(starTop(scale) + 13)
+      expect(48 - (Math.max(6, 8 * scale) + 26)).toBeGreaterThan(0)
+    }
+
+    expect(declarations('.group-badge--with-favorite', '--group-badge-right-offset')).toContain('48px')
+    expect(declarations('.group-badge--with-selection', '--group-badge-right-offset').some(value => value.includes('max(32px, 36px * var(--card-scale, 1))'))).toBe(true)
+    expect(declarations('.group-badge--with-left-status', '--group-badge-left-space').some(value => value.includes('max(28px, 32px * var(--card-scale, 1))'))).toBe(true)
+    expect(declarations('.group-badge--with-dual-left-status', '--group-badge-left-space').some(value => value.includes('max(3px, 4px * var(--card-scale, 1))'))).toBe(true)
+    expect(styles).toContain('@container media-card-cover (max-width: 176px)')
+    expect(styles).toContain('media-card--resource-library-status-collision .top-left-indicators')
+    expect(styles).toContain('top: calc(39px + max(9px, 8px * var(--card-scale, 1)));')
+
+    const selectionHitSize = (scale: number) => Math.max(32, 36 * scale)
+    const selectionRight = (scale: number) => Math.max(6, 8 * scale) + selectionHitSize(scale) + 8
+    expect(selectionHitSize(0.8)).toBe(32)
+    expect(selectionHitSize(2)).toBe(72)
+    for (const scale of [0.8, 1, 2]) {
+      const checkboxLeftInset = Math.max(6, 8 * scale) + selectionHitSize(scale)
+      expect(selectionRight(scale) - checkboxLeftInset).toBe(8)
+    }
+
+    expect(readFileSync(resolve(process.cwd(), 'src/components/media-card/ResourceLibraryMediaCard.vue'), 'utf8'))
+      .toContain('<AppIcon name="link" decorative size="13" />')
+
+    const unstarred = card({ groupBadge: '创作者合集' })
+    const unstarredButton = unstarred.get('button.group-badge')
+    expect(unstarredButton.element.tagName).toBe('BUTTON')
+    expect(unstarredButton.attributes('aria-label')).toBeTruthy()
+    expect(unstarredButton.classes()).not.toContain('group-badge--with-favorite')
+    expect(unstarredButton.find('.group-badge__visual').exists()).toBe(true)
+
+    const starred = card({ item: { ...resource, isFavorite: true }, groupBadge: '创作者合集' })
+    expect(starred.find('.favorite-indicator').exists()).toBe(true)
+    expect(starred.get('button.group-badge').classes()).toContain('group-badge--with-favorite')
+    expect(starred.get('button.group-badge').attributes('type')).toBe('button')
+
+    const multiSelect = card({
+      item: { ...resource, isFavorite: true, isArchive: true, resourcePath: 'C:/owned-fixture/archive.zip' },
+      type: 'game',
+      fileExists: false,
+      isMultiSelectMode: true,
+      groupBadge: '创作者合集名称较长',
+    })
+    const multiGroupButton = multiSelect.get('button.group-badge')
+    expect(multiGroupButton.classes()).toContain('group-badge--with-selection')
+    expect(multiGroupButton.classes()).toContain('group-badge--with-left-status')
+    expect(multiGroupButton.classes()).toContain('group-badge--with-dual-left-status')
+    expect(multiSelect.find('.file-error-icon').exists()).toBe(true)
+    expect(multiSelect.find('.archive-icon').exists()).toBe(true)
+    expect(multiSelect.find('.favorite-indicator').exists()).toBe(false)
+    expect(multiSelect.classes()).toContain('media-card--resource-library-status-collision')
+    await multiGroupButton.trigger('click')
+    expect(multiSelect.emitted('group-badge-click')).toEqual([['创作者合集名称较长']])
+    expect(multiSelect.emitted('toggle-select')).toBeUndefined()
+    expect(multiSelect.emitted('click')).toBeUndefined()
+    await multiSelect.get('input[type="checkbox"]').setValue(true)
+    expect(multiSelect.emitted('toggle-select')).toHaveLength(1)
+    expect(multiSelect.emitted('group-badge-click')).toHaveLength(1)
   })
 })
 

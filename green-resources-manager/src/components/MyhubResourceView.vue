@@ -115,6 +115,24 @@
       @page-change="handlePageChange"
       @toggle-multi-select="toggleMultiSelectMode">
 
+    <template #toolbar-secondary>
+      <ResourceViewOptions :model-value="viewMode === 'groups' ? null : collectionViewMode" @update:model-value="setCollectionViewMode" />
+      <button v-if="creatorFilter" type="button" class="grv-cover-fit__option" @click="creatorFilter = null">
+        {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
+      </button>
+      <div v-if="showLibraryCoverFit" class="grv-cover-fit" role="group" :aria-label="$t('common.mediaCoverFit.label')">
+        <button
+          v-for="fit in libraryCoverFits"
+          :key="fit"
+          type="button"
+          class="grv-cover-fit__option"
+          :data-testid="'resource-cover-fit-' + fit"
+          :aria-pressed="libraryCoverFit === fit"
+          @click="libraryCoverFit = fit"
+        >{{ $t('common.mediaCoverFit.' + fit) }}</button>
+      </div>
+    </template>
+
     <!-- 主内容区域 -->
     <div
       class="resource-content"
@@ -127,7 +145,7 @@
       <!-- Round 23D 阶段一（第一个内部步骤）：资源与文件夹经同一集合壳同网格共存。
            资源先于文件夹；supplemental 槽投影现有文件夹组（卡片 + 递归子 + 推荐）。 -->
       <ResourceLibraryCollection
-        v-if="(viewMode === 'grid' || viewMode === 'list') && mountCollection"
+        v-if="viewMode !== 'groups' && mountCollection"
         :view-mode="collectionViewMode"
         :items="paginatedItems"
         :item-key="resourceItemKey"
@@ -139,11 +157,22 @@
         :custom-layout-style="customLayoutStyle"
         :class="{ 'is-dragging': isDragOver }"
       >
-        <template #item="{ item }">
+        <template #item="{ item, viewMode: itemViewMode }">
           <MediaCard
             :key="item.id?.value || item.id"
             :ref="element => setGameProcessBindingCardElement(item, element)"
-            :class="{ 'grv-media-card--non-terminable': shouldHideGameForceStopCardAction(item) }"
+            :class="{
+              'grv-media-card--non-terminable': shouldHideGameForceStopCardAction(item),
+              'grv-media-card--deferred': itemViewMode === 'grid',
+            }"
+            :masonry="itemViewMode === 'masonry'"
+            :cover-identity="coverIdentity(item)"
+            :masonry-cover-fit="showLibraryCoverFit ? libraryCoverFit : 'cover'"
+            :masonry-favorite="canFavoriteCard(item)"
+            :favorite-pending="cardFavorite.pending.has(coverIdentity(item))"
+            @creator-click="handleCreatorClick"
+            @favorite-toggle="toggleCardFavorite(item)"
+            @masonry-menu="resourceLibraryActions.onResourceContextMenu($event, item)"
             :item="item"
             :type="(resourceType || 'game').toLowerCase()"
             :is-electron-environment="isElectronEnvironment"
@@ -155,13 +184,24 @@
             :is-detail-selected="showDetailDialog && selectedItem === item"
             :tags-clickable="true"
             :resource-library-presentation="true"
+            :data-library-cover-shape="getLibraryCoverShape(getFolderTreeMediaCardType(item))"
+            :data-library-cover-fit="showLibraryCoverFit ? libraryCoverFit : undefined"
             :resource-library-meta="getResourceLibraryCardMeta(item)"
+            :group-badge="getGroupBadge(item)"
+            :group-badge-id="getGroupBadgeId(item)"
             show-resource-menu
-            @click="showDetail(item)"
+            role="button"
+            tabindex="0"
+            data-quicklook-selectable="true"
+            :data-quicklook-current="selectedItem === item ? 'true' : undefined"
+            :data-quicklook-key="quickLookResourceKey(item) || undefined"
+            @keydown.capture="handleQuickLookKeydown($event, item)"
+            @click="handleQuickLookRootClick($event, item)"
             @contextmenu.prevent="resourceLibraryActions.onResourceContextMenu($event, item)"
             @action="resourceLibraryActions.onResourceAction"
             @toggle-select="toggleSelectItem(item)"
             @tag-click="handleTagClick"
+            @group-badge-click="handleGroupBadgeClick"
             :resource-library-summary-only="true"
           />
         </template>
@@ -209,9 +249,16 @@
                     :is-detail-selected="showDetailDialog && selectedItem === (getFolderTreeResourceInstance(resource) || resource)"
                     :tags-clickable="true"
                     :resource-library-presentation="true"
+                    :data-library-cover-shape="getLibraryCoverShape(getFolderTreeMediaCardType(resource))"
+                    :data-library-cover-fit="showLibraryCoverFit ? libraryCoverFit : undefined"
                     :resource-library-meta="getFolderTreeResourceMeta(resource)"
                     :show-resource-menu="Boolean(getFolderTreeResourceInstance(resource))"
-                    @click="handleFolderTreeResourceClick(resource)"
+                    role="button"
+                    tabindex="0"
+                    data-quicklook-selectable="true"
+                    :data-quicklook-current="selectedItem === (getFolderTreeResourceInstance(resource) || resource) ? 'true' : undefined"
+                    @click="handleFolderTreeResourceClick(resource, $event)"
+                    @keydown.capture="handleFolderTreeQuickLookKeydown($event, resource)"
                     @contextmenu="handleFolderTreeResourceContextMenu($event, resource)"
                     @action="resourceLibraryActions.onResourceAction"
                     @toggle-select="toggleFolderTreeResourceSelection(resource)"
@@ -232,6 +279,7 @@
         :ungrouped="mg.pageUngrouped.value"
         :ungrouped-total="mg.pageUngroupedTotal.value"
         :resources="groupSectionResources"
+        :disguise-mode="filterPresentation.getDisguiseMode()"
         :loading="mg.loading.value"
         :load-error="mg.pageUngroupedError.value || mg.loadError.value"
         :ungrouped-has-more="mg.pageUngroupedHasMore.value"
@@ -242,7 +290,7 @@
         @ungrouped-select="handleGroupSectionUngroupedSelect"
         @load-more="mg.loadMorePageUngrouped(currentPageId)"
       />
-      <div v-else-if="viewMode === 'grid' || viewMode === 'list'" class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
+      <div v-else class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
       <!-- Phase 16: toolbar view mode toggle button (rendered via toolbarConfig.buttons) -->
     </div>
           </BaseView>
@@ -296,7 +344,7 @@
             :recommendation-feedback-enabled="true"
             @close="closeDetail"
             @action="handleDetailAction"
-            @tag-click="handleTagClick"
+            @tag-click="handleDetailTagClick"
             @group-member-select="handleContextGroupMemberSelect"
             @select="handleRecommendationSelect"
             @folder-open="handleContextFolderOpen"
@@ -341,6 +389,7 @@
             :visible="workspaceRightOpen"
             :group="selectedGroup"
             presentation="context"
+            :editable="canEditSelectedMediaGroup"
             @close="showGroupDetailPanel = false"
             @change-main="handleGroupChangeMain"
             @add-member="handleGroupAddMember"

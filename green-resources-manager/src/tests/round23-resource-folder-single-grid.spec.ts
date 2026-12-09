@@ -1,3 +1,4 @@
+import { defaultResourceViewMode } from '../composables/useResourceViewPreference'
 /**
  * Round 23D 阶段一（第一个内部步骤）—— 资源与文件夹同网格集合壳接入。
  *
@@ -375,7 +376,7 @@ const GRV_STUBS: Record<string, Component> = {
   // BaseView 桩：提供 showContextMenuHandler 以接收真实 handleContextMenu 的调用参数（保留既有 slot 渲染）。
   BaseView: {
     name: 'BaseView',
-    template: '<div class="stub-base"><slot /></div>',
+    template: '<div class="stub-base"><slot name="toolbar-secondary" /><slot /></div>',
     methods: {
       showContextMenuHandler(event: unknown, item: unknown, menuItems: unknown) {
         ;(this as Record<string, unknown>).__lastContextMenu = { event, item, menuItems }
@@ -675,9 +676,45 @@ function expectFolderRecommendationQuery(api: GrvApiMock, folderId: string): voi
   expect(contexts).toContainEqual({ kind: 'folder', folderId, pageId: 'games' })
 }
 
+const layoutPreferenceKey = 'myhub.resource-view-mode.games'
+let previousLayoutPreference: string | null
+
+beforeEach(() => {
+  previousLayoutPreference = localStorage.getItem(layoutPreferenceKey)
+  localStorage.setItem(layoutPreferenceKey, 'grid')
+})
+afterEach(() => {
+  if (previousLayoutPreference === null) localStorage.removeItem(layoutPreferenceKey)
+  else localStorage.setItem(layoutPreferenceKey, previousLayoutPreference)
+})
+
 describe('GenericResourceView 生产接线（Round 23D 阶段一第一步）', () => {
   beforeEach(() => { document.body.innerHTML = '' })
   afterEach(() => { delete window.electronAPI; vi.restoreAllMocks(); document.body.innerHTML = '' })
+
+  it.each([
+    ['images', 'masonry'], ['single-image', 'masonry'], ['videos', 'masonry'],
+    ['anime-series', 'masonry'], ['games', 'masonry'], ['novels', 'masonry'], ['audio', 'masonry'],
+    ['software', 'grid'], ['websites', 'grid'], ['other', 'grid'],
+  ])('页面 %s 默认布局是 %s', (pageId, expected) => {
+    expect(defaultResourceViewMode(pageId)).toBe(expected)
+  })
+
+  it('资源页胶囊切换实际集合并在重新挂载时恢复布局', async () => {
+    localStorage.removeItem(layoutPreferenceKey)
+    const options = { pageData: [gameRow('g1', 'A')] }
+    const { w } = await mountGrv(options)
+    const mode = (name: string) => w.get('[data-testid="resource-view-' + name + '"]')
+    expect(mode('masonry').attributes('aria-pressed')).toBe('true')
+    await mode('grid').trigger('click')
+    expect(w.find('.resource-collection__items--grid').exists()).toBe(true)
+    await mode('list').trigger('click')
+    expect(w.find('.resource-collection__items--list').exists()).toBe(true)
+    w.unmount()
+    const restored = await mountGrv(options)
+    expect(restored.w.get('[data-testid="resource-view-list"]').attributes('aria-pressed')).toBe('true')
+    restored.w.unmount()
+  })
 
   it('资源 + 文件夹 → 唯一 .resource-collection__items，资源项在文件夹前', async () => {
     const { w } = await mountGrv({
@@ -797,12 +834,13 @@ describe('GenericResourceView 接线源码守卫（Round 23D 阶段一第一步�
 
   it('中央网格分支经 ResourceLibraryCollection 承载', () => {
     expect(grvSource).toContain('<ResourceLibraryCollection')
-    expect(grvSource).toContain("(viewMode === 'grid' || viewMode === 'list') && mountCollection")
+    expect(grvSource).toContain("viewMode !== 'groups' && mountCollection")
     expect(grvSource).toContain(':has-visible-folders="hasVisibleFolders"')
   })
 
   it('根资源卡点击直接调用真实 typed callback', () => {
-    expect(grvSource).toContain('@click="showDetail(item)"')
+    expect(grvSource).toContain('@click="handleQuickLookRootClick($event, item)"')
+    expect(setupSource).toMatch(/function handleQuickLookRootClick[\s\S]+?showDetailAndRecordActivity\(item\)/)
   })
 
   it('资源/文件夹事件经步骤④适配层回到原所有者回调', () => {
@@ -834,12 +872,12 @@ describe('GenericResourceView 接线源码守卫（Round 23D 阶段一第一步�
   })
 
   it('中央集合壳接受真实三态 viewMode 的 grid/list 投影（含 list 模式）', () => {
-    expect(grvSource).toContain("(viewMode === 'grid' || viewMode === 'list') && mountCollection")
+    expect(grvSource).toContain("viewMode !== 'groups' && mountCollection")
     expect(grvSource).toContain(':view-mode="collectionViewMode"')
   })
 
   it('列表模式与网格/列表切换入口接线（真实 handler 引用）', () => {
-    expect(setupSource).toContain("action: 'toggleGridList'")
+    expect(grvSource).toContain('@update:model-value="setCollectionViewMode"')
     expect(setupSource).toContain("action: 'toggleViewMode'")
   })
 })
@@ -1123,7 +1161,7 @@ describe('GenericResourceView 列表模式共享状态（Round 23D 阶段一内�
     expect(w.find('[data-testid="rlg-empty"]').exists()).toBe(true)
     vm.toggleViewMode()
     await flushPromises()
-    expect(vm.viewMode).toBe('grid')
+    expect(vm.viewMode).toBe('list')
     expect(w.find('.resource-collection').exists()).toBe(true)
     w.unmount()
   })
@@ -1183,7 +1221,7 @@ describe('GenericResourceView 列表模式共享状态（Round 23D 阶段一内�
     expect(types).toContain('search')
     expect(actions).toContain('showAddDialog')
     // 新增网格/列表与媒体组切换入口
-    expect(actions).toContain('toggleGridList')
+    expect(actions).not.toContain('toggleGridList')
     expect(actions).toContain('toggleViewMode')
     // 右侧控制（多选/布局/排序）各出现一次，不重复 —— 修正重复渲染回归
     for (const kind of ['multi-select', 'layout', 'sort']) {

@@ -145,7 +145,8 @@ defineEmits<{
   border-bottom: 1px solid var(--border-color);
 }
 .grm-desktop-navigation__title {
-  font-size: 1rem;
+  font-size: var(--font-size-lg, 1.125rem);
+  font-weight: var(--font-weight-bold, 700);
   letter-spacing: .06em;
 }
 .grm-desktop-navigation__subtitle {

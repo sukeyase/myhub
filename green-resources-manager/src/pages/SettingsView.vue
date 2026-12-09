@@ -130,6 +130,7 @@
               <LanMobileSettings
                 v-if="currentCategory === 'lanMobile'"
                 ref="lanMobileSettingsRef"
+                :disguise-mode="settings.disguiseMode"
               />
 
               <UpdateSettings

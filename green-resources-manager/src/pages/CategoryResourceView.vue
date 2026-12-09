@@ -1,6 +1,6 @@
 <template>
   <div class="category-resource-view">
-    <!-- Round 4B：统一共享页头（返回/搜索/排序入 actions 插槽） -->
+    <!-- 共享页头 actions 只保留导航与导入入口。 -->
     <AppPageHeader
       :title="category?.displayName || t('categories.detail.title')"
       :description="t('categories.detail.description')"
@@ -17,15 +17,6 @@
         <button class="category-btn" @click="openCategoryImport('folder')">
           <AppIcon name="folder" decorative size="14" /> {{ t('categories.detail.importFolder') }}
         </button>
-        <label class="category-resource-sort">
-          <span>{{ t('common.sort') }}</span>
-          <select v-model="sortBy" class="category-resource-select">
-            <option value="default">{{ t('categories.detail.sortDefault') }}</option>
-            <option value="nameAsc">{{ t('categories.detail.sortNameAsc') }}</option>
-            <option value="nameDesc">{{ t('categories.detail.sortNameDesc') }}</option>
-            <option value="addedDesc">{{ t('categories.detail.sortAddedDesc') }}</option>
-          </select>
-        </label>
       </template>
     </AppPageHeader>
 
@@ -73,6 +64,34 @@
       </template>
     </nav>
 
+    <div v-if="!loading && !loadError" class="category-resource-toolbar">
+      <ResourceViewOptions v-model="viewMode" v-model:cover-fit="coverFit" />
+      <button v-if="creatorFilter" type="button" class="creator-filter" @click="creatorFilter = null">
+        {{ t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
+      </button>
+      <span class="category-resource-toolbar__count">
+        {{ t('categories.detail.resourceCount', { count: total }) }}
+      </span>
+      <AppSearchField
+        v-model="keywordFilter"
+        class="category-resource-toolbar__search"
+        input-class="category-resource-toolbar__search-input"
+        :placeholder="t('categories.detail.resourceSearchPlaceholder')"
+        :ariaLabel="t('categories.detail.resourceSearchPlaceholder')"
+        :clear-label="t('common.clear')"
+        type="search"
+        @clear="keywordFilter = ''"
+      />
+      <label class="category-resource-toolbar__control category-resource-sort">
+        <span>{{ t('common.sort') }}</span>
+        <AppSelect v-model="sortBy" class="category-resource-select" :options="sortOptions" />
+      </label>
+      <label class="category-resource-toolbar__control category-resource-size">
+        <span>{{ t('categories.detail.cardSize') }}</span>
+        <AppSlider v-model="cardSize" input-id="category-resource-card-size" :min="140" :max="260" :step="20" unit="px" />
+      </label>
+    </div>
+
     <!-- 非阻断提示 -->
     <div v-if="sortBy !== 'default' && hasMore" class="category-resource-notice">
       {{ t('categories.detail.sortNotice', { loaded: loadedCount }) }}
@@ -95,7 +114,7 @@
       @action="reload"
     />
     <AppStateBlock
-      v-else-if="rawItems.length === 0"
+      v-else-if="rawItems.length === 0 && !hasMore"
       state="empty"
       :title="t('categories.detail.empty')"
       :description="t('categories.detail.emptyHint')"
@@ -104,41 +123,80 @@
     />
 
     <template v-else>
-      <div class="category-resource-grid">
-        <MediaCard
-          v-for="member in pagedItems"
-          :key="member.identity + '::' + member.resourceId"
-          :item="member.resource"
-          :type="cardTypeFor(member)"
-          :is-electron-environment="true"
-          :tags-clickable="true"
-          @click="previewResource(member)"
-          @contextmenu.prevent="showCardMenu($event, member)"
-          @tag-click="handleTagClick"
-        />
-      </div>
+      <AppStateBlock
+        v-if="filteredItems.length === 0"
+        state="empty"
+        :title="keywordFilter.trim() ? t('categories.detail.noMatches') : t('categories.detail.loadedEmpty')"
+        :icon="keywordFilter.trim() ? 'search' : 'folder'"
+        :description="!keywordFilter.trim() && hasMore ? t('categories.detail.loadedEmptyHint') : undefined"
+        :illustration-semantic="keywordFilter.trim() ? 'search' : 'folder'"
+      />
+      <ResourceLibraryCollection
+        v-else-if="pagedItems.length > 0"
+        :class="{ 'category-resource-grid': viewMode === 'grid' }"
+        :items="pagedItems"
+        :item-key="coverIdentity"
+        :view-mode="viewMode"
+        :scale="cardSize / 180 * 100"
+        :custom-layout-style="legacyGridStyle"
+        :single-column-on-mobile="false"
+      >
+        <template #item="{ item: member, viewMode: itemViewMode }">
+          <MediaCard
+            :aggregate-read-only="itemViewMode !== 'grid'"
+            :resource-library-presentation="itemViewMode === 'list'"
+            :masonry="itemViewMode === 'masonry'"
+            :masonry-cover-fit="coverFit"
+            :cover-identity="coverIdentity(member)"
+            :masonry-favorite="canFavoriteCard(member)"
+            :favorite-pending="cardFavorite.pending.has(coverIdentity(member))"
+            :masonry-menu-label="t('common.resourceView.menu')"
+            @creator-click="handleCreatorClick"
+            @favorite-toggle="toggleCardFavorite(member)"
+            @masonry-menu="showCardMenu($event, member, false)"
+            :item="member.resource"
+            :type="cardTypeFor(member)"
+            :is-detail-selected="selectedPreview?.identity === member.identity && selectedPreview?.resourceId === member.resourceId"
+            :is-electron-environment="true"
+            :tags-clickable="true"
+            role="button"
+            tabindex="0"
+            data-quicklook-selectable="true"
+            :aria-current="selectedPreview?.identity === member.identity && selectedPreview?.resourceId === member.resourceId ? 'true' : undefined"
+            :data-quicklook-key="`${member.identity}::${member.resourceId}`"
+            @click="previewResource(member)"
+            @keydown.capture="handleMemberKeydown($event, member)"
+            @contextmenu.prevent="showCardMenu($event, member)"
+            @tag-click="handleTagClick"
+          />
+        </template>
+      </ResourceLibraryCollection>
 
-      <!-- 前端显示分页 -->
-      <div v-if="totalPages > 1" class="category-resource-pagination">
-        <button :disabled="currentPage <= 1" @click="currentPage--">‹</button>
-        <span>{{ currentPage }} / {{ totalPages }}</span>
-        <button :disabled="currentPage >= totalPages" @click="currentPage++">›</button>
-      </div>
-
-      <!-- load-more（keyset 200/批，Codex 裁决 D3） -->
-      <div v-if="hasMore" class="category-resource-loadmore">
-        <button class="category-btn" :disabled="loadingMore" @click="loadMore">
-          {{ t('categories.detail.loadMore') }}
-          <span class="category-resource-loadmore-count">{{ t('categories.detail.loadedOf', { loaded: loadedCount, total: total }) }}</span>
-        </button>
-      </div>
+      <nav
+        v-if="hasMore || loadedCount > 0"
+        class="category-resource-pagination"
+        :aria-label="t('categories.detail.paginationLabel')"
+      >
+        <span class="category-resource-pagination__range">
+          {{ t('categories.detail.resultsRange', { start: visibleStart, end: visibleEnd, matches: filteredItems.length, loaded: loadedCount, total }) }}
+        </span>
+        <div class="category-resource-pagination__pages">
+          <button v-if="currentPage > 1" type="button" @click="currentPage--">{{ t('categories.detail.previousPage') }}</button>
+          <span>{{ t('categories.detail.pageStatus', { page: currentPage, pages: totalPages }) }}</span>
+          <button v-if="currentPage < totalPages" type="button" @click="currentPage++">
+            {{ t('categories.detail.nextPage') }}
+          </button>
+          <button v-else-if="hasMore" type="button" class="category-btn category-resource-loadmore" :disabled="loadingMore" @click="loadMore">
+            {{ loadingMore ? t('categories.detail.loadingMore') : t('categories.detail.loadMore') }}
+          </button>
+        </div>
+      </nav>
     </template>
 
     </main>
 
     <aside v-if="selectedPreview" class="category-resource-preview" :aria-label="t('categories.detail.previewTitle')">
       <header class="category-resource-preview__header">
-        <h2>{{ t('categories.detail.previewTitle') }}</h2>
         <div class="category-resource-preview__actions">
           <button type="button" class="category-btn" @click="openResource(selectedPreview)">
             {{ t('categories.detail.openSource') }}
@@ -154,21 +212,19 @@
         :item="selectedPreview.resource"
         :type="detailPreviewType(selectedPreview)"
         @close="selectedPreview = null"
+        @tag-click="handleTagClick"
       />
     </aside>
     </div>
 
-    <!-- 极简右键菜单：从此分类移出 -->
-    <div
-      v-if="cardMenu.visible"
-      class="category-resource-context-menu"
-      :style="{ left: cardMenu.x + 'px', top: cardMenu.y + 'px' }"
-      @click.stop
-    >
-      <div class="category-resource-context-item" @click="removeFromCategory">
-        {{ t('categories.contextMenu.removeFromCategory') }}
-      </div>
-    </div>
+    <FunContextMenu
+      :visible="cardMenu.visible"
+      :position="{ x: cardMenu.x, y: cardMenu.y }"
+      :menu-items="categoryMenuItems"
+      :focus-trigger="cardMenu.trigger"
+      @item-click="handleCardMenuItemClick"
+      @dismiss="dismissCardMenu"
+    />
   </div>
 </template>
 
@@ -177,16 +233,33 @@ import { defineComponent, ref, computed, reactive, watch, onMounted, onBeforeUnm
 import i18n from '../locales'
 import { useRouter } from 'vue-router'
 import MediaCard from '../components/MediaCard.vue'
+import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
+import { isFavoritableResourceType } from '../utils/favoriteStatus'
+import ResourceViewOptions from '../components/resource-library/ResourceViewOptions.vue'
+import { useResourceViewPreference } from '../composables/useResourceViewPreference'
+import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { hasFacetDiscovery, navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
+import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
+import AppSelect from '../components/common/AppSelect.vue'
+import AppSlider from '../components/common/AppSlider.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import DetailPanel from '../components/DetailPanel.vue'
+import FunContextMenu, { type ContextMenuItem } from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import { resolveIconKey } from '../utils/iconRegistry'
 import { useCategoryMembers, type HydratedCategoryMember } from '../composables/useCategoryMembers'
 import { isSystemCategoryId, isCustomCategoryIdShape } from '../utils/categoryRoute'
 import { mediaCardTypeForResource, CANONICAL_LEAF_TO_RAW_TYPE } from '../utils/resourceTypeRegistry'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
+import { executeResourceFolderAction } from '../utils/genericResourceFolderAction'
+import { executeActionHandler } from '../utils/ResourceActionHandlers'
+import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
+import { useQuickLookContext, type QuickLookOpenMode } from '../composables/useQuickLookContext'
+import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
+import { hasBlockingShortcutOverlay, isQuickLookControlTarget } from '../utils/quickLookShortcutGuards'
 import notify from '../utils/NotificationService.ts'
 import type { CategoryRecord } from '../types/category'
 import type { DetailPanelType } from '../types/detailPanel'
@@ -211,22 +284,44 @@ const IDENTITY_TO_PAGE: Record<string, string> = {
 
 export default defineComponent({
   name: 'CategoryResourceView',
-  components: { MediaCard, AppIcon, AppPageHeader, AppStateBlock, DetailPanel },
+  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppIcon, AppPageHeader, AppStateBlock, AppSelect, AppSlider, AppSearchField, DetailPanel, FunContextMenu },
   props: {
     categoryId: { type: String, required: true },
   },
   setup(props) {
     const router = useRouter()
+    const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
 
     const category = ref<CategoryRecord | null>(null)
     const selectedPreview = ref<HydratedCategoryMember | null>(null)
     const categoryDragOver = ref(false)
+    const keywordFilter = ref('')
+    const cardSize = ref(180)
     const batchImportCoordinator = useBatchImportCoordinator()
     // 批 6｜categoryGet 已返回的 ancestors（根 → 直接父）；不另造读取 IPC。
     const ancestors = ref<CategoryRecord[]>([])
     const sortBy = ref<'default' | 'nameAsc' | 'nameDesc' | 'addedDesc'>('default')
+    const viewMode = useResourceViewPreference(() => 'category.' + props.categoryId, 'masonry')
+    const coverFit = ref<'cover' | 'contain'>('cover')
+    const creatorFilter = ref<EditorialCreatorSelection | null>(null)
+    function handleCreatorClick(selection: EditorialCreatorSelection) {
+      if (!navigateToEditorialFacet(router, selection)) creatorFilter.value = selection
+    }
+    const cardFavorite = useResourceCardFavorite()
+    const coverIdentity = (item: HydratedCategoryMember) => JSON.stringify(['category', props.categoryId, item.identity, item.resourceId])
+    const canFavoriteCard = (item: HydratedCategoryMember) => isFavoritableResourceType(item.identity)
+    function toggleCardFavorite(item: HydratedCategoryMember) {
+      if (!canFavoriteCard(item) || !pagedItems.value.includes(item)) return
+      return cardFavorite.toggle(coverIdentity(item), item.resource)
+    }
+    const legacyGridStyle = computed(() => ({
+      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, ' + cardSize.value + 'px), 1fr))',
+      gap: '14px',
+      padding: '0',
+    }))
     const currentPage = ref(1)
+    watch(creatorFilter, () => { currentPage.value = 1 })
 
     /** 失效父级/损坏链脱敏警告标签：只输出固定标签，不含路径、SQL、id 或异常原文。 */
     const BREADCRUMB_CHAIN_WARN_TAG = 'grm-category-breadcrumb-chain-invalid'
@@ -236,14 +331,18 @@ export default defineComponent({
     // categoryGet/ancestors 等元数据随 props.categoryId 切换整体重建：
     // metaGeneration 递增使旧分类的晚到 categoryGet 结果零写入。
     let metaGeneration = 0
+    let categorySession = 0
 
     function resetMetaSession(): void {
+      categorySession += 1
       category.value = null
       ancestors.value = []
       chainWarned = false
       currentPage.value = 1
       cardMenu.visible = false
       cardMenu.target = null
+      cardMenu.trigger = null
+      keywordFilter.value = ''
       selectedPreview.value = null
     }
 
@@ -265,6 +364,20 @@ export default defineComponent({
       return typeof raw === 'string' ? raw : ''
     }
 
+    function descriptionOf(member: HydratedCategoryMember): string {
+      const raw = BaseResources.extractPrimitiveValue(
+        (member.resource as any)?.description?.value ?? (member.resource as any)?.description
+      )
+      return typeof raw === 'string' ? raw : ''
+    }
+
+    const sortOptions = computed(() => [
+      { value: 'default', label: t('categories.detail.sortDefault') },
+      { value: 'nameAsc', label: t('categories.detail.sortNameAsc') },
+      { value: 'nameDesc', label: t('categories.detail.sortNameDesc') },
+      { value: 'addedDesc', label: t('categories.detail.sortAddedDesc') },
+    ])
+
     /** 排序仅作用于已加载集合（hasMore 时提示条外显，v3 §2.4） */
     const sortedItems = computed<HydratedCategoryMember[]>(() => {
       const list = [...members.rawItems.value]
@@ -274,12 +387,24 @@ export default defineComponent({
       return list
     })
 
-    const totalPages = computed(() => Math.max(1, Math.ceil(sortedItems.value.length / PAGE_SIZE)))
+    const filteredItems = computed<HydratedCategoryMember[]>(() => {
+      const query = keywordFilter.value.trim().toLocaleLowerCase()
+      const selection = creatorFilter.value
+      return sortedItems.value.filter(member =>
+        (!query || `${nameOf(member)}\n${descriptionOf(member)}`.toLocaleLowerCase().includes(query)) &&
+        (!selection || matchesEditorialCreator(member.resource, selection))
+      )
+    })
+
+    const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / PAGE_SIZE)))
     const pagedItems = computed(() => {
       const start = (currentPage.value - 1) * PAGE_SIZE
-      return sortedItems.value.slice(start, start + PAGE_SIZE)
+      return filteredItems.value.slice(start, start + PAGE_SIZE)
     })
-    watch(sortedItems, () => {
+    const visibleStart = computed(() => filteredItems.value.length > 0 ? (currentPage.value - 1) * PAGE_SIZE + 1 : 0)
+    const visibleEnd = computed(() => Math.min(currentPage.value * PAGE_SIZE, filteredItems.value.length))
+    watch([sortBy, keywordFilter], () => { currentPage.value = 1 })
+    watch(filteredItems, () => {
       if (currentPage.value > totalPages.value) currentPage.value = 1
     })
 
@@ -288,26 +413,107 @@ export default defineComponent({
     }
 
     /** 卡片点击 → 深链到目标资源页（audioFolder 无深链契约身份，直接进 audio 页） */
-    function openResource(member: HydratedCategoryMember): void {
+    function openResource(member: HydratedCategoryMember, action: 'open' | undefined = undefined): Promise<boolean> {
       const pageId = IDENTITY_TO_PAGE[member.identity]
-      if (!pageId) return
+      if (!pageId) return Promise.resolve(false)
       if (member.identity === 'audioFolder') {
-        router.push({ name: pageId }).catch(() => { /* 忽略 */ })
-        return
+        if (action === 'open') {
+          return openAudioFolder(member)
+        }
+        return workspaceStartRouteNavigation.push({ name: pageId })
       }
       const rawInJson = (member.resource as any)?.resourceType
       const rawType = BaseResources.extractPrimitiveValue(rawInJson?.value ?? rawInJson)
       const queryType = typeof rawType === 'string' && rawType !== ''
         ? rawType
         : CANONICAL_LEAF_TO_RAW_TYPE[member.identity] || member.identity
-      router.push({
+      return workspaceStartRouteNavigation.push({
         name: pageId,
-        query: { resourceId: member.resourceId, resourceType: queryType, pageId },
-      }).catch(() => { /* 忽略 */ })
+        query: { resourceId: member.resourceId, resourceType: queryType, pageId, ...(action ? { action } : {}) },
+      })
+    }
+
+    /** 与资源页普通卡片一致：进入可信资源深链并消费 action=open。 */
+    function launchResource(member: HydratedCategoryMember): Promise<boolean> {
+      return openResource(member, 'open')
+    }
+
+    function memberResourcePath(resource: any): string | null {
+      const value = BaseResources.extractPrimitiveValue(resource?.resourcePath?.value ?? resource?.resourcePath)
+      return typeof value === 'string' && value.trim() ? value : null
+    }
+
+    async function openAudioFolder(member: HydratedCategoryMember): Promise<boolean> {
+      const result = await executeActionHandler(member.resource, {
+        isElectronEnvironment: true,
+        updateResource: async () => { /* Folder open does not update the resource. */ },
+      })
+      if (!result.ok) {
+        notify.toast('error', t('categories.detail.title'), t('categories.errors.fallback'))
+      }
+      return result.ok
+    }
+
+    async function openMemberFolder(member: HydratedCategoryMember): Promise<void> {
+      await executeResourceFolderAction(
+        member.resource,
+        notify,
+        true,
+        (window as any).electronAPI,
+        memberResourcePath,
+      )
+    }
+
+    /** Quick Look's system action uses the existing storage/path guard before the shell call. */
+    async function openMemberWithSystem(member: HydratedCategoryMember): Promise<void> {
+      if (member.identity === 'audioFolder' || member.identity === 'videoFolder') {
+        await openMemberFolder(member)
+        return
+      }
+      const api = (window as any).electronAPI
+      if (!api?.openExternal) {
+        notify.toast('error', t('categories.detail.title'), t('categories.errors.fallback'))
+        return
+      }
+      try {
+        await executeGuardedResourceAction(member.resource, member.identity, async resolvedPath => {
+          const result = await api.openExternal(resolvedPath)
+          if (!result?.success) throw new Error('SYSTEM_OPEN_FAILED')
+        })
+      } catch (_) {
+        notify.toast('error', t('categories.detail.title'), t('categories.errors.fallback'))
+      }
+    }
+
+    async function openQuickLookItem(member: HydratedCategoryMember, mode: QuickLookOpenMode): Promise<boolean | void> {
+      if (member.identity === 'audioFolder') return openAudioFolder(member)
+      if (mode === 'system') return openMemberWithSystem(member)
+      return launchResource(member)
     }
 
     function previewResource(member: HydratedCategoryMember): void {
       selectedPreview.value = member
+    }
+
+    function handleMemberKeydown(event: KeyboardEvent, member: HydratedCategoryMember): void {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (event.target !== event.currentTarget) return
+      if (hasBlockingShortcutOverlay(false) || isQuickLookControlTarget(event.target)) return
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        const trigger = event.currentTarget
+        if (!(trigger instanceof HTMLElement)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const bounds = trigger.getBoundingClientRect()
+        showCardMenu({ clientX: bounds.left, clientY: bounds.bottom, currentTarget: trigger }, member)
+        return
+      }
+      const opensQuickLook = event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space'
+      if (event.key !== 'Enter' && !opensQuickLook) return
+      event.preventDefault()
+      event.stopPropagation()
+      previewResource(member)
+      if (opensQuickLook) quickLook.openSelected()
     }
 
     function detailPreviewType(member: HydratedCategoryMember): DetailPanelType {
@@ -371,6 +577,7 @@ export default defineComponent({
     }
 
     function handleTagClick(tag: string): void {
+      if (navigateToFacet(router, 'tag', tag)) return
       router.push(buildSearchLocation({ categoryIds: [props.categoryId], tags: [tag], tagMode: 'all' })).catch(() => { /* 忽略 */ })
     }
 
@@ -380,37 +587,90 @@ export default defineComponent({
     }
 
     // ---- 右键：从此分类移出（单项，经 apply 单事务） ----
-    const cardMenu = reactive({ visible: false, x: 0, y: 0, target: null as HydratedCategoryMember | null })
+    const cardMenu = reactive({
+      visible: false, x: 0, y: 0, target: null as HydratedCategoryMember | null,
+      trigger: null as HTMLButtonElement | null,
+    })
 
-    function showCardMenu(event: MouseEvent, member: HydratedCategoryMember): void {
+    const categoryMenuItems = computed<ContextMenuItem[]>(() => {
+      const items: ContextMenuItem[] = [
+        { key: 'open', icon: 'eye', label: t('search.actions.open') },
+      ]
+      if (cardMenu.target?.identity !== 'website') {
+        items.push({ key: 'showInFolder', icon: 'folder-open', label: t('search.actions.showInFolder') })
+      }
+      items.push(
+        { key: 'openSourcePage', icon: 'folder', label: t('categories.detail.openSourcePage') },
+        { key: 'removeFromCategory', icon: 'trash', label: t('categories.contextMenu.removeFromCategory') },
+      )
+      return items
+    })
+
+    function showCardMenu(
+      event: Pick<MouseEvent, 'clientX' | 'clientY' | 'currentTarget'>,
+      member: HydratedCategoryMember,
+      selectPreview = true,
+    ): void {
       cardMenu.visible = true
-      cardMenu.x = event.clientX
-      cardMenu.y = event.clientY
+      const bounds = event instanceof MouseEvent && event.type === 'click' && event.detail === 0 &&
+        event.currentTarget instanceof HTMLElement ? event.currentTarget.getBoundingClientRect() : null
+      cardMenu.x = bounds?.left ?? event.clientX
+      cardMenu.y = bounds?.bottom ?? event.clientY
       cardMenu.target = member
+      // The shared menu only needs focus and bounds. MediaCard's focusable root may be a div.
+      cardMenu.trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget as HTMLButtonElement : null
+      if (selectPreview) selectedPreview.value = member
     }
 
     function hideCardMenu(): void {
       cardMenu.visible = false
       cardMenu.target = null
+      cardMenu.trigger = null
+    }
+
+    function dismissCardMenu(restoreFocus: boolean): void {
+      const trigger = cardMenu.trigger
+      hideCardMenu()
+      if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true })
     }
 
     async function removeFromCategory(): Promise<void> {
       const target = cardMenu.target
       hideCardMenu()
       if (!target) return
+      const session = categorySession
+      const categoryId = props.categoryId
       try {
         const result = await (window as any).electronAPI.categoryMembersApply({
           members: [{ resourceType: target.identity, resourceId: target.resourceId }],
           addCategoryIds: [],
-          removeCategoryIds: [props.categoryId],
+          removeCategoryIds: [categoryId],
         })
+        if (session !== categorySession || categoryId !== props.categoryId) return
         if (!result || !result.ok) {
           notify.toast('error', t('categories.detail.title'), t('categories.errors.fallback'))
+          return
         }
+        if (result.data?.removedCount || result.data?.missingCount) clearMemberPreview(target)
         // 列表刷新由 categories-changed 广播驱动
       } catch (_) {
-        notify.toast('error', t('categories.detail.title'), t('categories.errors.fallback'))
+        if (session === categorySession && categoryId === props.categoryId) {
+          notify.toast('error', t('categories.detail.title'), t('categories.errors.fallback'))
+        }
       }
+    }
+
+    function handleCardMenuItemClick(item: ContextMenuItem): void {
+      const target = cardMenu.target
+      if (item.key === 'removeFromCategory') {
+        void removeFromCategory()
+        return
+      }
+      hideCardMenu()
+      if (!target) return
+      if (item.key === 'open') launchResource(target)
+      else if (item.key === 'showInFolder') void openMemberFolder(target)
+      else if (item.key === 'openSourcePage') openResource(target)
     }
 
     async function loadCategoryMeta(): Promise<void> {
@@ -495,7 +755,7 @@ export default defineComponent({
     })
 
     function goCenter(): void {
-      router.push({ name: 'category-center' }).catch(() => { /* 忽略冗余导航 */ })
+      router.push(hasFacetDiscovery() ? { name: 'category-center', query: { tab: 'collections' } } : { name: 'category-center' }).catch(() => { /* 忽略冗余导航 */ })
     }
 
     function goCategory(targetCategoryId: string): void {
@@ -519,6 +779,9 @@ export default defineComponent({
       () => props.categoryId,
       (nextId: string, prevId: string) => {
         if (nextId === prevId) return
+        quickLook.close()
+        creatorFilter.value = null
+        coverFit.value = 'cover'
         metaGeneration += 1        // 使旧分类晚到 categoryGet 结果零写入
         resetMetaSession()          // 清空旧元数据/分页/右键目标，避免陈旧内容冒充新分类
         members.switchCategory(nextId)
@@ -549,6 +812,58 @@ export default defineComponent({
       },
     )
 
+    const quickLook = useQuickLookContext()
+    function clearMemberPreview(member: HydratedCategoryMember): void {
+      const preview = selectedPreview.value
+      if (preview?.identity === member.identity && preview.resourceId === member.resourceId) {
+        selectedPreview.value = null
+      }
+      const item = quickLook.currentItem.value
+      if (isActiveCategory() && item?.scope === 'category' && item.key === `${member.identity}::${member.resourceId}`) {
+        quickLook.close()
+      }
+    }
+
+    watch(members.rawItems, items => {
+      // A partial page cannot establish that a previously loaded member is gone.
+      if (members.hasMore.value || items.length !== members.total.value) return
+      const preview = selectedPreview.value
+      if (preview && !items.some(item => item.identity === preview.identity && item.resourceId === preview.resourceId)) {
+        clearMemberPreview(preview)
+      }
+      const quickLookItem = quickLook.currentItem.value
+      if (isActiveCategory() && quickLookItem?.scope === 'category'
+        && !items.some(item => `${item.identity}::${item.resourceId}` === quickLookItem.key)) {
+        quickLook.close()
+      }
+    })
+
+    function isActiveCategory(): boolean {
+      return router.currentRoute.value.name === 'category-detail'
+        && String(router.currentRoute.value.params.categoryId ?? '') === props.categoryId
+    }
+
+    const unregisterQuickLook = quickLook.register<HydratedCategoryMember>({
+      scope: 'category',
+      getOrderedItems: () => filteredItems.value,
+      getSelectedItem: () => selectedPreview.value,
+      getKey: member => `${member.identity}::${member.resourceId}`,
+      getResource: member => member.resource,
+      getResourceType: member => member.identity,
+      getTitle: nameOf,
+      getSubtitle: descriptionOf,
+      selectItem: member => {
+        const index = filteredItems.value.findIndex(item =>
+          item.identity === member.identity && item.resourceId === member.resourceId
+        )
+        if (index < 0) return
+        currentPage.value = Math.floor(index / PAGE_SIZE) + 1
+        selectedPreview.value = member
+      },
+      openItem: openQuickLookItem,
+      isActive: isActiveCategory,
+    })
+
     onMounted(() => {
       // 参数守卫（v3 §1.1/§1.5）：系统 ID → 既有页面路由；非法 → 分类中心
       if (isSystemCategoryId(props.categoryId)) {
@@ -567,14 +882,17 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      categorySession += 1
       metaGeneration += 1 // 卸载后晚到 categoryGet 结果零写入
+      unregisterQuickLook()
       window.removeEventListener('click', hideCardMenu)
       members.dispose()
     })
 
     return {
       t,
-      category, sortBy, currentPage,
+      viewMode, coverFit, creatorFilter, handleCreatorClick, coverIdentity, canFavoriteCard, cardFavorite, toggleCardFavorite, legacyGridStyle,
+      category, sortBy, sortOptions, currentPage, keywordFilter, cardSize,
       rawItems: members.rawItems,
       total: members.total,
       loading: members.loading,
@@ -584,11 +902,11 @@ export default defineComponent({
       hasMore: members.hasMore,
       loadedCount: members.loadedCount,
       loadMore: members.loadMore,
-      skippedTotal, sortedItems, totalPages, pagedItems,
-      cardTypeFor, openResource, handleTagClick, openInSearch,
-      selectedPreview, categoryDragOver, previewResource, detailPreviewType,
+      skippedTotal, sortedItems, filteredItems, totalPages, pagedItems, visibleStart, visibleEnd,
+      cardTypeFor, openResource, launchResource, handleTagClick, openInSearch,
+      selectedPreview, categoryDragOver, previewResource, handleMemberKeydown, detailPreviewType,
       openCategoryImport, handleCategoryDragOver, handleCategoryDragLeave, handleCategoryDrop,
-      cardMenu, showCardMenu, removeFromCategory,
+      cardMenu, categoryMenuItems, showCardMenu, dismissCardMenu, hideCardMenu, removeFromCategory, handleCardMenuItemClick,
       goBack, goCenter, goCategory, reload,
       breadcrumbSegments, backLabel,
       resolveIconKey,
@@ -610,11 +928,17 @@ export default defineComponent({
 .category-resource-workspace { display: flex; flex: 1 1 auto; gap: var(--spacing-lg, 16px); min-height: 0; position: relative; }
 .category-resource-workspace.is-drag-over::after { content: ''; position: absolute; inset: 6px; pointer-events: none; border: 2px dashed var(--color-primary); border-radius: var(--radius-lg, 12px); background: color-mix(in srgb, var(--color-primary) 5%, transparent); }
 .category-resource-main { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; }
-.category-resource-preview { flex: 0 0 min(360px, 34%); min-width: 270px; max-height: 100%; overflow-y: auto; padding: var(--spacing-md, 12px); border: 1px solid var(--border-color); border-radius: var(--radius-lg, 12px); background: var(--bg-card); }
+.category-resource-preview { flex: 0 0 min(360px, 34%); min-width: 270px; max-height: 100%; overflow-y: auto; padding: var(--spacing-md, 12px); border: 1px solid var(--surface-border-color, var(--border-color)); border-radius: var(--radius-lg, 12px); background: var(--surface-popover-background, var(--bg-card)); backdrop-filter: var(--surface-sheet-filter, none); -webkit-backdrop-filter: var(--surface-sheet-filter, none); box-shadow: var(--surface-sheet-shadow, var(--shadow-sm)); }
 .category-resource-preview__header { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm, 8px); margin-bottom: var(--spacing-md, 12px); }
-.category-resource-preview__header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-base, 14px); }
-.category-resource-preview__actions { display: flex; gap: 6px; }
+.category-resource-preview__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; }
 .category-resource-sort { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.category-resource-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-md, 12px); padding: var(--spacing-md, 12px) 0; }
+.category-resource-toolbar__count { flex: 0 0 auto; color: var(--text-secondary); font-size: var(--font-size-sm, 12px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.category-resource-toolbar__search { flex: 1 1 240px; min-width: min(240px, 100%); max-width: 420px; }
+.category-resource-toolbar__control { display: flex; align-items: center; gap: var(--spacing-sm, 8px); color: var(--text-secondary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
+.category-resource-select { flex: 0 1 180px; min-width: 150px; max-width: 220px; }
+.category-resource-size { min-width: 220px; }
+.category-resource-size :deep(.fun-slider) { min-width: 150px; }
 /* 批 6｜面包屑：弱化路径导航（分类中心 / 祖先…… / 当前），祖先与中心段可点击。 */
 .category-breadcrumb {
   display: flex;
@@ -637,13 +961,6 @@ export default defineComponent({
 .category-breadcrumb__link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .category-breadcrumb__sep { color: var(--text-tertiary); }
 .category-breadcrumb__current { color: var(--text-secondary); font-weight: 600; }
-.category-resource-select {
-  padding: 4px 8px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  color: var(--text-primary);
-}
 .category-resource-notice {
   padding: 6px 12px;
   margin-bottom: 8px;
@@ -652,29 +969,40 @@ export default defineComponent({
   font-size: 12px;
 }
 .category-resource-notice-error { background: var(--status-error-soft); }
-.category-resource-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 14px;
+.creator-filter {
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
 }
 .category-resource-pagination {
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 12px;
-  padding: 14px 0 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  padding: var(--spacing-md, 12px) 0 6px;
+  margin-top: var(--spacing-sm, 8px);
+  border-top: 1px solid var(--border-color);
 }
-.category-resource-pagination button {
-  padding: 2px 12px;
+.category-resource-pagination__range { flex: 1 1 220px; min-width: 0; color: var(--text-secondary); font-size: var(--font-size-sm, 12px); line-height: var(--line-height-base); font-variant-numeric: tabular-nums; }
+.category-resource-pagination__pages { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
+.category-resource-pagination__pages button {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 2px 10px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: transparent;
+  background: var(--action-secondary-bg, transparent);
   color: var(--text-secondary);
   cursor: pointer;
 }
-.category-resource-pagination button:disabled { opacity: 0.4; cursor: default; }
-.category-resource-loadmore { display: flex; justify-content: center; padding: 8px 0 16px; }
-.category-resource-loadmore-count { font-size: 12px; opacity: 0.75; margin-left: 8px; }
+.category-resource-pagination__pages button:hover:not(:disabled) { background: var(--action-secondary-hover, var(--bg-hover)); color: var(--text-primary); }
+.category-resource-pagination__pages button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.category-resource-pagination__pages button:disabled { opacity: 0.4; cursor: default; }
+.category-resource-pagination__pages .category-resource-loadmore { min-width: 0; min-height: 2.25rem; padding: 5px 12px; }
 .category-btn {
   padding: 5px 14px;
   border: 1px solid var(--border-color);
@@ -685,26 +1013,46 @@ export default defineComponent({
 }
 .category-btn:disabled { opacity: 0.5; cursor: default; }
 .category-btn-primary { color: var(--color-primary); border-color: color-mix(in srgb, var(--color-primary) 45%, var(--border-color)); }
-.category-resource-context-menu {
-  position: fixed;
-  z-index: 3000;
-  min-width: 140px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-popover);
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
-}
-.category-resource-context-item {
-  padding: 8px 14px;
-  font-size: 13px;
-  cursor: pointer;
-  color: var(--text-primary);
-}
-.category-resource-context-item:hover { background: var(--color-primary-soft); }
 @media (max-width: 900px) {
-  .category-resource-workspace.has-preview { flex-direction: column; overflow-y: auto; }
-  .category-resource-workspace.has-preview .category-resource-main { overflow: visible; }
-  .category-resource-preview { flex: 0 0 auto; min-width: 0; max-height: 55%; }
+  .category-resource-workspace.has-preview {
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .category-resource-workspace.has-preview .category-resource-main {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .category-resource-preview {
+    flex: 0 1 46%;
+    min-width: 0;
+    min-height: 0;
+    max-height: 55%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .category-resource-preview__header {
+    position: sticky;
+    top: calc(-1 * var(--spacing-md, 12px));
+    z-index: 2;
+    padding: var(--spacing-md, 12px);
+    margin: calc(-1 * var(--spacing-md, 12px)) calc(-1 * var(--spacing-md, 12px)) var(--spacing-md, 12px);
+    border-bottom: 1px solid var(--surface-border-color, var(--border-color));
+    background: var(--surface-popover-background, var(--bg-card));
+  }
+  .category-resource-preview__actions .category-btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+@media (max-width: 700px) {
+  .category-resource-toolbar__count { flex-basis: 100%; }
+  .category-resource-toolbar__search { flex-basis: 100%; max-width: none; }
+  .category-resource-size { flex: 1 1 100%; min-width: 0; }
+  .category-resource-size :deep(.fun-slider) { flex: 1 1 auto; min-width: 0; }
+  .category-resource-pagination__range { flex-basis: 100%; }
+  .category-resource-pagination__pages { flex-wrap: wrap; justify-content: flex-start; }
 }
 </style>

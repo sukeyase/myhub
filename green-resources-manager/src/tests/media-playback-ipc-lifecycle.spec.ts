@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +28,9 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'myhub-audio-owner-lifecycle-'))
   temporaryDirectories.push(directory)
   const databasePath = join(directory, 'library.db')
+  const audioPath = join(directory, 'song-a.wav')
+  writeFileSync(audioPath, 'audio')
+  writeFileSync(join(directory, 'song-a.lrc'), '[00:03.12]Owned lyric')
   const database = new Database(databasePath)
   try {
     database.exec(`
@@ -41,17 +44,22 @@ function fixture() {
     `)
     database.pragma('user_version = 8')
     database.prepare('INSERT INTO audio VALUES (?, ?)').run('song-a', JSON.stringify({
-      name: 'Song A', resourceType: 'audio', resourcePath: 'C:\\fixture\\song-a.wav',
+      name: 'Song A', resourceType: 'audio', resourcePath: audioPath,
+    }))
+    database.prepare('INSERT INTO video VALUES (?, ?)').run('video-a', JSON.stringify({
+      name: 'Video A', resourceType: 'video', resourcePath: audioPath,
     }))
   } finally { database.close() }
-  const service = createMediaPlaybackService({ Database, resolveDatabasePath: () => databasePath, now: () => 1_000_000 })
+  const service = createMediaPlaybackService({ Database, resolveDatabasePath: () => databasePath, now: () => 1_000_000,
+    resolveMediaPath: (_binding: unknown, source: string) => ({ success: true, status: 'AVAILABLE', resolvedPath: source }),
+  })
   const handlers = new Map<string, Function>()
   registerMediaPlaybackIpcHandlers({ handle: (channel: string, handler: Function) => handlers.set(channel, handler) }, {
     service,
     getVideoBinding: () => null,
     acknowledgeVideoClose: () => ({ ok: false, code: 'NOT_READY' }),
   })
-  return { databasePath, service, handlers }
+  return { databasePath, audioPath, service, handlers }
 }
 
 function registerSender(sender: FakeWebContents, role: 'main' | 'folder') {
@@ -146,4 +154,40 @@ describe('audio playback IPC sender lifecycle', () => {
     unregisterTrustedWebContents(oldSender)
     unregisterTrustedWebContents(newSender)
   })
+})
+
+
+it('exposes a sidecar only for an updated owner lease matching the exact audio source and live binding', async () => {
+  configureSenderValidation({ isDev: true, indexPath: null, pagesRoot: null })
+  const { databasePath, audioPath, service, handlers } = fixture()
+  const owner = registerSender(new FakeWebContents(9301), 'main')
+  const other = registerSender(new FakeWebContents(9302), 'folder')
+  const begin = handlers.get('playback:begin')!
+  const update = handlers.get('playback:update')!
+  const read = handlers.get('read-audio-sidecar')!
+  const identity = { resourceType: 'audio', resourceId: 'song-a' }
+  const unavailable = { status: 'unavailable' }
+  const sample = { sequence: 1, positionMs: 0, durationMs: 10_000, completed: false }
+  const mismatched = await begin(owner, { ...identity, audioSourcePath: audioPath + '.elsewhere' })
+  expect(await update(owner, { ...sample, lease: mismatched.lease })).toMatchObject({ ok: true })
+  expect(await read(owner, mismatched.lease)).toEqual(unavailable)
+  const { lease } = await begin(owner, { ...identity, audioSourcePath: audioPath })
+  expect(await read(owner, lease)).toEqual(unavailable)
+  expect(await update(owner, { ...sample, lease })).toMatchObject({ ok: true })
+  expect(await read(owner, { lease, path: audioPath })).toEqual(unavailable)
+  expect(await read(other, lease)).toEqual(unavailable)
+  expect(await read(owner, lease)).toEqual({ status: 'ready', rows: [{ time: 3.12, text: 'Owned lyric' }] })
+  const database = new Database(databasePath)
+  try {
+    database.prepare('UPDATE audio SET jsonData = ? WHERE id = ?').run(
+      JSON.stringify({ resourceType: 'audio', resourcePath: audioPath, storageBinding: { changed: true } }), 'song-a',
+    )
+  } finally { database.close() }
+  expect(await read(owner, lease)).toEqual(unavailable)
+  const video = service.begin({ resourceType: 'video', resourceId: 'video-a', owner: 'electron:audio:9301', audioSourcePath: audioPath })
+  expect(video.ok).toBe(true)
+  expect(service.update({ ...sample, lease: video.lease }, 'electron:audio:9301').ok).toBe(true)
+  expect(await read(owner, video.lease)).toEqual(unavailable)
+  owner.sender.emit('render-process-gone')
+  expect(await read(owner, lease)).toEqual(unavailable)
 })

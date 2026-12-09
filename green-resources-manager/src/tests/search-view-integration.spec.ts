@@ -19,6 +19,7 @@ import { resolve } from 'node:path'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import i18n, { setLanguage } from '../locales'
 import type { CategoryRecord } from '../types/category'
+import SearchHighlightedText from '../components/search/SearchHighlightedText.vue'
 
 vi.mock('../utils/SaveManager.ts', () => ({
   default: {
@@ -804,6 +805,71 @@ describe('SearchView 真实集成（SV）', () => {
     await w.find('.load-more-btn').exists() // 无 hasMore 时不存在，不触发
     expect(api.sqliteGetPageData).not.toHaveBeenCalled()
     expect(api.mediaGroupList).not.toHaveBeenCalled()
+  })
+
+  it('SV-10a: 安全高亮标题/简介，资源路径不进入 DOM；切换网格不改变搜索条件或请求', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({
+      hits: [resHit('g-safe', '<img src=x onerror=alert(1)> Zelda Archive', {
+        description: 'A Zelda resource',
+        resourcePayload: {
+          resourceType: 'games',
+          name: '<img src=x onerror=alert(1)> Zelda Archive',
+          resourcePath: 'C:\\private\\zelda.exe',
+        },
+      })],
+      total: 1,
+    }))
+    const { w, router } = await mountSearch({ keyword: 'zelda' })
+    expect(w.findAll('.result-name mark').map(mark => mark.text())).toEqual(['Zelda'])
+    expect(w.find('.result-description mark').text()).toBe('Zelda')
+    expect(w.find('.result-name img').exists()).toBe(false)
+    expect(w.html()).not.toContain('C:\\private\\zelda.exe')
+
+    const requestsBeforeLayoutChange = api.searchQuery.mock.calls.length
+    await w.findAll('.search-view-toggle').find(button => button.text().trim() === '网格')!.trigger('click')
+    expect(w.find('.results-list').classes()).toContain('results-list--grid')
+    expect(router.currentRoute.value.query.keyword).toBe('zelda')
+    expect(api.searchQuery).toHaveBeenCalledTimes(requestsBeforeLayoutChange)
+    unmountSearchView(w)
+  })
+
+  it('SV-10b: 高亮把搜索词按字面量匹配并保留 Vue 文本转义', () => {
+    const w = mount(SearchHighlightedText, {
+      props: { text: '<b>[literal]</b>', query: '[' },
+    })
+    expect(w.findAll('mark').map(mark => mark.text())).toEqual(['['])
+    expect(w.find('b').exists()).toBe(false)
+    expect(w.text()).toBe('<b>[literal]</b>')
+  })
+
+  it('SV-10c: 网格封面铺满卡片宽度，容器图标扩展，续载条跨列', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({
+      hits: [
+        resHit('g-gallery', 'Gallery resource'),
+        folderHit('f-gallery', 'Gallery folder'),
+        groupHit('mg-gallery', 'Gallery group'),
+      ],
+      total: 4,
+      nextCursor: 'gallery-cursor',
+    }))
+    const { w } = await mountSearch({ keyword: 'gallery' })
+    expect(w.find('.search-resource-cover--list').exists()).toBe(true)
+
+    const gridToggle = w.findAll('.search-view-toggle').find(button => button.text().trim() === '网格')!
+    await gridToggle.trigger('click')
+    expect(w.find('.search-resource-cover--gallery').attributes('data-cover-layout')).toBe('gallery')
+    expect(w.findAll('.result-kind-cover--gallery')).toHaveLength(2)
+    expect(w.find('.load-more-wrap--grid').exists()).toBe(true)
+
+    const coverSource = readFileSync(resolve(process.cwd(), 'src/components/search/SearchResourceCover.vue'), 'utf8')
+    const viewSource = readFileSync(resolve(process.cwd(), 'src/pages/SearchView.vue'), 'utf8')
+    expect(coverSource).toMatch(/\.search-resource-cover--list\s*\{[^}]*width:\s*64px;[^}]*height:\s*48px;/s)
+    expect(coverSource).toMatch(/\.search-resource-cover--gallery\s*\{[^}]*width:\s*100%;[^}]*aspect-ratio:\s*16\s*\/\s*9;/s)
+    expect(coverSource).toContain('object-fit: contain')
+    expect(viewSource).toMatch(/\.results-list--grid\s+\.result-item\s*\{[^}]*padding:\s*0;/s)
+    expect(viewSource).toMatch(/\.results-list--grid\s+\.load-more-wrap--grid\s*\{\s*grid-column:\s*1\s*\/\s*-1;/s)
   })
 
   it('SV-11: 资源深链 —— 点击资源结果 → 精确资源页（reference 契约）', async () => {

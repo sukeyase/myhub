@@ -83,6 +83,57 @@ function hasOriginalImageHint(source) {
   return isLocalAbsolutePath(source) && hasImageExtension(source)
 }
 
+function parseStorageBinding(value) {
+  if (typeof value === 'string') {
+    if (value.length > 8192) return null
+    try { value = JSON.parse(value) } catch { return null }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  if (Object.hasOwn(value, 'value') && value.stableId === undefined) {
+    value = value.value
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
+function hasLocalPreviewHint(source, storageBinding) {
+  if (typeof source !== 'string' || !source.trim() || source.length > 32768 || source.includes('\0')) return false
+  const value = source.trim()
+  if (isLocalAbsolutePath(value)) return true
+  if (process.platform !== 'win32' || value.startsWith('/') || value.startsWith('\\') || value.includes(':')) return false
+  const binding = parseStorageBinding(storageBinding)
+  return binding?.version === 1 && typeof binding.stableId === 'string' && binding.stableId.trim().length > 0 &&
+    binding.stableId.length <= 512 && typeof binding.relativePath === 'string' &&
+    binding.relativePath.length <= 32768 && !binding.relativePath.includes('\0')
+}
+
+function hasExplicitCoverValue(record, type) {
+  const fields = type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
+  return fields.some(field => {
+    const value = fieldValue(record?.[field])
+    return typeof value === 'string' && value.trim().length > 0
+  })
+}
+
+// A missing profile row is normal during first launch and uses the app's false default.
+// Malformed or unreadable settings are unknown, so automatic local previews stay hidden.
+function readDisguiseMode(database) {
+  try {
+    const table = database.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'settings'",
+    ).get()
+    if (!table) return false
+    const row = database.prepare('SELECT jsonData FROM settings WHERE id = ?').get('main')
+    if (!row) return false
+    if (typeof row.jsonData !== 'string') return null
+    const settings = JSON.parse(row.jsonData)
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null
+    if (settings.disguiseMode !== undefined && typeof settings.disguiseMode !== 'boolean') return null
+    return settings.disguiseMode === true
+  } catch {
+    return null
+  }
+}
+
 async function readRasterFile(file, coverRoot) {
   if (!isLocalAbsolutePath(file) || !hasImageExtension(file) || (coverRoot && !isSavedCover(file, coverRoot))) {
     return null
@@ -137,7 +188,13 @@ function createSingleImageResolver() {
   return (binding, original) => service.resolveResourcePath(binding, original, false, { recommendBinding: false })
 }
 
-function createLanCoverReader({ Database, resolveDatabasePath, decode = validateImageLayer2, resolveSingleImage }) {
+function createLanCoverReader({
+  Database,
+  resolveDatabasePath,
+  decode = validateImageLayer2,
+  resolveSingleImage,
+  resourcePreviewService,
+}) {
   function thumbnail(raster) {
     if (!raster) return null
     const decoded = decode(raster.bytes, raster.extension)
@@ -181,6 +238,54 @@ function createLanCoverReader({ Database, resolveDatabasePath, decode = validate
     return thumbnail(await readRasterFile(resolved.resolvedPath))
   }
 
+  function databaseIsCurrent(databasePath) {
+    try { return resolveDatabasePath() === databasePath } catch { return false }
+  }
+
+  function readCurrentDisguiseMode(databasePath) {
+    if (!databaseIsCurrent(databasePath)) return null
+    let database
+    try {
+      database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
+      if (!databaseIsCurrent(databasePath)) return null
+      const mode = readDisguiseMode(database)
+      return databaseIsCurrent(databasePath) ? mode : null
+    } catch {
+      return null
+    } finally {
+      if (database) {
+        try { database.close() } catch {}
+      }
+    }
+  }
+
+  async function readCachedPreview(record, cacheResourceType, databasePath) {
+    const lookup = resourcePreviewService?.getCachedResourcePreviewPath
+    const resourcePath = fieldValue(record.resourcePath)
+    const rawBinding = fieldValue(record.storageBinding) ?? null
+    const binding = parseStorageBinding(rawBinding)
+    if (typeof lookup !== 'function' || !hasLocalPreviewHint(resourcePath, binding)) return null
+
+    let cached
+    try {
+      cached = await lookup.call(resourcePreviewService, {
+        resourcePath,
+        resourceType: cacheResourceType,
+        ...(binding ? { storageBinding: binding } : {}),
+      })
+    } catch {
+      return null
+    }
+    if (!cached || !isLocalAbsolutePath(cached.path) || cached.path.length > 4096 ||
+        path.extname(cached.path).toLowerCase() !== '.jpg' ||
+        !Number.isSafeInteger(cached.version) || cached.version < 0 ||
+        !databaseIsCurrent(databasePath)) return null
+
+    const preview = thumbnail(await readRasterFile(cached.path))
+    if (!preview || !databaseIsCurrent(databasePath) || readCurrentDisguiseMode(databasePath) !== false) return null
+    return preview
+  }
+
   return async function readLanCover({ id, type, databasePath }) {
     const currentPath = resolveDatabasePath()
     if (databasePath !== currentPath) return null
@@ -188,22 +293,41 @@ function createLanCoverReader({ Database, resolveDatabasePath, decode = validate
     if (!table || typeof id !== 'string') return null
     const database = new Database(currentPath, { readonly: true, fileMustExist: true, timeout: 200 })
     let record
+    let disguiseMode = null
     try {
       const row = database.prepare('SELECT jsonData FROM "' + table + '" WHERE id = ?').get(id)
       if (!row) return null
       record = JSON.parse(row.jsonData)
+      disguiseMode = readDisguiseMode(database)
     } catch {
       return null
     } finally {
       database.close()
     }
     if (!record || canonicalResourceIdentity(record.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table]) !== type) return null
+    const cacheResourceType = record.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table]
+    const manualCover = hasExplicitCoverValue(record, type)
+    const root = path.dirname(currentPath)
+    if (manualCover) {
+      const savedPreview = await readSavedCover(record, type, root)
+      return databaseIsCurrent(currentPath) ? savedPreview : null
+    }
+    if (disguiseMode !== false || !databaseIsCurrent(currentPath)) return null
     if (type === 'singleImage') {
       const preview = await readOriginalImage(record)
+      if (readCurrentDisguiseMode(currentPath) !== false) return null
       if (preview) return preview
     }
-    return readSavedCover(record, type, path.dirname(currentPath))
+    return readCachedPreview(record, cacheResourceType, currentPath)
   }
 }
 
-module.exports = { createLanCoverReader, hasSavedCoverHint, hasOriginalImageHint, MAX_THUMBNAIL_BYTES }
+module.exports = {
+  createLanCoverReader,
+  hasSavedCoverHint,
+  hasOriginalImageHint,
+  hasLocalPreviewHint,
+  hasExplicitCoverValue,
+  readDisguiseMode,
+  MAX_THUMBNAIL_BYTES,
+}

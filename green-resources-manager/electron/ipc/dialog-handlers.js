@@ -220,6 +220,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
     const st = sourceToken.getSourceToken(input.sourceToken)
     if (!st.ok || st.source.webContentsId !== senderId) return { ok: false, code: 'SOURCE_TOKEN_NOT_FOUND' }
     sourceToken.revokeSource(input.sourceToken, 'released')
+    require('../services/mixed-package-scanner').revokeBySource(input.sourceToken)
     draftSession.revokeBySource(input.sourceToken)
     return { ok: true }
   })

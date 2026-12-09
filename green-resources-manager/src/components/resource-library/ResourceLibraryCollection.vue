@@ -1,6 +1,33 @@
 <template>
+  <section v-if="viewMode === 'masonry'" class="resource-collection resource-library-collection">
+    <ResourceCollectionGrid
+      v-if="hasVisibleFolders"
+      state="ready"
+      view-mode="grid"
+      :grid-template-columns="gridTemplateColumns"
+      :gap="GAP"
+      :padding="PADDING"
+      :custom-style="customLayoutStyle"
+      :style="resourceLibraryGridStyle"
+      :single-column-on-mobile="singleColumnOnMobile"
+      has-supplemental-content
+    >
+      <template #supplemental>
+        <slot name="supplemental" />
+      </template>
+    </ResourceCollectionGrid>
+
+    <div v-if="items.length" class="resource-library-collection__feed">
+      <ResourceMasonryFeed :items="items" :item-key="itemKey" :scale="scale">
+        <template #item="{ item, index }">
+          <slot name="item" :item="item" :index="index" :view-mode="'masonry'" />
+        </template>
+      </ResourceMasonryFeed>
+    </div>
+  </section>
+
   <ResourceCollectionGrid
-    v-if="viewMode === 'grid'"
+    v-else-if="viewMode === 'grid'"
     class="resource-library-collection"
     :items="items"
     :item-key="itemKey"
@@ -43,6 +70,7 @@
 <script setup lang="ts" generic="T">
 import { computed } from 'vue'
 import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
+import ResourceMasonryFeed from '../library-shell/ResourceMasonryFeed.vue'
 import ResourceListView from './ResourceListView.vue'
 
 const GAP = '20px'
@@ -51,7 +79,7 @@ const PADDING = '10px 20px'
 const props = withDefaults(defineProps<{
   items?: T[]
   itemKey?: keyof T | ((item: T, index: number) => string | number)
-  viewMode?: 'grid' | 'list'
+  viewMode?: 'masonry' | 'grid' | 'list'
   hasVisibleFolders?: boolean
   scale?: number
   baseWidth?: number
@@ -99,3 +127,15 @@ const resourceLibraryListStyle = computed<Record<string, string>>(() => ({
   '--resource-library-grid-template-columns': 'minmax(0, 1fr)',
 }))
 </script>
+
+<style scoped>
+.resource-library-collection__feed {
+  padding: 10px 20px;
+}
+
+@media (max-width: 800px) {
+  .resource-library-collection__feed {
+    padding: var(--spacing-md, 0.75rem) var(--spacing-lg, 1rem);
+  }
+}
+</style>

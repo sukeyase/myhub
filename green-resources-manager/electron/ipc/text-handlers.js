@@ -1,5 +1,5 @@
 /**
- * 文本阅读 IPC — 第 20 阶段 Round 3（Codex 验收修复版，9 通道，v7 §14）
+ * 文本阅读 IPC — 会话、分块、目录及阅读状态。
  *
  * Codex 修复（2026-08-05）：
  * - Session owner 隔离：close/read/search/index/update 前 requireSessionOwner
@@ -16,6 +16,7 @@ const { secureHandle } = require('../utils/ipc-gate')
 const { getOwnerFrameId, getOwnerWebContentsId } = require('../utils/text-session-owner')
 const sessionRegistry = require('../services/text-session-registry')
 const chunkReader = require('../services/text-chunk-reader')
+const { scanTextChapters } = require('../services/text-chapters')
 const readingStateRepo = require('../database/reading-state-repository')
 const sqlite = require('../database/sqlite')
 const { canonicalResourceIdentity } = require('../database/resource-identity')
@@ -318,8 +319,9 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
     if (!sessionId || !operationId) return INVALID
     const ownerErr = checkOwner(event, sessionId)
     if (ownerErr) return ownerErr
+    let cursorId = allowed.cursorId
+    let returnedCursor = false
     try {
-      let cursorId = allowed.cursorId
       if (!cursorId && (allowed.anchorId !== undefined || allowed.charOffset !== undefined)) {
         const session = registry.getSession(sessionId)
         if (!session) return { ok: false, code: 'SESSION_NOT_FOUND' }
@@ -331,21 +333,40 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
             seek: { byteOffset: anchor.byteOffset || 0, charOffset: anchor.charOffset || 0, line: anchor.line || 0, column: anchor.column || 0, readPos: (session.bomLength || 0) + (anchor.byteOffset || 0) },
           }).cursorId
         } else if (typeof allowed.charOffset === 'number' && allowed.charOffset >= 0) {
-          const located = reader.locateIndexAnchor(registry, sessionId, { charOffset: allowed.charOffset })
-          if (located && located.ok && session.indexTask) {
+          // A bounded Quick Look asks only for the beginning of the file. Do
+          // not build or require the reader's potentially large sparse index
+          // for this common offset; the session already knows the encoding
+          // and BOM length, so a cursor at the true first decoded character is
+          // sufficient. Non-zero offsets retain the indexed navigation path.
+          if (allowed.charOffset === 0) {
             cursorId = registry.createCursor(sessionId, {
               encoding: session.encoding,
-              seek: { byteOffset: located.anchor.byteOffset || 0, charOffset: located.anchor.charOffset || 0, line: (located.anchor.line || 1) - 1, column: 0, readPos: (session.bomLength || 0) + (located.anchor.byteOffset || 0) },
+              seek: { byteOffset: 0, charOffset: 0, line: 0, column: 0, readPos: session.bomLength || 0 },
             }).cursorId
-          } else return { ok: false, code: 'INVALID_INPUT' }
+          } else {
+            const located = reader.locateIndexAnchor(registry, sessionId, { charOffset: allowed.charOffset })
+            if (located && located.ok && session.indexTask) {
+              cursorId = registry.createCursor(sessionId, {
+                encoding: session.encoding,
+                seek: { byteOffset: located.anchor.byteOffset || 0, charOffset: located.anchor.charOffset || 0, line: (located.anchor.line || 1) - 1, column: 0, readPos: (session.bomLength || 0) + (located.anchor.byteOffset || 0) },
+              }).cursorId
+            } else return { ok: false, code: 'INVALID_INPUT' }
+          }
         }
       }
       if (!cursorId) return INVALID
       const maxChars = typeof allowed.maxChars === 'number' ? allowed.maxChars : 2000
       const op = registry.createOperation(sessionId, operationId, 'read')
-      try { return await reader.readTextChunk(registry, require('../services/text-encoding'), { sessionId, cursorId, maxChars, operationId }) }
+      try {
+        const result = await reader.readTextChunk(registry, require('../services/text-encoding'), { sessionId, cursorId, maxChars, operationId })
+        returnedCursor = result.ok
+        return result
+      }
       finally { registry.completeOperation(sessionId, operationId, op) }
     } catch (e) { return sanitizeError(e, 'INTERNAL') }
+    finally {
+      if (!allowed.cursorId && cursorId && !returnedCursor) registry.closeCursor(sessionId, cursorId)
+    }
   })
 
   // ---- 6. buildTextIndex ----
@@ -363,6 +384,40 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
       try { return await reader.buildTextIndex(registry, require('../services/text-encoding'), { sessionId, operationId }) }
       finally { registry.completeOperation(sessionId, operationId, op) }
     } catch (e) { return sanitizeError(e, 'INTERNAL') }
+  })
+
+  secureHandle(ipcMain, 'scanTextChapters', async (event, input) => {
+    if (!validate(event)) return UNAUTHORIZED
+    const allowed = pickAllowed(input, ['sessionId', 'operationId', 'bookmark', 'bookmarkAnchorId'])
+    if (!allowed) return INVALID
+    const sessionId = requireString(allowed, 'sessionId')
+    const operationId = requireString(allowed, 'operationId')
+    if (!sessionId || !operationId) return INVALID
+    const ownerErr = checkOwner(event, sessionId)
+    if (ownerErr) return ownerErr
+    try {
+      const session = registry.requireSession(sessionId)
+      if (allowed.bookmarkAnchorId !== undefined) {
+        if (allowed.bookmark !== undefined || !Number.isSafeInteger(allowed.bookmarkAnchorId)) return INVALID
+        const anchor = registry.resolveAnchor(sessionId, allowed.bookmarkAnchorId)
+        if (!anchor) return INVALID
+        const changed = session.stale ? { code: 'SESSION_STALE' } : registry.checkFingerprint(sessionId)
+        if (changed) return { ok: false, ...changed }
+        return { ok: true, savedBookmark: { charOffset: anchor.charOffset, ...session.fingerprint, encoding: session.encoding } }
+      }
+      let bookmarkOffset
+      if (allowed.bookmark !== undefined) {
+        const bookmark = pickAllowed(allowed.bookmark, ['charOffset', 'size', 'mtimeMs', 'encoding'])
+        if (!bookmark || !Number.isSafeInteger(bookmark.charOffset) || bookmark.charOffset < 0) return INVALID
+        if (bookmark.encoding !== session.encoding || !registry.fingerprintEqual(bookmark, session.fingerprint)) {
+          return { ok: false, code: 'BOOKMARK_STALE' }
+        }
+        bookmarkOffset = bookmark.charOffset
+      }
+      const op = registry.createOperation(sessionId, operationId, 'chapter')
+      try { return await scanTextChapters(registry, sessionId, op, bookmarkOffset) }
+      finally { registry.completeOperation(sessionId, operationId, op) }
+    } catch (e) { return sanitizeError(e, 'FILE_UNREADABLE') }
   })
 
   // ---- 7. searchText ----

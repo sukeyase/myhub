@@ -12,7 +12,9 @@ const { validateSenderFrame } = require('../utils/validate-sender-frame')
 const { secureHandle } = require('../utils/ipc-gate')
 const { canonicalResourceIdentity, identityToTableName } = require('../database/resource-identity')
 const { RESOURCE_TABLES } = require('../database/resource-table-map')
-const { readGroupMembersTx } = require('../database/media-group-member-reader')
+const { readGroupMembersTx, readGroupGalleryMembersTx } = require('../database/media-group-member-reader')
+const { createCategoriesChangedBroadcaster } = require('./category-change-events')
+const { registerSmartPackageCommitHandler } = require('./media-group-smart-package-handler')
 const sourceToken = require('../services/import-source-token')
 const draftSession = require('../services/import-draft-session')
 
@@ -80,6 +82,7 @@ const PUBLIC_ERROR_CODES = new Set([
   'STORAGE_ENUMERATION_FAILED','GROUP_TOO_SMALL','MAIN_COUNT_INVALID',
   'DATABASE_BUSY','DATABASE_ERROR',
   'INVALID_PAGE_ID','INVALID_PAGE_RESOURCE_TYPE','PAGE_RESOURCE_POLICY_MISMATCH',
+  'RESOURCE_TYPE_NOT_ALLOWED','CATEGORY_NAME_TAKEN','CATEGORY_NOT_FOUND','CUSTOM_ONLY_OPERATION',
   'SOURCE_TOKEN_NOT_FOUND','SOURCE_TOKEN_EXPIRED','SOURCE_TOKEN_REVOKED',
   'SOURCE_TOKEN_KIND_MISMATCH','SOURCE_TOKEN_CAPACITY_EXCEEDED',
   'GROUPING_NOT_SUPPORTED_FOR_PAGE','AMBIGUOUS_RESOURCE_PATH','MAIN_NOT_IMPORTED',
@@ -89,6 +92,10 @@ const PUBLIC_ERROR_CODES = new Set([
 ])
 const MSG = { INVALID_INPUT:'缺少必填参数或参数不合法',UNAUTHORIZED:'未授权的调用来源',INVALID_RESOURCE_TYPE:'不支持的资源类型',INVALID_ROLE:'无效的成员角色',GROUP_NOT_FOUND:'媒体组不存在',MEMBER_NOT_FOUND:'组成员不存在',MAIN_ALREADY_EXISTS:'该组已有主资源',MAIN_REQUIRED:'该组缺少主资源',MAIN_CANNOT_BE_REMOVED:'不能直接移除主资源',ROLE_TYPE_INCOMPATIBLE:'该角色不适用于此资源类型',RESOURCE_ALREADY_GROUPED:'该资源已属于其他媒体组',RESOURCE_NOT_FOUND:'资源不存在',RESOURCE_TYPE_MISMATCH:'资源类型与目标数据不一致',VERSION_CONFLICT:'媒体组已被其他窗口修改，请刷新后重试',CANNOT_SPLIT_SINGLE_MEMBER:'只有1个成员的组无法拆分',SESSION_NOT_FOUND:'扫描会话不存在或已过期',CANDIDATE_VALIDATION_FAILED:'候选组验证失败',FILE_CHANGED:'文件已被修改或删除',PATH_OUTSIDE_ROOT:'路径不在扫描根目录内',ROOT_TOKEN_EXPIRED:'目录授权已过期',STORAGE_ENUMERATION_FAILED:'存储枚举失败',GROUP_TOO_SMALL:'候选组至少需要2个成员',MAIN_COUNT_INVALID:'每组恰好需要一个主资源',DATABASE_BUSY:'数据库忙，请稍后重试',DATABASE_ERROR:'操作失败，请稍后重试',INVALID_PAGE_ID:'不支持的页面',INVALID_PAGE_RESOURCE_TYPE:'不支持的资源类型',PAGE_RESOURCE_POLICY_MISMATCH:'页面与资源类型不匹配',SOURCE_TOKEN_NOT_FOUND:'导入来源不存在',SOURCE_TOKEN_EXPIRED:'导入来源已过期，请重新选择',SOURCE_TOKEN_REVOKED:'导入来源已取消',SOURCE_TOKEN_KIND_MISMATCH:'来源类型不匹配',SOURCE_TOKEN_CAPACITY_EXCEEDED:'当前打开的导入流程过多，请关闭其他导入流程后重试',GROUPING_NOT_SUPPORTED_FOR_PAGE:'该页面不支持资源分组',AMBIGUOUS_RESOURCE_PATH:'同一路径存在多个资源，无法确定引用',MAIN_NOT_IMPORTED:'主资源尚未导入',DRAFT_SESSION_NOT_FOUND:'会话不存在，请重新开始导入',DRAFT_SESSION_REVOKED:'导入已取消，请重新开始',DRAFT_SESSION_EXPIRED:'会话已过期，请重新扫描',DRAFT_SESSION_CONSUMED:'已导入完成，不能重复提交',DRAFT_SESSION_FAILED:'上次导入失败，请重新开始',DRAFT_SESSION_COMMITTING:'正在提交，请稍候',DRAFT_SESSION_ATTEMPT_STALE:'导入已更新，请重新确认',DRAFT_SESSION_CAPACITY_EXCEEDED:'当前导入会话过多，请关闭其他导入流程后重试' }
 MSG.GROUP_MEMBER_LIMIT_EXCEEDED = '组成员超过读取上限'
+MSG.RESOURCE_TYPE_NOT_ALLOWED = '当前分类不允许此资源类型'
+MSG.CATEGORY_NAME_TAKEN = '此名称已被系统分类使用'
+MSG.CATEGORY_NOT_FOUND = '自定义分类不存在'
+MSG.CUSTOM_ONLY_OPERATION = '该操作只适用于自定义分类'
 
 function unauthorized() { return { ok: false, code: 'UNAUTHORIZED', message: MSG.UNAUTHORIZED } }
 function fail(code) { const c = PUBLIC_ERROR_CODES.has(code) ? code : 'DATABASE_ERROR'; return { ok: false, code: c, message: MSG[c] } }
@@ -232,13 +239,122 @@ function rejectForbidden(obj, label) {
 // Broadcast
 let broadcastSeq = 0; let _getAllWindows = null
 function setGetAllWindows(fn) { _getAllWindows = fn }
+function getBroadcastWindows() {
+  if (_getAllWindows) return _getAllWindows()
+  try { return require('electron').BrowserWindow.getAllWindows() } catch (_) { return [] }
+}
 function broadcast(payload) {
-  const wins = _getAllWindows ? _getAllWindows() : (() => { try { return require('electron').BrowserWindow.getAllWindows() } catch (_) { return [] } })()
+  const wins = getBroadcastWindows()
   for (const w of wins) { if (w.isDestroyed()) continue; try { w.webContents.send('media-groups-changed', payload) } catch (_) {} }
 }
 function doBroadcast(ct, pageId, groupId, aids, sourceOpId) {
   ++broadcastSeq
   broadcast({ changeType: ct, pageId: pageId || '', groupId: groupId || undefined, affectedGroupIds: (aids && aids.length <= 200) ? aids : [], invalidateScope: (aids && aids.length > 200) ? 'page' : 'groups', sourceOpId, seq: broadcastSeq })
+}
+
+function publishSmartImportCommitted(result, sourceOpId) {
+  if (!result || typeof result !== 'object') return
+  const groupIds = Array.isArray(result.createdGroupIds)
+    ? result.createdGroupIds.filter(id => typeof id === 'string')
+    : Array.isArray(result.groupIds) ? result.groupIds.filter(id => typeof id === 'string') : []
+  const pageIds = new Set([
+    ...(Array.isArray(result.groupPageIds) ? result.groupPageIds : []),
+    ...(Array.isArray(result.pageIds) ? result.pageIds : []),
+  ].filter(pageId => typeof pageId === 'string' && pageId))
+  const opId = validateSourceOpId(sourceOpId) ? sourceOpId : crypto.randomUUID()
+  for (const pageId of pageIds) doBroadcast('members-changed', pageId, undefined, groupIds, opId)
+
+  if (result.categoryChanged || result.categoryLinkResult?.addedCount > 0) {
+    const broadcastCategoryChange = createCategoriesChangedBroadcaster(getBroadcastWindows)
+    const created = new Set(Array.isArray(result.createdCreatorCategoryIds)
+      ? result.createdCreatorCategoryIds.filter(id => typeof id === 'string') : [])
+    for (const id of created) broadcastCategoryChange('create', id)
+    const changed = Array.isArray(result.categoryIds) ? result.categoryIds.filter(id => typeof id === 'string') : []
+    for (const id of changed) if (!created.has(id)) broadcastCategoryChange('members', id)
+    if (result.categoryChanged && created.size === 0 && changed.length === 0) broadcastCategoryChange('members')
+  }
+  if (result.tagChanged) createCategoriesChangedBroadcaster(getBroadcastWindows)('tags')
+}
+
+function validateGalleryListInput(input) {
+  try {
+    if (!isPlainObject(input)) return null
+    const keys = Reflect.ownKeys(input)
+    const allowed = new Set(['limit', 'offset', 'memberPageId'])
+    if (keys.some(key => typeof key !== 'string' || !allowed.has(key))) return null
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, key)
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value') || descriptor.enumerable !== true) return null
+    }
+    const limit = input.limit === undefined ? 24 : input.limit
+    const offset = input.offset === undefined ? 0 : input.offset
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) return null
+    if (input.memberPageId !== undefined && !['images', 'single-image', 'videos'].includes(input.memberPageId)) return null
+    return { limit, offset, ...(input.memberPageId === undefined ? {} : { memberPageId: input.memberPageId }) }
+  } catch (_) { return null }
+}
+
+function validateGalleryReadInput(input) {
+  try {
+    if (!isPlainObject(input)) return null
+    const keys = Reflect.ownKeys(input)
+    const allowed = new Set(['groupId', 'expectedVersion', 'offset', 'limit'])
+    if (keys.length !== allowed.size || keys.some(key => typeof key !== 'string' || !allowed.has(key))) return null
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(input, key)
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value') || descriptor.enumerable !== true) return null
+    }
+    if (typeof input.groupId !== 'string' || input.groupId.length < 1 || input.groupId.length > 256 ||
+        !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0 ||
+        !Number.isSafeInteger(input.offset) || input.offset < 0 ||
+        !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 1000) return null
+    return { groupId: input.groupId, expectedVersion: input.expectedVersion, offset: input.offset, limit: input.limit }
+  } catch (_) { return null }
+}
+
+async function resolveGalleryAvailability(snapshot, storageBindingService) {
+  if (!snapshot || !Array.isArray(snapshot.members) || !storageBindingService ||
+      typeof storageBindingService.resolveResourcePath !== 'function') return snapshot
+  const work = snapshot.members.filter(member => member && member.resource &&
+    typeof member.resource.resourcePath === 'string' && member.resource.resourcePath)
+  let cursor = 0
+  const workerCount = Math.min(8, work.length)
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (cursor < work.length) {
+      const member = work[cursor++]
+      const resource = member.resource
+      try {
+        const result = await storageBindingService.resolveResourcePath(
+          resource.storageBinding || null,
+          resource.resourcePath,
+          resource.resourceType === 'website',
+          { recommendBinding: false, useFreshSnapshot: false },
+        )
+        if (!result || !result.success) continue
+        if (result.status === 'AVAILABLE') {
+          member.availability = 'available'
+          if (typeof result.resolvedPath === 'string' && result.resolvedPath &&
+              !/[\u0000-\u001f\u007f-\u009f]/.test(result.resolvedPath)) {
+            resource.resolvedPath = result.resolvedPath
+          }
+        } else if (result.status === 'RESOURCE_NOT_FOUND') {
+          member.availability = 'missing'
+        } else if (result.status === 'DRIVE_NOT_CONNECTED') {
+          member.availability = 'drive-offline'
+        }
+      } catch (_) {
+        // Availability is advisory; guarded open/play still resolves before acting.
+      }
+    }
+  }))
+  return snapshot
+}
+
+function deleteMixedPackageManifestsBySender(senderId) {
+  try {
+    const mixedPackageScanner = require('../services/mixed-package-scanner')
+    if (typeof mixedPackageScanner.deleteBySender === 'function') mixedPackageScanner.deleteBySender(senderId)
+  } catch (_) { /* Import service may be unavailable during isolated legacy tests. */ }
 }
 /** 记录内部一致性错误（脱敏；不泄露 token/路径/堆栈）。 */
 function logInternalConsistencyError(where, token, code) {
@@ -430,6 +546,15 @@ async function prepareDraftCompanionResources(session, confirmed, storageBinding
 
 function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
   wireSourceExpireToDraft()
+  registerSmartPackageCommitHandler(ipcMain, {
+    validateSenderFrame,
+    openDb,
+    getStorageBindingService,
+    fail,
+    mapPublicError,
+    publishSmartImportCommitted,
+    repo,
+  })
   // 1. media-group-create
   secureHandle(ipcMain, 'media-group-create', async (event, input) => {
     if (!validateSenderFrame(event)) return unauthorized()
@@ -453,6 +578,27 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
     const limit = input.limit ?? 24
     const offset = input.offset ?? 0
     return repo.listGroups(input.pageId, { limit, offset })
+  })
+
+  secureHandle(ipcMain, 'media-group-list-gallery', async (event, input) => {
+    if (!validateSenderFrame(event)) return unauthorized()
+    const normalized = validateGalleryListInput(input)
+    if (!normalized) return fail('INVALID_INPUT')
+    let db
+    try { db = openDb() } catch (err) { return mapPublicError(err) }
+    let response
+    let closeFailure
+    try {
+      const data = repo.listGroupsGalleryTx(db, normalized)
+      response = data && Array.isArray(data.groups) && Number.isSafeInteger(data.total)
+        ? { ok: true, data }
+        : fail('DATABASE_ERROR')
+    } catch (err) {
+      response = mapPublicError(err)
+    } finally {
+      try { if (db && db.open) db.close() } catch (err) { closeFailure = err }
+    }
+    return closeFailure ? mapPublicError(closeFailure) : response
   })
 
   // 4. media-group-list-ungrouped
@@ -769,6 +915,40 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
     return response
   })
 
+  // Bounded trusted gallery snapshot; unlike the legacy reader this channel
+  // returns only canonical action fields and pages groups larger than 200.
+  secureHandle(ipcMain, 'media-group-read-gallery', async (event, input) => {
+    if (!validateSenderFrame(event)) return unauthorized()
+    const normalized = validateGalleryReadInput(input)
+    if (!normalized) return fail('INVALID_INPUT')
+    let db
+    try { db = openDb() } catch (err) { return mapPublicError(err) }
+    let response
+    let closeFailure
+    let gallerySnapshot = null
+    try {
+      const snapshot = readGroupGalleryMembersTx(db,
+        { groupId: normalized.groupId, expectedVersion: normalized.expectedVersion },
+        { offset: normalized.offset, limit: normalized.limit })
+      if (snapshot && snapshot.ok === false) response = fail(snapshot.code)
+      else if (snapshot && snapshot.ok === true && snapshot.data &&
+          typeof snapshot.data.groupId === 'string' && typeof snapshot.data.pageId === 'string' &&
+          Number.isSafeInteger(snapshot.data.version) && Number.isSafeInteger(snapshot.data.total) &&
+          Array.isArray(snapshot.data.members)) {
+        gallerySnapshot = snapshot.data
+        response = { ok: true, data: gallerySnapshot }
+      }
+      else response = fail('DATABASE_ERROR')
+    } catch (err) {
+      response = mapPublicError(err)
+    } finally {
+      try { if (db && db.open) db.close() } catch (err) { closeFailure = err }
+    }
+    if (closeFailure) return mapPublicError(closeFailure)
+    if (gallerySnapshot) await resolveGalleryAvailability(gallerySnapshot, getStorageBindingService())
+    return response
+  })
+
   // =========================================================================
   // 23B-02 — 受信批量导入分组：从源铸 draft + 草稿提交（只信 opaque token）
   // =========================================================================
@@ -877,6 +1057,7 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
         wc.on('destroyed', () => {
           rootToken.deleteTokensByWebContentsId(wcId)
           scanner.deleteSessionsByWebContentsId(wcId)
+          deleteMixedPackageManifestsBySender(wcId)
           sourceToken.deleteBySender(wcId)
           draftSession.deleteBySender(wcId)
         })
@@ -886,6 +1067,7 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
       lifecycleCallbacks.onWebContentsDestroyed((wcId) => {
         rootToken.deleteTokensByWebContentsId(wcId)
         scanner.deleteSessionsByWebContentsId(wcId)
+        deleteMixedPackageManifestsBySender(wcId)
         sourceToken.deleteBySender(wcId)
         draftSession.deleteBySender(wcId)
       })
@@ -894,8 +1076,9 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
 }
 
 module.exports = {
-  registerMediaGroupIpcHandlers, setGetAllWindows,
+  registerMediaGroupIpcHandlers, setGetAllWindows, publishSmartImportCommitted,
   __setDbFactory, __resetDbFactory, __setStorageBindingService,
   validateConfirmInputShape, validateConfirmAgainstSession, prepareDraftCompanionResources,
+  validateGalleryListInput, validateGalleryReadInput,
   syncRecheckFiles, wireSourceExpireToDraft,
 }

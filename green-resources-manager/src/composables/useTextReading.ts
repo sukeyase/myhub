@@ -793,22 +793,34 @@ export function useTextReading(options: UseTextReadingOptions) {
   }
 
   async function jumpToMatchOperation(match: TextSearchMatch): Promise<void> {
-    if (fileChanged.value || !initialized || !sessionId.value) return
+    const sid = sessionId.value
+    if (fileChanged.value || !initialized || !sid || match.anchorRef.sessionId !== sid) return
+    const previousCursor = cursorId.value
     const opId = beginNavigation()
     const gen = generation.value
     try {
       const result = await service.readTextChunk({
-        sessionId: sessionId.value,
+        sessionId: sid,
         anchorId: match.anchorRef.anchorId,
         maxChars,
         operationId: opId,
       })
-      if (!isCurrentRead(opId, gen)) return
+      if (sessionId.value !== sid) return
+      if (!isCurrentRead(opId, gen)) {
+        const discardedCursor = result.ok && result.cursorId
+        if (discardedCursor && discardedCursor !== previousCursor && discardedCursor !== cursorId.value) {
+          void service.closeTextCursor(sid, discardedCursor).catch(() => {})
+        }
+        return
+      }
       if (!result.ok) {
         handleReadError(result)
         return
       }
-      cursorId.value = result.cursorId || cursorId.value
+      if (result.cursorId && result.cursorId !== previousCursor) {
+        cursorId.value = result.cursorId
+        if (previousCursor) void service.closeTextCursor(sid, previousCursor).catch(() => {})
+      }
       pageStarts = []
       currentPageIdx = -1
       pos = match.charOffset || 0
@@ -1337,6 +1349,11 @@ export function useTextReading(options: UseTextReadingOptions) {
     jumpToPercent,
     search,
     jumpToMatch,
+    getPageStartAnchor: () => pageStarts[currentPageIdx]?.anchorId,
+    getResourceRef: () => ({ ...resourceRef }),
+    showChapterFileChange: (result: { code?: string; recoveryToken?: string }) => {
+      if (!exitLease && (result.code === 'FILE_CHANGED' || result.code === 'SESSION_STALE')) handleReadError(result)
+    },
     restartFromBeginning,
     changeEncoding,
     recoverFromFileChange,

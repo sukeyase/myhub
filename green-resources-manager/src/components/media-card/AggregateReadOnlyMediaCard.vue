@@ -4,6 +4,7 @@
     class="media-card media-card--aggregate-readonly"
     data-myhub-media-card
     :class="[
+      { 'media-card--masonry': card.editorial },
       { 'media-card--aggregate-readonly-detail-selected': card.isDetailSelected },
       { 'media-card--resource-library': card.resourceLibraryPresentation },
     ]"
@@ -12,7 +13,7 @@
     :tabindex="$attrs.tabindex ?? 0"
     :aria-label="$attrs['aria-label'] ?? (card.accessibleLabel || undefined)"
     :aria-current="$attrs['aria-current'] ?? (card.resourceLibraryPresentation && card.isDetailSelected ? 'true' : undefined)"
-    :style="{ '--card-scale': card.scale / 100 }"
+    :style="{ '--card-scale': card.scale / 100, '--masonry-cover-ratio': card.editorial?.coverRatio, '--masonry-cover-fit': card.editorial?.coverFit, '--masonry-cover-position': card.editorial?.coverFit === 'contain' ? 'center' : undefined }"
     :bordered="false"
     :shadow="false"
     :clickable="true"
@@ -37,18 +38,46 @@
       :fallback-key="card.coverFallbackKey"
       :fallback-label="card.coverFallbackLabel"
       :cover-icon="card.coverIcon"
+      :cover-identity="card.editorial?.coverIdentity"
+      :animated-gif-resource-id="card.editorial?.animatedGifResourceId"
+      :cover-ratio-revision="card.editorial?.coverRatioRevision"
+      :foreground-ready="card.editorial?.foregroundReady ?? true"
+      :animate-gif-on-hover="Boolean(card.editorial && isAnimatedGif && card.autoPreviewEnabled)"
+      @aspect-ratio-change="$emit('aspect-ratio-change', $event)"
       @cover-error="emitCoverError"
-      v-slot="{ coverKey, coverImageAttributes, handleCoverError }"
     >
-      <img
-        :key="coverKey"
-        ref="coverImage"
-        v-bind="coverImageAttributes"
-        @error="event => handleCoverError(event, coverKey)"
-      />
+      <template #default="{ coverKey, coverImageAttributes, handleCoverLoad, handleCoverError }">
+        <img
+          :key="coverKey"
+          ref="coverImage"
+          v-bind="coverImageAttributes"
+          @load="event => handleCoverLoad(event, coverKey)"
+          @error="event => handleCoverError(event, coverKey)"
+        />
+      </template>
+      <template #overlay>
+        <MediaCardEditorialOverlay
+          v-if="card.editorial"
+          :card="{ ...card, ...card.editorial }"
+          :animated-gif="isAnimatedGif && card.autoPreviewEnabled"
+        />
+      </template>
     </MediaCardCover>
 
-    <div class="media-info">
+    <MediaCardEditorialFooter
+      v-if="card.editorial"
+      :title="card.title"
+      :credit="card.editorial.credit"
+      :selecting="card.isMultiSelectMode"
+      :favorite="card.editorial.isFavorite"
+      :favorite-enabled="card.editorial.favoriteEnabled"
+      :favorite-pending="card.editorial.favoritePending"
+      :menu-label="card.editorial.menuLabel"
+      @creator-click="$emit('creator-click', $event)"
+      @favorite-toggle="$emit('favorite-toggle', card.item)"
+      @masonry-menu="$emit('masonry-menu', $event)"
+    />
+    <div v-else class="media-info">
       <h3 class="media-title">
         <span class="media-title-text" :title="card.title">{{ card.title }}</span>
       </h3>
@@ -77,19 +106,27 @@
 
 <script>
 import AppIcon from '../common/AppIcon.vue'
+import { isAnimatedGifResource } from '../../utils/mediaResourceIdentity'
+import MediaCardEditorialFooter from './MediaCardEditorialFooter.vue'
+import MediaCardEditorialOverlay from './MediaCardEditorialOverlay.vue'
 import MediaCardCover from './MediaCardCover.vue'
 
 export default {
   name: 'AggregateReadOnlyMediaCard',
-  components: { AppIcon, MediaCardCover },
+  components: { AppIcon, MediaCardEditorialFooter, MediaCardEditorialOverlay, MediaCardCover },
   inheritAttrs: false,
+  computed: {
+    isAnimatedGif() {
+      return isAnimatedGifResource(this.card?.resourceType, this.card?.resourcePath)
+    },
+  },
   props: {
     card: {
       type: Object,
       required: true,
     },
   },
-  emits: ['click', 'contextmenu', 'tag-click', 'cover-error'],
+  emits: ['click', 'contextmenu', 'tag-click', 'cover-error', 'aspect-ratio-change', 'creator-click', 'favorite-toggle', 'masonry-menu'],
   methods: {
     activate() {
       this.$emit('click', this.card.item)

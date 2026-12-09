@@ -318,9 +318,10 @@ describe('Help and Recent typography roles', () => {
     expectSharedBodyRole(tokens, resetStyles, mainStyleEntry)
 
     const headerTitle = findRule(pageHeader.styles, '.app-page-header__title', 'font-size')
-    expect(declaration(headerTitle, 'font-size')).toBe('var(--font-size-xl)')
-    expect(declaration(headerTitle, 'font-weight')).toBe('var(--font-weight-semibold)')
+    expect(declaration(headerTitle, 'font-size')).toBe('var(--font-size-2xl)')
+    expect(declaration(headerTitle, 'font-weight')).toBe('var(--font-weight-bold)')
     expect(declaration(headerTitle, 'line-height')).toBe('var(--line-height-tight)')
+    expect(declaration(headerTitle, 'letter-spacing')).toBe('var(--letter-spacing-title)')
     expect(declarationsFor(recent.styles, '--font-size-xl')).toHaveLength(0)
     expect(declarationsFor(recent.styles, '--font-size-base')).toHaveLength(0)
 

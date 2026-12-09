@@ -90,7 +90,7 @@ describe('category card proportion contract (compiled SFC CSS)', () => {
     expect(geometry.height).toBeUndefined()
     expect(geometry['aspect-ratio']).toBeUndefined()
     expect(declarations(rule(card, '.category-card-desc')[0])['font-size']).toBe('var(--font-size-sm)')
-    expect(declarations(rule(card, '.category-card-name')[0])['font-size']).toBe('var(--font-size-md)')
+    expect(declarations(rule(card, '.category-card-name')[0])['font-size']).toBe('var(--font-size-card-title)')
     const action = declarations(rule(card, '.category-action-btn')[0])
     expect(action['min-height']).toBe('2.75rem')
     expect(action['white-space']).toBe('nowrap')

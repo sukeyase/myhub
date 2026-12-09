@@ -40,8 +40,8 @@
     "description": "管理應用設定和偏好"
   },
   "collections": {
-    "name": "合集",
-    "description": "管理你的合集"
+    "name": "組合包中心",
+    "description": "瀏覽和管理媒體組合包"
   },
   "resource-view": {
     "name": "資源視圖",

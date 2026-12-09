@@ -472,7 +472,7 @@ function toggleTagOptions(): void {
   align-items: center;
   width: 100%;
   min-width: 0;
-  min-height: max(2.75rem, 44px);
+  min-height: 2rem;
   box-sizing: border-box;
   gap: var(--spacing-xs) var(--spacing-sm);
   padding: var(--spacing-xs) var(--spacing-sm);
@@ -489,9 +489,9 @@ function toggleTagOptions(): void {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.25;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.35;
 }
 
 .resource-filter-summary__tag-toggle-count {
@@ -500,7 +500,7 @@ function toggleTagOptions(): void {
   border-radius: var(--radius-sm);
   background: var(--color-primary-soft);
   color: var(--color-primary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -509,7 +509,7 @@ function toggleTagOptions(): void {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   line-height: 1.35;
 }
 
@@ -521,6 +521,12 @@ function toggleTagOptions(): void {
 .resource-filter-summary .resource-filter-summary__tag-toggle:hover {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
+}
+
+@media (pointer: coarse) {
+  .resource-filter-summary .resource-filter-summary__tag-toggle {
+    min-height: max(2.75rem, 44px);
+  }
 }
 
 .resource-filter-summary__tag-status {

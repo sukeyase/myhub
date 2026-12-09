@@ -185,9 +185,15 @@ export default {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--font-size-base);
-  font-weight: 600;
+  color: var(--text-secondary);
+  font-size: var(--font-size-compact);
+  font-weight: var(--font-weight-regular);
   line-height: var(--line-height-base);
+}
+
+.grm-desktop-tabs__tab--active .grm-desktop-tabs__title {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .grm-desktop-tabs__home-indicator {

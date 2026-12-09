@@ -605,10 +605,11 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--text-primary, #1f2937);
-  font-size: var(--font-size-md, 1rem);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm, 0.75rem);
   font-weight: var(--font-weight-semibold, 600);
   line-height: 1.35;
+  letter-spacing: 0.04em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

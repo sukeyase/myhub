@@ -30,10 +30,17 @@ interface FontRole {
   style: CompiledSfc
   selector: string
   consumer: TemplateConsumer
-  sizeToken: '--font-size-sm' | '--font-size-base' | '--font-size-md'
+  sizeToken:
+    | '--font-size-sm'
+    | '--font-size-base'
+    | '--font-size-md'
+    | '--font-size-xl'
+    | '--font-size-compact'
+    | '--font-size-card-title'
   basePixels: number
   weightToken?: '--font-weight-regular' | '--font-weight-medium' | '--font-weight-semibold'
-  lineHeightToken?: '--line-height-base'
+  lineHeightToken?: '--line-height-base' | '--line-height-tight'
+  lineHeightValue?: string
   fontFamily?: 'inherit'
 }
 
@@ -204,10 +211,12 @@ function tokenValue(tokens: postcss.Root, name: string): string {
 function expectFontRole(role: FontRole): postcss.Rule {
   expectTemplateConsumer(role.style.template, role.consumer, role.label)
   const rule = findRule(role.style.styles, role.selector, 'font-size')
-  expect(declaration(rule, 'font-size'), role.label + ' size token').toBe(`var(${role.sizeToken})`)
+  const sizeToken = /^var\((--font-size-[\w-]+)(?:,\s*[^)]+)?\)$/.exec(declaration(rule, 'font-size'))?.[1]
+  expect(sizeToken, role.label + ' size token').toBe(role.sizeToken)
 
   if (role.weightToken) {
-    expect(declaration(rule, 'font-weight'), role.label + ' weight token').toBe(`var(${role.weightToken})`)
+    const weightToken = /^var\((--font-weight-[\w-]+)(?:,\s*[^)]+)?\)$/.exec(declaration(rule, 'font-weight'))?.[1]
+    expect(weightToken, role.label + ' weight token').toBe(role.weightToken)
   } else {
     expectNoDeclaration(rule, 'font-weight')
   }
@@ -215,6 +224,8 @@ function expectFontRole(role: FontRole): postcss.Rule {
   if (role.lineHeightToken) {
     expect(declaration(rule, 'line-height'), role.label + ' line-height token')
       .toBe(`var(${role.lineHeightToken})`)
+  } else if (role.lineHeightValue) {
+    expect(declaration(rule, 'line-height'), role.label + ' line-height value').toBe(role.lineHeightValue)
   } else {
     expectNoDeclaration(rule, 'line-height')
   }
@@ -229,6 +240,13 @@ function expectFontRole(role: FontRole): postcss.Rule {
 
 const filterSidebar = compileSfc('components/FilterSidebar.vue')
 const tagSelectionPanel = compileSfc('components/TagSelectionPanel.vue')
+const detailPanel = compileSfc('components/DetailPanel.vue')
+const folderTree = compileSfc('components/resource-library/ResourceLibraryFolderTree.vue')
+const layoutControl = compileSfc('components/LayoutControl.vue')
+const toolbar = compileSfc('components/Toolbar.vue')
+const typeCapsuleBar = compileSfc('components/resource-library/TypeCapsuleBar.vue')
+const homeTypeChips = compileSfc('components/home/HomeTypeChips.vue')
+const resourceFilterSummary = compileSfc('components/resource-library/ResourceFilterSummary.vue')
 const tokens = postcss.parse(readFileSync(sourcePath('styles/base/tokens.css'), 'utf8'), {
   from: sourcePath('styles/base/tokens.css'),
 })
@@ -241,8 +259,8 @@ const fontRoles: FontRole[] = [
     style: filterSidebar,
     selector: '.grm-desktop-filter .filter-header h3',
     consumer: { tag: 'h3', ancestorClass: 'filter-header' },
-    sizeToken: '--font-size-md',
-    basePixels: 16,
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
     weightToken: '--font-weight-semibold',
     lineHeightToken: '--line-height-base',
   },
@@ -251,8 +269,8 @@ const fontRoles: FontRole[] = [
     style: filterSidebar,
     selector: '.grm-desktop-filter .more-filter-groups__summary',
     consumer: { tag: 'summary', className: 'more-filter-groups__summary' },
-    sizeToken: '--font-size-base',
-    basePixels: 14,
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
     weightToken: '--font-weight-medium',
     lineHeightToken: '--line-height-base',
   },
@@ -285,12 +303,21 @@ const fontRoles: FontRole[] = [
     lineHeightToken: '--line-height-base',
   },
   {
+    label: 'FilterSidebar filter button',
+    style: filterSidebar,
+    selector: '.grm-desktop-filter .filter-item',
+    consumer: { tag: 'button', className: 'filter-item' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+    lineHeightToken: '--line-height-base',
+  },
+  {
     label: 'FilterSidebar actionable filter name',
     style: filterSidebar,
     selector: '.grm-desktop-filter .filter-name',
     consumer: { tag: 'span', className: 'filter-name' },
-    sizeToken: '--font-size-base',
-    basePixels: 14,
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
     weightToken: '--font-weight-medium',
   },
   {
@@ -306,17 +333,180 @@ const fontRoles: FontRole[] = [
     style: filterSidebar,
     selector: '.grm-desktop-filter .filter-action-text',
     consumer: { tag: 'span', className: 'filter-action-text' },
-    sizeToken: '--font-size-sm',
-    basePixels: 12,
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
   },
   {
     label: 'FilterSidebar exclude action',
     style: filterSidebar,
     selector: '.grm-desktop-filter .filter-item-exclude',
     consumer: { tag: 'button', className: 'filter-item-exclude' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+    lineHeightToken: '--line-height-base',
+  },
+  {
+    label: 'DetailPanel primary actions',
+    style: detailPanel,
+    selector: '.detail-actions button',
+    consumer: { tag: 'button' },
+    sizeToken: '--font-size-base',
+    basePixels: 14,
+    weightToken: '--font-weight-medium',
+    lineHeightValue: '1.4',
+  },
+  {
+    label: 'DetailPanel description body',
+    style: detailPanel,
+    selector: '.description-content',
+    consumer: { tag: 'p', className: 'description-content' },
+    sizeToken: '--font-size-base',
+    basePixels: 14,
+    lineHeightValue: '1.8',
+  },
+  {
+    label: 'DetailPanel stat label',
+    style: detailPanel,
+    selector: '.stat-label',
+    consumer: { tag: 'span', className: 'stat-label' },
     sizeToken: '--font-size-sm',
     basePixels: 12,
+    lineHeightValue: '1.5',
+  },
+  {
+    label: 'DetailPanel section label',
+    style: detailPanel,
+    selector: '.description-title',
+    consumer: { tag: 'h3', className: 'description-title' },
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
+    weightToken: '--font-weight-semibold',
+    lineHeightValue: '1.5',
+  },
+  {
+    label: 'DetailPanel stat value',
+    style: detailPanel,
+    selector: '.stat-value',
+    consumer: { tag: 'span', className: 'stat-value' },
+    sizeToken: '--font-size-card-title',
+    basePixels: 15,
+    weightToken: '--font-weight-semibold',
+    lineHeightValue: '1.5',
+  },
+  {
+    label: 'DetailPanel metadata key',
+    style: detailPanel,
+    selector: '.info-label',
+    consumer: { tag: 'dt', className: 'info-label' },
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
+  },
+  {
+    label: 'DetailPanel metadata value row',
+    style: detailPanel,
+    selector: '.detail-metadata-row',
+    consumer: { tag: 'div', className: 'detail-metadata-row' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+    lineHeightValue: '1.55',
+  },
+  {
+    label: 'DetailPanel embedded title',
+    style: detailPanel,
+    selector: '.detail-content--embedded .detail-title',
+    consumer: { tag: 'h2', className: 'detail-title' },
+    sizeToken: '--font-size-xl',
+    basePixels: 20,
+    weightToken: '--font-weight-semibold',
+  },
+  {
+    label: 'ResourceLibraryFolderTree row name',
+    style: folderTree,
+    selector: '.resource-library-folder-tree__row-name',
+    consumer: { tag: 'span', className: 'resource-library-folder-tree__row-name' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+    weightToken: '--font-weight-medium',
+    lineHeightValue: '1.3',
+  },
+  {
+    label: 'LayoutControl scale percentage',
+    style: layoutControl,
+    selector: '.scale-label',
+    consumer: { tag: 'span', className: 'scale-label' },
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
+  },
+  {
+    label: 'Toolbar sort control',
+    style: toolbar,
+    selector: '.grm-desktop-toolbar__group--secondary select',
+    consumer: { tag: 'select', className: 'grm-desktop-toolbar__sort', ancestorClass: 'grm-desktop-toolbar__group--secondary' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+  },
+  {
+    label: 'Toolbar secondary type button',
+    style: toolbar,
+    selector: '.grm-desktop-toolbar .grm-desktop-toolbar__action--secondary',
+    consumer: { tag: 'fun-button', className: 'grm-desktop-toolbar__action', ancestorClass: 'grm-desktop-toolbar__group--primary' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+  },
+  {
+    label: 'Toolbar secondary button',
+    style: toolbar,
+    selector: '.grm-desktop-toolbar__group--secondary button',
+    consumer: { tag: 'fun-button', className: 'grm-desktop-toolbar__action--multi-select', ancestorClass: 'grm-desktop-toolbar__group--secondary' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+  },
+  {
+    label: 'TypeCapsuleBar type capsule',
+    style: typeCapsuleBar,
+    selector: '.type-capsule-bar__item',
+    consumer: { tag: 'button', className: 'type-capsule-bar__item' },
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
+    weightToken: '--font-weight-regular',
     lineHeightToken: '--line-height-base',
+  },
+  {
+    label: 'TypeCapsuleBar compact selector',
+    style: typeCapsuleBar,
+    selector: '.type-capsule-bar__select',
+    consumer: { tag: 'select', className: 'type-capsule-bar__select' },
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
+  },
+  {
+    label: 'HomeTypeChips type capsule',
+    style: homeTypeChips,
+    selector: '.home-type-chips__chip',
+    consumer: { tag: 'button', className: 'home-type-chips__chip' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+    weightToken: '--font-weight-regular',
+    lineHeightToken: '--line-height-tight',
+  },
+  {
+    label: 'HomeTypeChips overflow option',
+    style: homeTypeChips,
+    selector: '.home-type-chips__overflow-item',
+    consumer: { tag: 'button', className: 'home-type-chips__overflow-item' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+    weightToken: '--font-weight-regular',
+  },
+  {
+    label: 'ResourceFilterSummary toggle label',
+    style: resourceFilterSummary,
+    selector: '.resource-filter-summary__tag-toggle-label',
+    consumer: { tag: 'span', className: 'resource-filter-summary__tag-toggle-label' },
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
+    weightToken: '--font-weight-medium',
+    lineHeightValue: '1.35',
   },
   {
     label: 'TagSelectionPanel heading',
@@ -416,6 +606,9 @@ describe('tag controls typography roles', () => {
     expect(tokenValue(tokens, '--font-size-sm')).toBe('0.75rem')
     expect(tokenValue(tokens, '--font-size-base')).toBe('0.875rem')
     expect(tokenValue(tokens, '--font-size-md')).toBe('1rem')
+    expect(tokenValue(tokens, '--font-size-xl')).toBe('1.25rem')
+    expect(tokenValue(tokens, '--font-size-compact')).toBe('0.8125rem')
+    expect(tokenValue(tokens, '--font-size-card-title')).toBe('0.9375rem')
     expect(tokenValue(tokens, '--font-weight-regular')).toBe('400')
     expect(tokenValue(tokens, '--font-weight-medium')).toBe('500')
     expect(tokenValue(tokens, '--font-weight-semibold')).toBe('600')
@@ -428,14 +621,80 @@ describe('tag controls typography roles', () => {
     expect(declaration(body, 'line-height')).toBe('var(--line-height-base)')
   })
 
-  it('binds each 16/14/12px role to the selector used by its Vue template', () => {
+  it('binds the compact and supporting roles to their Vue template consumers', () => {
     expectTemplateConsumer(filterSidebar.template, { tag: 'div', className: 'grm-desktop-filter' }, 'FilterSidebar root')
 
     for (const role of fontRoles) expectFontRole(role)
 
+    const filterHeading = findRule(filterSidebar.styles, '.grm-desktop-filter .filter-header h3')
+    expect(declaration(filterHeading, 'color')).toBe('var(--text-tertiary)')
+    expect(declaration(filterHeading, 'letter-spacing')).toBe('0.04em')
+    expect(toolbar.template).toMatch(/:class="`grm-desktop-toolbar__action--\$\{item\.buttonType \|\| 'primary'\}`"/)
+
+    for (const selector of [
+      '.grm-desktop-filter .filter-count',
+      '.grm-desktop-filter .more-filter-groups__count',
+    ]) {
+      const counter = findRule(filterSidebar.styles, selector)
+      expect(declaration(counter, 'color'), selector).toBe('var(--text-tertiary)')
+      expect(declaration(counter, 'font-variant-numeric'), selector).toBe('tabular-nums')
+    }
+
+    const currentFolderName = findRule(
+      folderTree.styles,
+      '.resource-library-folder-tree__row--current .resource-library-folder-tree__row-name',
+    )
+    expect(declaration(currentFolderName, 'color')).toBe('var(--text-primary)')
+    expect(declaration(currentFolderName, 'font-weight')).toBe('var(--font-weight-semibold)')
+
+    const statValue = findRule(detailPanel.styles, '.stat-value')
+    expect(declaration(statValue, 'font-variant-numeric')).toBe('tabular-nums')
+    for (const selector of ['.stat-label', '.info-label', '.description-title']) {
+      expect(declaration(findRule(detailPanel.styles, selector), 'color'), selector).toBe('var(--text-tertiary)')
+    }
+
+    const scaleLabel = findRule(layoutControl.styles, '.scale-label')
+    expect(declaration(scaleLabel, 'color')).toBe('var(--text-tertiary)')
+    expect(declaration(scaleLabel, 'font-variant-numeric')).toBe('tabular-nums')
+
+    for (const [style, selector] of [
+      [typeCapsuleBar.styles, '.type-capsule-bar__item--current'],
+      [homeTypeChips.styles, '.home-type-chips__chip--active'],
+      [homeTypeChips.styles, '.home-type-chips__overflow-item--active'],
+    ] as const) {
+      expect(declaration(findRule(style, selector), 'font-weight'), selector).toBe('var(--font-weight-semibold)')
+    }
+
+    const defaultToggleRules = (resourceFilterSummary.styles.nodes ?? []).filter(
+      (node): node is postcss.Rule =>
+        node.type === 'rule' && node.selectors.some(selector =>
+          normalizeSelector(selector) === '.resource-filter-summary .resource-filter-summary__tag-toggle'
+        ),
+    )
+    expect(defaultToggleRules).toHaveLength(1)
+    const defaultToggle = defaultToggleRules[0]!
+    expect(declaration(defaultToggle, 'min-height')).toBe('2rem')
+    const coarseToggleRules: postcss.Rule[] = []
+    resourceFilterSummary.styles.walkAtRules('media', media => {
+      if (media.params !== '(pointer: coarse)') return
+      media.walkRules(rule => {
+        if (rule.selectors.some(selector =>
+          normalizeSelector(selector) === '.resource-filter-summary .resource-filter-summary__tag-toggle'
+        )) {
+          coarseToggleRules.push(rule)
+        }
+      })
+    })
+    expect(coarseToggleRules).toHaveLength(1)
+    expect(declaration(coarseToggleRules[0]!, 'min-height')).toBe('max(2.75rem, 44px)')
+
     const filterInclude = findRule(filterSidebar.styles, '.grm-desktop-filter .filter-item.filter-item--include')
-    expect(declaration(filterInclude, 'font')).toBe('inherit')
+    expect(filterInclude.nodes.some(node => node.type === 'decl' && node.prop === 'font')).toBe(false)
     expect(declaration(filterInclude, 'line-height')).toBe('var(--line-height-base)')
+    const filterItem = findRule(filterSidebar.styles, '.grm-desktop-filter .filter-item', 'font')
+    expect(declaration(filterItem, 'font')).toBe('inherit')
+    expect(filterItem.nodes.findIndex(node => node.type === 'decl' && node.prop === 'font'))
+      .toBeLessThan(filterItem.nodes.findIndex(node => node.type === 'decl' && node.prop === 'font-size'))
     for (const selector of [
       '.grm-desktop-filter .btn-clear-filter',
       '.grm-desktop-filter .filter-item-exclude',
@@ -463,17 +722,29 @@ describe('tag controls typography roles', () => {
       { name: '150%', factor: 1.5, rootPixels: 24 },
     ]
 
-    for (const style of [filterSidebar.styles, tagSelectionPanel.styles]) {
+    for (const style of [
+      filterSidebar.styles,
+      tagSelectionPanel.styles,
+      detailPanel.styles,
+      folderTree.styles,
+      layoutControl.styles,
+      toolbar.styles,
+      typeCapsuleBar.styles,
+      homeTypeChips.styles,
+      resourceFilterSummary.styles,
+    ]) {
       style.walkDecls('font-size', decl => {
         expect(decl.value, decl.parent?.toString())
-          .toMatch(/^var\(--font-size-(xs|sm|base|md|lg|xl|2xl)\)$/)
+          .toMatch(/^var\(--font-size-(xs|sm|base|md|lg|xl|2xl|compact|card-title)(?:,\s*[^)]+)?\)$/)
         expect(Boolean(decl.important), decl.parent?.toString()).toBe(false)
       })
     }
 
     for (const role of fontRoles) {
       const rule = findRule(role.style.styles, role.selector, 'font-size')
-      const tokenName = /^var\((--font-size-(?:sm|base|md))\)$/.exec(declaration(rule, 'font-size'))?.[1]
+      const tokenName = /^var\((--font-size-(?:sm|base|md|xl|compact|card-title))(?:,\s*[^)]+)?\)$/.exec(
+        declaration(rule, 'font-size'),
+      )?.[1]
       expect(tokenName, role.label + ' rem token').toBe(role.sizeToken)
 
       const rem = /^([\d.]+)rem$/.exec(tokenValue(tokens, tokenName!))

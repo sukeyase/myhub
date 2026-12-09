@@ -109,6 +109,18 @@ let favoritesList: ReturnType<typeof vi.fn>
 let broadcastCb: ((p: any) => void) | null
 let disposeSpy: ReturnType<typeof vi.fn>
 
+const layoutPreferenceKey = 'myhub.resource-view-mode.favorites'
+let previousLayoutPreference: string | null
+
+beforeEach(() => {
+  previousLayoutPreference = localStorage.getItem(layoutPreferenceKey)
+  localStorage.setItem(layoutPreferenceKey, 'grid')
+})
+afterEach(() => {
+  if (previousLayoutPreference === null) localStorage.removeItem(layoutPreferenceKey)
+  else localStorage.setItem(layoutPreferenceKey, previousLayoutPreference)
+})
+
 beforeEach(() => {
   routerPush.mockClear()
   broadcastCb = null
@@ -132,6 +144,21 @@ function mountView() {
     },
   })
 }
+
+it('收藏布局默认瀑布流，并在重新进入时独立恢复', async () => {
+  localStorage.removeItem(layoutPreferenceKey)
+  favoritesList.mockResolvedValue(okList([makeRow('games', 'g1')]))
+  const first = mountView()
+  await flushPromises()
+  expect(first.find('.resource-masonry-feed .media-card--masonry').exists()).toBe(true)
+  await first.get('[data-testid="resource-view-list"]').trigger('click')
+  expect(first.find('.resource-collection__items--list').exists()).toBe(true)
+  first.unmount()
+  const restored = mountView()
+  await flushPromises()
+  expect(restored.get('[data-testid="resource-view-list"]').attributes('aria-pressed')).toBe('true')
+  restored.unmount()
+})
 
 describe('T7: FavoritesView 与跨窗口同步', () => {
   it('加载成功渲染卡片；empty 空态与筛选空态区分', async () => {
@@ -568,7 +595,7 @@ describe('T7: FavoritesView 与跨窗口同步', () => {
       await w.vm.$nextTick()
 
       expect(w.find('.favorites-pagination').text()).toContain('2 / 2')
-      expect(w.find('.favorites-grid').element.children).toHaveLength(1)
+      expect(w.find('.favorites-grid .resource-collection__items').element.children).toHaveLength(1)
 
       broadcastCb!({ resourceType: 'games', resourceId: 'g40', isFavorite: false })
       await w.vm.$nextTick()
@@ -577,7 +604,7 @@ describe('T7: FavoritesView 与跨窗口同步', () => {
       expect(vm.currentPage).toBe(1)
       expect(vm.totalPages).toBe(1)
       expect(w.find('.favorites-pagination').exists()).toBe(false)
-      expect(w.find('.favorites-grid').element.children).toHaveLength(40)
+      expect(w.find('.favorites-grid .resource-collection__items').element.children).toHaveLength(40)
       expect(vm.rawItems).toHaveLength(40)
       expect(Object.fromEntries(vm.typeOptions.map((type: any) => [type.type, type.count]))).toEqual({ games: 40 })
       expect(Object.fromEntries(vm.tagOptions.map((tag: any) => [tag.tag, tag.count]))).toEqual({ 动作: 40 })

@@ -225,7 +225,7 @@ async function mountGrv(options: MountOptions) {
     data: requestedPageId === pageId ? (options.rows ?? []) : (options.pages?.[requestedPageId] ?? []),
   }))
   const sqliteGetSettings = vi.fn(async () => ({ ok: true, settings: options.savedClosed ? { workspaceLayoutSettingsV1: { 'resource-library:categories': { rightOpen: false } } } : {} }))
-  const sqliteSaveSettings = vi.fn(async (_settings: unknown) => ({ ok: true }))
+  const sqlitePatchSettings = vi.fn(async (_operations: unknown, _defaults?: unknown) => ({ ok: true }))
   const activityAdd = vi.fn(async (_input: unknown) => ({ ok: true, data: { id: 'controlled-activity' } }))
   const mediaGroupList = vi.fn(async (_input: unknown) => ({ ok: true, data: options.groups ?? [] }))
   const mediaGroupListUngrouped = vi.fn(async (_input: unknown) => ({ ok: true, data: options.ungrouped ?? [] }))
@@ -245,7 +245,7 @@ async function mountGrv(options: MountOptions) {
     folderGet: vi.fn(async () => ({ ok: true, data: null })),
     sqliteGetPageData,
     sqliteGetSettings,
-    sqliteSaveSettings,
+    sqlitePatchSettings,
     sqliteSavePageResources,
     sqliteSaveResource,
     checkFileExists: vi.fn(async () => ({ exists: true })),
@@ -319,7 +319,7 @@ async function mountGrv(options: MountOptions) {
   return {
     wrapper,
     router,
-    api: { activityAdd, sqliteGetPageData, sqliteSavePageResources, sqliteSaveResource, sqliteSaveSettings, groupMutations, dangerActions, windowOpen },
+    api: { activityAdd, sqliteGetPageData, sqliteSavePageResources, sqliteSaveResource, sqlitePatchSettings, groupMutations, dangerActions, windowOpen },
   }
 }
 
@@ -455,6 +455,10 @@ describe('资源组单右栏 Stage A｜真实入口合同', () => {
     const { wrapper, api } = await mountGrv({ resourceType: 'Video', groups: [group] })
     await openGroup(wrapper)
     expect(getGrvViewModel(wrapper).showGroupDetailPanel).toBe(true)
+    expect(api.sqlitePatchSettings).toHaveBeenCalledTimes(1)
+    expect(api.sqlitePatchSettings).toHaveBeenNthCalledWith(1, [
+      { op: 'set', path: ['workspaceLayoutSettingsV1', 'resource-library:categories', 'rightOpen'], value: true },
+    ], undefined)
 
     await wrapper.find('[data-testid="controlled-shell-close-right"]').trigger('click')
     await flushPromises()
@@ -463,14 +467,10 @@ describe('资源组单右栏 Stage A｜真实入口合同', () => {
     expect(vm.workspaceRightOpen).toBe(false)
     expect(vm.showGroupDetailPanel).toBe(false)
     expect(wrapper.findAllComponents(MediaGroupDetailPanel)).toHaveLength(0)
-    await vi.waitFor(() => expect(api.sqliteSaveSettings).toHaveBeenCalledTimes(2), { timeout: 1000 })
-    const savedSettings: unknown = api.sqliteSaveSettings.mock.calls[1]?.[0]
-    if (!isRecordValue(savedSettings)) throw new Error('缺少受控设置持久化载荷')
-    const layouts = savedSettings['workspaceLayoutSettingsV1']
-    if (!isRecordValue(layouts)) throw new Error('缺少原工作区布局设置')
-    const preference = layouts['resource-library:categories']
-    if (!isRecordValue(preference)) throw new Error('缺少资源库右栏设置')
-    expect(preference).toEqual({ rightOpen: false })
+    await vi.waitFor(() => expect(api.sqlitePatchSettings).toHaveBeenCalledTimes(2), { timeout: 1000 })
+    expect(api.sqlitePatchSettings).toHaveBeenNthCalledWith(2, [
+      { op: 'set', path: ['workspaceLayoutSettingsV1', 'resource-library:categories', 'rightOpen'], value: false },
+    ], undefined)
     expectNoGroupPresentationMutations(api.groupMutations)
     expectNoDangerActions(api.dangerActions, api.windowOpen)
   })

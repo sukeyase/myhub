@@ -232,8 +232,9 @@ export const HOME_HYDRATION_UNAVAILABLE = 'HYDRATION_UNAVAILABLE'
 /** 页面读取失败（IPC 抛错 / ok:false / data 非数组）的稳定错误码 */
 export const HOME_HYDRATION_FAILED = 'HYDRATION_FAILED'
 
-export function useHomeRecentEntries(options?: { limit?: number }): HomeRecentEntriesApi {
+export function useHomeRecentEntries(options?: { limit?: number; fallbackToVisitedSessions?: boolean }): HomeRecentEntriesApi {
   const limit = options?.limit ?? HOME_RECENT_ACTIVITY_LIMIT
+  const fallbackToVisitedSessions = options?.fallbackToVisitedSessions !== false
   const entries = ref<HomeRecentEntry[]>([])
   const loading = ref(false)
   const error = ref('')
@@ -420,7 +421,8 @@ export function useHomeRecentEntries(options?: { limit?: number }): HomeRecentEn
     if (!api || typeof api.activityQuery !== 'function') {
       // activityQuery 能力缺失（仅测试/异常环境）：与既有 ResourceActivityService 的
       // 降级约定一致，进入 visitedSessions 兜底；不把查询失败冒充空状态。
-      await loadFromVisitedSessions(gen)
+      if (fallbackToVisitedSessions) await loadFromVisitedSessions(gen)
+      else if (gen === generation && !disposed) loading.value = false
       return
     }
 
@@ -434,7 +436,12 @@ export function useHomeRecentEntries(options?: { limit?: number }): HomeRecentEn
       const activities = result.data
       if (!Array.isArray(activities) || activities.length === 0) {
         // B-1 实测：真实活动记录为空 → visitedSessions 兜底（覆盖 10 页）
-        await loadFromVisitedSessions(gen)
+        if (fallbackToVisitedSessions) await loadFromVisitedSessions(gen)
+        else if (gen === generation && !disposed) {
+          entries.value = []
+          skipped.value = 0
+          loading.value = false
+        }
         return
       }
       await hydrateActivities(activities, gen)

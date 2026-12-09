@@ -212,6 +212,12 @@
           :registry-categories="registryCategories"
           :navigate-to="navigateToBatchImportTarget"
         />
+        <GlobalShortcutHost
+          :enabled="!isLoading && !isFolderWindow"
+          :pages="pages"
+          :registry-categories="registryCategories"
+          :navigate-target="navigateShortcutTarget"
+        />
       </template>
     </DesktopFrame>
   </div>
@@ -228,6 +234,7 @@ import AppIcon from './components/common/AppIcon.vue'
 import AppSidebar from './components/app-shell/AppSidebar.vue'
 import GlobalDialogHost from './components/app-shell/GlobalDialogHost.vue'
 import GlobalBatchImportHost from './components/app-shell/GlobalBatchImportHost.vue'
+import GlobalShortcutHost from './components/app-shell/GlobalShortcutHost.vue'
 import AppBootOverlay from './components/app-shell/AppBootOverlay.vue'
 import DesktopFrame from './components/desktop-rebuild/DesktopFrame.vue'
 import WorkspaceStartPage from './components/workspace-tabs/WorkspaceStartPage.vue'
@@ -272,6 +279,8 @@ import pluginNavigationManager from './utils/PluginNavigationManager.ts'
 import { unlockAchievement } from './utils/achievementUtils'
 import { useGameRunningStore } from './stores/game-running'
 import { onRendererEvent } from './services/rendererEventBus'
+import { buildResourceDeepLink } from './utils/searchResultActions'
+import { buildSearchLocation } from './utils/searchQueryRoute'
 
 type PluginViewConfig = {
   title: string
@@ -288,7 +297,7 @@ interface PluginViewMountOwner {
 
 // Round 23A-17：宿主组件公开方法的明确本地契约（供 App.vue 静态调用，无需 any/unknown 逃逸）。
 interface GlobalBatchImportHostApi {
-  openBatchImport(): void
+  openBatchImport(entry?: 'targets' | 'smart-folder'): void
 }
 interface WorkspaceStartImportOwner {
   readonly tabId: string
@@ -319,6 +328,7 @@ export default {
     AppSidebar,
     GlobalDialogHost,
     GlobalBatchImportHost,
+    GlobalShortcutHost,
     AppBootOverlay,
     DesktopFrame,
     WorkspaceStartPage,
@@ -421,10 +431,10 @@ export default {
           icon: 'settings',
           description: '管理应用设置和偏好'
         },
-        // 合集页面（暂时注释）
+        // 合集页面
         collections: {
           name: '合集',
-          icon: '',
+          icon: 'archive',
           description: '管理你的合集'
         },
         recent: {
@@ -850,6 +860,7 @@ export default {
       const managementItems: any[] = [
         { id: 'search', label: t('views.search.name'), icon: resolveIconKey(vc.search?.icon || ''), isActive: route.name === 'search' },
         { id: 'favorites', label: t('views.favorites.name'), icon: resolveIconKey(vc.favorites?.icon || ''), isActive: route.name === 'favorites' },
+        { id: 'collections', label: t('views.collections.name'), icon: resolveIconKey(vc.collections?.icon || 'archive'), isActive: route.name === 'collections' },
         { id: 'category-center', label: t('views.category-center.name'), icon: resolveIconKey(vc['category-center']?.icon || ''), isActive: route.name === 'category-center' },
         { id: 'resource-view', label: t('views.resource-view.name'), icon: resolveIconKey(vc['resource-view']?.icon || ''), isActive: route.name === 'resource-view' },
         { id: 'recent', label: t('views.recent.name'), icon: resolveIconKey(vc.recent?.icon || ''), isActive: route.name === 'recent' },
@@ -1315,6 +1326,88 @@ export default {
         || !navigation.routeReady.value
       ) throw new Error('NAVIGATION_FAILED')
     },
+    async navigateShortcutTarget(target: {
+      kind: 'page' | 'category' | 'search' | 'recent'
+      pageId?: string
+      categoryId?: string
+      keyword?: string
+      resourceId?: string
+      resourceType?: string
+    }): Promise<void> {
+      const navigation = this.workspaceStartNavigationOwner
+      const tabId = navigation?.activeStartTabId.value ?? null
+      const routeForTarget = () => {
+        if (target.kind === 'page' && target.pageId) return { name: target.pageId }
+        if (target.kind === 'category' && target.categoryId) {
+          return { name: 'category-detail', params: { categoryId: target.categoryId } }
+        }
+        if (target.kind === 'search' && target.keyword) return buildSearchLocation({ keyword: target.keyword })
+        if (target.kind === 'recent' && target.resourceId && target.resourceType && target.pageId) {
+          return buildResourceDeepLink({
+            resourceId: target.resourceId,
+            resourceType: target.resourceType,
+            pageId: target.pageId,
+          })
+        }
+        return null
+      }
+
+      if (tabId && navigation && this.isConfirmedWorkspaceStartTab(tabId)) {
+        if (target.kind === 'search' && target.keyword) {
+          await navigation.search(tabId, target.keyword)
+          return
+        }
+
+        const location = routeForTarget()
+        if (!location) return
+
+        if (target.kind === 'page' || target.kind === 'category') {
+          const categoryId = target.kind === 'page' ? target.pageId : target.categoryId
+          const controller = this.workspaceStartPageOwner
+          if (!categoryId || !controller) return
+          const selected = controller.selectCategory(tabId, categoryId)
+            && controller.selectTag(tabId, categoryId, null)
+          if (selected) {
+            await navigation.enterCategory(tabId, categoryId, null)
+            return
+          }
+          // Nested custom categories are not in the start page's root-category
+          // selector. Commit a route, then use its child route owner for details.
+          await navigation.openLibrary(tabId)
+          const capture = navigation.captureChildRoute(tabId)
+          if (capture) await navigation.navigateChildRoute(tabId, capture, location, 'push')
+          return
+        }
+
+        if (target.kind === 'recent') {
+          const controller = this.workspaceStartPageOwner
+          const pageId = target.pageId
+          if (!controller || !pageId) return
+          const selected = controller.selectCategory(tabId, pageId)
+            && controller.selectTag(tabId, pageId, null)
+          if (selected) await navigation.enterCategory(tabId, pageId, null)
+          else await navigation.openLibrary(tabId)
+          const capture = navigation.captureChildRoute(tabId)
+          if (capture) await navigation.navigateChildRoute(tabId, capture, location, 'push')
+          return
+        }
+      }
+
+      const projection = this.workspaceStartPageProjection
+      const pendingStartTab = projection.tabs.find(tab => tab.id === projection.pendingTabId && tab.kind === 'start-page')
+      if (projection.activeSurfaceStatus === 'pending' && pendingStartTab) return
+
+      if (target.kind === 'page' && target.pageId) {
+        await Promise.resolve(this.navigateTo(target.pageId))
+      } else if (target.kind === 'category' && target.categoryId) {
+        await Promise.resolve(this.navigateToCustomCategory(target.categoryId))
+      } else {
+        const location = routeForTarget()
+        if (location) {
+          try { await this.$router.push(location as never) } catch { /* duplicate/cancelled navigation is harmless */ }
+        }
+      }
+    },
     // 处理插件导航项点击
     handlePluginNavigation(navItem: any) {
       if (typeof navItem?.onClick === 'function') {
@@ -1408,6 +1501,10 @@ export default {
     openSidebarBatchImport() {
       this.teardownNavigationOverlayFocus()
       this.globalBatchImportHostRef()?.openBatchImport()
+    },
+    openCollectionsSmartPackageImport() {
+      this.teardownNavigationOverlayFocus()
+      this.globalBatchImportHostRef()?.openBatchImport('smart-folder')
     },
     // Round 23A-16：导航资源子菜单项点击（经 AppSidebar child-navigate 事件上抛）。
     // App.vue 是导航唯一实现者：调用生成子项时已在 navGroups 内构造的导航闭包
@@ -2022,6 +2119,9 @@ export default {
     this.rendererEventUnsubscribers.push(onRendererEvent('home-open-batch-import', () => {
       this.openSidebarBatchImport()
     }))
+    this.rendererEventUnsubscribers.push(onRendererEvent('collections-open-smart-package-import', () => {
+      this.openCollectionsSmartPackageImport()
+    }))
 
     this.rendererEventUnsubscribers.push(onRendererEvent('safety-key-changed', ({ enabled, url }) => {
       this.safetyKeyEnabled = enabled
@@ -2265,9 +2365,10 @@ export default {
 .grm-desktop-frame__page-header h2 {
   margin: 0 0 4px;
   color: var(--text-primary);
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-title);
 }
 
 .grm-desktop-frame__page-header p {
@@ -2412,10 +2513,11 @@ export default {
 .plugin-view-header > h3 {
   min-inline-size: 0;
   margin: 0;
-  color: inherit;
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-title);
   overflow-wrap: anywhere;
 }
 

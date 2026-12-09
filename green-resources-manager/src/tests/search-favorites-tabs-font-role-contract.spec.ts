@@ -193,6 +193,7 @@ function expectComponentBindingCount(
 
 const tabBar = compileSfc('components/TabBar.vue')
 const searchView = compileSfc('pages/SearchView.vue')
+const searchResourceCover = compileSfc('components/search/SearchResourceCover.vue')
 const searchField = compileSfc('components/common/AppSearchField.vue')
 const favoritesView = compileSfc('pages/FavoritesView.vue')
 const contextMenu = compileSfc('components/common/AppContextMenu.vue')
@@ -202,10 +203,13 @@ const tokens = postcss.parse(readFileSync(sourcePath('styles/base/tokens.css'), 
 const resetStyles = compileScss('styles/base/reset.scss')
 
 describe('search, favorites, and top-tab typography roles', () => {
-  it('uses the frozen 14px and 12px tokens and shared 1.5 line-height', () => {
+  it('keeps base roles and six-step semantic tokens rem-based with shared line-height', () => {
     expect(tokenValue(tokens, '--font-size-base')).toBe('0.875rem')
     expect(tokenValue(tokens, '--font-size-sm')).toBe('0.75rem')
+    expect(tokenValue(tokens, '--font-size-compact')).toBe('0.8125rem')
+    expect(tokenValue(tokens, '--font-size-card-title')).toBe('0.9375rem')
     expect(tokenValue(tokens, '--font-weight-semibold')).toBe('600')
+    expect(tokenValue(tokens, '--font-weight-regular')).toBe('400')
     expect(tokenValue(tokens, '--line-height-base')).toBe('1.5')
 
     const body = findRule(resetStyles, 'body')
@@ -213,28 +217,33 @@ describe('search, favorites, and top-tab typography roles', () => {
     expect(declaration(body, 'line-height')).toBe('var(--line-height-base)')
   })
 
-  it('gives the actual top-tab label the 14px semibold role', () => {
+  it('keeps inactive tab labels quiet and reserves semibold weight for the active tab', () => {
     expectTemplateRole(tabBar.template, 'span', 'grm-desktop-tabs__title')
 
     const title = findRule(tabBar.styles, '.grm-desktop-tabs__title')
-    expect(declaration(title, 'font-size')).toBe('var(--font-size-base)')
-    expect(declaration(title, 'font-weight')).toBe('600')
+    expect(declaration(title, 'font-size')).toBe('var(--font-size-compact)')
+    expect(declaration(title, 'font-weight')).toBe('var(--font-weight-regular)')
+    expect(declaration(title, 'color')).toBe('var(--text-secondary)')
     expect(declaration(title, 'line-height')).toBe('var(--line-height-base)')
+
+    const activeTitle = findRule(tabBar.styles, '.grm-desktop-tabs__tab--active .grm-desktop-tabs__title')
+    expect(declaration(activeTitle, 'font-weight')).toBe('var(--font-weight-semibold)')
+    expect(declaration(activeTitle, 'color')).toBe('var(--text-primary)')
   })
 
-  it('keeps the search input and result names at 14px with 1.5 line-height', () => {
+  it('keeps the search input at 14px and elevates result names to 15px', () => {
     expectComponentAttribute(searchView.template, 'AppSearchField', 'input-class', 'search-input')
     expectComponentAttribute(searchView.template, 'AppSearchField', 'clear-button-class', 'clear-btn')
     expectComponentAttribute(searchView.template, 'AppSearchField', 'leading-icon-class', 'search-icon')
     expectTemplateRole(searchView.template, 'div', 'result-name')
 
     const input = findRule(searchField.styles, '.app-search-field__input')
-    expect(declaration(input, 'font-size')).toBe('var(--control-font-size)')
+    expect(declaration(input, 'font-size')).toBe('var(--font-size-base)')
     expect(declaration(input, 'line-height')).toBe('var(--control-line-height)')
     expect(declaration(findRule(tokens, ':root'), '--control-font-size')).toBe('var(--font-size-base)')
 
     const resultName = findRule(searchView.styles, '.result-name')
-    expect(declaration(resultName, 'font-size')).toBe('var(--font-size-base)')
+    expect(declaration(resultName, 'font-size')).toBe('var(--font-size-card-title)')
     expect(declaration(resultName, 'font-weight')).toBe('var(--font-weight-semibold)')
     expect(declaration(resultName, 'line-height')).toBe('var(--line-height-base)')
   })
@@ -255,7 +264,31 @@ describe('search, favorites, and top-tab typography roles', () => {
     const leadingIcon = findRule(searchField.styles, '.app-search-field__leading-icon')
     expect(declaration(leadingIcon, 'width')).toBe('1rem')
     expect(declaration(leadingIcon, 'height')).toBe('1rem')
-    expect(declaration(findRule(searchView.styles, '.result-icon'), 'font-size')).toBe('1.3rem')
+
+    const kindCover = findRule(searchView.styles, '.result-kind-cover')
+    expect(declaration(kindCover, 'width')).toBe('64px')
+    expect(declaration(kindCover, 'height')).toBe('48px')
+    const galleryKindCover = findRule(searchView.styles, '.results-list--grid .result-kind-cover--gallery')
+    expect(declaration(galleryKindCover, 'width')).toBe('100%')
+    expect(declaration(galleryKindCover, 'aspect-ratio')).toBe('16 / 9')
+
+    const listCover = findRule(searchResourceCover.styles, '.search-resource-cover--list')
+    expect(declaration(listCover, 'width')).toBe('64px')
+    expect(declaration(listCover, 'height')).toBe('48px')
+    const galleryCover = findRule(searchResourceCover.styles, '.search-resource-cover--gallery')
+    expect(declaration(galleryCover, 'width')).toBe('100%')
+    expect(declaration(galleryCover, 'aspect-ratio')).toBe('16 / 9')
+    expect(declaration(findRule(searchResourceCover.styles, '.search-resource-cover .media-image > img'), 'object-fit')).toBe('contain')
+    expect(declaration(findRule(searchResourceCover.styles, '.search-resource-cover .media-format-plate'), 'position')).toBe('absolute')
+
+    expectComponentBindingCount(searchView.template, 'AppIcon', 'size', "resultLayout === 'grid' ? 44 : 24", 2)
+    const iconNames = matchingComponents(searchView.template, 'AppIcon').flatMap(component =>
+      component.props
+        .filter(prop => prop.type === NodeTypes.ATTRIBUTE && prop.name === 'name')
+        .map(prop => prop.type === NodeTypes.ATTRIBUTE ? prop.value?.content ?? '' : ''),
+    )
+    expect(iconNames).toContain('folder')
+    expect(iconNames).toContain('video')
   })
 
   it('keeps favorites warnings, actions, filter labels, summaries, and counts in their roles', () => {

@@ -40,8 +40,8 @@
     "description": "アプリの設定と環境設定を管理"
   },
   "collections": {
-    "name": "コレクション",
-    "description": "コレクションを管理"
+    "name": "メディアパッケージセンター",
+    "description": "メディアパッケージを閲覧・管理"
   },
   "resource-view": {
     "name": "リソースビュー",

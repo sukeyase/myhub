@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 247-key core plus explicit open-with, game-session, snapshot, exit, appearance, background-provider resource-trash and batched file-access APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and 255-key core plus explicit open-with, game-session, snapshot, exit, appearance, background-provider, resource-trash, preview, batched file-access and media-group gallery/import APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -83,14 +83,15 @@ it('accepts the full preload against the fixed optional launch contract and 247-
   ]
   const backgroundProviderApis = ['getBackgroundProviderStatus']
   const resourceTrashApis = ['resourceTrashPreview', 'resourceTrashCommit']
+  const resourcePreviewApis = ['getResourcePreview', 'getResourcePreviewsBatch']
   const lanMobileApis = ['getLanMobileStatus', 'startLanMobile', 'stopLanMobile', 'renewLanMobileCode']
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(273)
-  expect(new Set(analysis.keys).size).toBe(273)
+  expect(analysis.keys).toHaveLength(289)
+  expect(new Set(analysis.keys).size).toBe(289)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(273)
+  expect(analysis.expectedKeys).toHaveLength(289)
   expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
     .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
@@ -113,9 +114,13 @@ it('accepts the full preload against the fixed optional launch contract and 247-
     ...openWithApis,
     ...gameSessionApis,
     ...resourceTrashApis,
+    ...resourcePreviewApis,
     ...lanMobileApis,
+    'mediaGroupCommitSmartPackages',
+    'mediaGroupListGallery',
+    'mediaGroupReadGallery',
     'checkFilesExist',
-  ].includes(key))).toHaveLength(244)
+  ].includes(key))).toHaveLength(255)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
     ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],
@@ -141,6 +146,12 @@ it('accepts the full preload against the fixed optional launch contract and 247-
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && resourceTrashApis.includes(row[0]))).toEqual([
     ['resourceTrashPreview', 'resource-trash-preview', 1],
     ['resourceTrashCommit', 'resource-trash-commit', 1],
+  ])
+  expect(analysis.keys.filter((key: string) => resourcePreviewApis.includes(key)).sort())
+    .toEqual([...resourcePreviewApis].sort())
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && resourcePreviewApis.includes(row[0]))).toEqual([
+    ['getResourcePreview', 'get-resource-preview', 1],
+    ['getResourcePreviewsBatch', 'get-resource-previews-batch', 1],
   ])
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && openWithApis.includes(row[0]))).toEqual([
     ['getResourceOpenWithOptions', 'get-resource-open-with-options', 1],

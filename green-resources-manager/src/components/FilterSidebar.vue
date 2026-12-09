@@ -378,10 +378,11 @@ export default {
   flex: 1 1 6rem;
   min-width: min(100%, 6rem);
   margin: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-md);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-base);
+  letter-spacing: 0.04em;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -485,7 +486,6 @@ export default {
   justify-content: center;
   text-align: start;
   background: transparent;
-  font: inherit;
   line-height: var(--line-height-base);
 }
 
@@ -502,7 +502,8 @@ export default {
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   cursor: pointer;
-  font-size: var(--font-size-sm);
+  font: inherit;
+  font-size: var(--font-size-compact);
   line-height: var(--line-height-base);
   transition: background-color var(--duration-fast, 120ms) var(--ease-out, ease-out), border-color var(--duration-fast, 120ms) var(--ease-out, ease-out), color var(--duration-fast, 120ms) var(--ease-out, ease-out);
 }
@@ -524,7 +525,7 @@ export default {
   color: var(--text-primary);
   cursor: pointer;
   font: inherit;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact);
   line-height: var(--line-height-base);
   white-space: nowrap;
 }
@@ -554,7 +555,7 @@ export default {
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   cursor: pointer;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-compact);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   list-style: none;
@@ -583,7 +584,7 @@ export default {
   padding-inline: 0.25rem;
   border-radius: var(--radius-pill);
   background: var(--color-primary-soft);
-  color: var(--color-primary);
+  color: var(--text-tertiary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-regular);
@@ -634,7 +635,7 @@ export default {
 
 .grm-desktop-filter .filter-name {
   min-width: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-compact);
   font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
   word-break: normal;
@@ -643,13 +644,13 @@ export default {
 
 .grm-desktop-filter .filter-action-text {
   flex: 0 0 auto;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact);
   white-space: nowrap;
 }
 
 .grm-desktop-filter .filter-count {
   flex: 0 0 auto;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
 }

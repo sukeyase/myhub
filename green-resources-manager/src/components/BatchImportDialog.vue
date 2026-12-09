@@ -7,6 +7,7 @@
     <div
       ref="dialogContainer"
       class="batch-import-content"
+      :class="{ 'batch-import-content--workbench': isWorkbenchView }"
       role="dialog"
       aria-modal="true"
       tabindex="-1"
@@ -24,11 +25,31 @@
         </button>
       </div>
 
+      <BatchImportWorkflowSteps
+        v-if="workflowProgressStep > 0"
+        :active-step="workflowProgressStep"
+        :complete="workflowProgressComplete"
+      />
+
       <!-- Body -->
       <div class="batch-import__body">
+        <div v-if="isCoordDriven && coordinator.state.importError" class="batch-import__operation-error" role="alert">
+          {{ importErrorMessage }}
+        </div>
+        <div
+          v-if="showNavigatingToTarget"
+          class="batch-import__loading"
+          role="status"
+          aria-live="polite"
+          tabindex="0"
+          :aria-label="t('common.batchImport.openingTarget')"
+        >
+          <div class="batch-import__spinner"></div>
+          <p>{{ t('common.batchImport.openingTarget') }}</p>
+        </div>
         <!-- 扫描步骤：目标分类 + 扫描类型 + 不确定进度（不伪造百分比） -->
         <BatchImportScanStep
-          v-if="showScanning"
+          v-else-if="showScanning"
           :target-name="targetName"
           :root-path="emptyRootPath"
           :found-count="foundCount"
@@ -64,47 +85,114 @@
         />
 
         <!-- 候选 / 冲突 / 分组（coordinator 或 props 回退） -->
-        <template v-else-if="showCandidatesView">
-          <!-- Info bar: root path, counts -->
-          <div class="batch-import__info-bar">
-            <div class="batch-import__root-path" :title="displayRootPath">
-              <span class="batch-import__path-icon"></span> {{ displayRootPath }}
+        <div v-else-if="showCandidatesView" class="batch-import__workbench-grid">
+          <section class="batch-import__workbench-panel batch-import__workbench-panel--candidates">
+            <div class="batch-import__workbench-panel-heading">
+              <h4>{{ t('common.batchImport.sourceCandidates') }}</h4>
+              <span class="batch-import__workbench-source" :title="displayRootPath">{{ displayRootPath }}</span>
             </div>
-            <div class="batch-import__counts">
+            <div class="batch-import__info-bar">
               <span class="batch-import__count-found">{{ t('common.batchImport.foundCount', { count: listCandidates.length }) }}</span>
-              <span class="batch-import__count-sep">|</span>
               <span class="batch-import__count-selected">{{ t('common.batchImport.selectedCount', { count: selectedCount }) }}</span>
             </div>
-          </div>
+            <div class="batch-import__candidate-list" @keydown="handleCandidateKeydown">
+              <BatchImportConflictList
+                :candidates="listCandidates"
+                :descriptor="candidateTargetDescriptor"
+                :planned-resource-type="plannedCandidateResourceType"
+                :selected-set="selectedSet"
+                :conflict-statuses="candidateConflictStatuses"
+                :search-text="searchText"
+                :group-by-folder="groupByFolder"
+                :warnings="listWarnings"
+                :preview-enabled="candidatePreviewEnabled"
+                :preview-revision="coordinator.state.operationId"
+                @toggle="toggleCandidate"
+                @toggle-all="toggleSelectAll"
+                @update:search-text="searchText = $event"
+                @update:group-by-folder="groupByFolder = $event"
+              />
+            </div>
+          </section>
 
-          <!-- 分组建议（来自真实媒体组候选扫描；开关关闭时保持普通候选列表） -->
-          <BatchImportGroupingStep
-            :disabled="blocking"
-            @close="handleCancel"
-          />
+          <section class="batch-import__workbench-panel batch-import__workbench-panel--conflicts">
+            <div class="batch-import__workbench-panel-heading">
+              <h4>{{ t('common.batchImport.conflictsGrouping') }}</h4>
+            </div>
+            <dl class="batch-import__workbench-conflict-counts">
+              <div>
+                <dt>{{ t('common.batchImport.labelDuplicate') }}</dt>
+                <dd>{{ candidateConflictStats.duplicate }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('common.batchImport.labelSkipped') }}</dt>
+                <dd>{{ candidateConflictStats.skipped }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('common.warning') }}</dt>
+                <dd>{{ listWarnings.length }}</dd>
+              </div>
+            </dl>
+            <BatchImportGroupingStep :disabled="blocking" @close="handleCancel" />
+          </section>
 
-          <!-- 冲突解释 + 普通候选列表 -->
-          <div class="batch-import__candidate-list" style="display: contents" @keydown="handleCandidateKeydown">
-            <BatchImportConflictList
-              :candidates="listCandidates"
-              :descriptor="targetDescriptor"
-              :selected-set="selectedSet"
-              :search-text="searchText"
-              :group-by-folder="groupByFolder"
-              :warnings="listWarnings"
-              @toggle="toggleCandidate"
-              @toggle-all="toggleSelectAll"
-              @update:search-text="searchText = $event"
-              @update:group-by-folder="groupByFolder = $event"
-            />
-          </div>
-        </template>
+          <aside class="batch-import__workbench-panel batch-import__workbench-panel--summary" :aria-label="t('common.batchImport.importSummary')">
+            <div class="batch-import__workbench-panel-heading">
+              <h4>{{ t('common.batchImport.importSummary') }}</h4>
+            </div>
+            <div class="batch-import__workbench-target">
+              <span>{{ t('common.batchImport.targetCategory') }}</span>
+              <strong>{{ targetName }}</strong>
+              <span class="batch-import__workbench-target-type">{{ sourceTypeLabel }}</span>
+            </div>
+            <dl class="batch-import__workbench-summary-counts">
+              <div>
+                <dt>{{ t('common.batchImport.labelSelected') }}</dt>
+                <dd>{{ selectedCount }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('common.batchImport.labelImportable') }}</dt>
+                <dd>{{ confirmStats.importable }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('common.batchImport.labelDuplicate') }}</dt>
+                <dd>{{ confirmStats.duplicate }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('common.batchImport.labelSkipped') }}</dt>
+                <dd>{{ confirmStats.skipped }}</dd>
+              </div>
+            </dl>
+            <div v-if="mixedPackagePreviewRows.length" class="batch-import__workbench-packages">
+              <strong>{{ t('common.batchImport.smartPackages') }}</strong>
+              <span>{{ mixedPackagePreviewSummary }}</span>
+              <div v-for="pkg in mixedPackagePreviewRows" :key="pkg.packageId" class="batch-import__workbench-package">
+                  <span>{{ pkg.displayName === undefined ? pkg.title : (pkg.displayName || t('common.batchImport.smartPackagesDisplayNameRequired')) }}</span>
+                  <small>{{ t('common.batchImport.smartPackagesResourceMetadata', { title: pkg.title, creator: pkg.creatorName || '—' }) }}</small>
+                <small>
+                  {{ t('common.batchImport.smartPackagesStill', { count: pkg.still }) }} ·
+                  {{ t('common.batchImport.smartPackagesGif', { count: pkg.gif }) }} ·
+                  {{ t('common.batchImport.smartPackagesVideo', { count: pkg.video }) }}
+                  <template v-if="pkg.staticPlan"> · {{ t(`common.batchImport.smartPackages${pkg.staticPlan === 'album' ? 'Album' : 'Singles'}`) }}</template>
+                </small>
+                <small v-if="pkg.createOrLinkCategory">{{ t('common.batchImport.smartPackagesCreatorCategory') }}</small>
+              </div>
+            </div>
+            <div v-if="!mixedPackagePreviewRows.length" class="batch-import__workbench-draft">
+              <strong>{{ t('common.batchImport.groupDraft') }}</strong>
+              <span>{{ t('common.batchImport.groupDraftGroups', { count: groupSuggestionCount }) }}</span>
+              <span>{{ t('common.batchImport.groupDraftMembers', { count: groupSuggestionMemberCount }) }}</span>
+              <span>{{ t('common.batchImport.groupConfirmSummary', { groups: confirmedGroupCount, members: confirmedMemberCount }) }}</span>
+            </div>
+          </aside>
+        </div>
 
         <!-- 元数据与公共标签编辑（第4步）：只读展示选中候选 + 可保存的公共标签 -->
         <BatchImportMetadataStep
           v-else-if="showMetadataView && hasSelected"
           :candidates="getSelectedCandidates()"
-          :descriptor="targetDescriptor"
+          :descriptor="candidateTargetDescriptor"
+          :planned-resource-type="plannedCandidateResourceType"
           :tags="commonTags"
           :category-ids="selectedCategoryIds"
           :resource-types="selectedResourceTypes"
@@ -127,6 +215,8 @@
           :final-tags="finalTags"
           :group-count="confirmedGroupCount"
           :member-count="confirmedMemberCount"
+          :package-preview="mixedPackagePreviewRows"
+          :package-preview-summary="mixedPackagePreviewSummary"
           :root-path="displayRootPath"
         />
 
@@ -177,9 +267,10 @@ import BatchImportGroupingStep from './batch-import/BatchImportGroupingStep.vue'
 import BatchImportMetadataStep from './batch-import/BatchImportMetadataStep.vue'
 import BatchImportConfirmStep from './batch-import/BatchImportConfirmStep.vue'
 import BatchImportResultSummary from './batch-import/BatchImportResultSummary.vue'
+import BatchImportWorkflowSteps from './batch-import/BatchImportWorkflowSteps.vue'
 import {
   canonicalSmartImportIdentity, normalizeTags, preflightImportConflicts, normalizePathForComparison,
-  type ImportConflictInfo,
+  type ImportConflictInfo, type ImportConflictCode, type ResourceClassDescriptor,
 } from '../services/BatchImportService'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
 import { useBatchImportCoordinator, type CoordinatorPhase } from '../composables/useBatchImportCoordinator'
@@ -243,7 +334,14 @@ type LocalStep = 'candidates' | 'metadata' | 'confirm'
 const listLoading = computed(() => (isCoordDriven.value ? coordinator.state.loading : props.loading))
 const listCandidates = computed(() => (isCoordDriven.value ? coordinator.state.candidates : props.candidates))
 const listRootPath = computed(() => (isCoordDriven.value ? coordinator.state.rootPath : props.rootPath))
-const displayRootPath = computed(() => listRootPath.value || t('common.batchImport.multipleSources'))
+function safeSourceLabel(value: string): string {
+  const cleaned = String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim()
+  const leaf = cleaned.split(/[\\/]+/).filter(Boolean).pop() || ''
+  return leaf && leaf !== '.' && leaf !== '..'
+    ? leaf.slice(0, 120)
+    : t('common.batchImport.multipleSources')
+}
+const displayRootPath = computed(() => safeSourceLabel(listRootPath.value))
 const listSummary = computed<BatchImportSummary | null>(() => (isCoordDriven.value ? coordinator.state.summary : props.summary))
 const listGroupCommit = computed<GroupCommitResult | null>(() => (isCoordDriven.value ? coordinator.state.groupCommit : null))
 const listMgPageId = computed(() => (isCoordDriven.value ? coordinator.state.mgPageId || coordinator.state.targetPageId : props.mgPageId))
@@ -254,6 +352,7 @@ const showFallbackLoading = computed(() => !isCoordDriven.value && props.loading
 const showFallbackSummary = computed(() => !isCoordDriven.value && props.showSummary && !!props.summary)
 
 // 视图状态
+const showNavigatingToTarget = computed(() => activePhase.value === 'navigating-to-target')
 const showScanning = computed(() => activePhase.value === 'scanning')
 const showScanError = computed(
   () => activePhase.value === 'selecting-candidates' && !!coordinator.state.scanError && coordinator.state.candidates.length === 0,
@@ -275,21 +374,55 @@ const showFallbackEmpty = computed(
   () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length === 0,
 )
 
-// 步骤编号：选择分类(1，宿主) → 来源/扫描(2/3) → 冲突(3) → 元数据(4) → 确认(5)
-// 视觉基准五步：1选择分类 2选择来源 3扫描与冲突 4元数据与标签 5确认导入
-const stepNumber = computed(() => {
-  if (activePhase.value === 'scanning') return 2
-  if (activePhase.value === 'selecting-candidates') {
-    if (localStep.value === 'metadata') return 4
-    if (localStep.value === 'confirm') return 5
-    return 3
-  }
-  if (activePhase.value === 'importing') return 5
-  if (activePhase.value === 'summary') return 5
+const isWorkbenchView = computed(() =>
+  showCandidatesView.value
+  || showScanError.value
+  || showMetadataView.value
+  || showConfirmView.value
+  || showImporting.value
+  || showSummary.value,
+)
+
+const workflowProgressStep = computed(() => {
+  if (showSummary.value) return 5
+  if (showConfirmView.value || activePhase.value === 'importing') return 5
+  if (showMetadataView.value) return 4
+  if (showCandidatesView.value || showScanError.value) return 3
+  if (
+    showScanning.value
+    || activePhase.value === 'navigating-to-target'
+    || showFallbackLoading.value
+  ) return 2
+  if (showFallbackCandidates.value) return 3
   return 0
 })
 
+const workflowProgressComplete = computed(() => showSummary.value)
+
+const candidatePreviewEnabled = computed(() =>
+  isCoordDriven.value
+  && coordinator.state.visible
+  && activePhase.value === 'selecting-candidates'
+  && typeof coordinator.state.sourceToken === 'string'
+  && coordinator.state.sourceToken.length > 0,
+)
+
+// The historical header badge and the visible stepper share this single phase projection.
+const stepNumber = computed(() => workflowProgressStep.value)
+
 const scanErrorMessage = computed(() => coordinator.state.scanError || '')
+const importErrorMessage = computed(() => {
+  const keyByCode: Record<string, string> = {
+    PACKAGE_TITLE_REQUIRED: 'common.batchImport.smartPackagesTitleRequired',
+    PACKAGE_TITLE_TOO_LONG: 'common.batchImport.smartPackagesTitleTooLong',
+    PACKAGE_DISPLAY_NAME_REQUIRED: 'common.batchImport.smartPackagesDisplayNameRequired',
+    PACKAGE_DISPLAY_NAME_TOO_LONG: 'common.batchImport.smartPackagesDisplayNameTooLong',
+    PACKAGE_CREATOR_TOO_LONG: 'common.batchImport.smartPackagesCreatorTooLong',
+    PACKAGE_CATEGORY_TOO_LONG: 'common.batchImport.smartPackagesCategoryTooLong',
+  }
+  const key = keyByCode[coordinator.state.importError]
+  return key ? t(key) : coordinator.state.importError
+})
 const foundCount = computed(() => listCandidates.value.length)
 const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪造
 const blocking = computed(() => listLoading.value || retrying.value)
@@ -316,15 +449,6 @@ const retrying = ref(false)
 
 const selectedCount = computed(() => selectedSet.value.size)
 const selectedCategoryIds = ref<string[]>([])
-const selectedResourceTypes = computed(() => {
-  const targetIdentity = canonicalSmartImportIdentity(registeredCtx.value?.resourceType || targetResourceType.value)
-  if (targetIdentity && (Boolean(coordinator.state.targetPageId) || Boolean(registeredCtx.value))) return [targetIdentity]
-  return [...new Set(getSelectedCandidates()
-    .map(candidate => canonicalSmartImportIdentity(coordinator.state.smartMode
-      ? candidate.classifiedResourceType
-      : candidate.classifiedResourceType || candidate.suggestedResourceType))
-    .filter((identity): identity is string => Boolean(identity)))]
-})
 let localStepFocusEpoch = 0
 let initializedReadyOperationId: number | null = null
 
@@ -364,12 +488,210 @@ const targetDescriptor = computed(() => {
   return PRODUCTION_RESOURCE_CLASS_MAP[rt] || PRODUCTION_RESOURCE_CLASS_MAP[rt.charAt(0).toUpperCase() + rt.slice(1)]
 })
 
+const hasFixedTarget = computed(() => Boolean(coordinator.state.targetPageId || registeredCtx.value))
+const presentationAllowedResourceTypes = computed<readonly string[] | null>(() =>
+  coordinator.getPresentationAllowedResourceTypes(),
+)
+
+/** Still files count as Manga only while every approved album still is selected. */
+const selectedAlbumStillIds = computed<ReadonlySet<string>>(() => {
+  const state = coordinator.state
+  const manifest = state.mixedPackageManifest
+  const ids = new Set<string>()
+  const allowedTypes = presentationAllowedResourceTypes.value
+  const albumAllowed = allowedTypes === null || allowedTypes.length === 0 || allowedTypes.includes('manga')
+  if (!isCoordDriven.value || hasFixedTarget.value || !albumAllowed || !state.mixedPackagingAvailable || !state.mixedPackagingEnabled || !manifest) return ids
+  const candidateById = new Map(manifest.candidates.map(entry => [entry.candidateId, entry.candidate]))
+  for (const plan of state.mixedPackagePlans) {
+    if (!plan.enabled || plan.staticMode !== 'album') continue
+    const pkg = manifest.packages.find(item => item.packageId === plan.packageId)
+    if (!pkg?.albumEligible || pkg.members.still.length === 0) continue
+    const complete = pkg.members.still.every(candidateId => {
+      const candidate = candidateById.get(candidateId)
+      return Boolean(candidate && selectedSet.value.has(candidate.absolutePath))
+    })
+    if (complete) for (const candidateId of pkg.members.still) ids.add(candidateId)
+  }
+  return ids
+})
+
+function effectiveAutoCandidateIdentity(candidate: ImportCandidate): string | null {
+  if (candidate.candidateId && selectedAlbumStillIds.value.has(candidate.candidateId)) return 'manga'
+  return canonicalSmartImportIdentity(candidate.classifiedResourceType || candidate.suggestedResourceType)
+}
+
+function plannedCandidateResourceType(candidate: ImportCandidate): string | undefined {
+  if (!isCoordDriven.value || !coordinator.state.smartMode || hasFixedTarget.value) return
+  if (!candidate.candidateId || !selectedAlbumStillIds.value.has(candidate.candidateId)) return
+  return effectiveAutoCandidateIdentity(candidate) ?? undefined
+}
+
+function allowedInCurrentAutoTarget(candidate: ImportCandidate): boolean {
+  const allowedTypes = presentationAllowedResourceTypes.value
+  if (allowedTypes === null || allowedTypes.length === 0) return true
+  const identity = effectiveAutoCandidateIdentity(candidate)
+  return Boolean(identity && allowedTypes.includes(identity))
+}
+
+const selectedResourceTypes = computed(() => {
+  const targetIdentity = canonicalSmartImportIdentity(registeredCtx.value?.resourceType || targetResourceType.value)
+  if (targetIdentity && (Boolean(coordinator.state.targetPageId) || Boolean(registeredCtx.value))) return [targetIdentity]
+  const identities = getSelectedCandidates()
+    .map(candidate => coordinator.state.smartMode
+      ? effectiveAutoCandidateIdentity(candidate)
+      : canonicalSmartImportIdentity(candidate.classifiedResourceType || candidate.suggestedResourceType))
+    .filter((identity): identity is string => Boolean(identity))
+  return Array.from(new Set(identities))
+})
+
+// The coordinator projects the active operation's explicit target descriptor;
+// auto-classify rows use their scanner-approved class instead.
+const candidateTargetDescriptor = computed(() =>
+  isCoordDriven.value && hasFixedTarget.value ? targetDescriptor.value : undefined,
+)
+
 /** 最终确认的公共标签展示：走真实 normalizeTags（trim/空项过滤/稳定去重）。 */
 const finalTags = computed(() => normalizeTags(commonTags.value))
+
+interface MixedPackagePreviewRow {
+  packageId: string
+  displayName?: string
+  title: string
+  creatorName: string
+  still: number
+  gif: number
+  video: number
+  memberCount: number
+  resourceCount: number
+  staticPlan: 'album' | 'singles' | null
+  createOrLinkCategory: boolean
+}
+
+/** Selected members and effective album folding for the active smart-package plans. */
+const mixedPackagePreviewRows = computed<MixedPackagePreviewRow[]>(() => {
+  const state = coordinator.state
+  const manifest = state.mixedPackageManifest
+  if (!isCoordDriven.value || !state.mixedPackagingAvailable || !state.mixedPackagingEnabled || !manifest) return []
+  const candidateById = new Map(manifest.candidates.map(entry => [entry.candidateId, entry.candidate]))
+  return state.mixedPackagePlans.flatMap(plan => {
+    if (!plan.enabled) return []
+    const pkg = manifest.packages.find(item => item.packageId === plan.packageId)
+    if (!pkg) return []
+    const selectedCount = (ids: string[]) => ids.reduce((count, candidateId) => {
+      const candidate = candidateById.get(candidateId)
+      return count + (candidate && selectedSet.value.has(candidate.absolutePath) && allowedInCurrentAutoTarget(candidate) ? 1 : 0)
+    }, 0)
+    const still = selectedCount(pkg.members.still)
+    const gif = selectedCount(pkg.members.gif)
+    const video = selectedCount(pkg.members.video)
+    const memberCount = still + gif + video
+    if (memberCount === 0) return []
+    const albumIsComplete = plan.staticMode === 'album' && pkg.albumEligible && still > 0 && still === pkg.members.still.length &&
+      pkg.members.still.every(candidateId => selectedAlbumStillIds.value.has(candidateId))
+    const staticPlan = still > 0 ? (albumIsComplete ? 'album' as const : 'singles' as const) : null
+    return [{
+      packageId: plan.packageId,
+      displayName: plan.displayName === undefined ? undefined : String(plan.displayName).trim(),
+      title: plan.title.trim(),
+      creatorName: plan.creatorName.trim(),
+      still,
+      gif,
+      video,
+      memberCount,
+      resourceCount: (albumIsComplete ? 1 : still) + gif + video,
+      staticPlan,
+      createOrLinkCategory: Boolean(plan.createOrLinkCategory && plan.creatorName.trim()),
+    }]
+  })
+})
+const mixedPackagePreviewSummary = computed(() => t('common.batchImport.smartPackagesPreviewSummary', {
+  packages: mixedPackagePreviewRows.value.length,
+  members: mixedPackagePreviewRows.value.reduce((sum, pkg) => sum + pkg.memberCount, 0),
+  resources: mixedPackagePreviewRows.value.reduce((sum, pkg) => sum + pkg.resourceCount, 0),
+}))
 
 /** 用户确认的分组数量与成员数量（来自协调器 draftConfirm）。 */
 const confirmedGroupCount = computed(() => coordinator.state.draftConfirm.length)
 const confirmedMemberCount = computed(() => coordinator.state.draftConfirm.reduce((sum, g) => sum + (g.members?.length || 0), 0))
+const groupSuggestionCount = computed(() => coordinator.state.groupDraft?.groups?.length || 0)
+const groupSuggestionMemberCount = computed(() =>
+  (coordinator.state.groupDraft?.groups || []).reduce((sum, group) => sum + (group.members?.length || 0), 0),
+)
+
+/** Row badges use the existing read-only preflight and candidate snapshot. */
+const candidateConflictStatuses = computed<ReadonlyMap<string, ImportConflictCode>>(() => {
+  const candidates = listCandidates.value
+  const statusByPath = new Map<string, ImportConflictCode>()
+  if (!isCoordDriven.value || candidates.length === 0) return statusByPath
+
+  const smartMode = coordinator.state.smartMode
+  const fixedTarget = hasFixedTarget.value
+  const allowedTypes = presentationAllowedResourceTypes.value
+  const allowedSet = allowedTypes === null ? null : new Set(allowedTypes)
+  const candidatesByIdentity = new Map<string, { descriptor: ResourceClassDescriptor; candidates: ImportCandidate[] }>()
+
+  for (const candidate of candidates) {
+    let identity: string | null
+    let descriptor: ResourceClassDescriptor | undefined
+    if (smartMode && !fixedTarget) {
+      identity = effectiveAutoCandidateIdentity(candidate)
+      const key = identity && Object.keys(PRODUCTION_RESOURCE_CLASS_MAP).find((pageType) =>
+        canonicalSmartImportIdentity(PRODUCTION_RESOURCE_CLASS_MAP[pageType]?.resourceTypeValue) === identity,
+      )
+      descriptor = key ? PRODUCTION_RESOURCE_CLASS_MAP[key] : undefined
+    } else {
+      descriptor = targetDescriptor.value
+      identity = canonicalSmartImportIdentity(descriptor?.resourceTypeValue)
+    }
+
+    if ((smartMode && allowedSet === null) || !identity || !descriptor) {
+      statusByPath.set(candidate.absolutePath, 'unresolved')
+      continue
+    }
+    if (smartMode && allowedSet !== null && allowedSet.size > 0 && !allowedSet.has(identity)) {
+      statusByPath.set(candidate.absolutePath, 'type_mismatch')
+      continue
+    }
+    // These files are admitted as one folder-backed Manga resource only when
+    // the selected album is complete and the active category permits Manga.
+    // Direct image files are not valid Manga preflight inputs by themselves.
+    if (smartMode && candidate.candidateId && selectedAlbumStillIds.value.has(candidate.candidateId)) {
+      statusByPath.set(candidate.absolutePath, 'importable')
+      continue
+    }
+
+    const group = candidatesByIdentity.get(identity) || { descriptor, candidates: [] }
+    group.candidates.push(candidate)
+    candidatesByIdentity.set(identity, group)
+  }
+
+  const context = fixedTarget ? registeredCtx.value : null
+  const getExisting = context ? () => context.existingItems.value : undefined
+  for (const group of candidatesByIdentity.values()) {
+    for (const conflict of preflightImportConflicts(group.candidates, group.descriptor, getExisting)) {
+      statusByPath.set(conflict.absolutePath, conflict.code)
+    }
+  }
+  for (const candidate of candidates) {
+    if (!candidate.duplicateInDB) continue
+    if (smartMode || statusByPath.get(candidate.absolutePath) === 'importable') {
+      statusByPath.set(candidate.absolutePath, 'duplicateInDB')
+    }
+  }
+  return statusByPath
+})
+
+/** The conflict panel describes the entire scanner result, including deselected duplicates. */
+const candidateConflictStats = computed(() => {
+  let duplicate = 0
+  let skipped = 0
+  for (const candidate of listCandidates.value) {
+    const status = candidateConflictStatuses.value.get(candidate.absolutePath)
+    if (status === 'duplicateInDB' || status === 'duplicateInBatch') duplicate += 1
+    else if (status === 'type_mismatch' || status === 'unresolved') skipped += 1
+  }
+  return { duplicate, skipped }
+})
 
 /** 最终确认的只读 preflight 统计（可导入/重复/跳过/冲突），不写库。 */
 const confirmStats = computed(() => {
@@ -380,24 +702,14 @@ const confirmStats = computed(() => {
     let skipped = 0
     let conflict = 0
     const seen = new Set<string>()
-    const typedIdentity = coordinator.state.targetPageId
-      ? canonicalSmartImportIdentity(registeredCtx.value?.resourceType || targetResourceType.value)
-      : null
     for (const candidate of selected) {
       const key = normalizePathForComparison(candidate.absolutePath)
       if (candidate.warning) conflict += 1
       if (seen.has(key)) { duplicate += 1; continue }
       seen.add(key)
-      const duplicateFlag = Boolean((candidate as ImportCandidate & { duplicateInDB?: boolean }).duplicateInDB)
-      if (duplicateFlag) { duplicate += 1; continue }
-      const candidateType = candidate.classifiedResourceType
-      const descriptor = candidateType
-        ? PRODUCTION_RESOURCE_CLASS_MAP[candidateType]
-        : typedIdentity ? targetDescriptor.value : undefined
-      if (!descriptor) { skipped += 1; continue }
-      const result = preflightImportConflicts([candidate], descriptor)[0]
-      if (result?.code === 'importable') importable += candidate.warning ? 0 : 1
-      else if (result?.code === 'duplicateInDB' || result?.code === 'duplicateInBatch') duplicate += 1
+      const status = candidateConflictStatuses.value.get(candidate.absolutePath)
+      if (status === 'duplicateInDB' || status === 'duplicateInBatch') { duplicate += 1; continue }
+      if (status === 'importable') importable += candidate.warning ? 0 : 1
       else skipped += 1
     }
     return { importable, duplicate, skipped, conflict }
@@ -491,6 +803,23 @@ function toggleSelectAll() {
     selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
   }
 }
+
+watch(
+  () => listCandidates.value,
+  (next, previous) => {
+    if (!internalVisible.value || !isCoordDriven.value || coordinator.state.phase !== 'selecting-candidates') return
+    const previousPaths = new Set((previous || []).map(candidate => candidate.absolutePath))
+    const nextPaths = new Set(next.map(candidate => candidate.absolutePath))
+    const selection = new Set([...selectedSet.value].filter(path => nextPaths.has(path)))
+    for (const candidate of next) {
+      if (!previousPaths.has(candidate.absolutePath) && isDefaultCandidateSelected(candidate, new Set())) {
+        selection.add(candidate.absolutePath)
+      }
+    }
+    selectedSet.value = selection
+  },
+  { flush: 'sync' },
+)
 
 function focusDialogContainer(operationId = coordinator.state.operationId) {
   const focusEpoch = ++localStepFocusEpoch
@@ -705,6 +1034,40 @@ defineExpose({
   border-radius: 50%;
   background: var(--bg-tertiary);
   span { display: block; }
+}
+
+.batch-import__workbench-packages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs, 4px);
+  padding: var(--spacing-sm, 8px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.batch-import__workbench-packages > strong {
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import__workbench-package {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.batch-import__workbench-package > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.batch-import__workbench-package > small {
+  color: var(--text-secondary);
+  line-height: 1.4;
 }
 
 // v6: CSS 替代 Emoji
@@ -988,5 +1351,15 @@ defineExpose({
       cursor: not-allowed;
     }
   }
+}
+
+.batch-import__operation-error {
+  margin-bottom: var(--spacing-sm, 8px);
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  color: var(--status-danger, #b91c1c);
+  background: color-mix(in srgb, var(--status-danger, #ef4444) 8%, var(--bg-tertiary));
+  border: 1px solid color-mix(in srgb, var(--status-danger, #ef4444) 28%, var(--border-color));
+  border-radius: var(--radius-md, 8px);
+  font-size: var(--font-size-sm, 13px);
 }
 </style>

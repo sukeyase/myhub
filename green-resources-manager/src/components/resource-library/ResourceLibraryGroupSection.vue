@@ -56,7 +56,33 @@
             @toggle="onGroupToggle(group.id, $event)"
           >
             <template #cover>
-              <AppIcon :name="memberIconForGroup(group)" decorative size="20" class="rlg-group__cover-icon" />
+              <MediaCardCover
+                v-if="groupCover(group)"
+                :default-cover="disguiseMode || (!groupCover(group)?.source && !groupCover(group)?.resourcePath)"
+                :cover-key="groupCover(group)?.key || group.id"
+                :source="disguiseMode ? '' : (groupCover(group)?.source || '')"
+                :alt="groupCover(group)?.name || groupTitle(group)"
+                :resource-path="disguiseMode ? '' : (groupCover(group)?.resourcePath || '')"
+                :resource-type="groupCover(group)?.resourceType || ''"
+                :storage-binding="disguiseMode ? null : (groupCover(group)?.storageBinding || null)"
+                :manual-cover="!disguiseMode && Boolean(groupCover(group)?.source)"
+                :auto-preview-enabled="!disguiseMode && Boolean(groupCover(group)?.resourcePath)"
+                :fallback-enabled="false"
+                :cover-icon="groupCover(group)?.iconKey || memberIconForGroup(group)"
+                class="rlg-group__cover-image"
+              >
+                <template #default="{ coverKey, coverImageAttributes, handleCoverError }">
+                  <img
+                    v-if="!disguiseMode && groupCover(group)?.source"
+                    :key="coverKey"
+                    v-bind="coverImageAttributes"
+                    class="rlg-group__cover-img"
+                    @error="event => handleCoverError(event, coverKey)"
+                  />
+                  <AppIcon v-else :name="memberIconForGroup(group)" decorative size="20" class="rlg-group__cover-icon" />
+                </template>
+              </MediaCardCover>
+              <AppIcon v-else :name="memberIconForGroup(group)" decorative size="20" class="rlg-group__cover-icon" />
             </template>
             <template #summary>
               <div class="rlg-group__summary">
@@ -174,9 +200,12 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import ResourcePackageCardShell from '../library-shell/ResourcePackageCardShell.vue'
+import MediaCardCover from '../media-card/MediaCardCover.vue'
 import type { MediaGroupData } from '../../types/MediaGroup'
 import { normalizeMediaResourceIdentity } from '../../utils/mediaResourceIdentity'
 import type { IconKey } from '../../utils/iconRegistry'
+import { localCoverUrl } from '../../utils/localCoverUrl'
+import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
 
 /** 未分组引用结构（与 useMediaGroups.ungrouped 项一致）。 */
 interface UngroupedRef {
@@ -226,6 +255,8 @@ const props = withDefaults(defineProps<{
   ungroupedHasMore?: boolean
   /** 未分组加载中。 */
   ungroupedLoading?: boolean
+  /** 当前资源页的共享伪装模式状态。 */
+  disguiseMode?: boolean
 }>(), {
   groups: () => [],
   ungrouped: () => [],
@@ -235,6 +266,7 @@ const props = withDefaults(defineProps<{
   loadError: '',
   ungroupedHasMore: false,
   ungroupedLoading: false,
+  disguiseMode: isDisguiseModeEnabled,
 })
 
 const emit = defineEmits<{
@@ -251,6 +283,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const disguiseMode = computed(() => props.disguiseMode)
 
 // ==========================================================================
 // 运行时只读守卫（零类型断言 / 零逃逸）
@@ -335,6 +368,52 @@ const memberRowsByGroup = computed<ReadonlyMap<string, readonly GroupMemberRow[]
 
 function memberRowsFor(group: MediaGroupData): readonly GroupMemberRow[] {
   return memberRowsByGroup.value.get(group.id) ?? EMPTY
+}
+
+interface GroupCover {
+  readonly key: string
+  readonly name: string
+  readonly resourceType: string
+  readonly resourcePath: string
+  readonly storageBinding: Record<string, unknown> | null
+  readonly source: string
+  readonly iconKey: IconKey
+}
+
+const coverByGroup = computed<ReadonlyMap<string, GroupCover>>(() => {
+  const result = new Map<string, GroupCover>()
+  for (const group of props.groups) {
+    const preferred = [...group.members].sort((a, b) => {
+      const rank = (role: string) => role === 'cover' ? 0 : role === 'main' ? 1 : role === 'gallery' ? 2 : 3
+      return rank(a.role) - rank(b.role) || a.sortOrder - b.sortOrder
+    })
+    for (const member of preferred) {
+      const resource = findResource(member.resourceType, member.resourceId, props.resources)
+      if (!resource || !isRecord(resource)) continue
+      const resourceType = resourceTypeOf(resource)
+      const resourcePath = rawString(resource.resourcePath)
+      const candidate = rawString(resource.coverPath)
+      const source = candidate && candidate !== resourcePath ? localCoverUrl(candidate) : ''
+      const rawBinding = rawValue(resource.storageBinding)
+      const storageBinding = isRecord(rawBinding) ? rawBinding : null
+      const canonicalType = canonicalOf(resourceType)
+      result.set(group.id, {
+        key: group.id + ':' + resourceIdOf(resource),
+        name: resourceNameOf(resource),
+        resourceType,
+        resourcePath,
+        storageBinding,
+        source,
+        iconKey: RESOURCE_ICON_MAP[canonicalType] ?? 'other',
+      })
+      break
+    }
+  }
+  return result
+})
+
+function groupCover(group: MediaGroupData): GroupCover | null {
+  return coverByGroup.value.get(group.id) ?? null
 }
 
 /** 未分组水合行（保持 ungrouped 顺序；重复规范身份只渲染一次）。 */
@@ -435,6 +514,8 @@ function roleSummaryFor(group: MediaGroupData): readonly string[] {
 
 function memberIconForGroup(group: MediaGroupData): IconKey {
   if (!group.hasMain) return 'warning'
+  const cover = groupCover(group)
+  if (cover) return cover.iconKey
   return 'clipboard'
 }
 
@@ -761,6 +842,26 @@ function onLoadMore(): void {
 
 .resource-library-group-section .rlg-group__cover-icon {
   color: var(--color-primary);
+}
+
+.resource-library-group-section .rlg-group__cover-image {
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--bg-secondary, var(--bg-page));
+}
+
+.resource-library-group-section .rlg-group__cover-image :deep(.media-image) {
+  width: 100%;
+  height: 100%;
+}
+
+.resource-library-group-section .rlg-group__cover-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .resource-library-group-section .rlg-group__summary {

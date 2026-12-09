@@ -151,6 +151,22 @@ describe('Search taxonomy filter rail presentation', () => {
     }
   })
 
+  it('gives list row actions quiet chrome with shared hover and keyboard reveal', () => {
+    const pageStyles = scopedStyles('src/pages/SearchView.vue')
+    const rest = atRuleBody(pageStyles, /\.results-list--list\s*\{/)
+    const reveal = atRuleBody(pageStyles, /\.results-list--list\s+\.result-item:is\(:hover,\s*:focus-within\)\s*\{/)
+    const focus = atRuleBody(pageStyles, /\.results-list--list\s+\.result-actions\s*>\s*\.btn:focus-visible\s*\{/)
+    const gallery = atRuleBody(pageStyles, /\.results-list--grid\s+\.result-actions\s*>\s*\.btn\s*\{/)
+
+    expect(rest).toContain('--result-action-bg: transparent')
+    expect(rest).toContain('50%, transparent')
+    expect(reveal).toContain('--result-action-bg: var(--action-secondary-bg')
+    expect(reveal).toContain('--result-action-border: var(--action-secondary-border')
+    expect(focus).toContain('outline: 2px solid')
+    expect(focus).toContain('outline-offset: 2px')
+    expect(gallery).not.toContain('--result-action-')
+  })
+
   it('uses 44px filter targets, existing theme tokens, one scroll owner, and a narrow single-column rail', () => {
     const pageSource = readFileSync(resolve(process.cwd(), 'src/pages/SearchView.vue'), 'utf8')
     const pageStyles = scopedStyles('src/pages/SearchView.vue')

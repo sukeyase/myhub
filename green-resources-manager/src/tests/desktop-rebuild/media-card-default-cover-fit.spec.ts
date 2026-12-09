@@ -402,11 +402,23 @@ describe('MediaCard default cover fit', () => {
       const realSourceWinner = cascadeWinner(rules, [baseImageSelector, typedSelector])
       expect(declaration(realSourceWinner.rule, 'object-fit')).toBe('cover')
 
+      const resourceLibrarySelector = '.media-card.media-card--resource-library[data-type] .media-image img'
+      const resourceLibraryWinner = cascadeWinner(rules, [baseImageSelector, typedSelector, resourceLibrarySelector])
+      expect(declaration(resourceLibraryWinner.rule, 'object-fit')).toContain('contain')
+      expect(stripScopeAttribute(resourceLibraryWinner.selector)).toBe(resourceLibrarySelector)
+
+      const quietAggregateSelector = '.media-card.media-card--aggregate-readonly.media-card--resource-library[data-type] .media-image img'
+      const quietAggregateWinner = cascadeWinner(rules, [baseImageSelector, typedSelector, quietAggregateSelector])
+      expect(declaration(quietAggregateWinner.rule, 'object-fit')).toContain('contain')
+      expect(stripScopeAttribute(quietAggregateWinner.selector)).toBe(quietAggregateSelector)
+
       for (const [modeClass, exactDefaultSelector] of [
         ['media-card--resource-library', `.media-card[data-type].media-card--resource-library .media-image.media-image--default-cover img`],
         ['media-card--aggregate-readonly', `.media-card[data-type].media-card--aggregate-readonly .media-image.media-image--default-cover img`],
       ] as const) {
-        const modeSelector = `.${modeClass} .media-image img`
+        const modeSelector = modeClass === 'media-card--resource-library'
+          ? resourceLibrarySelector
+          : '.media-card--aggregate-readonly .media-image img'
         const retainedDefault = findCompiledSelector(rules, exactDefaultSelector)
         expect(declaration(retainedDefault.rule, 'object-fit')).toBe('contain')
 

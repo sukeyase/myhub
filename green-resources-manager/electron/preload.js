@@ -102,6 +102,7 @@ const electronApi = {
   stopLanMobile: () => ipcRenderer.invoke('lan-mobile:stop'),
   renewLanMobileCode: () => ipcRenderer.invoke('lan-mobile:renew-code'),
   beginPlayback: (input) => ipcRenderer.invoke('playback:begin', input),
+  readAudioSidecar: (leaseToken) => ipcRenderer.invoke('read-audio-sidecar', leaseToken),
   readPlayback: (input) => ipcRenderer.invoke('playback:read', input),
   updatePlayback: (sample) => ipcRenderer.invoke('playback:update', sample),
   closePlayback: (input) => ipcRenderer.invoke('playback:close', input),
@@ -185,6 +186,7 @@ const electronApi = {
   // Get file icon
   getFileIcon: (filePath, size) => ipcRenderer.invoke('get-file-icon', filePath, size),
   getResourcePreview: (input) => ipcRenderer.invoke('get-resource-preview', input),
+  getResourcePreviewsBatch: (inputs) => ipcRenderer.invoke('get-resource-previews-batch', inputs),
   
   // Check WinRAR installation
   checkWinRARInstalled: () => ipcRenderer.invoke('check-winrar-installed'),
@@ -470,6 +472,9 @@ const electronApi = {
 		mediaGroupRevokeDraft: (input) => ipcRenderer.invoke('media-group-revoke-draft', input),
 		mediaGroupGetByResource: (input) => ipcRenderer.invoke('media-group-get-by-resource', input),
 		mediaGroupReadMembers: (input) => ipcRenderer.invoke('media-group-read-members', input),
+		mediaGroupCommitSmartPackages: (input) => ipcRenderer.invoke('media-group-commit-smart-packages', input),
+		mediaGroupListGallery: (input) => ipcRenderer.invoke('media-group-list-gallery', input),
+		mediaGroupReadGallery: (input) => ipcRenderer.invoke('media-group-read-gallery', input),
 		onMediaGroupsChanged: (callback) => {
 			const fn = (_event, data) => callback(data)
 			ipcRenderer.on('media-groups-changed', fn)
@@ -491,6 +496,7 @@ const electronApi = {
 		readTextChunk: (input) => ipcRenderer.invoke('readTextChunk', input),
 		buildTextIndex: (input) => ipcRenderer.invoke('buildTextIndex', input),
 		searchText: (input) => ipcRenderer.invoke('searchText', input),
+		scanTextChapters: (input) => ipcRenderer.invoke('scanTextChapters', input),
 		updateNovelReadingState: (input) => ipcRenderer.invoke('updateNovelReadingState', input),
 		getNovelReadingState: (input) => ipcRenderer.invoke('getNovelReadingState', input),
 		databaseSnapshotCreate: () => ipcRenderer.invoke('database-snapshot-create'),
@@ -505,6 +511,10 @@ const electronApi = {
     },
     resourceTrashPreview: (input) => ipcRenderer.invoke('resource-trash-preview', input),
     resourceTrashCommit: (input) => ipcRenderer.invoke('resource-trash-commit', input),
+    facetsListSummary: (input) => ipcRenderer.invoke('facets:listSummary', input),
+    facetsQueryResources: (input) => ipcRenderer.invoke('facets:queryResources', input),
+    facetsReclassify: (input) => ipcRenderer.invoke('facets:reclassify', input),
+    facetsPin: (input) => ipcRenderer.invoke('facets:pin', input),
 		databaseSnapshotOpenLast: () => ipcRenderer.invoke('database-snapshot-open-last'),
 }
 

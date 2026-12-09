@@ -23,6 +23,7 @@
         <h3 class="batch-import__title">{{ t('nav.batchImport') }}</h3>
         <button class="batch-import__close-btn" @click="coordinator.close()" :aria-label="t('common.close')"><AppIcon name="close" decorative size="16" /></button>
       </div>
+      <BatchImportWorkflowSteps :active-step="1" />
       <div class="batch-import__body">
         <div class="batch-import__step-context" id="batch-import-step-context">
           <span class="batch-import__step-context-label">{{ t('common.batchImport.selectTargetPage') }}</span>
@@ -37,6 +38,18 @@
             <span>{{ t('common.batchImport.autoClassifyFolder') }}</span>
           </button>
         </div>
+        <div
+          class="global-batch-import__drop-zone"
+          role="region"
+          :aria-label="t('common.batchImport.autoClassifyDropHint')"
+          @dragenter="onExternalFileDragOver"
+          @dragover="onExternalFileDragOver"
+          @drop="onExternalFileDrop"
+        >
+          <AppIcon name="file" decorative size="16" />
+          <span>{{ t('common.batchImport.autoClassifyDropHint') }}</span>
+        </div>
+        <p v-if="dropError" class="global-batch-import__drop-error" role="alert">{{ dropError }}</p>
         <div class="global-batch-import__source-switch" role="group" :aria-label="t('common.batchImport.sourceChoice')">
           <button
             type="button"
@@ -92,6 +105,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BatchImportDialog from '../BatchImportDialog.vue'
+import BatchImportWorkflowSteps from '../batch-import/BatchImportWorkflowSteps.vue'
 import AppIcon from '../common/AppIcon.vue'
 import { useBatchImportCoordinator } from '../../composables/useBatchImportCoordinator'
 import { decorateResourcePages } from '../../composables/useCategoryRegistryOverlay'
@@ -123,6 +137,7 @@ const { t } = useI18n()
 // 唯一状态机：直接复用 useBatchImportCoordinator 单例，不创建第二套状态机。
 const coordinator = useBatchImportCoordinator()
 const targetSource = ref<'folder' | 'files'>('folder')
+const dropError = ref('')
 
 // 目标页构造：复用 useCategoryRegistryOverlay 的纯函数装饰，与 App 侧栏资源子菜单同源，
 // 禁止在宿主内复制一份漂移的 resourcePages 逻辑。
@@ -174,14 +189,58 @@ function buildBatchImportTargetPages(): Array<{ id: string; name: string; icon: 
     })
 }
 
-/** 侧边栏/首页入口 → 宿主公开方法：构造目标页并打开 coordinator 目标选择 */
-function openBatchImport(): void {
+/** 侧边栏/首页入口与 Collections 快捷入口复用唯一 coordinator。 */
+function openBatchImport(entry: 'targets' | 'smart-folder' = 'targets'): void {
+  if (entry === 'smart-folder') {
+    openSmartImport('folder')
+    return
+  }
   targetSource.value = 'folder'
   void coordinator.openFromGlobal(buildBatchImportTargetPages())
 }
 
 function openSmartImport(source: 'files' | 'folder'): void {
+  dropError.value = ''
   void coordinator.openSmartImport({ source })
+}
+
+function isExternalFileDrag(event: DragEvent): boolean {
+  const transfer = event.dataTransfer
+  return Boolean(transfer && (
+    transfer.files?.length > 0 || Array.from(transfer.types || []).includes('Files')
+  ))
+}
+
+function onExternalFileDragOver(event: DragEvent): void {
+  if (!isExternalFileDrag(event)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+}
+
+function onExternalFileDrop(event: DragEvent): void {
+  const transfer = event.dataTransfer
+  if (!transfer || transfer.files.length === 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  const api = window.electronAPI
+  if (!api || typeof api.getPathForFile !== 'function') {
+    dropError.value = t('common.batchImport.autoClassifyDropUnavailable')
+    return
+  }
+  const paths: string[] = []
+  for (const file of Array.from(transfer.files)) {
+    try {
+      const nativePath = api.getPathForFile(file)
+      if (typeof nativePath === 'string' && nativePath.trim()) paths.push(nativePath)
+    } catch { /* Ignore individual files without a native selection path. */ }
+  }
+  if (paths.length === 0) {
+    dropError.value = t('common.batchImport.autoClassifyDropUnavailable')
+    return
+  }
+  dropError.value = ''
+  void coordinator.openSmartImport({ source: 'drop', paths })
 }
 
 // ---- 目标页选择与实际导入确认的衔接 ----
@@ -383,6 +442,24 @@ defineExpose({
 .global-batch-import__smart-button:hover {
   border-color: var(--color-primary);
   background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-tertiary));
+}
+.global-batch-import__drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm, 8px);
+  min-height: 42px;
+  margin: 0 0 var(--spacing-md, 12px);
+  padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--color-primary) 45%, var(--border-color));
+  border-radius: var(--radius-md, 8px);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm, 13px);
+}
+.global-batch-import__drop-error {
+  margin: calc(var(--spacing-sm, 8px) * -1) 0 var(--spacing-md, 12px);
+  color: var(--status-danger, #b91c1c);
+  font-size: var(--font-size-sm, 13px);
 }
 .global-batch-import__source-switch {
   display: flex;

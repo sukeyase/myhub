@@ -13,6 +13,7 @@ export type ImportScanStrategy =
 
 /** 扫描候选项类型 */
 export type ImportCandidateKind = 'file' | 'folder'
+export type MixedPackageMediaKind = 'still' | 'gif' | 'video'
 
 /** Canonical main-process ResourceClass names returned by Auto-Classify only. */
 export type ImportClassifiedResourceType =
@@ -43,6 +44,8 @@ export interface ImportScanOptions {
 
 /** 单个导入候选项 */
 export interface ImportCandidate {
+  /** Opaque main-process identity for a candidate in one selected-source operation. */
+  candidateId?: string
   /** 规范化绝对路径 */
   absolutePath: string
   /** 相对于扫描根目录的路径，不得以 '..' 逃逸 */
@@ -71,6 +74,125 @@ export interface ImportCandidate {
   warning?: ImportWarning | null
 }
 
+export interface MixedPackageScanCandidate {
+  candidateId: string
+  candidate: ImportCandidate
+}
+
+export interface MixedPackageCounts {
+  still: number
+  gif: number
+  video: number
+}
+
+export interface MixedPackageCardData {
+  packageId: string
+  relativePath: string
+  suggestedTitle: string
+  suggestedCreator: string
+  /** Scanner-proposed Collections center label; older manifests may omit it. */
+  suggestedDisplayName?: string
+  mediaKinds: MixedPackageMediaKind[]
+  counts: MixedPackageCounts
+  members: Record<MixedPackageMediaKind, string[]>
+  memberDetails: Array<{
+    candidateId: string
+    relativePath: string
+    name: string
+    extension: string
+    kind: MixedPackageMediaKind
+  }>
+  albumCandidateId?: string
+  albumEligible: boolean
+  autoEligible: boolean
+  sameKindEligible: boolean
+  defaultStaticMode: 'album' | 'singles'
+}
+
+/** Main-owned, selected-source package scan. Membership is addressed only by opaque IDs. */
+export interface MixedPackageManifest {
+  manifestToken: string
+  sourceToken: string
+  operationId: number
+  packages: MixedPackageCardData[]
+  candidates: MixedPackageScanCandidate[]
+}
+
+export interface MixedPackagePlan {
+  packageId: string
+  enabled: boolean
+  title: string
+  creatorName: string
+  /** Editable media-group label, independent from the raw work title. */
+  displayName?: string
+  staticMode: 'album' | 'singles'
+  createOrLinkCategory: boolean
+}
+
+export interface SmartPackageCommitWork {
+  packageId: string
+  title: string
+  creatorName: string
+  /** Optional for compatibility with callers predating editable group labels. */
+  displayName?: string
+  staticMode: 'album' | 'singles'
+  creatorCategoryName?: string
+}
+
+export interface SmartPackageCommitInput {
+  manifestToken: string
+  sourceToken: string
+  operationId: number
+  /** Selected opaque candidate IDs; active packages import only their selected ID intersection. */
+  selectedCandidateIds: string[]
+  packages: SmartPackageCommitWork[]
+  categoryIds: string[]
+  commonTags: string[]
+  /** Frozen C-step/category policy; empty means unrestricted. */
+  allowedResourceTypes?: string[]
+}
+
+export interface SmartPackageCommitSuccessData {
+  resourceResults: Array<{
+    resourceId: string
+    resourceType: string
+    resourceName: string
+    candidateIds: string[]
+    reused: boolean
+  }>
+  resourceIds: string[]
+  groupIds: string[]
+  createdGroupIds: string[]
+  pageIds: string[]
+  groupPageIds: string[]
+  categoryIds: string[]
+  createdCreatorCategoryIds: string[]
+  resourceCount: number
+  createdResourceCount: number
+  reusedResourceCount: number
+  groupCount: number
+  categoryMemberCount: number
+  categoryCreatedCount: number
+  categoryLinkResult: { ok: true; addedCount: number; skippedCount: number }
+  skippedCandidateResults?: Array<{
+    candidateIds: string[]
+    reason: 'RESOURCE_TYPE_NOT_ALLOWED' | 'UNSUPPORTED_CANDIDATE_TYPE'
+  }>
+  createdGroupMemberCount: number
+  createdGroupResourceCount: number
+  createdGroupCompanionCount: number
+  referencedExistingGroupMemberCount: number
+  categoryChanged: boolean
+  tagChanged: boolean
+}
+
+export type SmartPackageCommitResult =
+  | {
+      ok: true
+      data: SmartPackageCommitSuccessData
+    }
+  | { ok: false; code: string; message?: string; failures?: GroupCommitFailureMember[] }
+
 /** 扫描结果 */
 export interface ImportScanResult {
   success: true
@@ -89,6 +211,8 @@ export interface ImportScanError {
 export interface ImportSelectedSourcesInput {
   source: 'files' | 'folder' | 'drop'
   mode: 'page' | 'auto'
+  /** Renderer operation identity; stored with package manifests to reject stale commits. */
+  operationId?: number
   pageId?: string
   resourceType?: string
   /** Drop paths obtained from electronAPI.getPathForFile; revalidated in main. */
@@ -97,7 +221,14 @@ export interface ImportSelectedSourcesInput {
 
 /** Result of an atomic native source selection and scan. */
 export type ImportSelectedSourcesResult =
-  | { success: true; candidates: ImportCandidate[]; warnings: ImportWarning[]; rootPath: string }
+  | {
+      success: true
+      candidates: ImportCandidate[]
+      warnings: ImportWarning[]
+      rootPath: string
+      sourceToken?: string
+      mixedPackageManifest?: MixedPackageManifest
+    }
   | { success: false; code: string; message: string }
 
 export interface SqliteBatchResourcePageEntry {
@@ -157,7 +288,7 @@ export interface BatchImportSummary {
   /** 失败的数量（创建/保存异常） */
   failed: number
   /** Optional result of applying custom-category memberships after import. */
-  categoryLinkResult?: { ok: boolean; addedCount: number; message?: string }
+  categoryLinkResult?: { ok: boolean; addedCount: number; skippedCount?: number; message?: string }
   /** 逐项结果明细 */
   items: BatchImportItemResult[]
 }

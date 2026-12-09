@@ -25,7 +25,8 @@
     "test:windows-native": "vitest run --config vitest.windows-native.config.js",
     "test:historical": "vitest run --config vitest.historical.config.js",
     "test:artifacts": "vitest run --config vitest.artifacts.config.js",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "type-check": "npm run typecheck"
   },
   "keywords": [
     "vue",

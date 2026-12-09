@@ -102,6 +102,28 @@ function createTestGroup(db: Database.Database, vid: string, sid: string) {
 
 // ============================================================================
 describe('MediaGroup — createGroup + category policy', () => {
+  it('caps gallery creator names by Unicode code point without splitting a supplementary character', () => {
+    const db = openDb()
+    try {
+      seedVideo(db, 'creator-main', 'Main', '/m/main.mp4')
+      seedSingleImage(db, 'creator-cover', 'Cover', '/m/cover.jpg')
+      const creator = `${'a'.repeat(119)}🎵tail`
+      const cover = JSON.parse(db.prepare('SELECT jsonData FROM singleImage WHERE id = ?').get('creator-cover').jsonData)
+      cover.author = creator
+      db.prepare('UPDATE singleImage SET jsonData = ? WHERE id = ?').run(JSON.stringify(cover), 'creator-cover')
+      repo.createGroupTx(db, { pageId: 'videos', members: [
+        { resourceType: 'video', resourceId: 'creator-main', role: 'main' },
+        { resourceType: 'singleImage', resourceId: 'creator-cover', role: 'cover' },
+      ] })
+
+      const gallery = repo.listGroupsGalleryTx(db, { limit: 10, offset: 0 })
+      const creatorName = gallery.groups[0].creators[0]
+      const creatorCodePoints = Array.from(creatorName)
+      expect(creatorCodePoints).toHaveLength(120)
+      expect(creatorCodePoints[119]).toBe('🎵')
+    } finally { if (db.open) db.close() }
+  })
+
   it('rejects a one-member manual group before persisting any group state', () => withTx(db => {
     seedVideo(db, 'one-member-main', 'Main', '/m/main.mp4')
     expect(() => repo.createGroupTx(db, { pageId: 'videos', members: [

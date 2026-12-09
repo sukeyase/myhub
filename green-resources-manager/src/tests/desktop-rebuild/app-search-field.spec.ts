@@ -337,7 +337,8 @@ describe('AppSearchField', () => {
       display: 'flex',
       'align-items': 'center',
       'min-width': '0',
-      'min-height': 'var(--control-min-block-size)',
+      '--app-search-field-control-size': 'var(--control-min-block-size)',
+      'min-height': 'var(--app-search-field-control-size)',
       'padding': '0 var(--control-padding-inline)',
       border: '1px solid var(--border-color-input)',
       background: 'var(--bg-input)',
@@ -345,16 +346,17 @@ describe('AppSearchField', () => {
     expect(input).toMatchObject({
       flex: '1 1 0%',
       'min-width': '0',
+      'min-height': 'calc(var(--app-search-field-control-size) - 2px)',
       padding: 'var(--control-padding-block) var(--spacing-xs)',
-      'font-size': 'var(--control-font-size)',
+      'font-size': 'var(--font-size-base)',
       'font-weight': 'var(--font-weight-regular)',
       'line-height': 'var(--control-line-height)',
       'text-align': 'start',
     })
     expect(clear).toMatchObject({
-      flex: '0 0 var(--control-min-block-size)',
-      width: 'var(--control-min-block-size)',
-      height: 'var(--control-min-block-size)',
+      flex: '0 0 var(--app-search-field-control-size)',
+      width: 'var(--app-search-field-control-size)',
+      height: 'var(--app-search-field-control-size)',
       'font-weight': 'var(--control-action-font-weight)',
     })
     expect(icon).toMatchObject({

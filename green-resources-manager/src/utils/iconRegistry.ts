@@ -28,7 +28,7 @@ export type IconKey =
   | 'close' | 'check' | 'more'
   | 'chevron-up' | 'chevron-down' | 'chevron-left' | 'chevron-right'
   | 'refresh' | 'warning' | 'check-circle' | 'x-circle' | 'spinner'
-  | 'play' | 'stop' | 'star-filled' | 'star-outline'
+  | 'play' | 'stop' | 'star-filled' | 'star-outline' | 'heart'
   // Round 2B 新增（页面/组件/配置所需语义图标）
   | 'file' | 'palette' | 'puzzle' | 'paw' | 'tag' | 'unlock' | 'link'
   | 'clipboard' | 'pause' | 'skip-back' | 'skip-forward' | 'shuffle' | 'repeat'

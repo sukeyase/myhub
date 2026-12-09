@@ -697,6 +697,7 @@ function controlledOpenWithResult(
 }
 
 interface GrvApiMock {
+  onMediaGroupsChanged: Window['electronAPI']['onMediaGroupsChanged']
   readJsonFile: Mock<ReadJsonFileFn>
   writeJsonFile: Mock<(filePath: string, data: unknown) => Promise<{ success: boolean }>>
   folderList: Mock<FolderListFn>
@@ -747,6 +748,7 @@ function mangaRow(id: string, name: string, resourcePath: string): unknown {
 
 async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
   const api: GrvApiMock = {
+    onMediaGroupsChanged: vi.fn(() => () => undefined),
     readJsonFile: vi.fn<ReadJsonFileFn>(async () => ({ success: false, error: 'nf' })),
     writeJsonFile: vi.fn<(filePath: string, data: unknown) => Promise<{ success: boolean }>>(async () => ({ success: true })),
     folderList: vi.fn<FolderListFn>(async () => ({ ok: true, data: [] })),

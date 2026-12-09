@@ -108,7 +108,9 @@ const tokens = postcss.parse(readFileSync(sourcePath('styles/base/tokens.css'), 
 const resetStyles = compileScss('styles/base/reset.scss')
 const appStyles = compileSfcStyles('App.vue')
 const pageHeaderStyles = compileSfcStyles('components/common/AppPageHeader.vue')
+const sidebarStyles = compileSfcStyles('components/app-shell/AppSidebar.vue')
 const navigationStyles = compileSfcStyles('components/app-shell/AppNavMenu.vue')
+const stateBlockStyles = compileSfcStyles('components/common/AppStateBlock.vue')
 const adaptiveShellStyles = compileScss('styles/components/adaptive-workspace-shell.scss')
 const libraryShellStyles = compileScss('styles/components/library-shell.scss')
 const aggregateStyles = compileSfcStyles('components/resource-library/ResourceLibraryAggregateScope.vue')
@@ -124,6 +126,9 @@ describe('shared shell typography roles', () => {
     expect(tokenValue(tokens, '--font-size-sm')).toBe('0.75rem')
     expect(tokenValue(tokens, '--font-size-md')).toBe('1rem')
     expect(tokenValue(tokens, '--font-size-xl')).toBe('1.25rem')
+    expect(tokenValue(tokens, '--font-size-2xl')).toBe('1.5rem')
+    expect(tokenValue(tokens, '--font-size-compact')).toBe('0.8125rem')
+    expect(tokenValue(tokens, '--font-size-card-title')).toBe('0.9375rem')
     expect(tokenValue(tokens, '--font-weight-regular')).toBe('400')
     expect(tokenValue(tokens, '--font-weight-semibold')).toBe('600')
     expect(tokenValue(tokens, '--line-height-base')).toBe('1.5')
@@ -137,9 +142,10 @@ describe('shared shell typography roles', () => {
 
   it('uses the same page-title and description roles in App and AppPageHeader', () => {
     const appTitle = findRule(appStyles, '.grm-desktop-frame__page-header h2', 'font-size')
-    expect(declaration(appTitle, 'font-size')).toBe('var(--font-size-xl)')
-    expect(declaration(appTitle, 'font-weight')).toBe('var(--font-weight-semibold)')
+    expect(declaration(appTitle, 'font-size')).toBe('var(--font-size-2xl)')
+    expect(declaration(appTitle, 'font-weight')).toBe('var(--font-weight-bold)')
     expect(declaration(appTitle, 'line-height')).toBe('var(--line-height-tight)')
+    expect(declaration(appTitle, 'letter-spacing')).toBe('var(--letter-spacing-title)')
 
     const appDescription = findRule(appStyles, '.grm-desktop-frame__page-header p', 'font-size')
     expect(declaration(appDescription, 'font-size')).toBe('var(--font-size-sm)')
@@ -147,9 +153,10 @@ describe('shared shell typography roles', () => {
     expectNoDeclaration(appDescription, 'font-weight')
 
     const componentTitle = findRule(pageHeaderStyles, '.app-page-header__title', 'font-size')
-    expect(declaration(componentTitle, 'font-size')).toBe('var(--font-size-xl)')
-    expect(declaration(componentTitle, 'font-weight')).toBe('var(--font-weight-semibold)')
+    expect(declaration(componentTitle, 'font-size')).toBe('var(--font-size-2xl)')
+    expect(declaration(componentTitle, 'font-weight')).toBe('var(--font-weight-bold)')
     expect(declaration(componentTitle, 'line-height')).toBe('var(--line-height-tight)')
+    expect(declaration(componentTitle, 'letter-spacing')).toBe('var(--letter-spacing-title)')
 
     const componentDescription = findRule(pageHeaderStyles, '.app-page-header__desc', 'font-size')
     expect(declaration(componentDescription, 'font-size')).toBe('var(--font-size-sm)')
@@ -162,16 +169,37 @@ describe('shared shell typography roles', () => {
     expect(declaration(zoomHint, 'font-weight')).toBe('var(--font-weight-medium)')
     expect(declaration(zoomHint, 'line-height')).toBe('var(--line-height-base)')
     const pluginTitle = findRule(appStyles, '.plugin-view-header > h3', 'font-size')
-    expect(declaration(pluginTitle, 'font-size')).toBe('var(--font-size-xl)')
-    expect(declaration(pluginTitle, 'font-weight')).toBe('var(--font-weight-semibold)')
+    expect(declaration(pluginTitle, 'font-size')).toBe('var(--font-size-2xl)')
+    expect(declaration(pluginTitle, 'font-weight')).toBe('var(--font-weight-bold)')
     expect(declaration(pluginTitle, 'line-height')).toBe('var(--line-height-tight)')
+    expect(declaration(pluginTitle, 'letter-spacing')).toBe('var(--letter-spacing-title)')
+  })
+
+  it('keeps sidebar branding prominent and its category heading quiet', () => {
+    const brandTitle = findRule(sidebarStyles, '.grm-desktop-navigation__title', 'font-size')
+    expect(declaration(brandTitle, 'font-size')).toBe('var(--font-size-lg, 1.125rem)')
+    expect(declaration(brandTitle, 'font-weight')).toBe('var(--font-weight-bold, 700)')
+
+    const categoryHeading = findRule(navigationStyles, '.grm-desktop-navigation__category-heading', 'font-size')
+    expect(declaration(categoryHeading, 'font-size')).toBe('var(--font-size-sm, 0.75rem)')
+    expect(declaration(categoryHeading, 'font-weight')).toBe('var(--font-weight-semibold, 600)')
+    expect(declaration(categoryHeading, 'line-height')).toBe('1.35')
+    expect(declaration(categoryHeading, 'color')).toBe('var(--text-tertiary)')
+    expect(declaration(categoryHeading, 'letter-spacing')).toBe('0.04em')
+  })
+
+  it('keeps shared empty-state copy quiet', () => {
+    const title = findRule(stateBlockStyles, '.app-state-block__title', 'font-size')
+    expect(declaration(title, 'font-size')).toBe('var(--font-size-card-title)')
+    expect(declaration(title, 'font-weight')).toBe('var(--font-weight-medium)')
+    expect(declaration(title, 'color')).toBe('var(--text-secondary)')
+
+    const description = findRule(stateBlockStyles, '.app-state-block__desc', 'font-size')
+    expect(declaration(description, 'font-size')).toBe('var(--font-size-sm)')
+    expect(declaration(description, 'color')).toBe('var(--text-tertiary)')
   })
 
   it('keeps navigation item labels at 14px in both regular and narrow states', () => {
-    const categoryHeading = findRule(navigationStyles, '.grm-desktop-navigation__category-heading', 'font-size')
-    expect(declaration(categoryHeading, 'font-size')).toBe('var(--font-size-md, 1rem)')
-    expect(declaration(categoryHeading, 'font-weight')).toBe('var(--font-weight-semibold, 600)')
-    expect(declaration(categoryHeading, 'line-height')).toBe('1.35')
 
     const regularItem = findRule(navigationStyles, '.grm-desktop-navigation__category-item', 'font-size')
     const narrowItem = findRule(
@@ -203,9 +231,10 @@ describe('shared shell typography roles', () => {
 
   it('keeps aggregate-library headings, actions, descriptions, and counts in their frozen roles', () => {
     const pageTitle = findRule(aggregateStyles, '.resource-library-scope__title', 'font-size')
-    expect(declaration(pageTitle, 'font-size')).toBe('var(--font-size-xl, 1.25rem)')
-    expect(declaration(pageTitle, 'font-weight')).toBe('var(--font-weight-semibold, 600)')
+    expect(declaration(pageTitle, 'font-size')).toBe('var(--font-size-2xl, 1.5rem)')
+    expect(declaration(pageTitle, 'font-weight')).toBe('var(--font-weight-bold, 700)')
     expect(declaration(pageTitle, 'line-height')).toBe('var(--line-height-tight, 1.25)')
+    expect(declaration(pageTitle, 'letter-spacing')).toBe('var(--letter-spacing-title)')
 
     const sectionTitle = findRule(aggregateStyles, '.resource-library-scope__section-title', 'font-size')
     expect(declaration(sectionTitle, 'font-size')).toBe('var(--font-size-md, 1rem)')
@@ -214,11 +243,14 @@ describe('shared shell typography roles', () => {
 
     const emptyStateTitle = findRule(aggregateStyles, '.resource-library-scope__empty h2', 'font-size')
     const errorStateTitle = findRule(aggregateStyles, '.resource-library-scope__error h2', 'font-size')
-    for (const stateTitle of [emptyStateTitle, errorStateTitle]) {
-      expect(declaration(stateTitle, 'font-size')).toBe('var(--font-size-md, 1rem)')
-      expect(declaration(stateTitle, 'font-weight')).toBe('var(--font-weight-semibold, 600)')
-      expect(declaration(stateTitle, 'line-height')).toBe('1.35')
-    }
+    expect(declaration(emptyStateTitle, 'font-size')).toBe('var(--font-size-card-title, 0.9375rem)')
+    expect(declaration(emptyStateTitle, 'font-weight')).toBe('var(--font-weight-medium, 500)')
+    expect(declaration(emptyStateTitle, 'color')).toBe('var(--text-secondary)')
+    expect(declaration(emptyStateTitle, 'line-height')).toBe('1.35')
+    expect(declaration(errorStateTitle, 'font-size')).toBe('var(--font-size-md, 1rem)')
+    expect(declaration(errorStateTitle, 'font-weight')).toBe('var(--font-weight-semibold, 600)')
+    expect(declaration(errorStateTitle, 'color')).toBe('var(--text-primary)')
+    expect(declaration(errorStateTitle, 'line-height')).toBe('1.35')
 
     for (const selector of [
       '.resource-library-scope__subtitle',

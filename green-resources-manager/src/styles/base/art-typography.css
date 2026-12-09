@@ -1,7 +1,7 @@
 :root[data-theme="a"]:lang(zh-CN),
 :root[data-theme="b"]:lang(zh-CN),
 :root[data-theme="d"]:lang(zh-CN) {
-  --font-family-base: "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --font-family-base: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
 }
 
 /* 只由页面级展示标题使用。中日韩字形按界面语言回退。 */
@@ -14,7 +14,7 @@
 }
 
 :root[data-theme="b"]:lang(zh-CN) {
-  --font-family-display-cjk: "Noto Serif SC", "Songti SC", "SimSun", var(--font-family-base);
+  --font-family-display-cjk: "Source Han Serif SC", "Noto Serif CJK SC", "STZhongsong", "PingFang SC", "Microsoft YaHei UI", sans-serif;
 }
 
 :root[data-theme="b"]:lang(zh-TW) {
@@ -41,15 +41,15 @@
   --font-family-display-cjk: "Meiryo", "Hiragino Sans", "MS PGothic", var(--font-family-base);
 }
 
-:root[data-theme="a"]:lang(zh-CN) .user-view h1,
+:root[data-theme="a"]:lang(zh-CN) .user-view h1:not(:where(.app-page-header__title)),
 :root[data-theme="a"]:lang(zh-CN) .user-view h2,
 :root[data-theme="a"]:lang(zh-CN) .user-view h3,
 :root[data-theme="a"]:lang(zh-CN) .user-view h4,
-:root[data-theme="b"]:lang(zh-CN) .user-view h1,
+:root[data-theme="b"]:lang(zh-CN) .user-view h1:not(:where(.app-page-header__title)),
 :root[data-theme="b"]:lang(zh-CN) .user-view h2,
 :root[data-theme="b"]:lang(zh-CN) .user-view h3,
 :root[data-theme="b"]:lang(zh-CN) .user-view h4,
-:root[data-theme="d"]:lang(zh-CN) .user-view h1,
+:root[data-theme="d"]:lang(zh-CN) .user-view h1:not(:where(.app-page-header__title)),
 :root[data-theme="d"]:lang(zh-CN) .user-view h2,
 :root[data-theme="d"]:lang(zh-CN) .user-view h3,
 :root[data-theme="d"]:lang(zh-CN) .user-view h4 {

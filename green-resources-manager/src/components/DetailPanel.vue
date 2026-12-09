@@ -565,7 +565,7 @@ onBeforeUnmount(() => {
   background: var(--surface-card-background, var(--bg-card));
   color: var(--text-primary);
   font: inherit;
-  font-size: var(--font-size-sm, 13px);
+  font-size: var(--font-size-base, 14px);
   font-weight: var(--font-weight-medium, 500);
   line-height: 1.4;
   cursor: pointer;
@@ -581,8 +581,8 @@ onBeforeUnmount(() => {
 .detail-actions .btn-stop-software { color: var(--status-error); border-color: currentColor; background: var(--status-error-soft); }
 .detail-actions :is(.btn-stop-game, .btn-stop-software):hover:not(:disabled) { color: var(--status-error); border-color: currentColor; background: color-mix(in srgb, var(--status-error) 18%, transparent); }
 .detail-metadata { display: grid; gap: 10px; margin: 0; min-width: 0; padding-block: 16px; border-block: 1px solid var(--surface-border-color, var(--border-color)); }
-.detail-metadata-row { display: grid; grid-template-columns: minmax(4.5em, 29%) minmax(0, 1fr); align-items: start; gap: 10px; font-size: var(--font-size-sm, 13px); line-height: 1.55; overflow-wrap: anywhere; }
-.info-label { color: var(--text-secondary); }
+.detail-metadata-row { display: grid; grid-template-columns: minmax(4.5em, 29%) minmax(0, 1fr); align-items: start; gap: 10px; font-size: var(--font-size-compact, 13px); line-height: 1.55; overflow-wrap: anywhere; }
+.info-label { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); }
 .info-body { min-width: 0; margin: 0; }
 .info-value { display: block; color: var(--text-primary); }
 .info-value--clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -607,16 +607,16 @@ onBeforeUnmount(() => {
 .info-disclosure:hover { color: var(--text-primary); }
 .detail-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; min-width: 0; }
 .stat-item { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.stat-label { color: var(--text-secondary); font-size: var(--font-size-xs, 12px); line-height: 1.5; }
-.stat-value { color: var(--text-primary); font-size: var(--font-size-sm, 13px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stat-label { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); line-height: 1.5; }
+.stat-value { color: var(--text-primary); font-size: var(--font-size-card-title, 15px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .stat-running .stat-value { color: var(--status-success, var(--color-primary)); }
 .detail-description,
 .detail-tags,
 .detail-rating { min-width: 0; margin: 0; }
 .description-title,
 .tags-title,
-.rating-title { margin: 0 0 10px; color: var(--text-secondary); font-size: var(--font-size-xs, 12px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; }
-.description-content { margin: 0; color: var(--text-primary); font-size: var(--font-size-sm, 13px); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rating-title { margin: 0 0 10px; color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; }
+.description-content { margin: 0; color: var(--text-primary); font-size: var(--font-size-base, 14px); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tags-container { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .detail-tag-clickable { display: inline-flex; align-items: center; min-height: 30px; max-width: 100%; border: 1px solid var(--border-color); cursor: pointer; }
 .detail-tag-clickable:hover { color: var(--color-primary); border-color: var(--color-primary); }
@@ -668,7 +668,7 @@ onBeforeUnmount(() => {
 .detail-content--embedded .detail-image--placeholder img { width: 82%; height: 82%; }
 .detail-content--embedded .detail-favorite { width: 2.75rem; height: 2.75rem; border-color: transparent; background: transparent; }
 .detail-content--embedded .detail-favorite:hover { border-color: var(--color-primary); background: var(--color-primary-soft); }
-.detail-content--embedded .detail-title { font-size: var(--font-size-xl, 20px); }
+.detail-content--embedded .detail-title { font-size: var(--font-size-xl, 20px); font-weight: var(--font-weight-semibold, 600); }
 .detail-content--embedded .resource-type-badge { color: var(--text-secondary); }
 .detail-content--embedded .detail-actions { grid-column: 1; }
 .detail-content--embedded .detail-identity > .detail-actions {

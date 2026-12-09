@@ -252,7 +252,7 @@ function selectCategory() {
   max-inline-size: 100%;
   text-align: center;
   color: var(--text-primary);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-card-title);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
   display: -webkit-box;
@@ -319,7 +319,7 @@ function selectCategory() {
   min-width: 0;
   margin: var(--spacing-xs) 0 0;
   text-align: center;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
   overflow-wrap: anywhere;
@@ -483,7 +483,7 @@ function selectCategory() {
 }
 
 .category-card--illustrated .category-card-name {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-card-title);
   text-align: start;
   -webkit-line-clamp: 1;
 }

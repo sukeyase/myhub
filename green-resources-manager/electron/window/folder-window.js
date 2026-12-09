@@ -442,7 +442,15 @@ function __testSetConfig(cfg) {
   config = Object.freeze({ ...cfg })
 }
 
+function getFolderScope(sender) {
+  for (const [folderId, entry] of folderWindows) {
+    if (entry.win && !entry.win.isDestroyed() && entry.win.webContents === sender && !entry.closeRequested) return folderId
+  }
+  return null
+}
+
 module.exports = {
+  getFolderScope,
   configure,
   __resetConfig,
   __testSetConfig,

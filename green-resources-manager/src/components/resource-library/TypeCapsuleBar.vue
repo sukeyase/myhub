@@ -100,13 +100,12 @@ function handleCompactChange(event: Event): void {
 <style scoped>
 .type-capsule-bar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-sm);
   min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: visible;
   padding: var(--spacing-xs) var(--spacing-sm);
   scrollbar-width: thin;
 }
@@ -132,13 +131,15 @@ function handleCompactChange(event: Event): void {
 .type-capsule-bar__select {
   min-width: 7.5rem;
   max-width: min(15rem, 100%);
-  min-height: 2.5rem;
-  padding: var(--spacing-xs) var(--spacing-md);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
-  color: var(--text-primary);
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary);
   font: inherit;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .type-capsule-bar__select:focus-visible {
@@ -146,17 +147,22 @@ function handleCompactChange(event: Event): void {
   outline-offset: 0.125rem;
 }
 .type-capsule-bar__item {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  box-sizing: border-box;
   gap: var(--spacing-xs);
-  padding: var(--spacing-xs) var(--spacing-md);
-  border: 1px solid var(--border-color);
+  padding: 0 12px;
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
-  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
-  line-height: 1;
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -170,6 +176,14 @@ function handleCompactChange(event: Event): void {
   flex: 0 0 auto;
 }
 .type-capsule-bar__label {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (pointer: coarse) {
+  .type-capsule-bar__select,
+  .type-capsule-bar__item {
+    min-height: max(2.75rem, 44px);
+  }
 }
 </style>

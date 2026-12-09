@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 const srcRoot = resolve(process.cwd(), 'src')
 const surfaceMaterialPath = resolve(srcRoot, 'styles/components/surface-material.scss')
-const sceneScope = ':root[data-surface-material=frosted]:is([data-theme=a], [data-theme=b], [data-theme=d])[data-background-source=theme]'
+const sceneScope = ':root[data-surface-material=frosted][data-theme=b][data-background-source=theme]'
 const moduleScopes = [
   ':root[data-theme=b][data-color-scheme=light] [data-reading-surface=module]',
   ':root[data-theme=b][data-color-scheme=dark] [data-reading-surface=module]',
@@ -110,7 +110,7 @@ describe('首页内置场景文字局部阅读底', () => {
     ])
   })
 
-  it('覆盖A/B/D的明暗材质背景，并只包裹真实标题插值和状态文字', () => {
+  it('只覆盖 B 的明暗材质背景，并只包裹真实标题插值和状态文字', () => {
     const rule = findHomeTextPaintRule()
     for (const selector of rule.selectors) {
       expect(selector).toContain('[data-surface-material=frosted]')
@@ -119,9 +119,8 @@ describe('首页内置场景文字局部阅读底', () => {
       expect(selector).not.toContain('[data-surface-material=ordinary]')
       expect(selector).not.toContain('[data-background-source=user]')
       expect(selector).not.toContain('[data-background-source=none]')
-      for (const theme of ['a', 'b', 'd']) {
-        expect(selector).toContain('[data-theme=' + theme + ']')
-      }
+      expect(selector).toContain('[data-theme=b]')
+      expect(selector).not.toMatch(/\[data-theme=[ad]\]/)
     }
 
     const homeTemplate = readTemplate('pages/HomeView.vue')

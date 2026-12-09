@@ -38,5 +38,37 @@
     "backToStart": "返回起始页",
     "opening": "正在打开…",
     "failed": "无法打开，请重试。"
+  },
+  "quickLook": {
+    "title": "快速预览",
+    "open": "打开资源",
+    "openSystem": "使用系统程序打开",
+    "hidden": "伪装模式已隐藏资源内容。",
+    "unavailable": "资源当前不可用。",
+    "summary": "此文件类型仅显示资源摘要。",
+    "previewFailed": "无法生成预览。",
+    "textLimited": "仅显示文件开头的一段内容。",
+    "pdfPage": "第 1 页，共 {count} 页",
+    "resourceCount": "{current} / {total}",
+    "fileSize": "文件大小：{size}",
+    "typeImage": "图片",
+    "typeVideo": "视频",
+    "typeAudio": "音频",
+    "typeText": "文本",
+    "typePdf": "PDF",
+    "typeSummary": "资源摘要"
+  },
+  "commandPalette": {
+    "title": "快速启动",
+    "placeholder": "搜索页面、分类和最近浏览",
+    "pages": "页面",
+    "categories": "自定义分类",
+    "recent": "最近浏览",
+    "resources": "全局搜索",
+    "searchAll": "在所有资源中搜索“{keyword}”",
+    "loadingRecent": "正在载入最近浏览…",
+    "noRecent": "暂无最近浏览记录。",
+    "noResults": "没有匹配结果。",
+    "searchFailed": "资源搜索暂不可用。"
   }
 }

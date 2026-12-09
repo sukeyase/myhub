@@ -307,7 +307,7 @@
           :type-label="selectedTypeLabel"
           :page-label="selectedPageLabel"
           :labels="detailLabels"
-          @tag-click="toggleTagFilter"
+          @tag-click="handleDetailTagClick"
         />
       </template>
     </AdaptiveWorkspaceShell>
@@ -325,6 +325,7 @@ const browseSessions = new WeakMap<Router, ResourceLibraryBrowseState & { select
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { navigateToFacet } from '../../utils/facetRoute'
 import { useRouter } from 'vue-router'
 import { useWorkspaceStartRouteNavigation } from '../../composables/useWorkspaceStartNavigation'
 import AdaptiveWorkspaceShell from '../ui-shell/AdaptiveWorkspaceShell.vue'
@@ -634,6 +635,10 @@ const gridTemplateColumns = 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))'
 const pageSizeOptions = [12, 24, 48]
 const sortSelection = computed(() => `${controller.sort.value.key}:${controller.sort.value.order}`)
 
+function handleDetailTagClick(tag: string) {
+  if (!navigateToFacet(router, 'tag', tag)) toggleTagFilter(tag)
+}
+
 function toggleTagFilter(rawTag: string): void {
   const tag = canonicalizeTag(rawTag)
   if (tag === null || !controller.tagFacets.value.some((facet) => facet.tagCanonical === tag.tagCanonical)) return
@@ -717,9 +722,11 @@ function goNext(): void {
 
 .resource-library-scope__title {
   margin: 0;
-  font-size: var(--font-size-xl, 1.25rem);
-  font-weight: var(--font-weight-semibold, 600);
+  font-size: var(--font-size-2xl, 1.5rem);
+  font-weight: var(--font-weight-bold, 700);
+  color: var(--text-primary);
   line-height: var(--line-height-tight, 1.25);
+  letter-spacing: var(--letter-spacing-title);
   overflow-wrap: anywhere;
 }
 
@@ -1063,12 +1070,19 @@ function goNext(): void {
   text-align: center;
 }
 
-.resource-library-scope__empty h2,
 .resource-library-scope__error h2 {
   margin: 0;
   color: var(--text-primary);
   font-size: var(--font-size-md, 1rem);
   font-weight: var(--font-weight-semibold, 600);
+  line-height: 1.35;
+}
+
+.resource-library-scope__empty h2 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-card-title, 0.9375rem);
+  font-weight: var(--font-weight-medium, 500);
   line-height: 1.35;
 }
 

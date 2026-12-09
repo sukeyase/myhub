@@ -33,7 +33,11 @@ function compileMediaCardRules(): Rule[] {
   const compiled = compileString(styleSource, {
     url: new URL('file:///' + mediaCardStylesPath.replace(/\\/g, '/')),
   })
-  return postcss.parse(compiled.css).nodes.filter((node): node is Rule => node.type === 'rule')
+  const rules: Rule[] = []
+  postcss.parse(compiled.css).walkRules(rule => {
+    rules.push(rule)
+  })
+  return rules
 }
 
 function findCompiledSelector(rules: Rule[], selector: string): { rule: Rule; selector: string } {
@@ -195,6 +199,7 @@ describe('MediaCard D 主题资源库表现', () => {
     await wrapper.setProps({ item: makeItem({ name: '刷新后的标题' }) })
     const currentImage = wrapper.find('img')
     expect(currentImage.element).toBe(oldImage.element)
+    expect(currentImage.attributes('alt')).toBe('刷新后的标题')
     expect(currentImage.attributes('data-cover-fallback-step')).toBe(oldStep)
     expect(currentImage.element.getAttribute('src')).toBe(oldSrc)
   })
@@ -383,7 +388,7 @@ describe('MediaCard D 主题资源库表现', () => {
 describe('GRV 主集合 MediaCard 真实接线', () => {
   it('主集合与类型化文件夹行保留 D 表现、详情及统一安全动作回调', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/MyhubResourceView.vue'), 'utf8')
-    const itemSlotStart = source.indexOf('<template #item="{ item }">')
+    const itemSlotStart = source.indexOf('<template #item="{ item, viewMode: itemViewMode }">')
     const supplementalStart = source.indexOf('<template #supplemental>', itemSlotStart)
     expect(itemSlotStart).toBeGreaterThanOrEqual(0)
     expect(supplementalStart).toBeGreaterThan(itemSlotStart)
@@ -397,7 +402,7 @@ describe('GRV 主集合 MediaCard 真实接线', () => {
     expect(mainMediaCard).toContain(':resource-library-presentation="true"')
     expect(mainMediaCard).toContain(':is-detail-selected="showDetailDialog && selectedItem === item"')
     expect(mainMediaCard).toContain(':resource-library-meta="getResourceLibraryCardMeta(item)"')
-    expect(mainMediaCard).toContain('@click="showDetail(item)"')
+    expect(mainMediaCard).toContain('@click="handleQuickLookRootClick($event, item)"')
     expect(mainMediaCard).toContain('@action="resourceLibraryActions.onResourceAction"')
     expect(mainMediaCard).not.toContain(':resource-library-presentation="!!folder"')
 
@@ -424,7 +429,7 @@ describe('GRV 主集合 MediaCard 真实接线', () => {
     expect(nestedMediaCard).toContain(':is-detail-selected="showDetailDialog && selectedItem === (' + cardResource + ')"')
     expect(nestedMediaCard).toContain(':resource-library-presentation="true"')
     expect(nestedMediaCard).toContain(':resource-library-meta="getFolderTreeResourceMeta(resource)"')
-    expect(nestedMediaCard).toContain('@click="handleFolderTreeResourceClick(resource)"')
+    expect(nestedMediaCard).toContain('@click="handleFolderTreeResourceClick(resource, $event)"')
     expect(nestedMediaCard).toContain('@contextmenu="handleFolderTreeResourceContextMenu($event, resource)"')
     expect(nestedMediaCard).toContain('@toggle-select="toggleFolderTreeResourceSelection(resource)"')
     expect(nestedMediaCard).toContain(':tags-clickable="true"')
@@ -432,24 +437,43 @@ describe('GRV 主集合 MediaCard 真实接线', () => {
     expect(nestedMediaCard).toContain('@tag-click="handleTagClick"')
   })
 
-  it('D 卡片真实 scoped CSS 保留两种长标题换行、焦点动作和不超过 2px 的 hover', () => {
+  it('D 卡片真实 scoped CSS 保留主题、焦点和不超过 2px 的指针 hover', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/MediaCard.vue'), 'utf8')
     const rules = compileMediaCardRules()
-    const libraryTitle = findCompiledSelector(rules, '.media-card--resource-library .media-title > span').rule
-    expect(declaration(libraryTitle, 'min-width').value).toBe('0')
-    expect(declaration(libraryTitle, 'white-space')).toEqual({ value: 'normal', important: true })
-    expect(declaration(libraryTitle, 'overflow-wrap').value).toBe('anywhere')
+    const { rule: title, selector: titleSelector } = findCompiledSelector(rules, '.media-title > .media-title-text')
+    expect(titleSelector).toBe('[data-myhub-media-card] .media-title > .media-title-text')
+    expect(declaration(title, 'display').value).toBe('-webkit-box')
+    expect(declaration(title, '-webkit-box-orient').value).toBe('vertical')
+    expect(declaration(title, '-webkit-line-clamp').value).toBe('var(--resource-card-title-lines, 2)')
+    expect(declaration(title, 'min-width').value).toBe('0')
+    expect(declaration(title, 'white-space').value).toBe('normal')
+    expect(declaration(title, 'overflow').value).toBe('hidden')
+    expect(declaration(title, 'overflow-wrap').value).toBe('anywhere')
 
-    const aggregateTitle = findCompiledSelector(rules, '.media-card--aggregate-readonly .media-title > .media-title-text').rule
-    expect(declaration(aggregateTitle, 'min-width').value).toBe('0')
-    expect(declaration(aggregateTitle, 'white-space').value).toBe('normal')
-    expect(declaration(aggregateTitle, 'overflow-wrap').value).toBe('anywhere')
-
-    const hover = findCompiledSelector(rules, '.media-card[data-type]:hover').rule
-    const transform = declaration(hover, 'transform').value
+    const hoverRules = rules.filter(rule => rule.selector.split(',')
+      .some(selector => stripMediaCardScopeAttribute(selector.trim()) === '.media-card[data-type].media-card--resource-library:hover'))
+    expect(hoverRules).toHaveLength(2)
+    const baseHover = hoverRules.find(rule => rule.parent.type !== 'atrule')
+    const motionHover = hoverRules.find(rule => rule.parent.type === 'atrule'
+      && rule.parent.params === '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
+    expect(baseHover).toBeDefined()
+    expect(motionHover).toBeDefined()
+    expect(declaration(baseHover!, 'transform').value).toBe('none')
+    const transform = declaration(motionHover!, 'transform').value
     const translateY = transform.match(/translateY\(\s*(-?\d+(?:\.\d+)?)px\s*\)/)
     expect(translateY).not.toBeNull()
     expect(Math.abs(Number(translateY?.[1]))).toBeLessThanOrEqual(2)
+
+    for (const theme of ['a', 'b', 'd']) {
+      expect(findCompiledSelector(rules, `[data-theme=${theme}] .media-card[data-type].media-card--resource-library`).rule)
+        .toBeDefined()
+    }
+    const cardFocus = rules.find(rule => rule.parent.type !== 'atrule'
+      && rule.selector.split(',').some(selector => stripMediaCardScopeAttribute(selector.trim())
+        === '.media-card[data-type].media-card--resource-library:focus-visible'))
+    expect(cardFocus).toBeDefined()
+    expect(declaration(cardFocus!, 'outline').value).toBe('3px solid var(--media-card-accent)')
+    expect(declaration(cardFocus!, 'outline-offset').value).toBe('3px')
 
     const actionFocus = findCompiledSelector(rules, '.action-button:focus-visible').rule
     expect(declaration(actionFocus, 'outline').value).toMatch(/^2px solid /)

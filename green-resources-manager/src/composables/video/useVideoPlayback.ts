@@ -10,6 +10,20 @@ import type { Video, VideoPathRef, VideoPlaybackOpenOptions, VideoPlaybackResult
 import type { VideoDurationOptions } from './useVideoDuration'
 import { useVideoDuration } from './useVideoDuration'
 
+function episodeRelativePath(root: string, file: string): string[] | null {
+  const windows = /^[a-z]:[\\/]/i.test(root)
+  if (windows ? !/^[a-z]:[\\/]/i.test(file) : !root.startsWith('/') || !file.startsWith('/')) return null
+  const split = (value: string) => (windows ? value.replace(/\\/g, '/') : value).split('/').filter(Boolean)
+  const parent = split(root)
+  const child = split(file)
+  if (child.length <= parent.length) return null
+  const key = (part: string) => windows ? part.toLowerCase() : part
+  if (parent.some((part, index) => key(part) !== key(child[index]))) return null
+  const relative = child.slice(parent.length)
+  return [...parent, ...relative].some(part => part === '.' || part === '..') ||
+    relative.some(part => /[:\u0000-\u001f]/.test(part)) ? null : relative
+}
+
 export interface VideoPlaybackOptions extends Partial<VideoDurationOptions> {
   /**
    * 播放后更新观看次数的回调函数
@@ -37,10 +51,10 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
       if (window.electronAPI && window.electronAPI.getFileUrl) {
         const result = await window.electronAPI.getFileUrl(filePath)
         if (result.success) {
-          console.log('✅ 视频文件可访问:', result.url)
+          console.log('视频文件可访问:', result.url)
           return { accessible: true, url: result.url }
         } else {
-          console.warn('⚠️ 视频文件不可访问:', result.error)
+          console.warn('视频文件不可访问:', result.error)
           return { accessible: false, error: result.error }
         }
       }
@@ -54,13 +68,24 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
   /**
    * 在本应用新窗口中播放视频
    */
-  const adaptedResource = (video: Video | VideoPathRef) => ({
-    resourcePath: { value: video.filePath },
+  const adaptedResource = (video: Video | VideoPathRef, episodeRoot?: string) => ({
+    resourcePath: { value: episodeRoot ?? video.filePath },
     resourceType: { value: 'video' },
     storageBinding: { value: video.storageBinding || null },
     name: { value: video.name || '' },
     id: { value: video.id || '' },
   })
+
+  const executeVideoAction = async (video: Video | VideoPathRef, action: (path: string) => Promise<void>) => {
+    const episodeRoot = 'episodeRoot' in video ? video.episodeRoot : undefined
+    await executeGuardedResourceAction(adaptedResource(video, episodeRoot), 'video', async (resolvedPath) => {
+      if (!episodeRoot) return action(resolvedPath)
+      const relative = episodeRelativePath(episodeRoot, video.filePath) ?? episodeRelativePath(resolvedPath, video.filePath)
+      if (!relative) throw Object.assign(new Error('视频不在此番剧目录中'), { code: 'OPEN_WITH_TARGET_INVALID' })
+      const separator = /^[a-z]:\\/i.test(resolvedPath) ? '\\' : '/'
+      await action(resolvedPath.replace(/[\\/]+$/, '') + separator + relative.join(separator))
+    })
+  }
 
   const resultCode = (error: unknown): string =>
     error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
@@ -80,6 +105,8 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
     const result = await window.electronAPI.openVideoWindow(resolvedPath, {
       title: video.name, width: 1200, height: 800, resizable: true, minimizable: true, maximizable: true,
       themePack, colorScheme,
+      ...(video.id ? { resourceId: video.id } : {}),
+      ...('episodeScope' in video && video.episodeScope ? { episodeScope: video.episodeScope } : {}),
     })
     if (!result?.success) throw Object.assign(new Error(result?.error || 'SHELL_API_FAILED'), { code: 'OPEN_WITH_DISPATCH_FAILED' })
   }
@@ -100,7 +127,7 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
     }
     let outcome: VideoPlaybackResult | null = null
     try {
-      await executeGuardedResourceAction(adaptedResource(video), 'video', async (resolvedPath) => {
+      await executeVideoAction(video, async (resolvedPath) => {
         await playInternalResolved(video, resolvedPath)
         outcome = { ok: true, disposition: 'internal' }
       })
@@ -123,7 +150,7 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
     }
     let outcome: VideoPlaybackResult | null = null
     try {
-      await executeGuardedResourceAction(adaptedResource(video), 'video', async (resolvedPath) => {
+      await executeVideoAction(video, async (resolvedPath) => {
         if (!window.electronAPI?.openExternal) throw new Error('在浏览器环境中无法直接打开视频文件')
         const extResult = await window.electronAPI.openExternal(resolvedPath)
         if (!extResult?.success) throw new Error(extResult?.error || 'SHELL_API_FAILED')
@@ -173,7 +200,7 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
     let outcome: VideoPlaybackResult | null = null
     try {
       if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
-      await executeGuardedResourceAction(adaptedResource(video), 'video', async (resolvedPath) => {
+      await executeVideoAction(video, async (resolvedPath) => {
         if (!isCurrent()) throw Object.assign(new Error('RESOURCE_SCOPE_CHANGED'), { code: 'RESOURCE_SCOPE_CHANGED' })
         const result = await openResourceWith({
           kind: 'video',

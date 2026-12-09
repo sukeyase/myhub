@@ -751,14 +751,15 @@ describe('MessageCenterView single-sided bubble layout', () => {
     expect(tabButtons.every((button) => hasDeclaration(button.get('.tab-count').element, 'white-space', 'nowrap'))).toBe(true)
     expect(hasDeclaration(searchContainer, 'flex-grow', '1')).toBe(true)
     expect(hasDeclaration(searchContainer, 'flex-basis', '18rem')).toBe(true)
-    expect(hasDeclaration(searchContainer, 'min-height', 'var(--control-min-block-size)')).toBe(true)
+    expect(hasDeclaration(searchContainer, '--app-search-field-control-size', 'var(--control-min-block-size)')).toBe(true)
+    expect(hasDeclaration(searchContainer, 'min-height', 'var(--app-search-field-control-size)')).toBe(true)
     expect(hasDeclaration(searchContainer, 'padding', '0px var(--control-padding-inline)')).toBe(true)
-    expect(hasDeclaration(searchContainer, 'border-radius', 'var(--radius-md)')).toBe(true)
+    expect(hasDeclaration(searchContainer, 'border-radius', 'var(--radius-lg)')).toBe(true)
     expect(hasDeclaration(searchIcon, 'flex', '0 0 1rem')).toBe(true)
     expect(hasDeclaration(searchInput, 'min-width', '0')).toBe(true)
     expect(hasDeclaration(searchInput, 'box-sizing', 'border-box')).toBe(true)
     expect(hasDeclaration(searchInput, 'padding', 'var(--control-padding-block) var(--spacing-xs)')).toBe(true)
-    expect(hasDeclaration(searchInput, 'font-size', 'var(--control-font-size)')).toBe(true)
+    expect(hasDeclaration(searchInput, 'font-size', 'var(--font-size-base)')).toBe(true)
   })
 
   it('renders unequal message lengths with status, time, and three accessible actions for unread messages', async () => {

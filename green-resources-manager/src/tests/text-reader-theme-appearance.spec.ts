@@ -5,6 +5,8 @@ import { createI18n } from 'vue-i18n'
 import TextReader from '../components/TextReader.vue'
 import readingZhCN from '../locales/zh-CN/reading.json'
 import saveManager from '../utils/SaveManager.ts'
+import { TEXT_READER_SETTINGS_KEY, textBookmarkKey } from '../utils/textReaderLocal'
+import { readerPaperThemes } from '../utils/readerPaperThemes'
 
 vi.mock('../utils/SaveManager.ts', () => ({ default: { loadSettings: vi.fn() } }))
 
@@ -61,6 +63,120 @@ const attachedRoots: HTMLElement[] = []
 const focusModelRestorers: Array<() => void> = []
 let previousElectronApi: PropertyDescriptor | undefined
 let previousThemeAttribute: string | null = null
+
+describe('TXT local reader controls', () => {
+  const bookmarkKey = textBookmarkKey({ resourceType: 'novels', resourceId: 'theme-reader-01' })
+  afterEach(() => {
+    localStorage.removeItem(TEXT_READER_SETTINGS_KEY)
+    localStorage.removeItem(bookmarkKey)
+  })
+
+  it('anchors settings to its trigger, dismisses from elsewhere, and returns Escape focus', async () => {
+    const wrapper = await mountReader(makeApi())
+    const trigger = wrapper.get('[aria-controls^="text-reader-appearance-"]')
+    await trigger.trigger('click')
+    const settings = wrapper.get('.reader-appearance-popover')
+    expect(settings.element.parentElement).toBe(trigger.element.parentElement)
+    await settings.get('select').trigger('pointerdown')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    await wrapper.get('.reader-paper').trigger('pointerdown')
+    expect(wrapper.find('.reader-appearance-popover').exists()).toBe(false)
+    await trigger.trigger('click')
+    ;(wrapper.get('.reader-appearance-popover select').element as HTMLElement).focus()
+    const owner = wrapper.vm as unknown as LocalEscapeOwner
+    expect(owner.handleLocalEscape()).toBe(true)
+    await nextTick()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+  })
+
+  it('keeps a collapsible contents drawer alongside the same reading surface and retains semantic title and blank lines', async () => {
+    const api = makeApi()
+    api.scanTextChapters = vi.fn(async () => ({ ok: true, chapters: [] }))
+    api.readTextChunk.mockImplementation(async input => makeReadChunkResult(input, {
+      text: '第一章 开始\n正文第一行\n\n正文第二段',
+    }))
+    const wrapper = await mountReader(api)
+    const originalPaper = wrapper.get('.reader-paper').element
+    const trigger = wrapper.get('[aria-controls^="text-reader-contents-"]')
+    await trigger.trigger('click')
+    const body = wrapper.get('.reader-body').element
+    expect(body.firstElementChild).toBe(wrapper.get('aside.reader-contents').element)
+    expect(body.lastElementChild).toBe(originalPaper)
+    expect(wrapper.get('h4.reading-paragraph').text()).toBe('第一章 开始')
+    expect(wrapper.findAll('p.reading-paragraph').map(paragraph => paragraph.text())).toEqual(['正文第一行', '', '正文第二段'])
+    await trigger.trigger('click')
+    expect(wrapper.find('aside.reader-contents').exists()).toBe(false)
+    expect(body.firstElementChild).toBe(originalPaper)
+  })
+
+  it('shares the ten paper names, applies settings immediately, and restores them after mounting again', async () => {
+    const wrapper = await mountReader(makeApi())
+    await wrapper.get('[aria-controls^="text-reader-appearance-"]').trigger('click')
+    const controls = wrapper.get('[aria-label="阅读设置"]')
+    const paper = controls.get('select')
+    expect(paper.findAll('option').slice(1).map(option => option.text())).toEqual(readerPaperThemes.map(theme => theme.name))
+    expect(readerPaperThemes).toHaveLength(10)
+    await paper.setValue('night')
+    await controls.findAll('input[type="range"]')[0].setValue('28')
+    await controls.findAll('input[type="range"]')[1].setValue('2.2')
+    await controls.findAll('select')[1].setValue('1040')
+    await controls.get('input[type="checkbox"]').setValue(true)
+    expect(wrapper.get('.reader-paper').attributes('style')).toContain('#202a34')
+    expect(wrapper.get('.novel-text').attributes('style')).toContain('font-size: 28px')
+    expect(wrapper.get('.novel-text').attributes('style')).toContain('line-height: 2.2')
+    expect(wrapper.get('.novel-text').attributes('style')).toContain('max-width: 1040px')
+    expect(wrapper.find('.reading-paragraph--indent').exists()).toBe(true)
+    const reopened = await mountReader(makeApi())
+    const firstStyle = (wrapper.get('.novel-text').element as HTMLElement).style
+    const restoredStyle = (reopened.get('.novel-text').element as HTMLElement).style
+    for (const property of ['color', 'font-size', 'line-height', 'font-family', 'max-width']) {
+      expect(restoredStyle.getPropertyValue(property)).toBe(firstStyle.getPropertyValue(property))
+    }
+  })
+
+  it('filters chapter titles independently of search and scopes page shortcuts to the text area', async () => {
+    const api = makeApi()
+    api.scanTextChapters = vi.fn(async () => ({ ok: true, chapters: [
+      { text: 'Chapter I: Start', charOffset: 0, line: 1, column: 1, anchorRef: { anchorId: 10, sessionId: 'theme-session' } },
+      { text: 'Chapter II: Return', charOffset: 20, line: 2, column: 1, anchorRef: { anchorId: 11, sessionId: 'theme-session' } },
+    ] }))
+    const wrapper = await mountReader(api)
+    await wrapper.get('[aria-controls^="text-reader-contents-"]').trigger('click')
+    const filter = wrapper.get('input[type="search"]')
+    const previousReads = api.readTextChunk.mock.calls.length
+    await filter.trigger('keydown', { key: 'ArrowRight' })
+    expect(api.readTextChunk).toHaveBeenCalledTimes(previousReads)
+    await filter.setValue('RETURN')
+    expect(wrapper.findAll('.chapter-list button').map(button => button.text())).toEqual(['Chapter II: Return'])
+    expect(api.searchText).not.toHaveBeenCalled()
+    await wrapper.get('.chapter-list button').trigger('click')
+    await flushPromises()
+    expect(lastReadInput(api).anchorId).toBe(11)
+    await wrapper.get('.reader-paper').trigger('keydown', { key: ' ' })
+    await flushPromises()
+    expect(lastReadInput(api)).toMatchObject({ cursorId: 'theme-cursor' })
+  })
+
+  it('keeps two per-resource bookmarks and removes only the selected location', async () => {
+    let offset = 0
+    const api = makeApi()
+    api.scanTextChapters = vi.fn(async (input: { bookmarkAnchorId?: number }) => input.bookmarkAnchorId
+      ? { ok: true, savedBookmark: { charOffset: offset++, size: 100, mtimeMs: 1, encoding: 'utf-8' } }
+      : { ok: true, chapters: [] })
+    const wrapper = await mountReader(api)
+    await wrapper.get('[aria-controls^="text-reader-contents-"]').trigger('click')
+    const add = wrapper.findAll('.btn-reader-local').find(button => button.text() === '添加书签')!
+    await add.trigger('click')
+    await flushPromises()
+    await add.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.bookmark-list li')).toHaveLength(2)
+    await wrapper.findAll('.bookmark-list li')[0].get('button[aria-label]').trigger('click')
+    expect(JSON.parse(localStorage.getItem(bookmarkKey)!)).toMatchObject([{ position: { charOffset: 1 } }])
+    expect(wrapper.findAll('.bookmark-list li')).toHaveLength(1)
+  })
+})
 
 function emulateBrowserFocus() {
   const originalActiveElement = Object.getOwnPropertyDescriptor(document, 'activeElement')

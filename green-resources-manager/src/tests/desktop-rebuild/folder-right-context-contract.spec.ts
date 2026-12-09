@@ -22,6 +22,7 @@ import type {
   WorkspaceLayoutPatch,
   WorkspaceLayoutPreference,
 } from '../../utils/SaveManager'
+import MyhubResourceView from '../../components/MyhubResourceView.vue'
 import i18n, { getCurrentLanguage, setLanguage } from '../../locales'
 
 const panelMemory = vi.hoisted(() => {
@@ -997,8 +998,7 @@ beforeAll(async () => {
     const batchImport = await import('../../composables/useBatchImportCoordinator')
     resetBatchImportCoordinator = batchImport.__resetCoordinatorForTest
     resetBatchImportCoordinator()
-    const { default: view } = await import('../../components/MyhubResourceView.vue')
-    GenericResourceViewComponent = view
+    GenericResourceViewComponent = MyhubResourceView
     const workspacePanels = await import('../../composables/useWorkspacePanels')
     resetWorkspacePanelSession = workspacePanels.__resetWorkspacePanelSessionForTest
     await warmVueRendererOnce()
@@ -1037,6 +1037,18 @@ beforeAll(async () => {
     })
     throw combined
   }
+})
+
+const layoutPreferenceKey = 'myhub.resource-view-mode.games'
+let previousLayoutPreference: string | null
+
+beforeEach(() => {
+  previousLayoutPreference = localStorage.getItem(layoutPreferenceKey)
+  localStorage.setItem(layoutPreferenceKey, 'grid')
+})
+afterEach(() => {
+  if (previousLayoutPreference === null) localStorage.removeItem(layoutPreferenceKey)
+  else localStorage.setItem(layoutPreferenceKey, previousLayoutPreference)
 })
 
 beforeEach(() => {
@@ -1108,6 +1120,32 @@ afterEach(async () => {
 })
 
 describe('GenericResourceView folder recommendation right-context contract', () => {
+  it('marks only ordinary grid card roots for deferred rendering', async () => {
+    const child = { ...gameRow('child-game', 'Child game'), parentFolderId: 'parent' }
+    await withWorkspace({
+      pageData: [gameRow('grid-game', 'Grid game')],
+      folders: [folderRow('parent')],
+      folderResourcesById: { parent: [child] },
+    }, async (workspace) => {
+      const wrapper = workspace.wrapper
+      const deferredClass = 'grv-media-card--deferred'
+      const gridCardSelector = '.resource-collection__items--grid > .resource-collection__item > .media-card'
+      const childCardSelector = '.folder-tree-children .media-card'
+      await waitForOwnedWork(() => expect(wrapper.get(gridCardSelector).classes()).toContain(deferredClass))
+      await expandFolder(wrapper, 'Folder parent')
+      await waitForOwnedWork(() => expect(wrapper.get(childCardSelector).attributes('aria-label')).toBe('Child game'))
+      expect(wrapper.get(childCardSelector).classes()).not.toContain(deferredClass)
+      expect(wrapper.findAll('.' + deferredClass)).toHaveLength(1)
+
+      wrapper.getComponent({ name: 'BaseView' }).vm.$emit('button-click', { action: 'toggleGridList' })
+      await waitForOwnedWork(() => {
+        const listCard = wrapper.get('.resource-collection__items--list > .resource-collection__item > .media-card')
+        expect(listCard.attributes('aria-label')).toBe('Grid game')
+      })
+      expect(wrapper.findAll('.' + deferredClass)).toHaveLength(0)
+    })
+  })
+
   it('keeps the honest right empty state and makes no home recommendation request without a selection', async () => {
     await withWorkspace({
       pageData: [gameRow('game-1', 'Game one')],

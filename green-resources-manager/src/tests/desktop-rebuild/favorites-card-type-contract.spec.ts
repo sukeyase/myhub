@@ -14,7 +14,7 @@ const routerPush = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush }),
-  useRoute: () => ({ query: {}, params: {}, meta: {} }),
+  useRoute: () => ({ name: 'favorites', query: {}, params: {}, meta: {} }),
 }))
 
 vi.mock('../../utils/PageConfigManager', () => {
@@ -165,6 +165,18 @@ function unmountTracked(wrapper: VueWrapper): void {
   wrapper.unmount()
 }
 
+const layoutPreferenceKey = 'myhub.resource-view-mode.favorites'
+let previousLayoutPreference: string | null
+
+beforeEach(() => {
+  previousLayoutPreference = localStorage.getItem(layoutPreferenceKey)
+  localStorage.setItem(layoutPreferenceKey, 'grid')
+})
+afterEach(() => {
+  if (previousLayoutPreference === null) localStorage.removeItem(layoutPreferenceKey)
+  else localStorage.setItem(layoutPreferenceKey, previousLayoutPreference)
+})
+
 beforeEach(() => {
   favoritesList.mockReset()
   disposeSpy.mockReset()
@@ -226,14 +238,20 @@ describe('FavoritesView card type contract', () => {
     expect(favoritesList).toHaveBeenCalledWith({ pageIds: ['games', 'novels', 'websites'] })
   })
 
-  it('keeps canonical games identity when a favorite card navigates through the router', async () => {
+  it('keeps click selection on Favorites and preserves double-click detail navigation', async () => {
     favoritesList.mockResolvedValue(okList([
       makeFavoriteRow('games', 'game-1', 'Synthetic game'),
     ]))
 
     const wrapper = mountFavorites()
     await flushPromises()
-    await wrapper.get('.favorites-card-type-contract-leaf').trigger('click')
+    const card = wrapper.get('.favorites-card-type-contract-leaf')
+    await card.trigger('click')
+
+    expect(card.attributes('aria-current')).toBe('true')
+    expect(routerPush).not.toHaveBeenCalled()
+
+    await card.trigger('dblclick')
 
     expect(routerPush).toHaveBeenCalledWith({
       name: 'games',
@@ -243,6 +261,28 @@ describe('FavoritesView card type contract', () => {
 
     unmountTracked(wrapper)
     expect(disposeSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens Quick Look with Space after a mouse click selects a favorite', async () => {
+    favoritesList.mockResolvedValue(okList([
+      makeFavoriteRow('games', 'game-1', 'Synthetic game'),
+    ]))
+
+    const { useQuickLookContext } = await import('../../composables/useQuickLookContext')
+    const scope = (await import('vue')).effectScope()
+    let quickLook: ReturnType<typeof useQuickLookContext> | null = null
+    scope.run(() => { quickLook = useQuickLookContext() })
+    const wrapper = mountFavorites()
+    await flushPromises()
+    const card = wrapper.get('.favorites-card-type-contract-leaf')
+    await card.trigger('click')
+    await card.trigger('keydown', { key: ' ', code: 'Space' })
+
+    expect(quickLook?.isOpen.value).toBe(true)
+    expect(quickLook?.currentItem.value?.title).toBe('Synthetic game')
+
+    unmountTracked(wrapper)
+    scope.stop()
   })
 })
 

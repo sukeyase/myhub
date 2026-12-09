@@ -184,8 +184,8 @@ function handleSelect(entry: HomeRecentEntry): void {
 }
 
 .home-recent-strip__name {
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-card-title);
+  font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-base);
   color: var(--text-primary);
   overflow-wrap: anywhere;

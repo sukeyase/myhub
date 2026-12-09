@@ -46,6 +46,28 @@
       </div>
     </div>
 
+    <div v-if="packagePreview.length" class="batch-import-confirm__section batch-import-confirm__packages">
+      <p class="batch-import-confirm__section-title">{{ t('common.batchImport.smartPackages') }}</p>
+      <p class="batch-import-confirm__value batch-import-confirm__package-summary">{{ packagePreviewSummary }}</p>
+      <ul class="batch-import-confirm__package-list">
+        <li v-for="pkg in packagePreview" :key="pkg.packageId">
+          <strong>{{ pkg.displayName === undefined
+            ? pkg.title
+            : pkg.displayName.trim() || t('common.batchImport.smartPackagesDisplayNameRequired') }}</strong>
+          <small class="batch-import-confirm__package-metadata">
+            {{ t('common.batchImport.smartPackagesResourceMetadata', { title: pkg.title, creator: pkg.creatorName || '—' }) }}
+          </small>
+          <small>
+            {{ t('common.batchImport.smartPackagesStill', { count: pkg.still }) }} ·
+            {{ t('common.batchImport.smartPackagesGif', { count: pkg.gif }) }} ·
+            {{ t('common.batchImport.smartPackagesVideo', { count: pkg.video }) }}
+            <template v-if="pkg.staticPlan"> · {{ t(`common.batchImport.smartPackages${pkg.staticPlan === 'album' ? 'Album' : 'Singles'}`) }}</template>
+          </small>
+          <small v-if="pkg.createOrLinkCategory">{{ t('common.batchImport.smartPackagesCreatorCategory') }}</small>
+        </li>
+      </ul>
+    </div>
+
     <div class="batch-import-confirm__section">
       <p class="batch-import-confirm__section-title">{{ t('common.batchImport.finalPublicTags') }}</p>
       <div v-if="finalTags.length" class="batch-import-confirm__tags">
@@ -66,7 +88,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
-defineProps<{
+withDefaults(defineProps<{
   targetName: string
   sourceType: string
   selectedCount: number
@@ -77,8 +99,25 @@ defineProps<{
   finalTags: string[]
   groupCount: number
   memberCount: number
+  packagePreview?: Array<{
+    packageId: string
+    displayName?: string
+    title: string
+    creatorName: string
+    still: number
+    gif: number
+    video: number
+    memberCount: number
+    resourceCount: number
+    staticPlan: 'album' | 'singles' | null
+    createOrLinkCategory: boolean
+  }>
+  packagePreviewSummary?: string
   rootPath: string
-}>()
+}>(), {
+  packagePreview: () => [],
+  packagePreviewSummary: '',
+})
 
 const { t } = useI18n()
 </script>
@@ -182,6 +221,36 @@ const { t } = useI18n()
   font-weight: 600;
   color: var(--text-primary);
   font-size: var(--font-size-base);
+}
+
+.batch-import-confirm__package-summary {
+  white-space: normal;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import-confirm__package-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm, 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batch-import-confirm__package-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--spacing-xs, 4px);
+  align-items: baseline;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import-confirm__package-list small {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .batch-import-confirm__tags {

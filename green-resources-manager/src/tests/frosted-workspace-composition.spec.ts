@@ -215,12 +215,13 @@ describe('selective reading and window glass composition', () => {
     const titleOverrides = find('> .media-info > .media-title').filter(rule => 'font-size' in props(rule))
     expect(titleOverrides).toEqual([])
     const mediaCard = readFileSync('src/styles/components/media-card.scss', 'utf8')
-    expect(mediaCard).toMatch(/font-size:\s*clamp\(var\(--font-size-sm,\s*0\.75rem\),\s*(?:calc\()?var\(--font-size-base,\s*0\.875rem\)\s*\*\s*var\(--card-scale,\s*1\)(?:\))?,\s*(?:calc\()?var\(--font-size-base,\s*0\.875rem\)\s*\*\s*1\.15(?:\))?\);/)
+    expect(mediaCard).toMatch(/font-size:\s*clamp\(var\(--font-size-base,\s*0\.875rem\),\s*calc\(var\(--font-size-card-title,\s*0\.9375rem\)\s*\*\s*\(0\.3\s*\+\s*0\.7\s*\*\s*var\(--card-scale,\s*1\)\)\),\s*calc\(var\(--font-size-card-title,\s*0\.9375rem\)\s*\*\s*1\.12\)\);/)
     const colors = rules.filter(rule => 'color' in props(rule))
     expect(colors).toHaveLength(2)
     expect(colors[0].selector).toContain('[data-background-source=theme]')
     expect(colors[0].selector).toContain('.app-page-header__desc')
     expect(props(colors[0])).toEqual({ color: 'var(--text-primary)' })
+    expect(rules.filter(rule => rule.selector.includes('.grm-desktop-toolbar__layout .scale-label'))).toEqual([])
   })
 
   it('uses translucent day/night card tint with exactly one blur plane per card', () => {
@@ -331,10 +332,19 @@ describe('scene navigation and control-row material without material-owned geome
       node.type === 'rule' && node.selector.endsWith('.resource-filter-summary__tag-toggle'),
     )!
     expect(props(tagToggle)).toMatchObject({
-      'min-height': 'max(2.75rem, 44px)',
+      'min-height': '2rem',
       'flex-wrap': 'wrap',
       background: 'transparent',
     })
+    const coarseToggleRules: Rule[] = []
+    summaryStyle.walkAtRules('media', media => {
+      if (media.params !== '(pointer: coarse)') return
+      media.walkRules(rule => {
+        if (rule.selector.endsWith('.resource-filter-summary__tag-toggle')) coarseToggleRules.push(rule)
+      })
+    })
+    expect(coarseToggleRules).toHaveLength(1)
+    expect(props(coarseToggleRules[0]!)).toHaveProperty('min-height', 'max(2.75rem, 44px)')
     const libraryShell = readFileSync('src/styles/components/library-shell.scss', 'utf8')
     expect(libraryShell).toContain('min-height: 2.75rem')
     expect(libraryShell).toContain('flex-wrap: wrap')
@@ -441,13 +451,10 @@ describe('resource workbench local module composition', () => {
       'backdrop-filter': 'none',
       '-webkit-backdrop-filter': 'none',
     })
-    const nestedCards = rules.find(rule =>
-      rule.selector.includes('.generic-resource-workspace')
-      && rule.selector.includes('.media-card[data-type]')
-      && props(rule).background === 'transparent',
-    )!
+    const cardSelector = ':root[data-surface-material] .generic-resource-workspace .media-card[data-type]'
+    const nestedCards = rules.find(rule => rule.selector === cardSelector)!
     expect(props(nestedCards)).toMatchObject({
-      background: 'transparent',
+      background: 'color-mix(in srgb, var(--bg-card) 90%, transparent)',
       'backdrop-filter': 'none',
       '-webkit-backdrop-filter': 'none',
     })

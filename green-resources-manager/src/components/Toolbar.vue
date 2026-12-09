@@ -75,6 +75,7 @@
             </option>
           </select>
         </template>
+        <slot name="secondary" />
       </div>
     </div>
   </div>
@@ -237,7 +238,7 @@ export default {
   },
   watch: {
     sortBy(newValue, oldValue) {
-      console.log('🔍 Toolbar sortBy 变化:', oldValue, '→', newValue)
+      console.log('Toolbar sortBy 变化:', oldValue, '->', newValue)
     },
     pageType(newPageType, oldPageType) {
       if (newPageType === oldPageType) return
@@ -323,7 +324,7 @@ export default {
     },
     handleSortChange(event) {
       const newSortBy = event.target.value
-      console.log('🔍 Toolbar 用户选择排序:', newSortBy)
+      console.log('Toolbar 用户选择排序:', newSortBy)
       this.$emit('update:sortBy', newSortBy)
       this.$emit('sort-changed', { pageType: this.pageType, sortBy: newSortBy })
     },
@@ -366,7 +367,7 @@ export default {
           return
         }
         if (!this.isCurrentLayoutOwner(ownerGeneration, pageType)) return
-        console.log(`✅ 已保存${pageType}页面布局缩放:`, scale)
+        console.log(`已保存${pageType}页面布局缩放:`, scale)
         this.$emit('layout-changed', { pageType, scale })
       }).catch(error => {
         console.warn('保存布局缩放失败:', error)
@@ -386,7 +387,7 @@ export default {
         if (!this.isCurrentLayoutRead(request, ownerGeneration, pageType)) return
         const scale = normalizeLayoutScale(savedScale)
         if (scale !== this.scale) {
-          console.log(`✅ 已加载${pageType}页面布局缩放:`, scale)
+          console.log(`已加载${pageType}页面布局缩放:`, scale)
           this.$emit('update:scale', scale)
         }
       } catch (error) {
@@ -402,7 +403,7 @@ export default {
     }
   },
   async mounted() {
-    console.log('🔍 Toolbar mounted, 初始 sortBy:', this.sortBy)
+    console.log('Toolbar mounted, 初始 sortBy:', this.sortBy)
     this.layoutOwnerAlive = true
     if (this.hasLayoutControl() && this.pageType) {
       void this.loadLayoutSetting(this.pageType)
@@ -422,10 +423,13 @@ export default {
 .grm-desktop-toolbar {
   min-width: 0;
   container-type: inline-size;
-  margin-block-end: var(--spacing-sm);
-  padding: var(--spacing-xs) var(--spacing-md);
-  border-block-end: 1px solid var(--border-color);
+  margin: 0;
+  padding: var(--spacing-xs) var(--workspace-gutter, 1.25rem) var(--spacing-sm);
+  border-block-end: 0;
+  background: transparent;
   color: var(--text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
 }
 
 .grm-desktop-toolbar__grid {
@@ -468,14 +472,15 @@ export default {
 
 .grm-desktop-toolbar__sort {
   min-width: 8rem;
-  min-height: 2.75rem;
+  min-height: 2.25rem;
   padding: 0 var(--spacing-md);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-card);
   color: var(--text-primary);
   cursor: pointer;
   font: inherit;
+  font-size: var(--font-size-compact);
 }
 
 .grm-desktop-toolbar__sort:hover {
@@ -484,14 +489,14 @@ export default {
 }
 
 .grm-desktop-toolbar__sort:focus-visible,
-.grm-desktop-toolbar :deep(button):focus-visible {
+.grm-desktop-toolbar :deep(button:where(:not(.app-search-field__clear))):focus-visible {
   outline: 0.125rem solid var(--color-primary);
   outline-offset: 0.125rem;
 }
 
 .grm-desktop-toolbar__action {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
 }
 
 .grm-desktop-toolbar__action--secondary,
@@ -514,7 +519,7 @@ export default {
 .grm-desktop-toolbar__layout {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: 2.25rem;
 }
 
 .grm-desktop-toolbar :deep(button),
@@ -523,7 +528,26 @@ export default {
 }
 
 .grm-desktop-toolbar :deep(button) {
-  min-height: 2.75rem;
+  min-height: 2.25rem;
+  padding-block: var(--spacing-xs);
+  line-height: var(--control-line-height);
+}
+
+.grm-desktop-toolbar :deep(button.btn-sm) {
+  min-width: 1.875rem;
+  min-height: 1.875rem;
+  font-size: var(--font-size-sm);
+}
+
+.grm-desktop-toolbar :deep(button),
+.grm-desktop-toolbar :deep(select) {
+  font-size: var(--font-size-base);
+}
+
+.grm-desktop-toolbar__group--secondary :deep(button),
+.grm-desktop-toolbar__group--secondary :deep(select),
+.grm-desktop-toolbar :deep(.grm-desktop-toolbar__action--secondary) {
+  font-size: var(--font-size-compact);
 }
 
 @container (max-width: 50rem) {
@@ -548,13 +572,32 @@ export default {
   .grm-desktop-toolbar__group--secondary :deep(button),
   .grm-desktop-toolbar__group--secondary :deep(select),
   .grm-desktop-toolbar__layout {
-    min-height: 2.75rem;
+    min-height: 2.25rem;
   }
 }
 
 @media (max-width: 50rem) {
   .grm-desktop-toolbar {
     padding-inline: var(--spacing-sm);
+  }
+}
+
+@media (pointer: coarse) {
+  .grm-desktop-toolbar__sort,
+  .grm-desktop-toolbar__action,
+  .grm-desktop-toolbar__layout,
+  .grm-desktop-toolbar :deep(button),
+  .grm-desktop-toolbar :deep(select) {
+    min-height: 2.75rem;
+  }
+
+  .grm-desktop-toolbar__action {
+    min-width: 2.75rem;
+  }
+
+  .grm-desktop-toolbar :deep(button.btn-sm) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 }
 

@@ -428,3 +428,93 @@ test('reads a media-group title from the only available resource table in a lega
     database.close()
   }
 })
+
+test('projects desktop media counts from canonical members and filters before collection pagination', () => {
+  const directory = createDirectory('myhub-lan-group-projection-')
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  try {
+    createSchema(database)
+    database.exec('ALTER TABLE media_groups ADD creatorName TEXT')
+    insertCategory(database, 'videos', 'Videos', 'system')
+    insertCategory(database, 'images', 'Images', 'system')
+    insertGroup(database, 'mixed', 'videos', 'Mixed package')
+    database.prepare('UPDATE media_groups SET creatorName = ? WHERE id = ?').run('Mina', 'mixed')
+    insertResource(database, 'singleImage', 'still', {
+      id: 'still', name: 'Still', resourceType: 'single-image', resourcePath: join(directory, 'still.jpg'),
+    })
+    insertResource(database, 'singleImage', 'gif', {
+      id: 'gif', name: 'GIF', resourceType: 'single-image', resourcePath: join(directory, 'motion.GIF'),
+    })
+    insertResource(database, 'manga', 'album', {
+      id: 'album', name: 'Album', resourceType: 'images', pagesCount: { value: 7 },
+    })
+    insertResource(database, 'video', 'video', { id: 'video', name: 'Video', resourceType: 'videos' })
+    insertMember(database, 'main', 'mixed', 'movie', 'video', 'main', 0)
+    insertMember(database, 'photo', 'mixed', 'singleImage', 'still', 'gallery', 1)
+    insertMember(database, 'motion', 'mixed', 'single-image', 'gif', 'gallery', 2)
+    insertMember(database, 'album', 'mixed', 'manga', 'album', 'gallery', 3)
+    insertMember(database, 'duplicate', 'mixed', 'images', 'album', 'gallery', 4)
+
+    for (let i = 0; i < 24; i++) {
+      insertGroup(database, 'other-' + i, 'videos', 'A package ' + i)
+      database.prepare('UPDATE media_groups SET creatorName = ? WHERE id = ?').run('Other', 'other-' + i)
+    }
+    const api = createLanCollectionsReader({ Database, resolveDatabasePath: () => databasePath })
+    expect(api.readCollections({ page: 1, category: 'videos' }).items).toHaveLength(24)
+    const selected = api.readCollections({ page: 1, category: 'videos', creator: 'mina', media: 'gif' })
+    expect(selected).toMatchObject({ total: 1, creators: ['Mina', 'Other'] })
+    expect(selected.items[0]).toMatchObject({
+      creatorName: 'Mina',
+      mediaCounts: { still: 8, gif: 1, video: 1 },
+    })
+    const reference = selected.items[0].collectionReference
+    const crossPage = api.readCollections({ page: 1, category: 'images' })
+    expect(crossPage.total).toBe(1)
+    expect(crossPage.items[0].collectionReference).toEqual(reference)
+    expect(api.readCollection({ collectionReference: reference, page: 1 })).toMatchObject({
+      total: 4, counts: { members: 5, roles: { main: 1, gallery: 4 } },
+    })
+    expect(api.readCollection({ collectionReference: reference, page: 1, media: 'images' })).toMatchObject({
+      total: 2,
+      mediaCounts: { still: 8, gif: 1, video: 1 },
+      items: [{ resource: { mediaKind: 'image' } }, { resource: { mediaKind: 'album' } }],
+    })
+    expect(api.readCollection({ collectionReference: { ...reference, pageId: 'images' }, page: 1 })).toBeNull()
+  } finally {
+    database.close()
+  }
+})
+
+
+test('counts and pages only groups within the LAN raw-member limit', () => {
+  const directory = createDirectory('myhub-lan-group-limit-')
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  try {
+    createSchema(database)
+    database.exec('ALTER TABLE media_groups ADD creatorName TEXT')
+    insertCategory(database, 'videos', 'Videos', 'system')
+    insertGroup(database, 'over', 'videos', 'A oversized group')
+    insertGroup(database, 'within', 'videos', 'B supported group')
+    database.prepare('UPDATE media_groups SET creatorName = ? WHERE id = ?').run('Excluded', 'over')
+    database.prepare('UPDATE media_groups SET creatorName = ? WHERE id = ?').run('Accepted', 'within')
+    insertResource(database, 'video', 'fixture-video', { id: 'fixture-video', name: 'Fixture video', resourceType: 'video' })
+    database.transaction(() => {
+      for (let i = 0; i <= 5000; i++) {
+        insertMember(database, 'over-' + i, 'over', 'video', 'fixture-video', 'gallery', i)
+        if (i < 5000) insertMember(database, 'within-' + i, 'within', 'video', 'fixture-video', 'gallery', i)
+      }
+    })()
+    const api = createLanCollectionsReader({ Database, resolveDatabasePath: () => databasePath })
+    expect(api.readCollections({ page: 1, category: 'videos' })).toMatchObject({
+      total: 1, creators: ['Accepted'], items: [{
+        creatorName: 'Accepted', counts: { members: 5000 }, mediaCounts: { video: 1 },
+      }],
+    })
+    expect(api.readCollections({ page: 1, category: 'videos', creator: 'excluded' }))
+      .toMatchObject({ total: 0, items: [] })
+  } finally {
+    database.close()
+  }
+})

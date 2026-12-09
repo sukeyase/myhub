@@ -6,6 +6,8 @@
  */
 
 const importScanner = require('../services/import-scanner')
+const mixedPackageScanner = require('../services/mixed-package-scanner')
+const { CLASS_IMPORT_POLICY } = require('../services/import-policy')
 const { secureHandle } = require('../utils/ipc-gate')
 
 const fs = require('fs')
@@ -52,6 +54,9 @@ function rejectExtraSourceFields(input, allowed) {
     if (!alive.ok) return sourceErr(alive.code, alive.code === 'SOURCE_TOKEN_EXPIRED' ? '来源授权已过期，请重新选择' : (alive.code === 'SOURCE_TOKEN_REVOKED' ? '导入来源已取消' : '导入来源不存在'));
     const src = alive.source
     if (src.kind !== 'folder') return sourceErr('SOURCE_TOKEN_KIND_MISMATCH', '该来源不是文件夹')
+    if (src.policySnapshot?.policyId === mixedPackageScanner.SMART_AUTO_POLICY_ID) {
+      return sourceErr('SOURCE_TOKEN_KIND_MISMATCH', '该来源仅用于确认已扫描的混合包')
+    }
     try {
       const result = await importScanner.scanImportCandidates({ rootDir: src.realPath, strategy: src.policySnapshot.strategy, extensions: src.policySnapshot.extensionsSnapshot, recursive: true }, src.canonicalPageResourceType)
       if (!result.success) return sourceErr(result.code, result.message)
@@ -67,8 +72,11 @@ function rejectExtraSourceFields(input, allowed) {
     if (!isPlainObject(input) || !['files', 'folder', 'drop'].includes(input.source) || !['page', 'auto'].includes(input.mode)) {
       return sourceErr('INVALID_INPUT', '参数不合法')
     }
-    const allowed = ['source', 'mode', 'pageId', 'resourceType', 'paths']
+    const allowed = ['source', 'mode', 'pageId', 'resourceType', 'paths', 'operationId']
     if (rejectExtraSourceFields(input, allowed)) return sourceErr('INVALID_INPUT', '参数不合法')
+    if (input.operationId !== undefined && (!Number.isSafeInteger(input.operationId) || input.operationId <= 0)) {
+      return sourceErr('INVALID_INPUT', '操作编号无效')
+    }
     let policy = null
     if (input.mode === 'page') {
       const resolved = require('../services/import-policy').resolvePageImportPolicy(input.pageId, input.resourceType)
@@ -107,12 +115,87 @@ function rejectExtraSourceFields(input, allowed) {
     }
 
     try {
-      return await importScanner.scanSelectedSources({
+      const result = await importScanner.scanSelectedSources({
         source: input.source,
         mode: input.mode,
         ...(input.mode === 'page' ? { pageId: input.pageId, resourceType: input.resourceType } : {}),
         paths,
+      }, { includeMixedPackageScan: input.mode === 'auto' })
+      if (!result.success) return result
+
+      const packageScanInput = result.mixedPackageScanInput
+      delete result.mixedPackageScanInput
+      if (input.mode !== 'auto' || !packageScanInput) return result
+
+      const packageDrafts = mixedPackageScanner.buildPackageDrafts({
+        rootPath: result.rootPath,
+        candidates: packageScanInput.candidates,
+        completeDirectoryRoots: packageScanInput.completeDirectoryRoots,
       })
+      if (packageDrafts.length === 0) return result
+      if (!Number.isSafeInteger(input.operationId) || input.operationId <= 0) {
+        return sourceErr('INVALID_INPUT', '缺少有效的导入操作编号')
+      }
+
+      // The selected-source scan already validated each path in main. This
+      // opaque source token binds the resulting manifest to that exact sender;
+      // commit IPC later accepts only manifest candidate/package IDs.
+      let trustedRoot
+      try {
+        // Use one actual approved selection as the token anchor. A disjoint
+        // multi-source drop may have no common directory; exact authorized
+        // source roots are retained in the manifest instead.
+        const anchor = paths[0]
+        if (!anchor) throw new Error('NO_ANCHOR')
+        const realAnchor = fs.realpathSync(anchor)
+        const anchorStat = fs.statSync(realAnchor)
+        trustedRoot = anchorStat.isDirectory() ? realAnchor : path.dirname(realAnchor)
+        if (!fs.statSync(trustedRoot).isDirectory()) throw new Error('NOT_A_DIRECTORY')
+      } catch (_) {
+        return sourceErr('SOURCE_SELECTION_FAILED', '来源目录已不可用')
+      }
+      const autoSnapshot = {
+        policyId: mixedPackageScanner.SMART_AUTO_POLICY_ID,
+        policyVersion: 1,
+        strategy: 'all-files',
+        extensionsSnapshot: CLASS_IMPORT_POLICY.Other.extensions.slice(),
+      }
+      const authorizedSource = sourceToken.createSourceToken(
+        { webContentsId: event.sender.id }, 'folder', 'other', 'Other', autoSnapshot,
+        trustedRoot, path.basename(trustedRoot), '',
+      )
+      if (!authorizedSource.ok) {
+        return sourceErr(authorizedSource.code, authorizedSource.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED'
+          ? '当前打开的导入流程过多，请关闭其他导入流程后重试'
+          : '来源授权失败')
+      }
+
+      const mixedPackageManifest = mixedPackageScanner.createMixedPackageManifest({
+        ownerId: event.sender.id,
+        sourceToken: authorizedSource.sourceToken,
+        operationId: input.operationId,
+        rootPath: trustedRoot,
+        candidates: packageScanInput.candidates,
+        completeDirectoryRoots: packageScanInput.completeDirectoryRoots,
+        authorizedSources: packageScanInput.authorizedSources,
+        drafts: packageDrafts,
+      })
+      if (!mixedPackageManifest) {
+        sourceToken.revokeSource(authorizedSource.sourceToken, 'manifest-failed')
+        return sourceErr('PACKAGE_SCAN_FAILED', '智能分组扫描失败，请重新选择来源')
+      }
+
+      const candidateIdByPath = new Map(mixedPackageManifest.candidates.map(entry => [
+        mixedPackageScanner.normalizePathForComparison(entry.candidate.absolutePath),
+        entry.candidateId,
+      ]))
+      result.candidates = result.candidates.map(candidate => {
+        const candidateId = candidateIdByPath.get(mixedPackageScanner.normalizePathForComparison(candidate.absolutePath))
+        return candidateId ? { ...candidate, candidateId } : candidate
+      })
+      result.sourceToken = authorizedSource.sourceToken
+      result.mixedPackageManifest = mixedPackageManifest
+      return result
     } catch (_) {
       return sourceErr('SCAN_ERROR', '扫描处理失败')
     }
@@ -127,6 +210,9 @@ function rejectExtraSourceFields(input, allowed) {
     const alive = sourceToken.assertSourceAlive(input.sourceToken, event.sender.id)
     if (!alive.ok) return sourceErr(alive.code, alive.code === 'SOURCE_TOKEN_EXPIRED' ? '来源授权已过期，请重新选择' : (alive.code === 'SOURCE_TOKEN_REVOKED' ? '导入来源已取消' : '导入来源不存在'));
     const src = alive.source
+    if (src.policySnapshot?.policyId === mixedPackageScanner.SMART_AUTO_POLICY_ID) {
+      return sourceErr('SOURCE_TOKEN_KIND_MISMATCH', '该来源仅用于确认已扫描的混合包')
+    }
     if (src.kind !== 'file') return sourceErr('SOURCE_TOKEN_KIND_MISMATCH', '该来源不是文件')
     let stat
     try { stat = fs.statSync(src.realPath) } catch (_) { return sourceErr('FILE_CHANGED', '文件已被移动或删除') }

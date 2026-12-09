@@ -17,7 +17,7 @@
       <ul class="batch-import-metadata__list">
         <li v-for="candidate in candidates" :key="candidate.absolutePath" class="batch-import-metadata__item">
           <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'" aria-hidden="true"></span>
-          <span class="batch-import-metadata__name">{{ candidate.name }}</span>
+          <span class="batch-import-metadata__name">{{ safeDisplayName(candidate) }}</span>
           <span class="batch-import-metadata__type">{{ typeLabel(candidate) }}</span>
           <span class="batch-import-metadata__path">{{ safeDisplayPath(candidate) }}</span>
           <BatchImportConflictBadge :candidate="candidate" :descriptor="descriptor" />
@@ -64,6 +64,7 @@ import { batchImportCandidateTypeLabel, batchImportResourceTypeLabel } from '../
 
 const props = withDefaults(defineProps<{
   descriptor?: ResourceClassDescriptor
+  plannedResourceType?: (candidate: ImportCandidate) => string | undefined
   candidates: ImportCandidate[]
   tags: string[]
   categoryIds?: string[]
@@ -106,14 +107,25 @@ function handleTagBackspace() {
 }
 
 function typeLabel(candidate: ImportCandidate): string {
-  const classified = (candidate as ImportCandidate & { classifiedResourceType?: string }).classifiedResourceType
+  const classified = props.plannedResourceType?.(candidate) || candidate.classifiedResourceType
   if (classified) return batchImportResourceTypeLabel(classified, t)
   return batchImportCandidateTypeLabel(candidate, t)
 }
 
 function safeDisplayPath(candidate: ImportCandidate): string {
-  if (!candidate.relativePath || candidate.relativePath === candidate.name) return ''
-  return candidate.relativePath
+  const raw = typeof candidate.relativePath === 'string' ? candidate.relativePath.trim() : ''
+  if (!raw || raw === candidate.name || raw === '.' || /[\u0000-\u001f\u007f]/.test(raw)) return ''
+  if (/^(?:[a-z]:[\\/]|\\\\|\/)/i.test(raw)) return ''
+  const segments = raw.split(/[\\/]+/).filter((segment) => segment && segment !== '.')
+  if (segments.length === 0 || segments.includes('..')) return ''
+  return segments.join(' / ').slice(0, 240)
+}
+
+function safeDisplayName(candidate: ImportCandidate): string {
+  const raw = typeof candidate.name === 'string' ? candidate.name : ''
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim()
+  const leaf = cleaned.split(/[\\/]+/).filter(Boolean).pop() || ''
+  return leaf.slice(0, 180)
 }
 </script>
 

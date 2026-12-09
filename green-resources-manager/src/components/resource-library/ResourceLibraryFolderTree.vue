@@ -681,9 +681,14 @@ function handleArrowLeft(event: KeyboardEvent): void {
 }
 
 .resource-library-folder-tree__row-name {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact);
   font-weight: var(--font-weight-medium);
   line-height: 1.3;
+}
+
+.resource-library-folder-tree__row--current .resource-library-folder-tree__row-name {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .resource-library-folder-tree__row-path,

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { readFileSync } from 'node:fs'
 import AppSearchField from '../../components/common/AppSearchField.vue'
 import Toolbar from '../../components/Toolbar.vue'
 import i18n from '../../locales'
@@ -45,6 +46,20 @@ function toolbarSearchProps(subject: VueWrapper): ToolbarSearchFixtureProps {
 }
 
 describe('Toolbar shared search field', () => {
+  it('lets both resource searches use the shared field and clear-button focus styles', () => {
+    const toolbar = readFileSync('src/components/Toolbar.vue', 'utf8')
+    const folderTree = readFileSync('src/components/resource-library/ResourceLibraryFolderTree.vue', 'utf8')
+    const libraryShell = readFileSync('src/styles/components/library-shell.scss', 'utf8')
+    const field = readFileSync('src/components/common/AppSearchField.vue', 'utf8')
+
+    expect(toolbar).toMatch(/<AppSearchField\b[^>]*class="grm-desktop-toolbar__search"[^>]*clear-button-class="grm-desktop-toolbar__search-clear"/)
+    expect(folderTree).toMatch(/<AppSearchField\b[^>]*class="resource-library-folder-tree__search"[^>]*clear-button-class="resource-library-folder-tree__search-clear"/)
+    expect(field).toMatch(/\.app-search-field:focus-within\s*\{[^}]*box-shadow:/)
+    expect(field).toMatch(/\.app-search-field__clear:focus-visible\s*\{[^}]*outline-offset:\s*-0\.125rem/)
+    expect(libraryShell).not.toMatch(/\.grm-desktop-toolbar__search\s*\{[^}]*box-shadow:/)
+    expect(toolbar).toContain('button:where(:not(.app-search-field__clear))):focus-visible')
+  })
+
   it('keeps search and clear ownership in Toolbar while the shared field stays controlled', async () => {
     const subject = mountToolbar()
     const field = subject.getComponent(AppSearchField)

@@ -38,5 +38,37 @@
     "backToStart": "スタートページに戻る",
     "opening": "開いています…",
     "failed": "開けませんでした。もう一度お試しください。"
+  },
+  "quickLook": {
+    "title": "クイックプレビュー",
+    "open": "リソースを開く",
+    "openSystem": "システムアプリで開く",
+    "hidden": "偽装モードではリソースの内容を表示しません。",
+    "unavailable": "このリソースは現在利用できません。",
+    "summary": "このファイル形式は概要のみ表示します。",
+    "previewFailed": "プレビューを作成できませんでした。",
+    "textLimited": "ファイルの先頭部分のみ表示します。",
+    "pdfPage": "全 {count} ページ中 1 ページ目",
+    "resourceCount": "{current} / {total}",
+    "fileSize": "ファイルサイズ：{size}",
+    "typeImage": "画像",
+    "typeVideo": "動画",
+    "typeAudio": "音声",
+    "typeText": "テキスト",
+    "typePdf": "PDF",
+    "typeSummary": "リソース概要"
+  },
+  "commandPalette": {
+    "title": "クイック起動",
+    "placeholder": "ページ、カテゴリ、最近表示した項目を検索",
+    "pages": "ページ",
+    "categories": "カスタムカテゴリ",
+    "recent": "最近表示した項目",
+    "resources": "全体検索",
+    "searchAll": "すべてのリソースから「{keyword}」を検索",
+    "loadingRecent": "最近のリソースを読み込み中…",
+    "noRecent": "最近表示したリソースはありません。",
+    "noResults": "一致する項目がありません。",
+    "searchFailed": "リソース検索を一時的に利用できません。"
   }
 }

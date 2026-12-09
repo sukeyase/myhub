@@ -401,10 +401,12 @@ describe('分类入口表现批次', () => {
     const cardName = cssDeclarations(card.css, '.category-card-name')
     const cardDesc = cssDeclarations(card.css, '.category-card-desc')
     expect(cardName).toMatchObject({
-      'font-size': 'var(--font-size-md)',
+      'font-size': 'var(--font-size-card-title)',
       'overflow-wrap': 'anywhere',
       '-webkit-line-clamp': '2',
     })
+    expect(cssDeclarations(card.css, '.category-card--illustrated .category-card-name')['font-size'])
+      .toBe('var(--font-size-card-title)')
     expect(cardDesc).toMatchObject({
       'font-size': 'var(--font-size-sm)',
       position: 'absolute',

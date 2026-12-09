@@ -28,6 +28,7 @@ import type {
   BatchImportRequest,
   BatchImportSummary,
   BatchImportItemResult,
+  SmartPackageCommitSuccessData,
 } from '../types/batch-import'
 import type { StorageBinding } from '../types/storageBinding'
 
@@ -337,6 +338,53 @@ export async function executeSmartBatchImport(
     skipped: items.filter(item => item.status === 'skipped').length,
     failed: items.filter(item => item.status === 'failed').length,
     items,
+  }
+}
+
+/** Convert the native atomic package result to the dialog's ordinary summary shape. */
+export function summarizeSmartPackageCommit(
+  data: SmartPackageCommitSuccessData,
+  sourceCandidatesById: ReadonlyMap<string, ImportCandidate>,
+  duplicateCandidates: ImportCandidate[] = [],
+  restrictedCandidates: ImportCandidate[] = [],
+): BatchImportSummary {
+  const resourceItems: BatchImportItemResult[] = data.resourceResults.map(item => {
+    const source = item.candidateIds
+      .map(candidateId => sourceCandidatesById.get(candidateId))
+      .find((candidate): candidate is ImportCandidate => Boolean(candidate))
+    return {
+      absolutePath: source?.absolutePath || source?.relativePath || item.resourceName,
+      status: item.reused ? 'duplicate' : 'success',
+      resourceName: item.resourceName,
+      resourceId: item.resourceId,
+      ...(item.reused ? { reason: 'duplicateInDB' } : {}),
+    }
+  })
+  const duplicateItems: BatchImportItemResult[] = duplicateCandidates.map(candidate => ({
+    absolutePath: candidate.absolutePath, status: 'duplicate', reason: 'duplicateInDB',
+  }))
+  const restrictedItems: BatchImportItemResult[] = restrictedCandidates.map(candidate => ({
+    absolutePath: candidate.absolutePath, status: 'skipped', reason: 'typeMismatch',
+  }))
+  const nativeSkippedItems: BatchImportItemResult[] = (data.skippedCandidateResults || []).flatMap(result => {
+    const candidate = result.candidateIds.map(candidateId => sourceCandidatesById.get(candidateId))
+      .find((item): item is ImportCandidate => Boolean(item))
+    if (!candidate) return []
+    return [{ absolutePath: candidate.absolutePath, status: 'skipped', reason: 'typeMismatch' }]
+  })
+  return {
+    total: data.resourceCount + duplicateCandidates.length + restrictedCandidates.length + nativeSkippedItems.length,
+    succeeded: data.createdResourceCount,
+    duplicate: data.reusedResourceCount + duplicateCandidates.length,
+    skipped: restrictedCandidates.length + nativeSkippedItems.length,
+    failed: 0,
+    items: [
+      ...resourceItems,
+      ...duplicateItems,
+      ...restrictedItems,
+      ...nativeSkippedItems,
+    ],
+    categoryLinkResult: data.categoryLinkResult,
   }
 }
 

@@ -40,20 +40,34 @@
 
       <div class="home-package-card__preview">
         <span class="home-package-card__main" aria-hidden="true">
-          <img
-            v-if="mainCover()"
-            :src="mainCover()"
-            alt=""
-            class="home-package-card__main-img"
-            @error="markMainBroken"
-          />
-          <AppIcon
-            v-else
-            :name="mainIconKey"
-            decorative
-            size="64"
-            class="home-package-card__main-fallback"
-          />
+          <MediaCardCover
+            v-if="packageData.mainPreview"
+            :default-cover="!mainCover() && !packageData.mainPreview.resourcePath"
+            :cover-key="memberKey(packageData.mainPreview)"
+            :source="mainCover()"
+            :alt="packageData.mainPreview.name"
+            :resource-path="packageData.mainPreview.resourcePath || ''"
+            :resource-type="packageData.mainPreview.resourceType"
+            :storage-binding="packageData.mainPreview.storageBinding || null"
+            :manual-cover="Boolean(mainCover())"
+            :auto-preview-enabled="!mainBroken && Boolean(packageData.mainPreview.resourcePath)"
+            :fallback-enabled="false"
+            :cover-icon="packageData.mainPreview.iconKey"
+            class="home-package-card__main-cover"
+            @cover-error="markMainBroken"
+          >
+            <template #default="{ coverKey, coverImageAttributes, handleCoverError }">
+              <img
+                v-if="mainCover()"
+                :key="coverKey"
+                v-bind="coverImageAttributes"
+                class="home-package-card__main-img"
+                @error="event => { markMainBroken(); handleCoverError(event, coverKey) }"
+              />
+              <AppIcon v-else :name="mainBroken ? mainIconKey : packageData.mainPreview.iconKey" decorative size="64" class="home-package-card__main-fallback" />
+            </template>
+          </MediaCardCover>
+          <AppIcon v-else :name="mainIconKey" decorative size="64" class="home-package-card__main-fallback" />
         </span>
 
         <div v-if="packageData.representativeMembers.length" class="home-package-card__members" role="list">
@@ -64,20 +78,32 @@
             role="listitem"
           >
             <span class="home-package-card__member-thumb" aria-hidden="true">
-              <img
-                v-if="member.cover && !isMemberBroken(member)"
-                :src="member.cover"
-                alt=""
-                class="home-package-card__member-img"
-                @error="markMemberBroken(member)"
-              />
-              <AppIcon
-                v-else
-                :name="member.iconKey"
-                decorative
-                size="22"
-                class="home-package-card__member-fallback"
-              />
+              <MediaCardCover
+                :default-cover="!memberCover(member) && !member.resourcePath"
+                :cover-key="memberKey(member)"
+                :source="memberCover(member)"
+                :alt="member.name"
+                :resource-path="member.resourcePath || ''"
+                :resource-type="member.resourceType"
+                :storage-binding="member.storageBinding || null"
+                :manual-cover="Boolean(memberCover(member))"
+                :auto-preview-enabled="!isMemberBroken(member) && Boolean(member.resourcePath)"
+                :fallback-enabled="false"
+                :cover-icon="member.iconKey"
+                class="home-package-card__member-cover"
+                @cover-error="markMemberBroken(member)"
+              >
+                <template #default="{ coverKey, coverImageAttributes, handleCoverError }">
+                  <img
+                    v-if="memberCover(member) && !isMemberBroken(member)"
+                    :key="coverKey"
+                    v-bind="coverImageAttributes"
+                    class="home-package-card__member-img"
+                    @error="event => { markMemberBroken(member); handleCoverError(event, coverKey) }"
+                  />
+                  <AppIcon v-else :name="member.iconKey" decorative size="22" class="home-package-card__member-fallback" />
+                </template>
+              </MediaCardCover>
             </span>
             <span class="home-package-card__member-info">
               <span class="home-package-card__member-name" :title="member.name || memberTypeName(member)">
@@ -106,6 +132,8 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
+import MediaCardCover from '../media-card/MediaCardCover.vue'
+import { localCoverUrl } from '../../utils/localCoverUrl'
 import type { HomePackageMember, HomePackagePreview } from '../../composables/useHomePackagePreview'
 
 const props = defineProps<{
@@ -144,11 +172,17 @@ function markMemberBroken(member: HomePackageMember): void {
   brokenMembers.value = new Set(brokenMembers.value).add(memberKey(member))
 }
 
+function memberCover(member: HomePackageMember): string {
+  if (isMemberBroken(member) || !member.cover || member.cover === member.resourcePath) return ''
+  return localCoverUrl(member.cover)
+}
+
 /** 主预览图：封面失败或为空 → 用主成员类型图标占位（稳定占位，不显示破图）。 */
 function mainCover(): string {
   if (mainBroken.value) return ''
   const main = props.packageData.mainPreview
-  return main ? main.cover : ''
+  if (!main || !main.cover || main.cover === main.resourcePath) return ''
+  return localCoverUrl(main.cover)
 }
 
 /** 主占位图标键：优先主预览成员类型；无主成员时用通用资源包占位。 */
@@ -260,13 +294,14 @@ function handleViewAll(): void {
 
 .home-package-card__title {
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-card-title);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
+  line-height: 1.38;
   color: var(--text-primary);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -288,8 +323,10 @@ function handleViewAll(): void {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-base);
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .home-package-card__preview {
@@ -318,6 +355,9 @@ function handleViewAll(): void {
   object-fit: cover;
   display: block;
 }
+
+.home-package-card__main-cover { width: 100%; height: 100%; }
+.home-package-card__main-cover :deep(.media-image) { width: 100%; height: 100%; }
 
 .home-package-card__main-fallback {
   color: var(--text-tertiary);
@@ -355,6 +395,9 @@ function handleViewAll(): void {
   object-fit: cover;
   display: block;
 }
+
+.home-package-card__member-cover { width: 100%; height: 100%; }
+.home-package-card__member-cover :deep(.media-image) { width: 100%; height: 100%; }
 
 .home-package-card__member-fallback {
   color: var(--text-tertiary);
@@ -398,9 +441,9 @@ function handleViewAll(): void {
   padding: var(--spacing-sm) var(--spacing-md);
   border-top: 1px solid var(--border-color);
   background: transparent;
-  color: var(--color-primary);
+  color: var(--text-secondary);
   font: inherit;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   cursor: pointer;

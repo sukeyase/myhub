@@ -96,7 +96,7 @@ function cascadeWinner(rules: Rule[], selectors: string[]): { rule: Rule; select
 
 function modeSelector(mode: 'resource-library' | 'aggregate-readonly'): string {
   return mode === 'resource-library'
-    ? '.media-card--resource-library .media-image img'
+    ? '.media-card.media-card--resource-library[data-type] .media-image img'
     : '.media-card--aggregate-readonly .media-image img'
 }
 
@@ -344,7 +344,7 @@ describe('Electron MediaCard 聚合只读兼容', () => {
     expect(declaration(info, 'padding-block').value).toBe('var(--spacing-sm, 8px)')
     expect(declaration(info, 'padding-inline').value).toBe('var(--spacing-md, 12px)')
     expect(declaration(findCompiledSelector(rules, '.media-card--resource-library .media-info > :last-child').rule, 'margin-bottom').value).toBe('0')
-    const title = findCompiledSelector(rules, '.media-card--resource-library .media-title > span').rule
+    const title = findCompiledSelector(rules, '.media-title > .media-title-text').rule
     expect(title.nodes.some(node => node.type === 'decl' && ['height', 'min-height', 'max-height'].includes(node.prop))).toBe(false)
     expect(declaration(title, 'white-space').value).toBe('normal')
     expect(declaration(title, '-webkit-line-clamp').value).toBe('var(--resource-card-title-lines, 2)')
@@ -403,7 +403,7 @@ describe('Electron MediaCard 聚合只读兼容', () => {
     expect(wrapper.find('.media-overlay').exists()).toBe(true)
   })
 
-  it('默认封面按原 coverImagePath 判断，并由真实 scoped CSS 级联保证各模式 contain', () => {
+  it('默认封面按原 coverImagePath 判断，并验证 quiet library 与聚合兼容的真实级联', () => {
     const emptyLibraryCover = mountCard({
       item: makeItem({ coverPath: '' }),
       type: 'video',
@@ -432,9 +432,7 @@ describe('Electron MediaCard 聚合只读兼容', () => {
       for (const type of ['video', 'novel'] as const) {
         const typeSelector = `.media-card[data-type=${type}] .media-image img`
         const defaultSelector = defaultCoverSelector(mode)
-        const existingDefaultSelector = hasCompiledSelector(rules, defaultSelector)
-          ? defaultSelector
-          : '.media-image--default-cover img'
+        const existingDefaultSelector = defaultSelector
         const winner = cascadeWinner(rules, [baseSelector, typeSelector, coverModeSelector, existingDefaultSelector])
         expect(declaration(winner.rule, 'object-fit').value).toBe('contain')
         expect(stripMediaCardScopeAttribute(winner.selector)).toBe(defaultSelector)
@@ -444,17 +442,19 @@ describe('Electron MediaCard 聚合只读兼容', () => {
           : undefined
         expect(compiledDefault).toBeDefined()
         for (const competingSelector of [baseSelector, typeSelector, coverModeSelector]) {
-          const competitor = findCompiledSelector(rules, competingSelector)
+        const competitor = findCompiledSelector(rules, competingSelector)
           expect(compareSpecificity(compiledDefault!.selector, competitor.selector)).toBeGreaterThan(0)
         }
 
         const realCoverWinner = cascadeWinner(rules, [baseSelector, typeSelector, coverModeSelector])
-        expect(declaration(realCoverWinner.rule, 'object-fit').value).toBe('cover')
+        expect(declaration(realCoverWinner.rule, 'object-fit').value).toBe(
+          mode === 'resource-library' ? 'var(--resource-card-cover-fit, contain)' : 'cover',
+        )
       }
 
       const imageSelector = imageModeSelector(mode)
       const realImageWinner = cascadeWinner(rules, [baseSelector, coverModeSelector, imageSelector])
-      expect(declaration(realImageWinner.rule, 'object-fit').value).toBe('contain')
+      expect(declaration(realImageWinner.rule, 'object-fit').value).toContain('contain')
 
       const defaultImageSelector = defaultCoverSelector(mode)
       const defaultImageWinner = cascadeWinner(rules, [baseSelector, coverModeSelector, imageSelector, defaultImageSelector])

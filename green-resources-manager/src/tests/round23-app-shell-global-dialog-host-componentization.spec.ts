@@ -314,6 +314,8 @@ interface AppVm {
   openSidebarBatchImport(): void
 }
 
+type SmartImportEmitter = (name: 'collections-open-smart-package-import', detail: void) => void
+
 function installElectronApi(): Record<string, unknown> {
   const api: Record<string, unknown> = {
     sqliteSaveSettings: vi.fn().mockResolvedValue({ ok: true }),
@@ -330,6 +332,7 @@ function installElectronApi(): Record<string, unknown> {
     selectFolder: vi.fn().mockResolvedValue({ success: true, path: 'C:/tmp' }),
     readTextFile: vi.fn().mockResolvedValue({ success: true, content: '' }),
     scanImportCandidates: vi.fn().mockResolvedValue({ success: true, candidates: [] }),
+    importScanSelectedSources: vi.fn().mockResolvedValue({ success: false, code: 'CANCELLED', message: 'Cancelled' }),
     getFileUrl: vi.fn().mockResolvedValue({ success: true, url: '' }),
     readFileAsDataUrl: vi.fn().mockResolvedValue(''),
     tabGetAll: vi.fn().mockResolvedValue({ success: true, tabs: [{ id: 'home-tab', isHome: true }], activeTabId: 'home-tab' }),
@@ -363,9 +366,10 @@ const STUBS: Record<string, Component> = {
   BatchImportDialog: { template: '<div class="stub" />' },
 }
 
-async function mountApp(): Promise<{ w: VueWrapper; vm: AppVm; router: Router }> {
+async function mountApp(): Promise<{ w: VueWrapper; vm: AppVm; router: Router; emitRendererEvent: SmartImportEmitter }> {
   vi.resetModules()
   const { default: App } = await import('../App.vue')
+  const { emitRendererEvent } = await import('../services/rendererEventBus')
   const i18n = (await import('../locales')).default
   const { setLanguage } = await import('../locales')
   const saveManager = (await import('../utils/SaveManager')).default
@@ -396,7 +400,7 @@ async function mountApp(): Promise<{ w: VueWrapper; vm: AppVm; router: Router }>
   await vi.waitFor(() => {
     expect(vm.isLoading).toBe(false)
   }, { timeout: 5000, interval: 20 })
-  return { w, vm, router }
+  return { w, vm, router, emitRendererEvent }
 }
 
 describe('Round 23A-17：真实 App.vue 集成（home-open-batch-import → 宿主 → coordinator → 覆盖层）', () => {
@@ -418,6 +422,22 @@ describe('Round 23A-17：真实 App.vue 集成（home-open-batch-import → 宿�
     expect(overlay.find('.batch-import-content').exists()).toBe(true)
     w.unmount()
   })
+
+  it('Collections smart-package event enters folder auto scan through the App-owned host', async () => {
+    installElectronApi()
+    const { w, emitRendererEvent } = await mountApp()
+    const api = window.electronAPI as Record<string, any>
+
+    emitRendererEvent('collections-open-smart-package-import', undefined)
+    await vi.waitFor(() => {
+      expect(api.importScanSelectedSources).toHaveBeenCalledOnce()
+    }, { timeout: 3000, interval: 10 })
+
+    expect(api.importScanSelectedSources).toHaveBeenCalledWith(expect.objectContaining({
+      source: 'folder', mode: 'auto', operationId: expect.any(Number),
+    }))
+    w.unmount()
+  }, 10000)
 
   it('侧栏入口（openSidebarBatchImport）同样经宿主打开同一 coordinator 覆盖层', async () => {
     const { w, vm } = await mountApp()

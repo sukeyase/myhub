@@ -50,6 +50,8 @@ export interface Video {
  * 仅含 name/filePath 的最小视频引用（GenericResourceView 文件夹视频播放载荷）。
  */
 export interface VideoPathRef {
+  episodeScope?: { kind: 'anime'; id: string }
+  episodeRoot?: string
   name: string
   filePath: string
   id?: string

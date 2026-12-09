@@ -54,12 +54,14 @@ const testDirectory = nodePath.dirname(fileURLToPath(import.meta.url))
 const appRoot = nodePath.resolve(testDirectory, '../..')
 const systemHandlersPath = nodePath.join(appRoot, 'electron/ipc/system-handlers.js')
 const round23AdapterPath = nodePath.join(appRoot, 'electron/utils/round23-smoke-external-adapter.js')
+const externalUrlPolicyPath = nodePath.join(appRoot, 'electron/utils/external-url-policy.js')
 const ipcGatePath = nodePath.join(appRoot, 'electron/utils/ipc-gate.js')
 const trustedWebContentsPath = nodePath.join(appRoot, 'electron/utils/trusted-webcontents.js')
 const senderValidationPath = nodePath.join(appRoot, 'electron/utils/validate-sender-frame.js')
 const round23DenialObserverPath = nodePath.join(appRoot, 'electron/utils/round23-ipc-denial-observer.js')
 const systemHandlersSource = readFileSync(systemHandlersPath, 'utf8')
 const round23AdapterSource = readFileSync(round23AdapterPath, 'utf8')
+const externalUrlPolicySource = readFileSync(externalUrlPolicyPath, 'utf8')
 const ipcGateSource = readFileSync(ipcGatePath, 'utf8')
 const trustedWebContentsSource = readFileSync(trustedWebContentsPath, 'utf8')
 const senderValidationSource = readFileSync(senderValidationPath, 'utf8')
@@ -272,6 +274,7 @@ function createHandlerFixture() {
   const vmSources = new Map<string, string>([
     [normalizedWindowsPath(systemHandlersPath), systemHandlersSource],
     [normalizedWindowsPath(round23AdapterPath), round23AdapterSource],
+    [normalizedWindowsPath(externalUrlPolicyPath), externalUrlPolicySource],
     [normalizedWindowsPath(ipcGatePath), ipcGateSource],
     [normalizedWindowsPath(trustedWebContentsPath), trustedWebContentsSource],
     [normalizedWindowsPath(senderValidationPath), senderValidationSource],

@@ -1161,11 +1161,15 @@ export const playVideoHandler: ActionHandler = async (resource, context, resolve
         return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }
       }
       const { themePack, colorScheme } = document.documentElement.dataset
+      const parentFolderId = BaseResources.extractPrimitiveValue((resource as any).parentFolderId)
       const result = await window.electronAPI.openVideoWindow(filePath, {
         title: resourceName, width: 1200, height: 800,
         resizable: true, minimizable: true, maximizable: true,
         themePack, colorScheme,
         ...(resourceId ? { resourceId } : {}),
+        ...(typeof parentFolderId === 'string' && parentFolderId
+          ? { episodeScope: { kind: 'folder', id: parentFolderId } }
+          : {}),
       })
       if (!result?.success) {
         return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }

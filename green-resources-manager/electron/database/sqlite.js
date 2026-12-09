@@ -1018,6 +1018,73 @@ async function batchAddResourcesToPages(entries, onTagsCommitted) {
 }
 
 /**
+ * Caller-transaction variant used by atomic smart-package imports.
+ * It shares the same write, tag-index, page-index and conflict checks as the
+ * standalone batch endpoint without opening a second connection or transaction.
+ */
+function batchAddResourcesToPagesTx(db, entries) {
+  if (!Array.isArray(entries) || entries.length === 0 || entries.length > 5000) {
+    throw bizError('INVALID_INPUT')
+  }
+
+  const prepared = []
+  const seen = new Set()
+  for (const entry of entries) {
+    if (!isPlainRecord(entry) || !SYSTEM_CATEGORY_IDS.includes(entry.pageId) ||
+        typeof entry.resourceType !== 'string' || !isPlainRecord(entry.resource) ||
+        (Object.getPrototypeOf(entry.resource) !== Object.prototype && Object.getPrototypeOf(entry.resource) !== null) ||
+        typeof entry.resource.jsonData === 'string') throw bizError('INVALID_INPUT')
+
+    const pageTable = legacyPageIdToPageTableName(entry.pageId)
+    const identity = canonicalResourceIdentity(entry.resourceType)
+    const resourceTable = identityToTableName(identity)
+    const pageIdentities = PAGE_RESOURCE_IDENTITIES[entry.pageId]
+    const id = entry.resource.id
+    if (!pageTable || !identity || !resourceTable || !pageIdentities?.has(identity) ||
+        typeof id !== 'string' || !id.trim()) throw bizError('INVALID_INPUT')
+    const key = resourceTable + '\u0000' + id
+    if (seen.has(key)) throw bizError('INVALID_INPUT')
+    seen.add(key)
+    prepared.push({ pageTable, identity, resourceTable, resource: entry.resource, id })
+  }
+
+  ensureResourceTablesExist(db)
+  const writeResource = createResourceWriter(db)
+  const pageStatements = new Map()
+  const resourceExistsStatements = new Map()
+  const pageLinksStatements = new Map()
+  for (const item of prepared) {
+    if (pageStatements.has(item.pageTable)) continue
+    const page = '"' + item.pageTable + '"'
+    db.exec('CREATE TABLE IF NOT EXISTS ' + page + ' (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)')
+    pageStatements.set(item.pageTable, db.prepare(
+      'INSERT INTO ' + page + ' (id, resourceType, resourceId) VALUES (lower(hex(randomblob(16))), ?, ?)',
+    ))
+    pageLinksStatements.set(item.pageTable, db.prepare('SELECT resourceType FROM ' + page + ' WHERE resourceId = ?'))
+  }
+  for (const item of prepared) {
+    if (!resourceExistsStatements.has(item.resourceTable)) {
+      resourceExistsStatements.set(item.resourceTable, db.prepare('SELECT 1 FROM "' + item.resourceTable + '" WHERE id = ?'))
+    }
+  }
+
+  for (const item of prepared) {
+    const payloadIdentity = canonicalResourceIdentity(item.resource.resourceType)
+    if (payloadIdentity !== item.identity || identityToTableName(payloadIdentity) !== item.resourceTable) {
+      throw bizError('INVALID_INPUT')
+    }
+    if (resourceExistsStatements.get(item.resourceTable).get(item.id)) throw bizError('RESOURCE_ID_CONFLICT')
+    const existingLinks = pageLinksStatements.get(item.pageTable).all(item.id)
+    if (existingLinks.some(link => canonicalResourceIdentity(link.resourceType) === item.identity)) {
+      throw bizError('RESOURCE_ID_CONFLICT')
+    }
+    writeResource(item.resourceTable, item.identity, item.resource)
+    pageStatements.get(item.pageTable).run(item.identity, item.id)
+  }
+  return prepared.length
+}
+
+/**
  * Phase 16: 可信页面表枚举。
  * 来源：系统分类 + validateCategoryId 通过的 custom-* 分类 + sqlite_master 复核。
  * 不使用 LIKE '%_page' 通配扫描。
@@ -1497,4 +1564,4 @@ function getExistingDatabasePathForSnapshot() {
   })
 }
 
-module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, batchAddResourcesToPages, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, patchSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }
+module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, batchAddResourcesToPages, batchAddResourcesToPagesTx, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, patchSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }

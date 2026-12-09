@@ -5,6 +5,11 @@
   "clearSearch": "Clear search",
   "results": "Search Results",
   "foundResults": "Found {count} results",
+  "view": {
+    "label": "Result layout",
+    "list": "List",
+    "grid": "Grid"
+  },
   "noResults": "No matching results found",
   "startSearch": "Enter keywords or pick tags to start searching...",
   "filters": {

@@ -60,7 +60,7 @@ afterEach(() => {
 })
 
 describe('AppPageHeader bundled-scene readable paint', () => {
-  it('compiles scoped paint only for opt-in title and description text under frosted built-in A/B/D scenes', () => {
+  it('compiles scoped paint only for opt-in title and description text under frosted built-in B scenes', () => {
     const basePaintRules = sceneReadablePaintRules.filter(rule => rule.nodes.some(
       node => node.type === 'decl' && node.prop === 'background' && node.value === 'var(--bg-card)',
     ))
@@ -86,7 +86,7 @@ describe('AppPageHeader bundled-scene readable paint', () => {
       expect(rootSelector).toContain(':root')
       expect(rootSelector).toContain('[data-surface-material=frosted]')
       expect(rootSelector).toContain('[data-background-source=theme]')
-      expect([...rootSelector.matchAll(/\[data-theme=([^\]]+)\]/g)].map(match => match[1]).sort()).toEqual(['a', 'b', 'd'])
+      expect([...rootSelector.matchAll(/\[data-theme=([^\]]+)\]/g)].map(match => match[1]).sort()).toEqual(['b'])
       expect(rootSelector).not.toContain('[data-v-recent-header-readable-paint]')
       expect(selector).not.toContain('data-color-scheme')
 

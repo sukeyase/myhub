@@ -2,19 +2,103 @@
   <section class="grm-desktop-collections" :aria-label="$t('views.collections.name')">
     <div class="grm-desktop-collections__toolbar">
       <button
-        ref="addCollectionButton"
         type="button"
         class="grm-desktop-collections__primary-action"
-        :disabled="isSavingCollection"
+        @click="openSmartPackageImport"
+      >
+        <AppIcon name="folder" decorative size="18" />
+        <span>{{ $t('collections.importPackages') }}</span>
+      </button>
+      <button
+        ref="addCollectionButton"
+        type="button"
+        class="grm-desktop-collections__secondary-action"
+        :disabled="isSavingCollection || legacyCollectionsLoadState !== 'ready'"
         @click="showAddCollectionDialog($event)"
       >
         <AppIcon name="plus" decorative size="18" />
-        <span>{{ $t('collections.addCollection') }}</span>
+        <span>{{ $t('collections.addVideoCollection') }}</span>
       </button>
     </div>
 
+    <section class="grm-desktop-collections__media-groups" :aria-label="$t('collections.mediaGroups')">
+      <header class="grm-desktop-collections__section-header">
+        <h2>{{ $t('collections.mediaGroups') }}</h2>
+        <span>{{ galleryGroups.length }} / {{ galleryTotal }}</span>
+      </header>
+      <div class="grm-desktop-collections__search-row">
+        <label class="grm-desktop-collections__search-label" for="media-group-search">{{ $t('collections.searchPlaceholder') }}</label>
+        <input id="media-group-search" v-model="mediaGroupSearch" type="search" :placeholder="$t('collections.searchPlaceholder')" />
+      </div>
+      <div class="grm-desktop-collections__creator-chips" role="group" :aria-label="$t('collections.creatorFilter')">
+        <button type="button" :aria-pressed="selectedCreator === ''" @click="selectedCreator = ''">{{ $t('collections.allCreators') }}</button>
+        <button
+          v-for="creator in visibleCreators"
+          :key="creator"
+          type="button"
+          :aria-pressed="selectedCreator === creator"
+          @click="selectedCreator = selectedCreator === creator ? '' : creator"
+        >{{ creator }}</button>
+      </div>
+      <p v-if="galleryLoading && galleryGroups.length === 0" class="grm-desktop-collections__gallery-state" role="status">{{ $t('collections.galleryLoading') }}</p>
+      <p v-else-if="galleryLoadFailed && galleryGroups.length === 0" class="grm-desktop-collections__gallery-state" role="alert">{{ $t('collections.galleryLoadFailed') }}</p>
+      <p v-else-if="filteredMediaGroups.length === 0 && !galleryLoading" class="grm-desktop-collections__gallery-state">
+        {{ galleryGroups.length === 0 ? $t('collections.noMediaGroups') : $t('collections.noSearchMatches') }}
+      </p>
+      <div v-if="filteredMediaGroups.length > 0" class="grm-desktop-collections__grid grm-desktop-collections__grid--media-groups">
+        <button
+          v-for="group in filteredMediaGroups"
+          :key="group.id"
+          type="button"
+          class="grm-desktop-collections__card grm-desktop-collections__media-group-card"
+          :aria-label="$t('collections.openGroupDetail', { name: group.displayName || group.cover?.name || $t('collections.unavailable') })"
+          @click="openMediaGroup(group)"
+        >
+          <MediaCardCover
+            :default-cover="!groupCoverSources[group.id] && !groupPreviewPath(group)"
+            :cover-key="group.id"
+            :source="groupCoverSources[group.id] || ''"
+            :alt="group.displayName || group.cover?.name || $t('collections.unavailable')"
+            :resource-path="groupPreviewPath(group)"
+            :resource-type="group.cover?.resourceType || ''"
+            :storage-binding="group.cover?.storageBinding || null"
+            :manual-cover="Boolean(groupManualCoverPath(group))"
+            :auto-preview-enabled="!disguiseMode && Boolean(groupPreviewPath(group))"
+            :fallback-enabled="false"
+            :cover-icon="group.cover?.resourceType === 'video' ? 'video' : group.cover?.resourceType === 'manga' ? 'manga' : 'single-image'"
+          >
+            <template #default="{ coverKey, coverImageAttributes, handleCoverLoad, handleCoverError }">
+              <img :key="coverKey" v-bind="coverImageAttributes" @load="event => handleCoverLoad(event, coverKey)" @error="event => handleCoverError(event, coverKey)" />
+            </template>
+          </MediaCardCover>
+          <div class="grm-desktop-collections__meta">
+            <h3 class="grm-desktop-collections__title">{{ group.displayName || group.cover?.name || $t('collections.unavailable') }}</h3>
+            <p v-if="group.creators?.length" class="grm-desktop-collections__creators">{{ group.creators.join(' · ') }}</p>
+            <div class="grm-desktop-collections__counts" :aria-label="$t('collections.mediaCounts')">
+              <span>{{ $t('collections.stillCount', { count: group.counts.image }) }}</span>
+              <span>{{ $t('collections.gifCount', { count: group.counts.gif }) }}</span>
+              <span>{{ $t('collections.videoCount', { count: group.counts.video }) }}</span>
+            </div>
+            <span class="grm-desktop-collections__member-total">{{ $t('collections.memberTotal', { count: group.memberCount }) }}</span>
+          </div>
+        </button>
+      </div>
+      <p v-if="galleryLoading && galleryGroups.length > 0" class="grm-desktop-collections__gallery-state" role="status">{{ $t('collections.galleryLoading') }}</p>
+      <p v-if="galleryLoadFailed && galleryGroups.length > 0" class="grm-desktop-collections__gallery-state" role="alert">{{ $t('collections.galleryLoadFailed') }}</p>
+    </section>
+
     <div class="grm-desktop-collections__content">
-      <section v-if="collections.length === 0" class="grm-desktop-collections__empty-state">
+      <p v-if="legacyCollectionsLoadState === 'loading'" class="grm-desktop-collections__gallery-state grm-desktop-collections__legacy-loading" role="status">
+        {{ $t('collections.legacyCollectionsLoading') }}
+      </p>
+      <p v-else-if="legacyCollectionsLoadState === 'failed'" class="grm-desktop-collections__gallery-state grm-desktop-collections__legacy-load-error" role="alert">
+        {{ $t('collections.legacyCollectionsLoadFailed') }}
+      </p>
+      <header v-else-if="showLegacySection" class="grm-desktop-collections__section-header grm-desktop-collections__legacy-header">
+        <h2>{{ $t('collections.legacyVideoCollections') }}</h2>
+        <span>{{ collections.length }}</span>
+      </header>
+      <section v-if="showLegacyEmptyState" class="grm-desktop-collections__empty-state">
         <div class="grm-desktop-collections__empty-mark" aria-hidden="true">
           <AppIcon name="folder" decorative size="30" />
         </div>
@@ -22,16 +106,16 @@
         <p>{{ $t('collections.createFirst') }}</p>
         <button
           type="button"
-          class="grm-desktop-collections__primary-action grm-desktop-collections__empty-action"
-          :disabled="isSavingCollection"
+          class="grm-desktop-collections__secondary-action grm-desktop-collections__empty-action"
+          :disabled="isSavingCollection || legacyCollectionsLoadState !== 'ready'"
           @click="showAddCollectionDialog($event)"
         >
           <AppIcon name="plus" decorative size="18" />
-          <span>{{ $t('collections.addCollection') }}</span>
+          <span>{{ $t('collections.addVideoCollection') }}</span>
         </button>
       </section>
 
-      <div v-else class="grm-desktop-collections__grid">
+      <div v-else-if="legacyCollectionsLoadState === 'ready' && collections.length > 0" class="grm-desktop-collections__grid grm-desktop-collections__grid--legacy">
         <article
           v-for="c in collections"
           :key="c.id"
@@ -53,12 +137,19 @@
             <h3 class="grm-desktop-collections__title">{{ c.name }}</h3>
             <p class="grm-desktop-collections__video-count">
               <AppIcon name="video" decorative size="16" />
-              <span>{{ $t('collections.containsVideos', { count: c.videoIds.length }) }}</span>
+              <span>{{ $t('collections.containsVideos', { count: c.videoIds?.length ?? 0 }) }}</span>
             </p>
           </div>
         </article>
       </div>
     </div>
+
+    <MediaGroupDetailPanel
+      :visible="Boolean(selectedMediaGroup)"
+      :group="selectedMediaGroup"
+      :editable="false"
+      @close="closeMediaGroup"
+    />
 
     <Teleport to="body">
       <div
@@ -217,16 +308,71 @@ import saveManager from '../utils/SaveManager.ts'
 import FormField from '../components/FormField.vue'
 import VideoSelector from './video/VideoSelector.vue'
 import AppIcon from '../components/common/AppIcon.vue'
+import MediaCardCover from '../components/media-card/MediaCardCover.vue'
+import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
+import coverManager from '../utils/CoverManager.ts'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
+import { emitRendererEvent } from '../services/rendererEventBus'
 
 export default {
   name: 'CollectionsView',
-  components: { FormField, VideoSelector, AppIcon },
+  components: { FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
+  computed: {
+    visibleCreators() {
+      const query = this.mediaGroupSearch.trim().toLocaleLowerCase()
+      const creators = [...new Set(this.galleryGroups.flatMap(group => [
+        ...(Array.isArray(group.creators) ? group.creators : []),
+        ...(typeof group.creatorName === 'string' ? [group.creatorName] : []),
+      ]))]
+      return creators
+        .filter(name => name.trim().length > 0 && (!query || name.toLocaleLowerCase().includes(query)))
+        .sort((a, b) => a.localeCompare(b))
+    },
+    filteredMediaGroups() {
+      const query = this.mediaGroupSearch.trim().toLocaleLowerCase()
+      return this.galleryGroups.filter(group => {
+        const creators = [
+          ...(Array.isArray(group.creators) ? group.creators : []),
+          ...(typeof group.creatorName === 'string' ? [group.creatorName] : []),
+        ]
+        if (this.selectedCreator && !creators.includes(this.selectedCreator)) return false
+        if (!query) return true
+        const haystack = [group.displayName, group.cover?.name, ...creators].filter(Boolean).join(' ').toLocaleLowerCase()
+        return haystack.includes(query)
+      })
+    },
+    showLegacyEmptyState() {
+      return this.legacyCollectionsLoadState === 'ready' && this.collections.length === 0 &&
+        this.galleryGroups.length === 0 && !this.galleryLoading && !this.galleryLoadFailed
+    },
+    showLegacySection() {
+      return this.legacyCollectionsLoadState === 'ready' && (this.collections.length > 0 || this.showLegacyEmptyState)
+    },
+  },
+  watch: {
+    '$route.query.groupId'() { this.syncRouteGroup() },
+  },
   data() {
     return {
       videoManager: null,
       videos: [],
       collections: [],
+      galleryGroups: [],
+      galleryTotal: 0,
+      galleryLoading: false,
+      galleryLoadFailed: false,
+      mediaGroupSearch: '',
+      selectedCreator: '',
+      selectedMediaGroup: null,
+      groupCoverSources: {},
+      groupCoverPending: {},
+      disguiseMode: isDisguiseModeEnabled(),
+      galleryGeneration: 0,
+      mediaGroupDetailGeneration: 0,
+      mediaGroupEventUnsubscribe: null,
+      mediaGroupRefreshTimer: null,
       showAddDialog: false,
+      legacyCollectionsLoadState: 'loading',
       isSavingCollection: false,
       saveFailed: false,
       isViewActive: true,
@@ -246,24 +392,178 @@ export default {
     }
   },
   async mounted() {
-    try {
-      this.videoManager = new VideoManager()
-      await this.videoManager.loadVideos()
-      this.videos = this.videoManager.getVideos()
-      // 加载持久化的合集
-      this.collections = await saveManager.loadCollections()
-    } catch (e) {
-      console.warn('加载视频列表失败（合集页可先不依赖）:', e)
-      this.videos = []
+    this.disguiseMode = isDisguiseModeEnabled()
+    window.addEventListener('disguise-mode-changed', this.syncDisguiseMode)
+    const bridge = window.electronAPI
+    if (typeof bridge?.onMediaGroupsChanged === 'function') {
+      this.mediaGroupEventUnsubscribe = bridge.onMediaGroupsChanged(() => {
+        if (!this.isViewActive || this.mediaGroupRefreshTimer !== null) return
+        this.mediaGroupRefreshTimer = window.setTimeout(() => {
+          this.mediaGroupRefreshTimer = null
+          if (this.isViewActive) void this.loadMediaGroups()
+        }, 40)
+      })
     }
+    void this.loadMediaGroups()
+    void this.loadLegacyCollections()
+    void this.loadVideos()
   },
   beforeUnmount() {
     this.isViewActive = false
     this.dialogFocusToken += 1
+    this.galleryGeneration += 1
+    this.mediaGroupDetailGeneration += 1
+    if (this.mediaGroupRefreshTimer !== null) window.clearTimeout(this.mediaGroupRefreshTimer)
+    this.mediaGroupRefreshTimer = null
+    if (typeof this.mediaGroupEventUnsubscribe === 'function') this.mediaGroupEventUnsubscribe()
+    this.mediaGroupEventUnsubscribe = null
+    window.removeEventListener('disguise-mode-changed', this.syncDisguiseMode)
   },
   methods: {
+    async loadLegacyCollections() {
+      try {
+        const collections = await saveManager.loadCollections()
+        if (!this.isViewActive) return
+        this.collections = collections
+        this.legacyCollectionsLoadState = 'ready'
+      } catch {
+        if (!this.isViewActive) return
+        this.legacyCollectionsLoadState = 'failed'
+      }
+    },
+    async loadVideos() {
+      try {
+        this.videoManager = new VideoManager()
+        await this.videoManager.loadVideos()
+        if (!this.isViewActive) return
+        this.videos = this.videoManager.getVideos()
+      } catch (e) {
+        if (!this.isViewActive) return
+        console.warn('加载视频列表失败（合集页可先不依赖）:', e)
+        this.videos = []
+      }
+    },
+    openSmartPackageImport() {
+      emitRendererEvent('collections-open-smart-package-import', undefined)
+    },
+    async loadMediaGroups() {
+      const bridge = window.electronAPI
+      const generation = ++this.galleryGeneration
+      this.galleryLoading = true
+      this.galleryLoadFailed = false
+      this.galleryGroups = []
+      this.galleryTotal = 0
+      this.groupCoverSources = {}
+      this.groupCoverPending = {}
+      if (!bridge || typeof bridge.mediaGroupListGallery !== 'function') {
+        this.galleryLoading = false
+        return
+      }
+      let offset = 0
+      let total = 0
+      const limit = 100
+      try {
+        do {
+          const result = await bridge.mediaGroupListGallery({ limit, offset })
+          if (!this.isViewActive || generation !== this.galleryGeneration) return
+          if (!result || result.ok !== true || !Array.isArray(result.data?.groups)) {
+            this.galleryLoadFailed = true
+            return
+          }
+          total = result.data.total
+          if (!Number.isSafeInteger(total) || total < 0) {
+            this.galleryLoadFailed = true
+            return
+          }
+          this.galleryTotal = total
+          const current = new Set(this.galleryGroups.map(group => group.id))
+          const appended = result.data.groups.filter(group => !current.has(group.id))
+          this.galleryGroups = [...this.galleryGroups, ...appended]
+          if (appended.length > 0) void this.resolveGroupCoverSources(generation, appended)
+          const received = result.data.groups.length
+          if (received === 0) {
+            if (offset < total) this.galleryLoadFailed = true
+            break
+          }
+          offset += received
+        } while (offset < total)
+        if (!this.isViewActive || generation !== this.galleryGeneration) return
+        this.galleryLoading = false
+        await this.syncRouteGroup()
+      } catch {
+        if (this.isViewActive && generation === this.galleryGeneration) this.galleryLoadFailed = true
+      } finally {
+        if (this.isViewActive && generation === this.galleryGeneration) this.galleryLoading = false
+      }
+    },
+    groupPreviewPath(group) {
+      return !this.disguiseMode && typeof group?.cover?.resourcePath === 'string' ? group.cover.resourcePath : ''
+    },
+    groupManualCoverPath(group) {
+      if (this.disguiseMode || !group?.cover) return ''
+      const cover = group.cover
+      const candidate = typeof cover.coverPath === 'string' ? cover.coverPath : ''
+      const source = typeof cover.sourcePath === 'string' ? cover.sourcePath : ''
+      const resourcePath = typeof cover.resourcePath === 'string' ? cover.resourcePath : ''
+      const manual = (candidate && candidate !== resourcePath ? candidate : '')
+        || (source && source !== resourcePath ? source : '')
+      return manual && /\.(?:jpe?g|png|webp|avif|bmp)(?:$|[?#])/i.test(manual) ? manual : ''
+    },
+    async resolveGroupCoverSources(generation, groups = this.galleryGroups) {
+      if (this.disguiseMode) return
+      const candidates = groups
+        .map(group => ({ id: group.id, path: this.groupManualCoverPath(group) }))
+        .filter(item => item.path && !this.groupCoverSources[item.id] && !this.groupCoverPending[item.id])
+      let cursor = 0
+      const workers = Array.from({ length: Math.min(6, candidates.length) }, async () => {
+        while (cursor < candidates.length) {
+          const candidate = candidates[cursor++]
+          this.groupCoverPending = { ...this.groupCoverPending, [candidate.id]: true }
+          try {
+            const url = await coverManager.getCoverUrl(candidate.path)
+            if (!this.isViewActive || generation !== this.galleryGeneration || this.disguiseMode) continue
+            if (url) this.groupCoverSources = { ...this.groupCoverSources, [candidate.id]: url }
+          } catch {
+            // A missing optional manual cover leaves the trusted resource preview in place.
+          } finally {
+            const pending = { ...this.groupCoverPending }
+            delete pending[candidate.id]
+            this.groupCoverPending = pending
+          }
+        }
+      })
+      await Promise.all(workers)
+    },
+    syncDisguiseMode() {
+      this.disguiseMode = isDisguiseModeEnabled()
+      if (this.disguiseMode) this.groupCoverSources = {}
+      else void this.resolveGroupCoverSources(this.galleryGeneration)
+    },
+    async openMediaGroup(summary) {
+      const api = window.electronAPI
+      if (!this.isViewActive || !api?.mediaGroupGet) return
+      const generation = ++this.mediaGroupDetailGeneration
+      try {
+        const result = await api.mediaGroupGet({ groupId: summary.id })
+        if (!this.isViewActive || generation !== this.mediaGroupDetailGeneration) return
+        if (result?.ok && result.data?.id === summary.id) this.selectedMediaGroup = result.data
+      } catch {
+        // The detail panel stays closed if the authoritative group read fails.
+      }
+    },
+    closeMediaGroup() {
+      this.mediaGroupDetailGeneration += 1
+      this.selectedMediaGroup = null
+    },
+    async syncRouteGroup() {
+      const groupId = this.$route?.query?.groupId
+      if (typeof groupId !== 'string' || !groupId || !this.isViewActive || this.galleryLoading) return
+      if (this.selectedMediaGroup?.id === groupId) return
+      const group = this.galleryGroups.find(item => item.id === groupId)
+      if (group) await this.openMediaGroup(group)
+    },
     showAddCollectionDialog(event) {
-      if (this.isSavingCollection || !this.isViewActive) return
+      if (this.isSavingCollection || !this.isViewActive || this.legacyCollectionsLoadState !== 'ready') return
       this.dialogFocusToken += 1
       const focusToken = this.dialogFocusToken
       const trigger = event && event.currentTarget
@@ -402,7 +702,7 @@ export default {
       }
     },
     async addCollection() {
-      if (this.isSavingCollection || !this.isViewActive) return
+      if (this.isSavingCollection || !this.isViewActive || this.legacyCollectionsLoadState !== 'ready') return
       if (!this.newCollection.name || !this.newCollection.name.trim()) {
         alert('请填写合集名称')
         return
@@ -456,27 +756,52 @@ export default {
   width: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   color: var(--text-primary);
 }
 
 .grm-desktop-collections__toolbar {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 10px;
   padding: 16px clamp(16px, 2.2vw, 28px);
   border-bottom: 1px solid var(--border-color);
   background: color-mix(in srgb, var(--bg-card) 72%, transparent);
 }
 
 .grm-desktop-collections__content {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  min-height: auto;
+  overflow: visible;
   padding: clamp(16px, 2.2vw, 28px);
 }
+
+.grm-desktop-collections__media-groups { padding: clamp(16px, 2.2vw, 28px); border-bottom: 1px solid var(--border-color); }
+.grm-desktop-collections__section-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: min(100%, 1440px); margin: 0 auto 14px; }
+.grm-desktop-collections__section-header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
+.grm-desktop-collections__section-header > span { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.grm-desktop-collections__legacy-header { margin-bottom: 18px; }
+.grm-desktop-collections__search-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; width: min(100%, 1440px); margin: 0 auto 12px; }
+.grm-desktop-collections__search-row input { box-sizing: border-box; width: 100%; min-height: 38px; padding-block: 6px; padding-inline: 12px; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-card); color: var(--text-primary); font: inherit; }
+.grm-desktop-collections__search-label,.grm-desktop-collections__creator-search-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.grm-desktop-collections__creator-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; width: min(100%, 1440px); margin: 0 auto 16px; }
+.grm-desktop-collections__creator-chips button { min-height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); cursor: pointer; }
+.grm-desktop-collections__creator-chips button[aria-pressed="true"] { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-card)); color: var(--text-primary); font-weight: var(--font-weight-semibold); }
+.grm-desktop-collections__gallery-state { width: min(100%, 1440px); margin: 18px auto 0; color: var(--text-secondary); text-align: center; }
+.grm-desktop-collections__grid--media-groups { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.grm-desktop-collections__media-group-card { display: flex; flex-direction: column; width: 100%; padding: 0; color: var(--text-primary); text-align: start; font: inherit; cursor: pointer; transition: border-color 160ms ease, transform 160ms ease; }
+.grm-desktop-collections__media-group-card:hover { border-color: var(--color-primary); transform: translateY(-2px); }
+.grm-desktop-collections__media-group-card:focus-visible { outline: 3px solid color-mix(in srgb, var(--color-primary) 44%, transparent); outline-offset: 2px; }
+.grm-desktop-collections__media-group-card :deep(.media-image) { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bg-popover); }
+.grm-desktop-collections__media-group-card :deep(.media-image img) { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 18%; }
+.grm-desktop-collections__media-group-card .grm-desktop-collections__meta { width: 100%; box-sizing: border-box; }
+.grm-desktop-collections__creators { margin: -4px 0 10px; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--line-height-base); overflow-wrap: anywhere; }
+.grm-desktop-collections__counts { display: flex; flex-wrap: wrap; gap: 5px; }
+.grm-desktop-collections__counts span,.grm-desktop-collections__member-total { display: inline-flex; min-height: 28px; align-items: center; padding: 3px 8px; border: 1px solid var(--border-color); border-radius: 999px; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: 1.2; }
+.grm-desktop-collections__member-total { margin-top: 8px; }
 
 .grm-desktop-collections__grid {
   display: grid;
@@ -528,9 +853,13 @@ export default {
 .grm-desktop-collections__title {
   margin: 0 0 12px;
   color: var(--text-primary);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
+  font-size: var(--font-size-card-title);
+  font-weight: 600;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
@@ -604,7 +933,7 @@ export default {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  min-height: 44px;
+  min-height: 38px;
   border: 1px solid transparent;
   border-radius: 11px;
   font: inherit;
@@ -626,7 +955,7 @@ export default {
 }
 
 .grm-desktop-collections__primary-action {
-  min-height: 48px;
+  min-height: 38px;
   padding: 0 18px;
   background: var(--color-primary-hover);
   color: var(--action-primary-fg);
@@ -982,6 +1311,15 @@ export default {
   }
 }
 
+@media (pointer: coarse) {
+  .grm-desktop-collections__search-row input,
+  .grm-desktop-collections__creator-chips button,
+  .grm-desktop-collections__primary-action,
+  .grm-desktop-collections__secondary-action {
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .grm-desktop-collections__primary-action,
   .grm-desktop-collections__secondary-action,
@@ -990,4 +1328,3 @@ export default {
   }
 }
 </style>
-

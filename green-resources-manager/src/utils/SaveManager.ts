@@ -323,8 +323,30 @@ class SaveManager {
     return this.writeJsonFile(this.filePaths.collections, { collections, timestamp: nowIso(), version: this.version })
   }
   async loadCollections(): Promise<any[]> {
-    const data = await this.readJsonFile(this.filePaths.collections)
-    return Array.isArray(data?.collections) ? data.collections : []
+    let document: any
+    let isMissing = false
+    const native = api()
+    if (native) {
+      let result: any
+      try { result = await native.readJsonFile(this.filePaths.collections) }
+      catch { throw new Error('Collections read failed') }
+      if (result?.success === true) document = result.data
+      else if (result?.error === '文件不存在' || result?.code === 'ENOENT') isMissing = true
+      else throw new Error('Collections read failed')
+    } else {
+      try {
+        const raw = localStorage.getItem(this.filePaths.collections)
+        if (raw === null) isMissing = true
+        else document = JSON.parse(raw)
+      } catch { throw new Error('Collections read failed') }
+    }
+
+    if (isMissing) return []
+    if (!isRecord(document) || !Array.isArray(document.collections) || document.collections.some(collection =>
+      !isRecord(collection) || (owns(collection, 'videoIds') && !Array.isArray(collection.videoIds)))) {
+      throw new Error('Collections data is invalid')
+    }
+    return document.collections
   }
 
   enqueueSettingsSave(settings: any): Promise<WorkspaceLayoutSaveResult> {

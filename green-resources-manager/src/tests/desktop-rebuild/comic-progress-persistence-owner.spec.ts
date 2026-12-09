@@ -51,6 +51,7 @@ type Result = { ok: boolean; message?: string }
 type ResourceActionOptions = { handlerName?: string }
 
 interface ApiMock {
+  onMediaGroupsChanged: Window['electronAPI']['onMediaGroupsChanged']
   readJsonFile: Mock<(path: string) => Promise<{ success: boolean; data?: unknown; error?: string }>>
   writeJsonFile: Mock<(path: string, data: unknown) => Promise<{ success: boolean }>>
   folderList: Mock<(input: { pageId: string; resourceType: string | string[] }) => Promise<{ ok: boolean; data?: unknown[]; message?: string }>>
@@ -206,6 +207,7 @@ interface MountedPage {
 
 async function mountMangaPage(options: MountOptions): Promise<MountedPage> {
   const api: ApiMock = {
+    onMediaGroupsChanged: vi.fn(() => () => undefined),
     readJsonFile: vi.fn(async () => ({ success: false, error: 'not found' })),
     writeJsonFile: vi.fn(async () => ({ success: true })),
     folderList: vi.fn(async () => ({ ok: true, data: [] })),

@@ -38,5 +38,37 @@
     "backToStart": "Back to start page",
     "opening": "Opening…",
     "failed": "Could not open. Please try again."
+  },
+  "quickLook": {
+    "title": "Quick Look",
+    "open": "Open resource",
+    "openSystem": "Open with system app",
+    "hidden": "Resource contents are hidden in disguise mode.",
+    "unavailable": "This resource is currently unavailable.",
+    "summary": "This file type is shown as a resource summary.",
+    "previewFailed": "The preview could not be created.",
+    "textLimited": "Only the beginning of the file is shown.",
+    "pdfPage": "Page 1 of {count}",
+    "resourceCount": "{current} / {total}",
+    "fileSize": "File size: {size}",
+    "typeImage": "Image",
+    "typeVideo": "Video",
+    "typeAudio": "Audio",
+    "typeText": "Text",
+    "typePdf": "PDF",
+    "typeSummary": "Resource summary"
+  },
+  "commandPalette": {
+    "title": "Quick Launch",
+    "placeholder": "Search pages, categories, and recently viewed items",
+    "pages": "Pages",
+    "categories": "Custom categories",
+    "recent": "Recently viewed",
+    "resources": "Global search",
+    "searchAll": "Search all resources for “{keyword}”",
+    "loadingRecent": "Loading recent resources…",
+    "noRecent": "No recent resources.",
+    "noResults": "No matching results.",
+    "searchFailed": "Resource search is temporarily unavailable."
   }
 }

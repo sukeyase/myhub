@@ -4,14 +4,16 @@
  */
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import { setLanguage } from '../locales'
+import i18n, { setLanguage } from '../locales'
 
 vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
 }))
 import notify from '../utils/NotificationService.ts'
 import CategoryResourceView from '../pages/CategoryResourceView.vue'
+import { useQuickLookContext } from '../composables/useQuickLookContext'
 import type {
   CategoryRecord,
   CategoryEnvelope,
@@ -24,6 +26,8 @@ import type {
 
 const CUSTOM_ID = 'custom-1234567890-deadbeef'
 
+const DETAIL_PANEL_STUB = { template: '<div class="detail-panel-stub" />', props: ['visible', 'embedded', 'item', 'type'] }
+
 const MEDIACARD_STUB = {
   template: '<div class="media-card-stub" @click="$emit(\'click\')">{{ item?.name?.value ?? item?.name }}</div>',
   props: ['item', 'type', 'isElectronEnvironment', 'tagsClickable', 'scale'],
@@ -35,7 +39,7 @@ function gameRow(id: string) {
     resourceType: 'games',
     resourceId: id,
     addedAt: `2026-01-0${id.slice(-1)}T00:00:00.000Z`,
-    jsonData: { id, resourceType: 'game', name: `游戏-${id}`, tags: ['RPG'] },
+    jsonData: { id, resourceType: 'game', name: `游戏-${id}`, tags: ['RPG'], developers: [`Studio ${id}`] },
   }
 }
 
@@ -85,15 +89,15 @@ function makeRouter(): Router {
   })
 }
 
-async function mountView(categoryId = CUSTOM_ID, api = makeApi()) {
+async function mountView(categoryId = CUSTOM_ID, api = makeApi(), realCards = false) {
   const router = makeRouter()
   await router.push({ name: 'category-detail', params: { categoryId } })
   await router.isReady()
   const w = mount(CategoryResourceView, {
     props: { categoryId },
-    global: { plugins: [router], stubs: {
-      MediaCard: MEDIACARD_STUB,
-      DetailPanel: { template: '<div class="detail-panel-stub" />', props: ['visible', 'embedded', 'item', 'type'] },
+    global: { plugins: realCards ? [router, i18n, createPinia()] : [router], stubs: {
+      MediaCard: realCards ? false : MEDIACARD_STUB,
+      DetailPanel: DETAIL_PANEL_STUB,
     } },
     attachTo: document.body,
   })
@@ -111,6 +115,56 @@ afterEach(() => {
   vi.mocked(notify.toast).mockClear()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
+})
+
+it('分类布局偏好使用各自分类 ID，离开后恢复原选择', async () => {
+  const nextId = 'custom-1234567891-aabbccdd'
+  const keys = [CUSTOM_ID, nextId].map(id => 'myhub.resource-view-mode.category.' + id)
+  const previous = keys.map(key => localStorage.getItem(key))
+  keys.forEach(key => localStorage.removeItem(key))
+  const { w } = await mountView(CUSTOM_ID, makeApi(), true)
+  const mode = (name: string) => w.get('[data-testid="resource-view-' + name + '"]')
+  try {
+    expect(mode('masonry').attributes('aria-pressed')).toBe('true')
+    expect(w.findAll('.resource-masonry-feed .media-card--masonry')).toHaveLength(2)
+    await w.get('button.media-editorial-credit').trigger('click')
+    expect(w.findAll('.resource-masonry-feed .media-card--masonry')).toHaveLength(1)
+    expect(w.find('.detail-panel-stub').exists()).toBe(false)
+    await w.get('.creator-filter').trigger('click')
+    expect(w.findAll('.resource-masonry-feed .media-card--masonry')).toHaveLength(2)
+    const menuButton = w.get('button.media-editorial-more')
+    vi.spyOn(menuButton.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(21, 31, 20, 16))
+    await menuButton.trigger('click', { detail: 0 })
+    expect(w.vm.cardMenu).toMatchObject({ visible: true, x: 21, y: 47 })
+    w.vm.hideCardMenu()
+    expect(w.find('.detail-panel-stub').exists()).toBe(false)
+    const [firstCard, secondCard] = w.findAll('.resource-masonry-feed .media-card--masonry')
+    await secondCard.trigger('click')
+    const existingPreview = w.vm.selectedPreview
+    expect(secondCard.attributes('aria-current')).toBe('true')
+    await menuButton.trigger('click', { detail: 0 })
+    expect(w.vm.cardMenu.target).not.toBe(existingPreview)
+    expect(w.vm.selectedPreview).toBe(existingPreview)
+    expect(firstCard.attributes('aria-current')).toBeUndefined()
+    w.vm.hideCardMenu()
+
+
+    await mode('grid').trigger('click')
+    await w.setProps({ categoryId: nextId })
+    await flushPromises()
+    expect(mode('masonry').attributes('aria-pressed')).toBe('true')
+    await mode('list').trigger('click')
+    await w.setProps({ categoryId: CUSTOM_ID })
+    await flushPromises()
+    expect(mode('grid').attributes('aria-pressed')).toBe('true')
+  } finally {
+    w.unmount()
+    keys.forEach((key, index) => {
+      const value = previous[index]
+      if (value === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, value)
+    })
+  }
 })
 
 describe('CategoryResourceView 参数守卫 (T-V5)', () => {
@@ -144,6 +198,74 @@ describe('CategoryResourceView 跨类型加载与 load-more (T-V5)', () => {
     w.unmount()
   })
 
+  it('卡片可聚焦；Enter 选择，Space 打开 Quick Look 且恢复焦点标记跟随选中项', async () => {
+    const { w, router } = await mountView()
+    const quickLook = useQuickLookContext()
+    try {
+      const cards = w.findAll('.media-card-stub')
+      expect(cards[0]!.attributes('role')).toBe('button')
+      expect(cards[0]!.attributes('tabindex')).toBe('0')
+      expect(cards[0]!.attributes('data-quicklook-selectable')).toBe('true')
+      expect(cards[0]!.attributes('data-quicklook-key')).toBe('games::g-1')
+
+      await cards[0]!.trigger('keydown', { key: 'Enter' })
+      expect((w.vm as any).selectedPreview.resourceId).toBe('g-1')
+      expect(cards[0]!.attributes('aria-current')).toBe('true')
+
+      await cards[1]!.trigger('keydown', { key: ' ', code: 'Space' })
+      expect(quickLook.isOpen.value).toBe(true)
+      expect(quickLook.currentItem.value?.key).toBe('games::g-2')
+      expect(cards[1]!.attributes('aria-current')).toBe('true')
+      expect(await quickLook.openCurrent('internal')).toBe(true)
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('games')
+      expect(router.currentRoute.value.query.action).toBe('open')
+      expect(quickLook.isOpen.value).toBe(false)
+    } finally {
+      quickLook.close()
+      w.unmount()
+    }
+  })
+
+  it('卡片快捷键遵循共享弹层守卫并保留嵌套标签的 Enter/Space', async () => {
+    const { w } = await mountView()
+    const quickLook = useQuickLookContext()
+    const card = w.find('.media-card-stub')
+    try {
+      const nestedTag = document.createElement('span')
+      nestedTag.setAttribute('role', 'button')
+      nestedTag.tabIndex = 0
+      const tagShortcutKeys: string[] = []
+      nestedTag.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        event.stopPropagation()
+        tagShortcutKeys.push(event.key)
+      })
+      card.element.appendChild(nestedTag)
+      const nestedEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      const nestedSpace = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })
+      nestedTag.dispatchEvent(nestedEnter)
+      nestedTag.dispatchEvent(nestedSpace)
+      expect(nestedEnter.defaultPrevented).toBe(true)
+      expect(nestedSpace.defaultPrevented).toBe(true)
+      expect(tagShortcutKeys).toEqual(['Enter', ' '])
+      expect(quickLook.isOpen.value).toBe(false)
+
+      const overlay = document.createElement('div')
+      overlay.className = 'fun-modal__overlay'
+      document.body.appendChild(overlay)
+      const blockedSpace = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })
+      card.element.dispatchEvent(blockedSpace)
+      expect(blockedSpace.defaultPrevented).toBe(false)
+      expect(quickLook.isOpen.value).toBe(false)
+      overlay.remove()
+    } finally {
+      quickLook.close()
+      w.unmount()
+    }
+  })
+
   it('load-more 追加下一页（携带 cursor）且去重；游标耗尽后按钮消失', async () => {
     const api = makeApi()
     api.categoryMembersHydrate
@@ -164,6 +286,46 @@ describe('CategoryResourceView 跨类型加载与 load-more (T-V5)', () => {
     })
     expect(w.findAll('.media-card-stub').length).toBe(3) // 去重后 3 张
     expect(w.findAll('button').find((b) => b.text().includes('加载更多'))).toBeUndefined()
+    w.unmount()
+  })
+
+  it('水合批次无可用行时仍可续载；关键词无命中不隐藏游标入口', async () => {
+    const api = makeApi()
+    api.categoryMembersHydrate
+      .mockResolvedValueOnce({ ok: true, data: {
+        items: [], total: 3, nextCursor: 'cursor-empty', skippedOrphans: 1, limit: 200,
+      } })
+      .mockResolvedValueOnce({ ok: true, data: {
+        items: [gameRow('g-1')], total: 3, nextCursor: null, skippedOrphans: 0, limit: 200,
+      } })
+    const { w } = await mountView(CUSTOM_ID, api)
+    const vm = w.vm as any
+    vm.keywordFilter = 'not loaded'
+    await flushPromises()
+    expect(w.text()).toContain('当前已加载资源中没有匹配项')
+    const loadMore = w.find('.category-resource-loadmore')
+    expect(loadMore.exists()).toBe(true)
+    await loadMore.trigger('click')
+    await flushPromises()
+    expect(api.categoryMembersHydrate.mock.calls[1][0]).toEqual({
+      categoryId: CUSTOM_ID, limit: 200, cursor: 'cursor-empty',
+    })
+    expect(w.find('.category-resource-loadmore').exists()).toBe(false)
+    vm.keywordFilter = ''
+    await flushPromises()
+    expect(w.findAll('.media-card-stub').length).toBe(1)
+    w.unmount()
+  })
+
+  it('右键打开资源通过可信引用入口附加 action=open', async () => {
+    const { w, router } = await mountView()
+    const vm = w.vm as any
+    vm.showCardMenu({ clientX: 0, clientY: 0 } as MouseEvent, vm.rawItems[0])
+    vm.handleCardMenuItemClick({ key: 'open' })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({
+      resourceId: 'g-1', resourceType: 'game', pageId: 'games', action: 'open',
+    })
     w.unmount()
   })
 
@@ -205,6 +367,20 @@ describe('CategoryResourceView 跨类型加载与 load-more (T-V5)', () => {
     w.unmount()
   })
 
+  it('routes an embedded detail tag to its exact discovery dimension', async () => {
+    const api = Object.assign(makeApi(), { facetsListSummary: vi.fn(), facetsQueryResources: vi.fn() })
+    const { w, router } = await mountView(CUSTOM_ID, api)
+    try {
+      await w.findAll('.media-card-stub')[0].trigger('click')
+      w.getComponent(DETAIL_PANEL_STUB).vm.$emit('tag-click', '作者： Ｆoo')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('category-center')
+      expect(router.currentRoute.value.query).toEqual({ dimension: 'creator', canonical: 'foo' })
+    } finally {
+      w.unmount()
+    }
+  })
+
   it('加载失败 → 错误态 + 重试', async () => {
     const api = makeApi()
     api.categoryMembersHydrate
@@ -221,6 +397,135 @@ describe('CategoryResourceView 跨类型加载与 load-more (T-V5)', () => {
 })
 
 describe('CategoryResourceView 成员操作与广播 (T-V5)', () => {
+  it('Shift+F10 打开卡片菜单，Escape 关闭并把焦点还给卡片', async () => {
+    const { w } = await mountView()
+    try {
+      const card = w.get('.media-card-stub')
+      await card.trigger('keydown', { key: 'F10', shiftKey: true })
+      await flushPromises()
+      const firstItem = document.body.querySelector<HTMLButtonElement>('.fun-context-menu [role="menuitem"]')
+      expect(firstItem).not.toBeNull()
+      expect(document.activeElement).toBe(firstItem)
+      firstItem!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(document.body.querySelector('.fun-context-menu')).toBeNull()
+      expect(document.activeElement).toBe(card.element)
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('音频文件夹的打开和速览打开走目录动作，所在目录使用定位动作', async () => {
+    const path = 'D:\\synthetic-audio'
+    const api = Object.assign(makeApi(), {
+      resolveResourcePath: vi.fn(async () => ({ success: true, status: 'AVAILABLE', resolvedPath: path, binding: null })),
+      openFolder: vi.fn(async () => ({ success: true })),
+      openFileFolder: vi.fn(async () => ({ success: true })),
+    })
+    api.categoryMembersHydrate.mockResolvedValue({
+      ok: true, data: {
+        items: [{
+          resourceType: 'audioFolder', resourceId: 'af-1', addedAt: '2026-01-01',
+          jsonData: { id: 'af-1', resourceType: 'audioFolder', name: '音频夹', resourcePath: path },
+        }],
+        total: 1, nextCursor: null, skippedOrphans: 0, limit: 200,
+      },
+    })
+    const { w } = await mountView(CUSTOM_ID, api)
+    const quickLook = useQuickLookContext()
+    const card = w.findComponent(MEDIACARD_STUB)
+    async function selectMenuItem(index: number) {
+      card.vm.$emit('contextmenu', new MouseEvent('contextmenu'))
+      await flushPromises()
+      document.body.querySelectorAll<HTMLButtonElement>('.fun-context-menu .fun-context-item')[index]!.click()
+      await flushPromises()
+    }
+    try {
+      await selectMenuItem(0)
+      expect(api.resolveResourcePath).toHaveBeenCalled()
+      expect(api.openFolder).toHaveBeenCalledExactlyOnceWith(path)
+      expect(api.openFileFolder).not.toHaveBeenCalled()
+      await selectMenuItem(1)
+      expect(api.openFileFolder).toHaveBeenCalledExactlyOnceWith(path)
+      expect(quickLook.openSelected()).toBe(true)
+      expect(await quickLook.openCurrent('internal')).toBe(true)
+      expect(api.openFolder).toHaveBeenCalledTimes(2)
+      expect(api.openFileFolder).toHaveBeenCalledTimes(1)
+    } finally {
+      quickLook.close()
+      w.unmount()
+    }
+  })
+
+  it('移出确认后清理对应详情和速览，失败时保留详情', async () => {
+    const api = makeApi()
+    api.categoryMembersApply.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    const { w } = await mountView(CUSTOM_ID, api)
+    const quickLook = useQuickLookContext()
+    const card = w.findComponent(MEDIACARD_STUB)
+    const remove = async () => {
+      card.vm.$emit('contextmenu', new MouseEvent('contextmenu'))
+      await flushPromises()
+      const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.fun-context-item'))
+        .find(item => item.textContent?.includes('从此分类移出'))
+      expect(button).toBeDefined()
+      button!.click()
+      await flushPromises()
+    }
+    try {
+      await remove()
+      expect(w.find('.category-resource-preview').exists()).toBe(true)
+      expect(notify.toast).toHaveBeenCalled()
+      expect(quickLook.openSelected()).toBe(true)
+      await remove()
+      expect(w.find('.category-resource-preview').exists()).toBe(false)
+      expect(quickLook.isOpen.value).toBe(false)
+    } finally {
+      quickLook.close()
+      w.unmount()
+    }
+  })
+
+  it('移出响应保留已改选详情，只有完整刷新才能确认另一成员已不在分类', async () => {
+    const api = makeApi()
+    const pending = defer<CategoryEnvelope<CategoryMembersApplyResult>>()
+    api.categoryMembersApply.mockReturnValueOnce(pending.promise)
+    const { w } = await mountView(CUSTOM_ID, api)
+    vi.useFakeTimers()
+    try {
+      const [first, second] = w.findAllComponents(MEDIACARD_STUB)
+      first!.vm.$emit('contextmenu', new MouseEvent('contextmenu'))
+      await flushPromises()
+      const button = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.fun-context-item'))
+        .find(item => item.textContent?.includes('从此分类移出'))
+      expect(button).toBeDefined()
+      button!.click()
+      await second!.trigger('click')
+      pending.resolve({ ok: true, data: {
+        addedCount: 0, duplicateCount: 0, removedCount: 1, missingCount: 0, byCategory: {},
+      } })
+      await flushPromises()
+      expect((w.vm as any).selectedPreview?.resourceId).toBe('g-2')
+
+      api.categoryMembersHydrate.mockResolvedValueOnce({ ok: true, data: {
+        items: [], total: 1, nextCursor: 'partial', skippedOrphans: 0, limit: 200,
+      } })
+      broadcastHandler!({ changeType: 'members', categoryId: CUSTOM_ID })
+      await vi.advanceTimersByTimeAsync(350)
+      expect((w.vm as any).selectedPreview?.resourceId).toBe('g-2')
+
+      api.categoryMembersHydrate.mockResolvedValueOnce({ ok: true, data: {
+        items: [], total: 0, nextCursor: null, skippedOrphans: 0, limit: 200,
+      } })
+      broadcastHandler!({ changeType: 'members', categoryId: CUSTOM_ID })
+      await vi.advanceTimersByTimeAsync(350)
+      expect(w.find('.category-resource-preview').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+      w.unmount()
+    }
+  })
+
   it('右键"从此分类移出" → 一次 categoryMembersApply（纯 remove 报文）', async () => {
     const { w, api } = await mountView()
     await w.findAll('.media-card-stub')[0].trigger('contextmenu')
@@ -228,7 +533,10 @@ describe('CategoryResourceView 成员操作与广播 (T-V5)', () => {
     const vm = w.vm as any
     vm.showCardMenu({ clientX: 0, clientY: 0 } as MouseEvent, vm.rawItems[0])
     await flushPromises()
-    await w.find('.category-resource-context-item').trigger('click')
+    const removeButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.fun-context-menu .fun-context-item'))
+      .find((button) => button.textContent?.includes('从此分类移出'))
+    expect(removeButton).toBeDefined()
+    removeButton!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     expect(api.categoryMembersApply).toHaveBeenCalledTimes(1)
     expect(api.categoryMembersApply).toHaveBeenCalledWith({
@@ -547,7 +855,7 @@ describe('ACCEPT-119 P1 返工｜真实 router-view 同路由参数切换（批 
     const menuEvent = new MouseEvent('contextmenu', { clientX: 1, clientY: 1 })
     w.findComponent(MEDIACARD_STUB).vm.$emit('contextmenu', menuEvent)
     await flushPromises()
-    expect(w.find('.category-resource-context-menu').exists()).toBe(true)
+    expect(document.body.querySelector('.fun-context-menu')).not.toBeNull()
 
     await router.push({ name: 'category-detail', params: { categoryId: PARENT_ID } })
     await flushPromises()
@@ -557,7 +865,7 @@ describe('ACCEPT-119 P1 返工｜真实 router-view 同路由参数切换（批 
     expect((parentsCalls[parentsCalls.length - 1][0] as { cursor?: string }).cursor).toBeUndefined()
     expect(w.text()).not.toContain('加载更多')
     // 右键目标已清空（菜单不再被 A 状态带出）
-    expect(w.find('.category-resource-context-menu').exists()).toBe(false)
+    expect(document.body.querySelector('.fun-context-menu')).toBeNull()
     w.unmount()
   })
 

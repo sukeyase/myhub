@@ -156,6 +156,7 @@ function createMainWiringHarness(
     webContents,
     isDestroyed: () => false,
     on: vi.fn(),
+    once: vi.fn(),
     isMinimized: () => false,
     restore: vi.fn(),
     focus: vi.fn(),
@@ -224,6 +225,14 @@ function createMainWiringHarness(
     './services/database-snapshot-source': { createDatabaseSnapshotSourceFactory: vi.fn(() => databaseFactory) },
     './services/database-restore-outcome': outcomeHandlers,
     './ipc/database-snapshot-handlers': databaseSnapshotHandlers,
+    './ipc/facet-handlers': { registerFacetIpcHandlers: vi.fn() },
+    './lan/lan-collections': {
+      createLanCollectionsReader: vi.fn(() => ({
+        readCollections: vi.fn(), readCollection: vi.fn(), readFolderCover: vi.fn(),
+      })),
+    },
+    './lan/lan-server': { createLanMobileHost: vi.fn(() => ({ stop: vi.fn(async () => undefined) })) },
+    './utils/development-preview-protocol': { createDevelopmentPreviewProtocol: vi.fn(() => ({ register: vi.fn() })) },
     './window/main-window': mainWindowModule,
     './utils/data-root': dataRoot,
     './utils/windows-portable': windowsPortableModule,

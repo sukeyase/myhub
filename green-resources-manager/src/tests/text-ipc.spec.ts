@@ -35,6 +35,7 @@ const CHANNELS = [
   'readTextChunk',
   'buildTextIndex',
   'searchText',
+  'scanTextChapters',
   'updateNovelReadingState',
   'getNovelReadingState',
 ]
@@ -168,11 +169,103 @@ afterEach(() => {
   if (tmp) tmp.cleanup()
 })
 
-describe('9 通道注册', () => {
+describe('文本通道注册', () => {
   it('全部通道已注册', () => {
     for (const c of CHANNELS) {
       expect(ipc.handlers.has(c)).toBe(true)
     }
+  })
+})
+
+describe('TXT chapter and bookmark anchors', () => {
+  async function openFixture(source: Buffer | string, encoding: string) {
+    fs.writeFileSync(bookPath, source)
+    const result = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n1' }, encoding })
+    expect(result.ok).toBe(true)
+    return result.sessionId as string
+  }
+
+  it('finds headings across a UTF-8 window and seeks with correct byte, character and line offsets', async () => {
+    const prefix = 'x'.repeat(64 * 1024 - 1) + '\r\n'
+    const title = '第一篇开始'
+    const sid = await openFixture(prefix + title + '\r正文\nChapter IV: Return\n后记', 'utf-8')
+    const result = await invoke('scanTextChapters', { sessionId: sid, operationId: 'scan' })
+    expect(result.chapters.map((chapter: any) => [chapter.text, chapter.line])).toEqual([
+      [title, 2], ['Chapter IV: Return', 4], ['后记', 5],
+    ])
+    const chapter = result.chapters[0]
+    expect(sessionRegistry.resolveAnchor(sid, chapter.anchorRef.anchorId)).toMatchObject({
+      byteOffset: Buffer.byteLength(prefix), charOffset: prefix.length, line: 2, column: 1,
+    })
+    const read = await invoke('readTextChunk', { sessionId: sid, anchorId: chapter.anchorRef.anchorId, maxChars: 12, operationId: 'read-heading' })
+    expect(read.text.startsWith(title)).toBe(true)
+  })
+
+  it('handles BOM, rejects stale local bookmark offsets and restores a saved offset through a new live session', async () => {
+    const fixture = Buffer.from('\uFEFF前面\r\n# Title\n正文', 'utf16le')
+    const sid = await openFixture(fixture, 'utf-16le')
+    const result = await invoke('scanTextChapters', { sessionId: sid, operationId: 'scan' })
+    expect(result.chapters[0]).toMatchObject({ text: 'Title', charOffset: 4, line: 2 })
+    const snapshot = await invoke('scanTextChapters', {
+      sessionId: sid, operationId: 'save', bookmarkAnchorId: result.chapters[0].anchorRef.anchorId,
+    })
+    await invoke('closeTextSession', { sessionId: sid })
+    const newSession = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n1' }, encoding: 'utf-16le' })
+    const seek = await invoke('scanTextChapters', {
+      sessionId: newSession.sessionId, operationId: 'seek', bookmark: snapshot.savedBookmark,
+    })
+    expect(seek.bookmark.anchorRef.sessionId).toBe(newSession.sessionId)
+    const read = await invoke('readTextChunk', {
+      sessionId: newSession.sessionId, anchorId: seek.bookmark.anchorRef.anchorId, maxChars: 7, operationId: 'read-saved',
+    })
+    expect(read.text).toBe('# Title')
+    const stale = await invoke('scanTextChapters', {
+      sessionId: newSession.sessionId, operationId: 'stale', bookmark: { ...snapshot.savedBookmark, encoding: 'utf-8' },
+    })
+    expect(stale.code).toBe('BOOKMARK_STALE')
+  })
+
+  it('caps heading results and refuses pathname and unaffiliated owner inputs', async () => {
+    const sid = await openFixture(Array.from({ length: 2002 }, (_, index) => `Chapter ${index}\n`).join(''), 'utf-8')
+    const input = { sessionId: sid, operationId: 'many' }
+    expect((await invoke('scanTextChapters', { ...input, path: bookPath })).code).toBe('INVALID_INPUT')
+    expect((await invoke('scanTextChapters', input, 8)).ok).toBe(false)
+    const result = await invoke('scanTextChapters', input)
+    expect(result.chapters).toHaveLength(2000)
+    expect(result.truncated).toBe(true)
+    const repeated = await invoke('scanTextChapters', { ...input, operationId: 'cached' })
+    expect(repeated.chapters.map((entry: any) => entry.anchorRef)).toEqual(result.chapters.map((entry: any) => entry.anchorRef))
+  })
+
+  it('cancels in-flight scanning and reports a changed file with a recovery token', async () => {
+    const sid = await openFixture('x'.repeat(8 * 64 * 1024), 'utf-8')
+    const input = { sessionId: sid, operationId: 'stop' }
+    const scan = invoke('scanTextChapters', input)
+    await invoke('cancelTextOperation', input)
+    expect((await scan).code).toBe('READ_CANCELLED')
+    fs.appendFileSync(bookPath, 'changed')
+    expect(await invoke('scanTextChapters', { ...input, operationId: 'changed' })).toMatchObject({
+      ok: false, code: 'FILE_CHANGED', recoveryToken: expect.any(String),
+    })
+  })
+
+  it('discards only the newly allocated cursor when a seek is rejected or canceled', async () => {
+    const sid = await openFixture('第一章\n' + '正文'.repeat(64 * 1024), 'utf-8')
+    const initial = await invoke('readTextChunk', { sessionId: sid, charOffset: 0, maxChars: 20, operationId: 'initial' })
+    const session = sessionRegistry.getSession(sid)
+    expect([...session.cursorRegistry.keys()]).toEqual([initial.cursorId])
+    const anchorId = initial.startAnchorRef.anchorId
+
+    const occupied = sessionRegistry.createOperation(sid, 'occupied', 'read')
+    const rejected = await invoke('readTextChunk', { sessionId: sid, anchorId, operationId: 'occupied' })
+    expect(rejected.code).toBe('INVALID_INPUT')
+    expect([...session.cursorRegistry.keys()]).toEqual([initial.cursorId])
+    sessionRegistry.completeOperation(sid, 'occupied', occupied)
+
+    const canceled = invoke('readTextChunk', { sessionId: sid, anchorId, operationId: 'cancel-seek' })
+    await invoke('cancelTextOperation', { sessionId: sid, operationId: 'cancel-seek' })
+    expect((await canceled).code).toBe('READ_CANCELLED')
+    expect([...session.cursorRegistry.keys()]).toEqual([initial.cursorId])
   })
 })
 

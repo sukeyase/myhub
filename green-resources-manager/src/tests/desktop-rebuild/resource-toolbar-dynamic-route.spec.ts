@@ -84,7 +84,7 @@ async function openPage(id: string, overrides?: Record<string, unknown>, folderI
         RouterView: false, ResourceView: false, MyhubResourceView: false,
         AdaptiveWorkspaceShell: { template: '<div><slot name="main" /></div>' },
         LibraryPageFrame: { template: '<div><slot /></div>' },
-        BaseView: false, GameToolbar: false, Toolbar: false,
+        BaseView: false, GameToolbar: false, Toolbar: false, ResourceViewOptions: false,
         AppSearchField: false,
         'fun-button': { template: '<button><slot /></button>' },
         'fun-empty-state': true, 'fun-pagination': true, 'fun-context-menu': true,
@@ -168,12 +168,19 @@ describe('resource toolbar on actual dynamic routes', () => {
   })
   it('preserves controls through list and media-group mode changes without duplicating them', async () => {
     const wrapper = await openPage('novels')
-    await button(wrapper, '列表').trigger('click')
-    assertControls(wrapper, 'novels')
-    await button(wrapper, '网格').trigger('click')
-    await button(wrapper, '媒体组').trigger('click')
-    assertControls(wrapper, 'novels')
-    expect(button(wrapper, '创建媒体组')).toBeDefined()
+    const key = 'myhub.resource-view-mode.novels'
+    const previous = localStorage.getItem(key)
+    try {
+      await wrapper.get('[data-testid="resource-view-list"]').trigger('click')
+      assertControls(wrapper, 'novels')
+      await wrapper.get('[data-testid="resource-view-grid"]').trigger('click')
+      await button(wrapper, '媒体组').trigger('click')
+      assertControls(wrapper, 'novels')
+      expect(button(wrapper, '创建媒体组')).toBeDefined()
+    } finally {
+      if (previous === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, previous)
+    }
   })
   it('respects explicit empty toolbar and sort overrides', async () => {
     const wrapper = await openPage('novels', { toolbarConfig: { items: [] }, sortOptions: [] })

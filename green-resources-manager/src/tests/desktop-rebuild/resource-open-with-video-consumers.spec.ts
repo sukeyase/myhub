@@ -85,6 +85,7 @@ describe('resource-open-with video and episode consumers', () => {
       { stableId: 'owned-anime-drive' },
       'D:\\Anime Series\\Episode 01.mp4',
       false,
+      true,
     )
     expect(openResourceWith).toHaveBeenCalledTimes(1)
     expect(openResourceWith).toHaveBeenCalledWith({
@@ -98,10 +99,36 @@ describe('resource-open-with video and episode consumers', () => {
     expect(video.filePath).toBe('D:\\Anime Series\\Episode 01.mp4')
   })
 
+  it('resolves the bound series root once and preserves nested episodes across drive changes', async () => {
+    const openResourceWith = createOpenResourceWithMock(async () => ({ success: true, disposition: 'internal' }))
+    const api = installVideoApi(openResourceWith)
+    api.resolveResourcePath.mockImplementation(async (binding: any, originalPath?: string) => ({
+      success: true, status: 'AVAILABLE', resolvedPath: 'E:\\' + binding.relativePath,
+      binding: null, originalPath,
+    }))
+    const playback = useVideoPlayback()
+    const episode = {
+      name: 'Nested episode', episodeRoot: 'D:\\Series',
+      episodeScope: { kind: 'anime', id: 'series' } as const,
+      storageBinding: { relativePath: 'Series' } as any,
+    }
+    for (const filePath of ['D:\\Series\\Extras\\Episode.mp4', 'E:\\Series\\Extras\\Episode.mp4']) {
+      await expect(playback.playVideo({ ...episode, filePath })).resolves.toEqual({ ok: true, disposition: 'internal' })
+      expect(api.openVideoWindow).toHaveBeenLastCalledWith('E:\\Series\\Extras\\Episode.mp4', expect.objectContaining({
+        episodeScope: episode.episodeScope,
+      }))
+    }
+    expect(api.resolveResourcePath).toHaveBeenCalledTimes(2)
+    expect(api.resolveResourcePath).toHaveBeenLastCalledWith(episode.storageBinding, episode.episodeRoot, false, true)
+    await expect(playback.playVideo({ ...episode, filePath: 'E:\\Outside\\Episode.mp4' }, { silentErrors: true }))
+      .resolves.toEqual({ ok: false, code: 'OPEN_WITH_TARGET_INVALID' })
+    expect(api.openVideoWindow).toHaveBeenCalledTimes(2)
+  })
+
   it('does not treat K internal disposition as a visible player until the real video window succeeds', async () => {
     const openResourceWith = createOpenResourceWithMock(async () => ({ success: true, disposition: 'internal' }))
     const api = installVideoApi(openResourceWith)
-    const video: VideoPathRef = { name: 'Internal Episode', filePath: 'D:\\owned\\episode.mp4' }
+    const video: VideoPathRef = { name: 'Internal Episode', episodeScope: { kind: 'anime', id: 'series-id' }, filePath: 'D:\\owned\\episode.mp4' }
     const playback = useVideoPlayback()
 
     await expect(playback.playVideo(video, { temporaryChoice: { mode: 'internal' } }))
@@ -111,6 +138,10 @@ describe('resource-open-with video and episode consumers', () => {
       temporaryChoice: { mode: 'internal' },
     })
     expect(api.getFileUrl).toHaveBeenCalledWith('R:\\owned\\episode 01.mp4')
+    expect(api.openVideoWindow).toHaveBeenCalledWith('R:\\owned\\episode 01.mp4', expect.objectContaining({
+      episodeScope: { kind: 'anime', id: 'series-id' },
+      title: 'Internal Episode',
+    }))
     expect(api.openVideoWindow).toHaveBeenCalledTimes(1)
 
     api.openVideoWindow.mockResolvedValueOnce({ success: false })

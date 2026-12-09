@@ -28,6 +28,7 @@ type TypographyExpectation = {
   fontSize: string
   fontWeight?: string
   lineHeight: string
+  letterSpacing?: string
 }
 
 function compileScopedSfcStyle(relativePath: string, scopeId: string): CompiledScopedStyle {
@@ -115,6 +116,37 @@ function unconditionalRule(root: postcss.Root, selector: string, property?: stri
   return matches[0]!.rule
 }
 
+function rulesForSelector(style: CompiledScopedStyle, selector: string): postcss.Rule[] {
+  const matches: postcss.Rule[] = []
+  style.root.walkRules(rule => {
+    if (rule.selectors.some(candidate => normalizeSelector(candidate) === normalizeSelector(selector))) matches.push(rule)
+  })
+  return matches
+}
+
+function unconditionalRulesForSelector(style: CompiledScopedStyle, selector: string): postcss.Rule[] {
+  return rulesForSelector(style, selector).filter(rule => {
+    let ancestor = rule.parent
+    while (ancestor && ancestor.type !== 'root') {
+      if (ancestor.type === 'atrule') return false
+      ancestor = ancestor.parent
+    }
+    return true
+  })
+}
+
+function ruleInMedia(style: CompiledScopedStyle, mediaQuery: string, selector: string): postcss.Rule {
+  const matches: postcss.Rule[] = []
+  style.root.walkAtRules('media', atRule => {
+    if (atRule.params.trim() !== mediaQuery) return
+    atRule.walkRules(rule => {
+      if (rule.selectors.some(candidate => normalizeSelector(candidate) === normalizeSelector(selector))) matches.push(rule)
+    })
+  })
+  expect(matches, `${selector} in @media ${mediaQuery}`).toHaveLength(1)
+  return matches[0]!
+}
+
 function declaration(rule: postcss.Rule, property: string): string {
   const values: string[] = []
   rule.walkDecls(property, (item): void => {
@@ -156,6 +188,9 @@ function expectTypography(
   if (expected.fontWeight === undefined) expectNoDeclaration(rule, 'font-weight')
   else expect(declaration(rule, 'font-weight')).toBe(expected.fontWeight)
   expect(declaration(rule, 'line-height')).toBe(expected.lineHeight)
+  if (expected.letterSpacing !== undefined) {
+    expect(declaration(rule, 'letter-spacing')).toBe(expected.letterSpacing)
+  }
 }
 
 function tokenValue(name: string): string {
@@ -261,10 +296,23 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
     const fieldGrid = `${collection}__fields-grid`
 
     expectTypography(collectionsStyle, scopedSelector(collectionsStyle, `${collection}__title`), {
-      fontSize: 'var(--font-size-base)',
-      fontWeight: 'var(--font-weight-semibold)',
-      lineHeight: 'var(--line-height-base)',
+      fontSize: 'var(--font-size-card-title)',
+      fontWeight: '600',
+      lineHeight: '1.38',
     })
+    const cardTitle = unconditionalRule(collectionsStyle.root, scopedSelector(collectionsStyle, `${collection}__title`))
+    expect(declaration(cardTitle, '-webkit-line-clamp')).toBe('2')
+    expect(declaration(cardTitle, 'color')).toBe('var(--text-primary)')
+    const coverSelector = scopedSelector(collectionsStyle, '.grm-desktop-collections__media-group-card') + ' .media-image'
+    const cover = unconditionalRule(collectionsStyle.root, coverSelector, 'aspect-ratio')
+    expect(declaration(cover, 'aspect-ratio')).toBe('16 / 9')
+    const coverImage = unconditionalRule(collectionsStyle.root, coverSelector + ' img', 'object-fit')
+    expect(declaration(coverImage, 'display')).toBe('block')
+    expect(declaration(coverImage, 'width')).toBe('100%')
+    expect(declaration(coverImage, 'height')).toBe('100%')
+    expect(declaration(coverImage, 'object-fit')).toBe('cover')
+    const collectionsSource = fs.readFileSync(path.resolve(sourceRoot, 'pages/CollectionsView.vue'), 'utf8')
+    expect(collectionsSource).toMatch(/<MediaCardCover[\s\S]*?@load="event => handleCoverLoad\(event, coverKey\)"[\s\S]*?<\/MediaCardCover>/)
     expectTypography(collectionsStyle, scopedSelector(collectionsStyle, `${collection}__empty-state h3`), {
       fontSize: 'var(--font-size-md)',
       fontWeight: 'var(--font-weight-semibold)',
@@ -329,11 +377,48 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
     })
   })
 
+  it('keeps Collections search and desk controls compact without leaving an empty search column', () => {
+    const collection = '.grm-desktop-collections'
+    const searchRowSelector = scopedSelector(collectionsStyle, `${collection}__search-row`)
+    const searchInputSelector = scopedSelector(collectionsStyle, `${collection}__search-row input`)
+    const creatorChipSelector = scopedSelector(collectionsStyle, `${collection}__creator-chips button`)
+    const searchRow = unconditionalRule(collectionsStyle.root, searchRowSelector)
+    expect(declaration(searchRow, 'grid-template-columns')).toBe('minmax(0, 1fr)')
+    const desktopSearchInputRule = unconditionalRulesForSelector(collectionsStyle, searchInputSelector)
+      .find(rule => rule.nodes?.some(node => node.type === 'decl' && node.prop === 'min-height'))
+    const desktopCreatorChipRule = unconditionalRulesForSelector(collectionsStyle, creatorChipSelector)
+      .find(rule => rule.nodes?.some(node => node.type === 'decl' && node.prop === 'min-height'))
+    expect(desktopSearchInputRule).toBeDefined()
+    expect(desktopCreatorChipRule).toBeDefined()
+    expect(declaration(desktopSearchInputRule!, 'min-height')).toBe('38px')
+    expect(declaration(desktopSearchInputRule!, 'padding-block')).toBe('6px')
+    expect(declaration(desktopCreatorChipRule!, 'min-height')).toBe('30px')
+    expectFontSize(collectionsStyle, creatorChipSelector, 'var(--font-size-sm)')
+    expect(resolveTokenValue('var(--font-size-sm)')).toBe('0.75rem')
+
+    for (const action of ['__primary-action', '__secondary-action']) {
+      const selector = scopedSelector(collectionsStyle, `${collection}${action}`)
+      const actionRules = rulesForSelector(collectionsStyle, selector)
+      expect(actionRules.some(rule => {
+        const values: string[] = []
+        rule.walkDecls('min-height', declaration => {
+          values.push(declaration.value.trim())
+        })
+        return values.includes('38px')
+      }), `${selector} has a 38px desk target`).toBe(true)
+      const coarseRule = ruleInMedia(collectionsStyle, '(pointer: coarse)', selector)
+      expect(declaration(coarseRule, 'min-height')).toBe('44px')
+    }
+    expect(declaration(ruleInMedia(collectionsStyle, '(pointer: coarse)', searchInputSelector), 'min-height')).toBe('44px')
+    expect(declaration(ruleInMedia(collectionsStyle, '(pointer: coarse)', creatorChipSelector), 'min-height')).toBe('44px')
+  })
+
   it('assigns message body roles and keeps the shared page heading in its approved role', () => {
     expectTypography(appPageHeaderStyle, scopedSelector(appPageHeaderStyle, '.app-page-header__title'), {
-      fontSize: 'var(--font-size-xl)',
-      fontWeight: 'var(--font-weight-semibold)',
+      fontSize: 'var(--font-size-2xl)',
+      fontWeight: 'var(--font-weight-bold)',
       lineHeight: 'var(--line-height-tight)',
+      letterSpacing: 'var(--letter-spacing-title)',
     })
     expectTypography(messageStyle, scopedSelector(messageStyle, '.message-title'), {
       fontSize: 'var(--font-size-base)',
@@ -369,7 +454,7 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
       lineHeight: 'var(--line-height-base)',
     })
     expectTypography(searchFieldStyle, scopedSelector(searchFieldStyle, '.app-search-field__input'), {
-      fontSize: 'var(--control-font-size)',
+      fontSize: 'var(--font-size-base)',
       fontWeight: 'var(--font-weight-regular)',
       lineHeight: 'var(--control-line-height)',
     })
@@ -429,11 +514,16 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
       {
         style: collectionsStyle,
         selector: scopedSelector(collectionsStyle, '.grm-desktop-collections__title'),
-        basePixels: 14,
+        basePixels: 15,
       },
       {
         style: collectionsStyle,
         selector: scopedSelector(collectionsStyle, '.grm-desktop-collections__thumbnail-placeholder'),
+        basePixels: 12,
+      },
+      {
+        style: collectionsStyle,
+        selector: scopedSelector(collectionsStyle, '.grm-desktop-collections__creator-chips button'),
         basePixels: 12,
       },
       {

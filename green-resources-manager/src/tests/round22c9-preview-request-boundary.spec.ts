@@ -688,11 +688,15 @@ interface GrvApiMock {
   sqliteGetPageData: Mock<SqliteGetPageDataFn>
   sqliteGetSettings: Mock<SqliteGetSettingsFn>
   sqliteSaveSettings: Mock<SqliteSaveSettingsFn>
+  sqlitePatchSettings: Mock<(operations: Array<{ op: 'set' | 'delete'; path: string[]; value?: unknown }>) => Promise<{ ok: boolean; settings?: Record<string, unknown> }>>
   sqliteSavePageResources: Mock<(pageId: string, resources: unknown[]) => Promise<{ ok: boolean }>>
   sqliteSaveResource: Mock<(resourceType: string, resource: unknown) => Promise<{ ok: boolean; message?: string }>>
   checkFileExists: Mock<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>
   getFileStats: Mock<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>
   onFoldersChanged: Mock<(callback: (payload: unknown) => void) => () => void>
+  mediaGroupList: Mock<NonNullable<Window['electronAPI']>['mediaGroupList']>
+  mediaGroupListUngrouped: Mock<NonNullable<Window['electronAPI']>['mediaGroupListUngrouped']>
+  onMediaGroupsChanged: Mock<NonNullable<Window['electronAPI']>['onMediaGroupsChanged']>
   activityAdd: Mock<ActivityAddFn>
   recommendQuery: Mock<(input: unknown) => Promise<{ ok: boolean; data?: unknown; message?: string }>>
   listFiles: Mock<ListFilesFn>
@@ -1023,11 +1027,36 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
       savedSettings = settings
       return { ok: true }
     }),
+    sqlitePatchSettings: vi.fn(async (operations) => {
+      const next = structuredClone(savedSettings)
+      for (const { op, path, value } of operations) {
+        if (path.length === 0) return { ok: false }
+        let target = next
+        for (const key of path.slice(0, -1)) {
+          const child = target[key]
+          if (isRecord(child)) {
+            target = child
+          } else {
+            const branch: Record<string, unknown> = {}
+            target[key] = branch
+            target = branch
+          }
+        }
+        const key = path[path.length - 1]
+        if (op === 'delete') delete target[key]
+        else target[key] = value
+      }
+      savedSettings = next
+      return { ok: true, settings: savedSettings }
+    }),
     sqliteSavePageResources: vi.fn<(pageId: string, resources: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true })),
     sqliteSaveResource: vi.fn<(resourceType: string, resource: unknown) => Promise<{ ok: boolean; message?: string }>>(async () => ({ ok: true })),
     checkFileExists: vi.fn<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>(async () => ({ success: true, exists: true })),
     getFileStats: vi.fn<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>(async () => ({ success: true, isFile: true, size: 1 })),
     onFoldersChanged: vi.fn<(callback: (payload: unknown) => void) => () => void>(() => () => {}),
+    mediaGroupList: vi.fn<NonNullable<Window['electronAPI']>['mediaGroupList']>(async () => ({ ok: true, data: [] })),
+    mediaGroupListUngrouped: vi.fn<NonNullable<Window['electronAPI']>['mediaGroupListUngrouped']>(async () => ({ ok: true, data: [] })),
+    onMediaGroupsChanged: vi.fn(() => () => {}),
     activityAdd: vi.fn<ActivityAddFn>(async () => ({ ok: true, data: { id: 'a1' } })),
     recommendQuery: vi.fn<(input: unknown) => Promise<{ ok: boolean; data?: unknown; message?: string }>>(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
     listFiles: vi.fn<ListFilesFn>(opts.listFilesImpl ?? (async () => ({ success: true, files: [] }))),
@@ -1297,6 +1326,20 @@ describe('真实 GRV 集成：预览请求边界（要求 1/3/4/6/7/8/13）', ()
     expect(vm.previewError).toBeNull()
     expect(vm.workspaceRightOpen).toBe(false)
     expect(savedRightPreference(savedSettings())).toBe(false)
+    expect(api.sqlitePatchSettings).toHaveBeenCalledWith([{
+      op: 'set',
+      path: [WORKSPACE_LAYOUT_SETTINGS_KEY, WORKSPACE_PANEL_SURFACE_KEY, 'rightOpen'],
+      value: false,
+    }], undefined)
+
+    vm.onRightPanelToggle(true)
+    await vi.waitFor(() => {
+      expect(savedRightPreference(savedSettings())).toBe(true)
+    })
+    expect(vm.workspaceRightOpen).toBe(true)
+    expect(vm.showDetailDialog).toBe(false)
+    expect(vm.detailPages).toEqual([])
+    expect(calls).toHaveLength(2)
   })
 })
 

@@ -103,7 +103,15 @@
         data-testid="home-package-section"
         data-reading-surface="module"
       >
-        <h2 class="home-package-section__title"><span class="home-scene-readable-text">{{ $t('home.packagePreview') }}</span></h2>
+        <div class="grm-desktop-home-section-header home-package-section__header">
+          <h2 class="home-package-section__title"><span class="home-scene-readable-text">{{ $t('home.packagePreview') }}</span></h2>
+          <a
+            href="#"
+            class="grm-desktop-home-view-more view-more-link"
+            data-testid="home-package-view-all"
+            @click.prevent="navigateToCollections"
+          >{{ $t('home.viewAll') }}</a>
+        </div>
 
         <AppStateBlock
           v-if="packageLoading"
@@ -223,6 +231,7 @@
 
 <script lang="ts">
 import { onMounted, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
 import HomeRecentStrip from '../components/home/HomeRecentStrip.vue'
 import HomeContinueSection from '../components/home/HomeContinueSection.vue'
 import HomeFavoriteGrid from '../components/home/HomeFavoriteGrid.vue'
@@ -238,6 +247,7 @@ import { HOME_TYPE_ALL_ID, findHomeTypeChip } from '../config/homeTypeChips'
 import AppIcon from '../components/common/AppIcon.vue'
 import { useRecommendations } from '../composables/useRecommendations'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
+import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 import { useDetailPanelState } from '../composables/useDetailPanelState'
 import { useHomeSelection } from '../composables/useHomeSelection'
 import type { HomeSelectionReference } from '../composables/useHomeSelection'
@@ -256,6 +266,7 @@ import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } f
 import type { RecommendationHit } from '../types/recommendation'
 import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
 import type { ResourceReference } from '../types/resourceReference'
+import { navigateToFacet } from '../utils/facetRoute'
 import { buildTagSearchLocation } from '../utils/tagQueryRoute'
 import { isFavoritableResourceType } from '../utils/favoriteStatus'
 import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
@@ -728,6 +739,7 @@ export default {
     HomeResourceContextContent
   },
   setup() {
+    const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     // 首页推荐上下文 { kind: 'home' }，limit 6（设计报告 §2）
     const recommendations = useRecommendations({
       context: { kind: 'home' },
@@ -785,6 +797,7 @@ export default {
     })
     return {
       recommendations,
+      workspaceStartRouteNavigation,
       workspacePanels,
       workspaceRightOpen: workspacePanels.rightOpen,
       homeSelection,
@@ -899,6 +912,10 @@ export default {
     navigateToRecent() {
       // 导航到最近浏览页面
       this.navigateTo('recent')
+    },
+    navigateToCollections() {
+      const capture = this.workspaceStartRouteNavigation.capture()
+      void this.workspaceStartRouteNavigation.push({ name: 'collections' }, capture)
     },
     /**
      * 第23阶段 23A-02：首页搜索入口提交。
@@ -1044,12 +1061,14 @@ export default {
       // ACCEPT-068 P1-1：资源包（mediaGroup 身份）进入统一选链并驱动右栏引导态。
       this.commitSelection(pkg, { kind: 'mediaGroup', groupId: pkg.groupId, pageId: pkg.pageId })
     },
-    /**
-     * 第23阶段 23A-08：“查看全部 N 项资源”——本轮仅上抛事件，不导航、不打开、不播放；
-     * 具体资源包详情入口留待后续阶段接线。
-     */
+    /** 首页资源包卡“查看全部 N 项资源”进入对应的完整媒体组详情。 */
     handlePackageViewAll(pkg: HomePackagePreview) {
       this.selectedPackageKey = pkg.key
+      const capture = this.workspaceStartRouteNavigation.capture()
+      void this.workspaceStartRouteNavigation.push({
+        name: 'collections',
+        query: { groupId: pkg.groupId, pageId: pkg.pageId },
+      }, capture)
     },
     /** 第23阶段 23A-08：资源包错误态/部分失败重试——真实重新发起请求（新代次，只重试失败页）。 */
     handlePackageRetry() {
@@ -1127,6 +1146,7 @@ export default {
     handleHomeContextTagClick(tag: string) {
       const value = typeof tag === 'string' ? tag.trim() : ''
       if (!value) return
+      if (navigateToFacet(this.$router, 'tag', value)) return
       const location = buildTagSearchLocation([value])
       this.$router.push(location).catch((err: unknown) => {
         if (err instanceof Error && err.name !== 'NavigationDuplicated') {
@@ -1322,7 +1342,7 @@ export default {
 
 .home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__title),
 .recent-section :deep(.app-state-block__title) {
-  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
 }
 
@@ -1332,7 +1352,6 @@ export default {
 
 .home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__desc) {
   grid-area: detail;
-  color: var(--text-secondary);
 }
 
 .home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__action) {
@@ -1363,7 +1382,7 @@ export default {
 }
 
 .grm-desktop-home-section-title {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: 1.35;
   margin: 0;
@@ -1377,7 +1396,8 @@ export default {
   padding-inline: var(--spacing-sm);
   color: var(--text-secondary);
   text-decoration: none;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   transition: color var(--duration-fast) var(--ease-out);
 }
@@ -1404,11 +1424,15 @@ export default {
 }
 
 .home-package-section__title {
-  margin: 0 0 var(--spacing-lg) 0;
-  font-size: var(--font-size-md);
+  margin: 0;
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   line-height: 1.35;
   color: var(--text-primary);
+}
+
+.home-package-section__header {
+  margin-bottom: var(--spacing-lg);
 }
 
 /* 部分加载失败提示条：保留成功结果 + 可重试；可访问语义 role="status" */
@@ -1433,7 +1457,7 @@ export default {
 .home-package-section__notice-retry {
   flex: 0 0 auto;
   min-height: 44px;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-compact);
   line-height: var(--line-height-base);
   padding: 2px var(--spacing-sm);
   border: 1px solid var(--border-color);

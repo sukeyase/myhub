@@ -5,7 +5,7 @@ import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createRequire } from 'node:module'
 import i18n from '../locales'
-import { canOwnManualMediaGroup } from '../utils/mediaResourceIdentity'
+import { canOwnManualMediaGroup, canViewMediaGroupsForResourcePage } from '../utils/mediaResourceIdentity'
 
 const { pages, missingPages } = vi.hoisted(() => ({
   pages: [
@@ -70,6 +70,8 @@ async function fixture(pageId: string, options: {
   resourceType?: string; responsePageId?: string;
 } = {}) {
   const page = pages.find(p => p.id === pageId)!
+  let changedListener: ((payload: { changeType: string; pageId: string; invalidateScope: string; sourceOpId: string; seq: number }) => void) | null = null
+  const unsubscribeChanged = vi.fn()
   const api = {
     folderList: vi.fn(async () => ({ ok: true, data: [] })),
     folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
@@ -82,7 +84,13 @@ async function fixture(pageId: string, options: {
     mediaGroupGet: vi.fn(async () => ({ ok: true, data: {
       id: 'mg_fixture', pageId: options.responsePageId ?? pageId, displayName: '测试媒体组', version: 0, members: [],
     } })),
-    onMediaGroupsChanged: vi.fn(() => vi.fn()),
+    onMediaGroupsChanged: vi.fn((listener: (payload: { changeType: string; pageId: string; invalidateScope: string; sourceOpId: string; seq: number }) => void) => {
+      changedListener = listener
+      return unsubscribeChanged
+    }),
+    mediaGroupListGallery: vi.fn(async ({ limit, offset }: { limit: number; offset: number; memberPageId?: string }) => ({
+      ok: true as const, data: { groups: [], total: 0, limit, offset },
+    })),
   }
   const descriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
   const previousPinia = getActivePinia()
@@ -116,7 +124,7 @@ async function fixture(pageId: string, options: {
     } },
   })
   await flushPromises()
-  return { wrapper, api, router, mountErrors }
+  return { wrapper, api, router, mountErrors, getChangedListener: () => changedListener, unsubscribeChanged }
 }
 
 afterEach(() => {
@@ -149,11 +157,17 @@ describe('manual media-group page capability', () => {
   it.each(['movie', 'video', 'game', 'games', 'novel'])('accepts the existing main identity alias %s', type => {
     expect(canOwnManualMediaGroup(type)).toBe(true)
   })
-  it.each([undefined, null, '', 'unknown', 'single-image', 'singleImage', 'manga', 'audio', 'audioFolder', 'animation', 'software', 'website', 'other'])('does not treat companion/unknown %s as a group owner', type => {
+  it.each(['single-image', 'singleImage', 'manga', 'images', 'image'])('accepts image main identity alias %s', type => {
+    expect(canOwnManualMediaGroup(type)).toBe(true)
+  })
+  it.each([undefined, null, '', 'unknown', 'audio', 'audioFolder', 'animation', 'software', 'website', 'other'])('does not treat companion/unknown %s as a group owner', type => {
     expect(canOwnManualMediaGroup(type)).toBe(false)
   })
+  it.each(['single-image', 'images', 'videos'])('permits %s to view compatible group projections', pageId => {
+    expect(canViewMediaGroupsForResourcePage(pageId)).toBe(true)
+  })
 
-  it.each(['single-image', 'images', 'software', 'audio', 'anime-series', 'websites', 'other'])('%s hides unsupported entry and rejects stale public actions without IPC', async pageId => {
+  it.each(['software', 'audio', 'anime-series', 'websites', 'other'])('%s hides unsupported entry and rejects stale public actions without IPC', async pageId => {
     const { wrapper, api } = await fixture(pageId)
     expect(toolbarButton(wrapper, '媒体组')).toBeUndefined()
     expect(toolbarButton(wrapper, '创建媒体组')).toBeUndefined()
@@ -174,7 +188,7 @@ describe('manual media-group page capability', () => {
     expect(api.sqliteGetPageData).toHaveBeenCalledTimes(reads)
   })
 
-  it.each(['games', 'videos', 'novels'])('%s preserves empty supported groups, create, return and one subscription', async pageId => {
+  it.each(['games', 'videos', 'novels', 'single-image', 'images'])('%s preserves empty supported groups, create, return and one subscription', async pageId => {
     const { wrapper, api } = await fixture(pageId)
     await toolbarButton(wrapper, '媒体组')!.trigger('click')
     await flushPromises()
@@ -196,13 +210,24 @@ describe('manual media-group page capability', () => {
     expect(wrapper.find('[data-testid="rlg-error"]').text()).toContain('真实加载失败')
   })
 
-  it('keeps the Image alias companion-only just like Manga', async () => {
+  it('keeps the Image alias owner-capable just like Manga', async () => {
     const { wrapper, api } = await fixture('images', { resourceType: 'Image' })
-    expect(toolbarButton(wrapper, '媒体组')).toBeUndefined()
-    wrapper.findComponent(PublicBaseView).vm.$emit('button-click', { action: 'toggleViewMode' })
+    expect(toolbarButton(wrapper, '媒体组')).toBeDefined()
+    await toolbarButton(wrapper, '媒体组')!.trigger('click')
     await flushPromises()
-    expect(api.mediaGroupList).not.toHaveBeenCalled()
-    expect(api.mediaGroupListUngrouped).not.toHaveBeenCalled()
+    expect(api.mediaGroupList).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'images' }))
+    expect(api.mediaGroupListUngrouped).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'images' }))
+  })
+
+  it('refreshes card badges through the single page listener while the default grid stays open', async () => {
+    const { api, getChangedListener } = await fixture('videos')
+    expect(api.mediaGroupListGallery).toHaveBeenCalledTimes(1)
+    const listener = getChangedListener()
+    if (!listener) throw new Error('The default grid did not install its supported-page media-group listener')
+    listener({ changeType: 'create', pageId: 'images', invalidateScope: 'groups', sourceOpId: 'foreign-owner-create', seq: 1 })
+    await flushPromises()
+    expect(api.mediaGroupListGallery).toHaveBeenCalledTimes(2)
+    expect(api.mediaGroupListGallery).toHaveBeenLastCalledWith({ limit: 200, offset: 0, memberPageId: 'videos' })
   })
 
   it('fails closed when the supported resource has no resolved page configuration', async () => {
@@ -218,8 +243,8 @@ describe('manual media-group page capability', () => {
   })
 
   it('cleans an unsupported group deep link without fetching or entering groups', async () => {
-    const { wrapper, api, router } = await fixture('single-image', { query: {
-      groupId: 'mg_fixture', pageId: 'single-image', view: 'groups', keep: 'yes',
+    const { wrapper, api, router } = await fixture('software', { query: {
+      groupId: 'mg_fixture', pageId: 'software', view: 'groups', keep: 'yes',
     } })
     await flushPromises()
     expect(api.mediaGroupGet).not.toHaveBeenCalled()
@@ -231,7 +256,7 @@ describe('manual media-group page capability', () => {
     expect(notify.toast).toHaveBeenCalledWith('error', i18n.global.t('common.error'), i18n.global.t('common.resourceReferenceInvalid'))
   })
 
-  it.each(['games', 'novels', 'videos'])('keeps a valid %s group deep link through production-style pageConfig props', async pageId => {
+  it.each(['games', 'novels', 'videos', 'single-image', 'images'])('keeps a valid %s group deep link through production-style pageConfig props', async pageId => {
     const { wrapper, api, router } = await fixture(pageId, { usePageProps: true, query: {
       groupId: 'mg_fixture', pageId, view: 'groups',
     } })

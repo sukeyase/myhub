@@ -278,7 +278,7 @@ describe('Round 5B-Fix 2 — 主窗口 / 视频窗口 / open-external 安全契�
     expect(src).toContain("const indexPath = path.join(appPath, 'dist', 'index.html')")
   })
 
-  it('视频窗口最小 preload 存在且只暴露 openExternal，无 fs/better-sqlite3/ipcRenderer 直通', () => {
+  it('视频窗口只暴露固定媒体能力及关闭事件', () => {
     const preloadPath = resolve(process.cwd(), 'electron/preload/video-preload.js')
     expect(existsSync(preloadPath)).toBe(true)
     const preload = readFileSync(preloadPath, 'utf8')
@@ -286,7 +286,20 @@ describe('Round 5B-Fix 2 — 主窗口 / 视频窗口 / open-external 安全契�
     expect(preload).toContain("openExternal: (filePath) => ipcRenderer.invoke('open-external', filePath)")
     expect(preload).not.toMatch(/require\(['"]fs['"]\)/)
     expect(preload).not.toMatch(/require\(['"]better-sqlite3['"]\)/)
-    expect(preload).not.toContain('ipcRenderer.on')
+    expect(Array.from(preload.matchAll(/^  (\w+): /gm), match => match[1])).toEqual([
+      'openExternal', 'readPlayback', 'beginPlayback', 'updatePlayback', 'closePlayback',
+      'onVideoPlaybackCloseRequested', 'listVideoEpisodes', 'switchVideoEpisode',
+      'loadVideoSubtitles', 'pickVideoSubtitles', 'videoPlaybackCloseReady',
+    ])
+    expect(Array.from(preload.matchAll(/ipcRenderer\.(\w+)\(/g), match => match[1])
+      .filter(method => method !== 'invoke')).toEqual(['on', 'removeListener'])
+    expect(Array.from(preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g), match => match[1])).toEqual([
+      'open-external', 'playback:read', 'playback:begin', 'playback:update', 'playback:close',
+      'video:list-episodes', 'video:switch-episode', 'video:load-subtitles', 'video:pick-subtitles', 'playback:video-close-ready',
+    ])
+    expect(preload).toContain("ipcRenderer.on('playback:prepare-video-close', listener)")
+    expect(preload).toContain("ipcRenderer.removeListener('playback:prepare-video-close', listener)")
+    expect(preload).toContain("contextBridge.exposeInMainWorld('electronAPI', Object.freeze(api))")
   })
 
   it('视频窗口 webSecurity:true、无 allowRunningInsecureContent:true、使用最小 preload、限制导航', () => {

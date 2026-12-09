@@ -760,18 +760,27 @@ describe('Fix2：批量导入目标选择器 —— 打开焦点与 Tab 循环�
     expect(oldCount).toBeGreaterThan(2)
     expect(oldFirst.isConnected).toBe(false) // 旧节点已失效
 
+    const content = w.find('.batch-import-content').element as HTMLElement
     const closeBtn = w.find('.batch-import__close-btn').element as HTMLElement
-    const a = items[0]
-    const b = items[1]
-    a.focus()
+    const smartButtons = w.findAll('.global-batch-import__smart-button').map(x => x.element as HTMLElement)
+    const sourceButtons = w.findAll('.global-batch-import__source-switch button').map(x => x.element as HTMLElement)
+    const focusables = getFocusableElements(content)
+    expect(smartButtons).toHaveLength(2)
+    expect(sourceButtons).toHaveLength(2)
+    expect(focusables).toEqual([closeBtn, ...smartButtons, ...sourceButtons, ...items])
+    expect(focusables).not.toContain(oldFirst)
+
+    for (let index = 0; index < focusables.length - 1; index += 1) {
+      focusables[index].focus()
+      pressTab()
+      expect(document.activeElement).toBe(focusables[index + 1])
+    }
+    focusables[focusables.length - 1].focus()
     pressTab()
-    expect(document.activeElement).toBe(b) // 只在新的两个分类间移动
-    pressTab()
-    expect(document.activeElement).toBe(closeBtn)
-    pressTab()
-    expect(document.activeElement).toBe(a)
-    // 循环中绝不出现在旧列表中存在的节点
-    expect([closeBtn, a, b]).not.toContain(oldFirst)
+    expect(document.activeElement).toBe(focusables[0])
+    focusables[0].focus()
+    pressTab(true)
+    expect(document.activeElement).toBe(focusables[focusables.length - 1])
 
     await w.find('.batch-import__close-btn').trigger('click')
     await flushPromises()

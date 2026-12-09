@@ -119,6 +119,18 @@ function mountSection(props: ResourceLibraryGroupSectionProps): VueWrapper {
   })
 }
 
+const layoutPreferenceKey = 'myhub.resource-view-mode.videos'
+let previousLayoutPreference: string | null
+
+beforeEach(() => {
+  previousLayoutPreference = localStorage.getItem(layoutPreferenceKey)
+  localStorage.setItem(layoutPreferenceKey, 'grid')
+})
+afterEach(() => {
+  if (previousLayoutPreference === null) localStorage.removeItem(layoutPreferenceKey)
+  else localStorage.setItem(layoutPreferenceKey, previousLayoutPreference)
+})
+
 beforeEach(() => { setLanguage('zh-CN') })
 afterEach(() => { setLanguage(originalLanguage); vi.restoreAllMocks() })
 
@@ -150,6 +162,29 @@ describe('Part A｜ResourceLibraryGroupSection 表现层投影', () => {
     expect(w.find('[data-testid="rlg-group-member-count"]').text()).toContain('2')
     const roles = w.findAll('[data-testid="rlg-group-roles"] .rlg-group__role-tag')
     expect(roles.length).toBeGreaterThanOrEqual(2)
+    w.unmount()
+  })
+
+  it('A02b projected image cover uses the hydrated member path and storage binding in the shared cover resolver', () => {
+    const group = makeGroup({})
+    group.members = [
+      { id: 'cover-image', groupId: 'g1', resourceType: 'singleImage', resourceId: 'image-1', role: 'cover', sortOrder: 0, addedAt: '2026', updatedAt: '2026' },
+      { id: 'main-video', groupId: 'g1', resourceType: 'video', resourceId: 'video-1', role: 'main', sortOrder: 1, addedAt: '2026', updatedAt: '2026' },
+    ]
+    const coverResource = makeResource('image-1', 'singleImage', 'Actual image cover', {
+      resourcePath: { value: 'E:\\art\\cover.jpg' },
+      storageBinding: { stableId: 'volume-art', entryKind: 'file' },
+    })
+    const w = mountSection({
+      groups: [group], ungrouped: [],
+      resources: [coverResource, makeResource('video-1', 'video', 'Main video')],
+    })
+    const cover = w.findComponent({ name: 'MediaCardCover' })
+    expect(cover.exists()).toBe(true)
+    expect(cover.props('resourcePath')).toBe('E:\\art\\cover.jpg')
+    expect(cover.props('resourceType')).toBe('singleImage')
+    expect(cover.props('storageBinding')).toEqual({ stableId: 'volume-art', entryKind: 'file' })
+    expect(cover.props('autoPreviewEnabled')).toBe(true)
     w.unmount()
   })
 

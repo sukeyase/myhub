@@ -247,7 +247,11 @@ export default defineComponent({
         @update:sort-by="relaySortBy"
         @update:scale="$emit('update:scale', $event)"
         @toggle-multi-select="$emit('toggle-multi-select')"
-      />
+      >
+        <template v-if="$slots['toolbar-secondary']" #secondary>
+          <slot name="toolbar-secondary" />
+        </template>
+      </GameToolbar>
 
       <div class="content-wrapper">
         <slot />

@@ -10,6 +10,7 @@ import { expect, test } from 'vitest'
 
 const nodeRequire = createRequire(import.meta.url)
 const Database = nodeRequire('better-sqlite3')
+const { createResourcePreviewService } = nodeRequire('../../electron/services/resource-preview-service')
 const { RESOURCE_TABLES } = nodeRequire('../../electron/database/resource-table-map')
 const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan-server')
 const { createLanLibraryReader, createLanCatalogItemReader } = nodeRequire('../../electron/lan/lan-library')
@@ -25,6 +26,7 @@ const samplePng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5h0AAAAASUVORK5CYII=',
   'base64',
 )
+const sampleJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
 
 type HttpResult = { status: number, body: any, headers: Record<string, unknown> }
 const trustedCertificates = new Map<string, Promise<Buffer>>()
@@ -327,8 +329,327 @@ test('lists and reads saved and registered local raster sources without followin
   }
 })
 
+test('looks up cached thumbnails with the persisted resource type aliases', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-preview-alias-'))
+  const saveData = join(directory, 'SaveData')
+  const gamePath = join(directory, 'game.mp4')
+  const moviePath = join(directory, 'movie.mp4')
+  const sourceFiles = [gamePath, moviePath]
+  const animationFolder = join(directory, 'animation')
+  const databasePath = join(saveData, 'library.db')
+  const cacheRoot = join(directory, 'Thumbnails', 'auto')
+  mkdirSync(saveData, { recursive: true })
+  mkdirSync(animationFolder, { recursive: true })
+  for (const sourcePath of sourceFiles) writeFileSync(sourcePath, 'synthetic media source')
+
+  const image: any = {
+    isEmpty: () => false,
+    getSize: () => ({ width: 320, height: 180 }),
+    resize: () => image,
+    toJPEG: () => sampleJpeg,
+  }
+  const nativeImage = {
+    createFromBuffer: () => image,
+    createFromPath: () => image,
+    createThumbnailFromPath: async () => image,
+  }
+  const previewService = createResourcePreviewService({
+    app: { getFileIcon: async () => image },
+    nativeImage,
+    readPreviewContent: async () => null,
+    resolveResourcePath: async (_binding: unknown, resourcePath: string) => ({
+      success: true, status: 'AVAILABLE', resolvedPath: resourcePath,
+    }),
+    getSaveDataDirectory: () => join(directory, 'isolated-save-data'),
+    getCacheRoot: () => cacheRoot,
+    getLegacyCacheRoot: () => join(directory, 'legacy-thumbnail-cache'),
+    findPreviewSidecar: async () => null,
+  })
+  const cases = [
+    { table: 'games', id: 'game-alias', storedType: 'game', referenceType: 'games', resourcePath: gamePath },
+    { table: 'games', id: 'game-legacy-default', storedType: 'game', referenceType: 'games', resourcePath: gamePath, omitType: true },
+    { table: 'video', id: 'movie-alias', storedType: 'movie', referenceType: 'video', resourcePath: moviePath },
+    { table: 'videoFolder', id: 'animation-alias', storedType: 'animation', referenceType: 'videoFolder', resourcePath: animationFolder },
+  ]
+  const database = new Database(databasePath)
+  try {
+    for (const table of new Set(cases.map(item => item.table))) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    for (const item of cases) {
+      const generated = await previewService.getResourcePreview({
+        resourcePath: item.resourcePath,
+        resourceType: item.storedType,
+      })
+      expect(generated).toMatchObject({ success: true, data: { kind: 'thumbnail' } })
+      const record = {
+        name: item.id,
+        ...(item.omitType ? {} : { resourceType: item.storedType }),
+        resourcePath: item.resourcePath,
+      }
+      database.prepare('INSERT INTO "' + item.table + '" VALUES (?, ?)').run(item.id, JSON.stringify(record))
+    }
+
+    const readCover = createLanCoverReader({
+      Database,
+      resolveDatabasePath: () => databasePath,
+      resourcePreviewService: previewService,
+      decode: (bytes: Buffer, extension: string) => {
+        expect(bytes).toEqual(sampleJpeg)
+        expect(extension).toBe('.jpg')
+        return { ok: true, size: { width: 1, height: 1 }, image: { toPNG: () => samplePng } }
+      },
+    })
+    for (const item of cases) {
+      await expect(readCover({ id: item.id, type: item.referenceType, databasePath })).resolves.toEqual(samplePng)
+    }
+  } finally {
+    if (database.open) database.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('drops saved and original single-image previews after the selected database changes during reads', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-stale-profile-cover-'))
+  const saveData = join(directory, 'SaveData')
+  const manualCoverDirectory = join(saveData, 'Game', 'Covers')
+  const databasePath = join(saveData, 'library.db')
+  const manualPath = join(manualCoverDirectory, 'manual.png')
+  const originalPath = join(directory, 'photo.png')
+  const changedDatabasePath = join(directory, 'next-profile.db')
+  mkdirSync(manualCoverDirectory, { recursive: true })
+  writeFileSync(manualPath, samplePng)
+  writeFileSync(originalPath, samplePng)
+  const database = new Database(databasePath)
+  try {
+    database.exec('CREATE TABLE games (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    database.exec('CREATE TABLE singleImage (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    database.prepare('INSERT INTO games VALUES (?, ?)').run('manual-game', JSON.stringify({
+      name: 'Manual game', resourceType: 'game', coverPath: 'Game/Covers/manual.png',
+    }))
+    database.prepare('INSERT INTO singleImage VALUES (?, ?)').run('original-image', JSON.stringify({
+      name: 'Original image', resourceType: 'singleImage', resourcePath: originalPath,
+    }))
+
+    const decode = (bytes: Buffer, extension: string) => {
+      expect(bytes).toEqual(samplePng)
+      expect(extension).toBe('.png')
+      return { ok: true, size: { width: 1, height: 1 }, image: { toPNG: () => samplePng } }
+    }
+    const createReaderWithProfileSwap = () => {
+      let resolveCount = 0
+      return createLanCoverReader({
+        Database,
+        resolveDatabasePath: () => resolveCount++ === 0 ? databasePath : changedDatabasePath,
+        decode,
+        resolveSingleImage: async (_binding: unknown, source: string) => ({
+          success: true, status: 'AVAILABLE', resolvedPath: source,
+        }),
+      })
+    }
+
+    await expect(createReaderWithProfileSwap()({
+      id: 'manual-game', type: 'games', databasePath,
+    })).resolves.toBeNull()
+    await expect(createReaderWithProfileSwap()({
+      id: 'original-image', type: 'singleImage', databasePath,
+    })).resolves.toBeNull()
+  } finally {
+    if (database.open) database.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('serves original single-image covers only without a manual cover and while disguise stays off', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-original-cover-'))
+  const databasePath = join(directory, 'library.db')
+  const originalPath = join(directory, 'photo.png')
+  writeFileSync(originalPath, samplePng)
+  const database = new Database(databasePath)
+  try {
+    database.exec('CREATE TABLE singleImage (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    database.exec('CREATE TABLE settings (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    const insert = database.prepare('INSERT INTO singleImage VALUES (?, ?)')
+    const original = { resourceType: 'singleImage', resourcePath: originalPath }
+    insert.run('original', JSON.stringify(original))
+    insert.run('manual', JSON.stringify({ ...original, coverPath: 'SingleImage/Covers/missing.png' }))
+    const setDisguise = (disguiseMode: boolean) => database.prepare(
+      "INSERT OR REPLACE INTO settings VALUES ('main', ?)",
+    ).run(JSON.stringify({ disguiseMode }))
+    let enableDisguiseDuringRead = false
+    let reads = 0
+    const readCover = createLanCoverReader({
+      Database,
+      resolveDatabasePath: () => databasePath,
+      decode: () => ({
+        ok: true, size: { width: 1, height: 1 }, image: { toPNG: () => samplePng },
+      }),
+      resolveSingleImage: async (_binding: unknown, source: string) => {
+        reads++
+        if (enableDisguiseDuringRead) setDisguise(true)
+        return { success: true, status: 'AVAILABLE', resolvedPath: source }
+      },
+    })
+    const reference = { id: 'original', type: 'singleImage', databasePath }
+
+    await expect(readCover(reference)).resolves.toEqual(samplePng)
+    await expect(readCover({ ...reference, id: 'manual' })).resolves.toBeNull()
+    setDisguise(true)
+    await expect(readCover(reference)).resolves.toBeNull()
+    expect(reads).toBe(1)
+
+    setDisguise(false)
+    enableDisguiseDuringRead = true
+    await expect(readCover(reference)).resolves.toBeNull()
+    expect(reads).toBe(2)
+  } finally {
+    database.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 const adapterHost = createLanMobileHost({ readLibrary: () => { throw new Error('not active') } })
 const networkAddress = adapterHost.status().interfaces[0]?.address
+
+test.skipIf(!networkAddress)('serves only cached local LAN previews, hides paths, honors manual covers and disguise settings', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-cached-cover-'))
+  const saveData = join(directory, 'SaveData')
+  const manualCoverDirectory = join(saveData, 'SingleImage', 'Covers')
+  const cacheDirectory = join(directory, 'thumbnail-cache')
+  const databasePath = join(saveData, 'library.db')
+  const sourcePath = join(directory, 'owned-video.mp4')
+  const cachedPath = join(cacheDirectory, 'preview.jpg')
+  mkdirSync(saveData, { recursive: true })
+  mkdirSync(manualCoverDirectory, { recursive: true })
+  mkdirSync(cacheDirectory, { recursive: true })
+  writeFileSync(cachedPath, sampleJpeg)
+  writeFileSync(join(manualCoverDirectory, 'manual.png'), samplePng)
+  const database = new Database(databasePath)
+  const storage = { Database, resolveDatabasePath: () => databasePath }
+  const cachedPreviewCalls: Record<string, unknown>[] = []
+  let generationCalls = 0
+  let selectedCachePath: string | null = cachedPath
+  let pauseNextLookup = false
+  let notifyLookupEntered: (() => void) | null = null
+  let lookupEntered: Promise<void> | null = null
+  let releaseLookup: ((value: { path: string, version: number } | null) => void) | null = null
+  const resourcePreviewService = {
+    async getCachedResourcePreviewPath(input: Record<string, unknown>) {
+      cachedPreviewCalls.push(input)
+      if (pauseNextLookup) {
+        pauseNextLookup = false
+        notifyLookupEntered?.()
+        return new Promise<{ path: string, version: number } | null>(resolve => { releaseLookup = resolve })
+      }
+      return selectedCachePath ? { path: selectedCachePath, version: 123 } : null
+    },
+    async getResourcePreview() {
+      generationCalls += 1
+      throw new Error('LAN cover reads must never generate previews')
+    },
+  }
+  let host: ReturnType<typeof createLanMobileHost> | null = null
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    database.exec('CREATE TABLE settings (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    database.prepare('INSERT INTO settings VALUES (?, ?)').run('main', JSON.stringify({ disguiseMode: false }))
+    database.prepare('INSERT INTO video VALUES (?, ?)').run('video-cached', JSON.stringify({
+      name: 'Cached video', resourceType: 'video', resourcePath: sourcePath,
+      storageBinding: { version: 1, stableId: 'fixture-volume', relativePath: 'owned-video.mp4' },
+    }))
+    database.prepare('INSERT INTO games VALUES (?, ?)').run('game-broken-cover', JSON.stringify({
+      name: 'Broken manual cover', resourceType: 'games', resourcePath: sourcePath,
+      coverPath: 'Game/Covers/missing.png',
+    }))
+    database.prepare('INSERT INTO singleImage VALUES (?, ?)').run('image-manual-cover', JSON.stringify({
+      name: 'Manual image cover', resourceType: 'singleImage', resourcePath: sourcePath,
+      coverPath: 'SingleImage/Covers/manual.png',
+    }))
+
+    database.prepare('INSERT INTO singleImage VALUES (?, ?)').run('image-original-cover', JSON.stringify({
+      name: 'Original image cover', resourceType: 'singleImage', resourcePath: join(directory, 'original.png'),
+    }))
+
+    const readCover = createLanCoverReader({
+      ...storage,
+      resourcePreviewService,
+      decode: (bytes: Buffer, extension: string) => {
+        if (extension === '.jpg') expect(bytes).toEqual(sampleJpeg)
+        else {
+          expect(extension).toBe('.png')
+          expect(bytes).toEqual(samplePng)
+        }
+        return { ok: true, size: { width: 1, height: 1 }, image: { toPNG: () => samplePng } }
+      },
+    })
+    host = createLanMobileHost({
+      readLibrary: createLanLibraryReader({ ...storage, includeCoverReferences: true }),
+      readCover,
+    })
+
+    const started = await host.start({ address: networkAddress })
+    const address = started.url as string
+    const token = (await api(address, '/api/pair', { code: started.code })).body.token
+    const page = await api(address, '/api/library?page=1', { token })
+    const cachedItem = page.body.items.find((item: any) => item.name === 'Cached video')
+    const manualItem = page.body.items.find((item: any) => item.name === 'Broken manual cover')
+    const manualImageItem = page.body.items.find((item: any) => item.name === 'Manual image cover')
+    expect(cachedItem.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(manualItem.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(page.body.items.find((item: any) => item.name === 'Original image cover')?.coverId).toBeTruthy()
+    expect(manualImageItem.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(JSON.stringify(page.body)).not.toContain(sourcePath)
+    expect(JSON.stringify(page.body)).not.toContain(cachedPath)
+    expect(JSON.stringify(page.body)).not.toContain('relativePath')
+
+    expect((await api(address, '/api/cover/' + cachedItem.coverId)).status).toBe(401)
+    expect(cachedPreviewCalls).toHaveLength(0)
+    expect((await api(address, '/api/cover/' + cachedItem.coverId, { token })).body).toEqual(samplePng)
+    expect(cachedPreviewCalls).toEqual([{
+      resourcePath: sourcePath,
+      resourceType: 'video',
+      storageBinding: { version: 1, stableId: 'fixture-volume', relativePath: 'owned-video.mp4' },
+    }])
+    expect((await api(address, '/api/cover/' + manualImageItem.coverId, { token })).body).toEqual(samplePng)
+    expect((await api(address, '/api/cover/' + manualItem.coverId, { token })).status).toBe(404)
+    expect(cachedPreviewCalls).toHaveLength(1)
+    expect(generationCalls).toBe(0)
+
+    selectedCachePath = join(cacheDirectory, 'format.exe')
+    expect((await api(address, '/api/cover/' + cachedItem.coverId, { token })).status).toBe(404)
+    expect(cachedPreviewCalls).toHaveLength(2)
+    expect(generationCalls).toBe(0)
+
+    selectedCachePath = cachedPath
+    pauseNextLookup = true
+    lookupEntered = new Promise<void>(resolve => { notifyLookupEntered = resolve })
+    const inFlightCover = api(address, '/api/cover/' + cachedItem.coverId, { token })
+    await lookupEntered
+    database.prepare('UPDATE settings SET jsonData = ? WHERE id = ?').run(
+      JSON.stringify({ disguiseMode: true }), 'main',
+    )
+    releaseLookup?.({ path: cachedPath, version: 123 })
+    releaseLookup = null
+    expect((await inFlightCover).status).toBe(404)
+    expect(cachedPreviewCalls).toHaveLength(3)
+
+    const disguisedPage = await api(address, '/api/library?page=1', { token })
+    expect(disguisedPage.body.items.find((item: any) => item.name === 'Cached video')?.coverId).toBeUndefined()
+    expect(disguisedPage.body.items.find((item: any) => item.name === 'Original image cover')?.coverId).toBeUndefined()
+    expect(disguisedPage.body.items.find((item: any) => item.name === 'Manual image cover')?.coverId).toBeTruthy()
+    expect((await api(address, '/api/cover/' + cachedItem.coverId, { token })).status).toBe(404)
+    expect((await api(address, '/api/cover/' + manualImageItem.coverId, { token })).body).toEqual(samplePng)
+    expect(cachedPreviewCalls).toHaveLength(3)
+    expect(generationCalls).toBe(0)
+  } finally {
+    releaseLookup?.({ path: cachedPath, version: 123 })
+    if (database.open) database.close()
+    if (host) await host.stop()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 test.skipIf(!networkAddress)('exposes paired home ranking, category scopes and the current desktop theme', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-home-'))

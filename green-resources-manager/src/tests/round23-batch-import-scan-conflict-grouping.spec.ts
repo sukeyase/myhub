@@ -225,12 +225,19 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     const rows = wrapper.findAll('.batch-import__file-item')
     expect(rows).toHaveLength(3)
     expect(rows.map(row => (row.find('input').element as HTMLInputElement).checked)).toEqual([true, false, false])
+    expect(rows[0]!.find('.batch-import__ready-label').exists()).toBe(true)
+    expect(rows[2]!.find('.batch-import__noise-label').exists()).toBe(true)
+    expect(rows[2]!.find('.batch-import__ready-label').exists()).toBe(false)
+    const noiseCheckbox = rows[2]!.get<HTMLInputElement>('input')
+    await noiseCheckbox.setValue(true)
+    expect(noiseCheckbox.element.checked).toBe(true)
     expect((wrapper.get('.batch-import__button--confirm').element as HTMLButtonElement).disabled).toBe(false)
 
     await rows[0]!.find('input').setValue(false)
     coordinator.state.candidates = [...coordinator.state.candidates]
     await wrapper.vm.$nextTick()
     expect((wrapper.findAll('.batch-import__file-item')[0]!.find('input').element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.findAll('.batch-import__file-item')[2]!.get<HTMLInputElement>('input').element.checked).toBe(true)
     wrapper.unmount()
   })
 
@@ -261,7 +268,8 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await wrapper.vm.$nextTick()
 
     expect(coordinator.state.smartMode).toBe(true)
-    expect(wrapper.find('.batch-import__resource-type').text()).toBe('EXE')
+    expect(wrapper.find('.batch-import__resource-type').text()).toBe('游戏')
+    expect(wrapper.find('.batch-import__candidate-format').text()).toContain('EXE')
     expect((wrapper.get('.batch-import__button--confirm').element as HTMLButtonElement).disabled).toBe(false)
     await wrapper.get('.batch-import__button--confirm').trigger('click')
     await flushPromises()
@@ -807,7 +815,16 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
     await coordinator.openForResourcePage(makeCtx())
     await flushPromises()
     await wrapper.vm.$nextTick()
-    expect(wrapper.findAll('.batch-import__file-item').length).toBe(60)
+    const renderedNames: string[] = []
+    const nextPage = wrapper.get('.batch-import__pagination').findAll('button')[1]
+    for (let page = 0; page < 3; page += 1) {
+      const names = wrapper.findAll('.batch-import__filename')
+      expect(names).toHaveLength(page < 2 ? 24 : 12)
+      renderedNames.push(...names.map(name => name.text()))
+      await nextPage.trigger('click')
+    }
+    expect(renderedNames).toEqual(many.map(candidate => candidate.name))
+    expect(nextPage.attributes('aria-disabled')).toBe('true')
     wrapper.unmount()
   })
 

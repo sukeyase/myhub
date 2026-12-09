@@ -14,6 +14,7 @@ import BatchImportConfirmStep from '../components/batch-import/BatchImportConfir
 import BatchImportConflictBadge from '../components/batch-import/BatchImportConflictBadge.vue'
 import BatchImportConflictList from '../components/batch-import/BatchImportConflictList.vue'
 import BatchImportMetadataStep from '../components/batch-import/BatchImportMetadataStep.vue'
+import MediaCardCover from '../components/media-card/MediaCardCover.vue'
 import BatchImportResultSummary from '../components/batch-import/BatchImportResultSummary.vue'
 import BatchImportScanStep from '../components/batch-import/BatchImportScanStep.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
@@ -23,6 +24,7 @@ const coordinatorFixture = vi.hoisted(() => {
   const state: any = {
     phase: 'idle',
     visible: false,
+    operationId: 0,
     availablePages: [],
     candidates: [],
     rootPath: '',
@@ -30,12 +32,23 @@ const coordinatorFixture = vi.hoisted(() => {
     showSummary: false,
     summary: null,
     groupCommit: null,
-    mgPageId: null,
-    targetPageId: null,
+    mgPageId: '',
+    targetPageId: '',
     targetFolderContext: null,
     warnings: [],
     scanError: '',
+    importError: '',
+    sourceToken: '',
+    groupDraft: null,
+    groupingEnabled: false,
+    groupingAvailable: false,
+    groupingScanPending: false,
     draftConfirm: [],
+    groupingError: '',
+    smartMode: false,
+    defaultCategoryIds: [],
+    presentationAllowedResourceTypes: [],
+    categoryLinkResult: null,
   }
 
   return {
@@ -45,6 +58,7 @@ const coordinatorFixture = vi.hoisted(() => {
     onTargetPageSelected: vi.fn(),
     confirm: vi.fn(),
     getRegisteredContext: vi.fn(() => null),
+    getPresentationAllowedResourceTypes: () => state.presentationAllowedResourceTypes,
     releaseSource: vi.fn(async () => ({ ok: true })),
     openForResourcePage: vi.fn(),
   }
@@ -108,6 +122,7 @@ function resetCoordinator(phase = 'idle'): void {
   Object.assign(coordinatorFixture.state, {
     phase,
     visible: phase !== 'idle',
+    operationId: 0,
     availablePages: [],
     candidates: [],
     rootPath: '',
@@ -115,12 +130,23 @@ function resetCoordinator(phase = 'idle'): void {
     showSummary: false,
     summary: null,
     groupCommit: null,
-    mgPageId: null,
-    targetPageId: null,
+    mgPageId: '',
+    targetPageId: '',
     targetFolderContext: null,
     warnings: [],
     scanError: '',
+    importError: '',
+    sourceToken: '',
+    groupDraft: null,
+    groupingEnabled: false,
+    groupingAvailable: false,
+    groupingScanPending: false,
     draftConfirm: [],
+    groupingError: '',
+    smartMode: false,
+    defaultCategoryIds: [],
+    presentationAllowedResourceTypes: [],
+    categoryLinkResult: null,
   })
   coordinatorFixture.close.mockClear()
   coordinatorFixture.openFromGlobal.mockClear()
@@ -260,7 +286,13 @@ describe('B 批量导入覆盖层材质与步骤一致性', () => {
     const targetOverlay = targetHost.get('.batch-import-overlay').element
     const targetContent = targetHost.get('.batch-import-content').element
     const targetItem = targetHost.get('.target-page-item').element
+    const targetProgress = targetHost.get('.batch-import__workflow-steps')
     expect(targetOverlay).toBeTruthy()
+    expect(targetContent.classList.contains('batch-import-content--workbench')).toBe(false)
+    expect(targetProgress.element.parentElement).toBe(targetContent)
+    expect(targetHost.get('.batch-import__body').element.contains(targetProgress.element)).toBe(false)
+    expect(targetHost.findAll('.batch-import__workflow-step').map((step) => step.attributes('data-status')))
+      .toEqual(['active', 'pending', 'pending', 'pending', 'pending'])
     expect(getComputedStyle(targetContent).backgroundColor).toBe(resolveColorToken('--bg-popover'))
     expect(getComputedStyle(targetHost.get('.batch-import__body').element).overflowY).toBe('auto')
     expect(getComputedStyle(targetHost.get('.target-page-list').element).overflowY).toBe('auto')
@@ -281,6 +313,12 @@ describe('B 批量导入覆盖层材质与步骤一致性', () => {
     const close = dialog.get('.batch-import__close-btn')
     const icon = close.get('svg.app-icon')
     expect(dialog.find('.batch-import__file-item').exists()).toBe(true)
+    expect(content.classList.contains('batch-import-content--workbench')).toBe(true)
+    expect(dialog.get('.batch-import__step-badge-index').text()).toBe('3')
+    expect(dialog.findAll('.batch-import__workflow-step').map((step) => step.attributes('data-status')))
+      .toEqual(['completed', 'completed', 'active', 'pending', 'pending'])
+    expect(dialog.get('.batch-import__workbench-source').text()).toBe('owned-import-overlay')
+    expect(dialog.text()).not.toContain('C:\\owned-import-overlay')
     expect(getComputedStyle(content).backgroundColor).toBe(resolveColorToken('--bg-popover'))
     expect(getComputedStyle(dialog.get('.batch-import__body').element).overflowY).toBe('auto')
     expect(close.attributes('title')).toBeTruthy()
@@ -290,6 +328,150 @@ describe('B 批量导入覆盖层材质与步骤一致性', () => {
     expect(icon.attributes('aria-hidden')).toBe('true')
     expect(icon.attributes('width')).toBe('16')
     expect(icon.attributes('height')).toBe('16')
+  })
+
+  it('候选、扫描错误、提交中和结果步骤保留工作台尺寸与真实进度', async () => {
+    const sharedRules = postcss.parse(sharedCss, { from: paths.overlay })
+    const baseShell = findRule(sharedRules, (selector) => selector === '.batch-import-content')
+    const workbenchShell = findRule(
+      sharedRules,
+      (selector) => selector === '.batch-import-content.batch-import-content--workbench',
+    )
+    expect(declaration(baseShell, 'width')).toBe('min(92vw, 680px)')
+    expect(declaration(baseShell, 'max-height')).toBe('min(85vh, 720px)')
+    expect(declaration(workbenchShell, 'width')).toBe('min(92vw, 1060px)')
+    expect(declaration(workbenchShell, 'max-height')).toBe('min(88vh, 820px)')
+    expect(declaration(
+      findRule(sharedRules, (selector) => selector === '.batch-import-content--workbench .batch-import__file-item'),
+      'min-height',
+    )).toBe('84px')
+    const candidateFilenameRule = findRule(
+      sharedRules,
+      (selector) => selector === '.batch-import__candidate-heading .batch-import__filename',
+    )
+    expect(declaration(candidateFilenameRule, 'line-height')).toBe('1.2')
+    expect(declaration(candidateFilenameRule, 'max-height')).toBe('2.4em')
+
+    let hasSingleColumnWorkbench = false
+    sharedRules.walkAtRules('media', (atRule) => {
+      if (atRule.params.trim() !== '(width < 860px)') return
+      atRule.walkRules((rule) => {
+        if (rule.selectors.includes('.batch-import__workbench-grid')) {
+          hasSingleColumnWorkbench = rule.nodes?.some((node) =>
+            node.type === 'decl' && node.prop === 'grid-template-columns' && node.value.trim() === 'minmax(0, 1fr)',
+          ) || false
+        }
+      })
+    })
+    expect(hasSingleColumnWorkbench).toBe(true)
+
+    resetCoordinator('selecting-candidates')
+    coordinatorFixture.state.scanError = '合成扫描失败'
+    const scanError = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+    expect(scanError.get('.batch-import-content').classes()).toContain('batch-import-content--workbench')
+    expect(scanError.findAll('.batch-import__workflow-step').map((step) => step.attributes('data-status')))
+      .toEqual(['completed', 'completed', 'active', 'pending', 'pending'])
+
+    resetCoordinator('importing')
+    const importing = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+    expect(importing.get('.batch-import-content').classes()).toContain('batch-import-content--workbench')
+    expect(importing.get('.batch-import__step-badge-index').text()).toBe('5')
+    expect(importing.findAll('.batch-import__workflow-step').map((step) => step.attributes('data-status')))
+      .toEqual(['completed', 'completed', 'completed', 'completed', 'active'])
+
+    resetCoordinator('summary')
+    coordinatorFixture.state.summary = {
+      total: 0, succeeded: 0, duplicate: 0, skipped: 0, failed: 0, items: [],
+    }
+    const result = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+    expect(result.get('.batch-import-content').classes()).toContain('batch-import-content--workbench')
+    expect(result.findAll('.batch-import__workflow-step').map((step) => step.attributes('data-status')))
+      .toEqual(['completed', 'completed', 'completed', 'completed', 'completed'])
+  })
+
+  it('中心冲突面板统计整批候选，包含默认未选中的数据库重复项', async () => {
+    const duplicateCandidate = {
+      absolutePath: 'C:\\owned-import-overlay\\already-installed.exe',
+      relativePath: 'already-installed.exe',
+      kind: 'file',
+      name: 'already-installed.exe',
+      extension: '.exe',
+      suggestedResourceType: 'game',
+      duplicateInDB: true,
+    } satisfies ImportCandidate
+
+    resetCoordinator('selecting-candidates')
+    coordinatorFixture.state.targetPageId = 'games'
+    coordinatorFixture.state.availablePages = [{ id: 'games', name: '游戏', icon: 'game', resourceTypes: ['Game'] }]
+    coordinatorFixture.state.candidates = [duplicateCandidate]
+    coordinatorFixture.state.sourceToken = 'owned-active-source-token'
+    const dialog = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+
+    expect(dialog.get('.batch-import__count-selected').text()).toContain('0')
+    const conflictCounts = dialog.findAll('.batch-import__workbench-conflict-counts dd')
+    expect(conflictCounts.map((count) => count.text())).toEqual(['1', '0', '0'])
+    const selectedCounts = dialog.findAll('.batch-import__workbench-summary-counts dd')
+    expect(selectedCounts.map((count) => count.text())).toEqual(['0', '0', '0', '0'])
+  })
+
+  it('预览只接收当前扫描会话的安全视觉候选，并沿用固定目标类型', async () => {
+    const previewCandidate = {
+      absolutePath: 'C:\\owned-import-overlay\\cover.png',
+      relativePath: 'cover.png',
+      kind: 'file',
+      name: 'cover.png',
+      extension: '.png',
+      suggestedResourceType: 'novel',
+    } satisfies ImportCandidate
+
+    resetCoordinator('selecting-candidates')
+    coordinatorFixture.state.operationId = 7
+    coordinatorFixture.state.rootPath = 'C:\\owned-import-overlay'
+    coordinatorFixture.state.targetPageId = 'single-image'
+    coordinatorFixture.state.availablePages = [{ id: 'single-image', name: '单图', icon: 'image', resourceTypes: ['SingleImage'] }]
+    coordinatorFixture.state.candidates = [previewCandidate]
+    coordinatorFixture.state.sourceToken = ''
+    const withoutSource = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+    const withheldPreview = withoutSource.getComponent(MediaCardCover)
+    expect(withheldPreview.props('resourcePath')).toBe('')
+    expect(withheldPreview.props('autoPreviewEnabled')).toBe(false)
+
+    resetCoordinator('selecting-candidates')
+    coordinatorFixture.state.operationId = 8
+    coordinatorFixture.state.rootPath = 'C:\\owned-import-overlay'
+    coordinatorFixture.state.targetPageId = 'images'
+    coordinatorFixture.state.availablePages = [{ id: 'images', name: '图片', icon: 'image', resourceTypes: ['Manga'] }]
+    coordinatorFixture.state.candidates = [previewCandidate]
+    coordinatorFixture.state.sourceToken = 'owned-active-source-token'
+    const mismatchPreview = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+    const suppressedPreview = mismatchPreview.getComponent(MediaCardCover)
+    expect(suppressedPreview.props('resourcePath')).toBe('')
+    expect(suppressedPreview.props('autoPreviewEnabled')).toBe(false)
+    expect(mismatchPreview.get('.batch-import__conflict-badge').attributes('aria-label'))
+      .toBe(i18n.global.t('common.batchImport.typeMismatch'))
+
+    resetCoordinator('selecting-candidates')
+    coordinatorFixture.state.operationId = 9
+    coordinatorFixture.state.rootPath = 'C:\\owned-import-overlay'
+    coordinatorFixture.state.targetPageId = 'single-image'
+    coordinatorFixture.state.availablePages = [{ id: 'single-image', name: '单图', icon: 'image', resourceTypes: ['SingleImage'] }]
+    coordinatorFixture.state.candidates = [previewCandidate]
+    coordinatorFixture.state.sourceToken = 'owned-active-source-token'
+    const activePreview = mountTracked(BatchImportDialog, { visible: true })
+    await nextTick()
+    const admittedPreview = activePreview.getComponent(MediaCardCover)
+    expect(admittedPreview.props('resourcePath')).toBe(previewCandidate.absolutePath)
+    expect(admittedPreview.props('resourceType')).toBe('single-image')
+    expect(admittedPreview.props('autoPreviewEnabled')).toBe(true)
+    expect(activePreview.get('.batch-import__resource-type').text())
+      .toBe(i18n.global.t('categories.types.singleImage'))
+    expect(activePreview.text()).not.toContain('C:\\owned-import-overlay')
   })
 
   it('B light/dark 的 ordinary 与 frosted 都命中两个真实外壳和编译后的步骤 scoped CSS', async () => {

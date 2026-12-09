@@ -149,16 +149,17 @@ defineExpose({ getInputElement, focus })
 
 <style scoped lang="scss">
 .app-search-field {
+  --app-search-field-control-size: var(--control-min-block-size);
   box-sizing: border-box;
   display: flex;
   align-items: center;
   min-width: 0;
   width: 100%;
-  min-height: var(--control-min-block-size);
+  min-height: var(--app-search-field-control-size);
   gap: var(--spacing-xs);
   padding: 0 var(--control-padding-inline);
   border: 1px solid var(--border-color-input);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-input);
   color: var(--text-primary);
 }
@@ -191,14 +192,14 @@ defineExpose({ getInputElement, focus })
   box-sizing: border-box;
   flex: 1 1 0%;
   min-width: 0;
-  min-height: calc(var(--control-min-block-size) - 2px);
+  min-height: calc(var(--app-search-field-control-size) - 2px);
   padding: var(--control-padding-block) var(--spacing-xs);
   border: 0;
   outline: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--control-font-size);
+  font-size: var(--font-size-base);
   font-weight: var(--font-weight-regular);
   line-height: var(--control-line-height);
   text-align: start;
@@ -232,10 +233,10 @@ defineExpose({ getInputElement, focus })
 .app-search-field__clear {
   box-sizing: border-box;
   display: grid;
-  flex: 0 0 var(--control-min-block-size);
+  flex: 0 0 var(--app-search-field-control-size);
   place-items: center;
-  width: var(--control-min-block-size);
-  height: var(--control-min-block-size);
+  width: var(--app-search-field-control-size);
+  height: var(--app-search-field-control-size);
   min-width: 0;
   margin-block: -1px;
   padding: 0;
@@ -244,7 +245,7 @@ defineExpose({ getInputElement, focus })
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
-  font-size: var(--control-font-size);
+  font-size: var(--font-size-base);
   font-weight: var(--control-action-font-weight);
   line-height: var(--control-line-height);
 }
@@ -264,4 +265,5 @@ defineExpose({ getInputElement, focus })
   cursor: not-allowed;
   opacity: 0.55;
 }
+
 </style>

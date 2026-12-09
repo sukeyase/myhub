@@ -5,6 +5,11 @@
   "clearSearch": "検索をクリア",
   "results": "検索結果",
   "foundResults": "{count}件の結果が見つかりました",
+  "view": {
+    "label": "結果の表示方法",
+    "list": "リスト",
+    "grid": "グリッド"
+  },
   "noResults": "一致する結果が見つかりません",
   "startSearch": "キーワードを入力するかタグを選んで検索を開始...",
   "filters": {

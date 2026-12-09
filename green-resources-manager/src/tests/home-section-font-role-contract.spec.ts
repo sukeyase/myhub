@@ -144,6 +144,10 @@ const categoryStyle = compileScopedSfcStyle(
   'components/home/HomeCategoryEntries.vue',
   'data-v-home-section-font-role-category',
 )
+const stateBlockStyle = compileScopedSfcStyle(
+  'components/common/AppStateBlock.vue',
+  'data-v-home-section-font-role-state',
+)
 
 let previousRootAttributes: Array<[string, string]> = []
 let previousThemeStorage: string | null = null
@@ -171,13 +175,35 @@ afterEach(() => {
 })
 
 describe('home section typography roles (compiled production SFC styles)', () => {
-  it('keeps page, section, action, body, and auxiliary text in the frozen 20/16/14/12 roles', () => {
+  it('keeps page, section, action, body, and auxiliary text in the six-step role hierarchy', () => {
+    expectTypographyRole(stateBlockStyle, '.app-state-block__title', {
+      fontSize: '0.9375rem', fontWeight: '500', lineHeight: '1.25',
+    })
+    expectTypographyRole(stateBlockStyle, '.app-state-block__desc', {
+      fontSize: '0.75rem', lineHeight: '1.5',
+    })
+    expect(declaration(
+      unconditionalRule(stateBlockStyle, '.app-state-block__title', 'font-size'),
+      'color',
+    )).toBe('var(--text-secondary)')
+    expect(declaration(
+      unconditionalRule(stateBlockStyle, '.app-state-block__desc', 'font-size'),
+      'color',
+    )).toBe('var(--text-tertiary)')
     expectTypographyRole(pageHeaderStyle, '.app-page-header__title', {
-      fontSize: '1.25rem', fontWeight: '600', lineHeight: '1.25',
+      fontSize: '1.5rem', fontWeight: '700', lineHeight: '1.25',
     })
     expectTypographyRole(workspaceStyle, '.home-workspace-shell .app-page-header__title', {
-      fontSize: '1.25rem', lineHeight: '1.25',
+      fontSize: '1.5rem', lineHeight: '1.25',
     })
+    expect(declaration(
+      unconditionalRule(pageHeaderStyle, '.app-page-header__title', 'font-size'),
+      'letter-spacing',
+    )).toBe('var(--letter-spacing-title)')
+    expect(declaration(
+      unconditionalRule(workspaceStyle, '.home-workspace-shell .app-page-header__title', 'font-size'),
+      'letter-spacing',
+    )).toBe('var(--letter-spacing-title)')
     expectTypographyRole(pageHeaderStyle, '.app-page-header__desc', {
       fontSize: '0.75rem', lineHeight: '1.5',
     })
@@ -196,7 +222,7 @@ describe('home section typography roles (compiled production SFC styles)', () =>
       [categoryStyle, '.home-category-entries__title'],
     ] as Array<[CompiledStyle, string]>) {
       expectTypographyRole(style, selector, {
-        fontSize: '1rem', fontWeight: '600', lineHeight: '1.35',
+        fontSize: '1.125rem', fontWeight: '600', lineHeight: '1.35',
       })
     }
 
@@ -204,8 +230,12 @@ describe('home section typography roles (compiled production SFC styles)', () =>
       fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5',
     })
     expectTypographyRole(homeStyle, '.grm-desktop-home-view-more', {
-      fontSize: '0.875rem', lineHeight: '1.5',
+      fontSize: '0.75rem', fontWeight: '500', lineHeight: '1.5',
     })
+    expect(declaration(unconditionalRule(homeStyle, '.grm-desktop-home-view-more', 'font-size'), 'color'))
+      .toBe('var(--text-secondary)')
+    expect(declaration(unconditionalRule(homeStyle, '.grm-desktop-home-view-more:hover', 'color'), 'color'))
+      .toBe('var(--color-primary)')
 
     for (const [style, selector] of [
       [homeStyle, '.home-package-section__notice'],
@@ -220,8 +250,39 @@ describe('home section typography roles (compiled production SFC styles)', () =>
       [categoryStyle, '.home-category-entries__counts-retry'],
       [continueStyle, '.home-continue-section__view-all'],
     ] as Array<[CompiledStyle, string]>) {
-      expectTypographyRole(style, selector, { fontSize: '0.875rem', lineHeight: '1.5' })
+      expectTypographyRole(style, selector, selector === '.home-continue-section__view-all'
+        ? { fontSize: '0.75rem', fontWeight: '500', lineHeight: '1.5' }
+        : { fontSize: '0.8125rem', lineHeight: '1.5' })
+      expect(declaration(unconditionalRule(style, selector, 'font-size'), 'color'))
+        .toBe('var(--text-secondary)')
+      expect(declaration(unconditionalRule(style, selector + ':hover', 'color'), 'color'))
+        .toBe('var(--color-primary)')
     }
+
+    for (const [style, scope] of [
+      [homeStyle, 'HomeView empty state title'],
+      [favoriteStyle, 'HomeFavoriteGrid empty state title'],
+    ] as Array<[CompiledStyle, string]>) {
+      const emptyTitles: postcss.Rule[] = []
+      style.walkRules(rule => {
+        if (!rule.selectors.some(selector => selector.includes('.app-state-block__title'))) return
+        if (!(rule.nodes ?? []).some(node => node.type === 'decl' && node.prop === 'font-weight')) return
+        emptyTitles.push(rule)
+      })
+      expect(emptyTitles, scope + ' scoped title override').toHaveLength(1)
+      const emptyTitle = emptyTitles[0]!
+      expectNoDeclaration(emptyTitle, 'font-size')
+      expectNoDeclaration(emptyTitle, 'color')
+      expect(resolveTypeToken(declaration(emptyTitle, 'font-weight'))).toBe('500')
+      expect(resolveTypeToken(declaration(emptyTitle, 'line-height'))).toBe('1.5')
+    }
+    const homeEmptyDescription = unconditionalRule(
+      homeStyle,
+      '.home-content :is(.recent-section, .home-gallery) .app-state-block--empty .app-state-block__desc',
+      'grid-area',
+    )
+    expect(declaration(homeEmptyDescription, 'grid-area')).toBe('detail')
+    expectNoDeclaration(homeEmptyDescription, 'color')
 
     expectTypographyRole(continueStyle, '.continue-item__name', {
       fontSize: '0.875rem', fontWeight: '500', lineHeight: '1.5',
@@ -261,12 +322,12 @@ describe('home section typography roles (compiled production SFC styles)', () =>
       {
         style: pageHeaderStyle,
         selector: '.app-page-header__title',
-        basePixels: 20,
+        basePixels: 24,
       },
       {
         style: homeStyle,
         selector: '.grm-desktop-home-section-title',
-        basePixels: 16,
+        basePixels: 18,
       },
       {
         style: continueStyle,
