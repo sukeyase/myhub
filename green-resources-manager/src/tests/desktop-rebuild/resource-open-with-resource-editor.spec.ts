@@ -398,8 +398,12 @@ describe('resource open-with editor and existing CRUD', () => {
 
     const select = document.body.querySelector<HTMLSelectElement>('[data-testid="resource-open-with-select"]')
     expect(select).toBeTruthy()
-    select!.value = 'inherit'
-    select!.dispatchEvent(new Event('change', { bubbles: true }))
+    const trigger = select!.previousElementSibling as HTMLButtonElement
+    expect(trigger.getAttribute('role')).toBe('combobox')
+    trigger.click()
+    await flushPromises()
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()
     document.body.querySelector<HTMLButtonElement>('.modal-overlay .btn-confirm')!.click()
     await flushPromises()

@@ -6,6 +6,12 @@
    旧名别名为 var() 引用，自动跟随；--sidebar-* 等旧变量由 variables.css 保留。
    ============================================================================ */
 
+[data-theme="dark"],
+[data-color-scheme="dark"] {
+  --btn-shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.32);
+  --btn-shadow-secondary: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
 [data-theme="dark"] {
   /* Warm neutral built-in dark appearance; custom themes are untouched. */
   --action-primary-fg: #241f19;
@@ -48,8 +54,8 @@
   --status-success-soft: rgba(92, 184, 92, 0.15);
   --status-warning: #f0ad4e;
   --status-warning-soft: rgba(240, 173, 78, 0.15);
-  --status-error: #d9534f;
-  --status-error-soft: rgba(217, 83, 79, 0.15);
+  --status-error: #e5a1a0;
+  --status-error-soft: rgba(229, 161, 160, 0.15);
   --status-info: #4299e1;
   --status-info-soft: rgba(66, 153, 225, 0.15);
 

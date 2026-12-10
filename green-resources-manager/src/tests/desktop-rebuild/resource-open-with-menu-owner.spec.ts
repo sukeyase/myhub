@@ -346,6 +346,48 @@ afterEach(async () => {
 })
 
 describe('resource-open-with menu owner and temporary dialog', () => {
+  it('restores focus on close and leaves it alone when a hidden dialog changes choices', async () => {
+    const opener = document.createElement('button')
+    const otherControl = document.createElement('button')
+    const host = document.createElement('div')
+    document.body.append(opener, otherControl, host)
+    otherControl.focus()
+    const wrapper = mount(ResourceOpenWithDialog, {
+      attachTo: host,
+      props: {
+        visible: false,
+        kind: 'website',
+        resourceLabel: 'Website',
+        returnFocusTarget: opener,
+      },
+      global: { plugins: [createI18n({ legacy: false, locale: 'en', missingWarn: false })] },
+    })
+
+    try {
+      await flushPromises()
+      expect(document.activeElement).toBe(otherControl)
+      await wrapper.setProps({ resourceChoice: { mode: 'system' } })
+      await nextTick()
+      expect(document.activeElement).toBe(otherControl)
+
+      await wrapper.setProps({ visible: true })
+      await flushPromises()
+      await wrapper.setProps({ visible: false })
+      await nextTick()
+      expect(document.activeElement).toBe(opener)
+
+      otherControl.focus()
+      await wrapper.setProps({ resourceChoice: null })
+      await nextTick()
+      expect(document.activeElement).toBe(otherControl)
+    } finally {
+      wrapper.unmount()
+      opener.remove()
+      otherControl.remove()
+      host.remove()
+    }
+  })
+
   it('routes the real context-menu item through one temporary choice and records only after K ACK', async () => {
     const pending = deferred<{ success: true; disposition: 'external'; mode: 'program' }>()
     const mounted = await mountWebsiteLibrary({ openResourceWith: () => pending.promise })
@@ -450,9 +492,21 @@ describe('resource-open-with menu owner and temporary dialog', () => {
     expect(document.body.querySelector('[data-testid="open-with-options-notice"]')?.textContent).toContain('程序已移除')
 
     const select = document.body.querySelector<HTMLSelectElement>('[data-testid="open-with-temporary-choice"]')!
-    select.value = 'program:browser-live'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    const trigger = select.previousElementSibling as HTMLButtonElement
+    expect(trigger.getAttribute('role')).toBe('combobox')
+    expect(document.activeElement).toBe(trigger)
+    const key = (value: string) => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
+    key('End')
     await nextTick()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    key('Escape')
+    await nextTick()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger)
+    key('End')
+    key('Enter')
+    await nextTick()
+    expect(select.value).toBe('program:browser-live')
     document.body.querySelector<HTMLButtonElement>('[data-testid="open-with-confirm"]')!.click()
     await flushPromises()
 

@@ -1,3 +1,4 @@
+import AppSegmentedControl from './common/AppSegmentedControl.vue'
 import ResourceViewOptions from './resource-library/ResourceViewOptions.vue'
 import { defaultResourceViewMode, useResourceViewPreference, type ResourceViewMode } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
@@ -404,6 +405,7 @@ const resourceViewComponents = {
     ResourceLibraryContextContent,
     ResourceLibraryCollection,
     ResourceViewOptions,
+    AppSegmentedControl,
     ResourceLibraryFolderTree,
     TypeCapsuleBar,
     ResourceFilterSummary,

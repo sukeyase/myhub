@@ -827,7 +827,7 @@ describe('SearchView 真实集成（SV）', () => {
     expect(w.html()).not.toContain('C:\\private\\zelda.exe')
 
     const requestsBeforeLayoutChange = api.searchQuery.mock.calls.length
-    await w.findAll('.search-view-toggle').find(button => button.text().trim() === '网格')!.trigger('click')
+    await w.findAll('.search-results-toolbar [role="radio"]').find(button => button.text().trim() === '网格')!.trigger('click')
     expect(w.find('.results-list').classes()).toContain('results-list--grid')
     expect(router.currentRoute.value.query.keyword).toBe('zelda')
     expect(api.searchQuery).toHaveBeenCalledTimes(requestsBeforeLayoutChange)
@@ -857,7 +857,7 @@ describe('SearchView 真实集成（SV）', () => {
     const { w } = await mountSearch({ keyword: 'gallery' })
     expect(w.find('.search-resource-cover--list').exists()).toBe(true)
 
-    const gridToggle = w.findAll('.search-view-toggle').find(button => button.text().trim() === '网格')!
+    const gridToggle = w.findAll('.search-results-toolbar [role="radio"]').find(button => button.text().trim() === '网格')!
     await gridToggle.trigger('click')
     expect(w.find('.search-resource-cover--gallery').attributes('data-cover-layout')).toBe('gallery')
     expect(w.findAll('.result-kind-cover--gallery')).toHaveLength(2)

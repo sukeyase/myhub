@@ -458,6 +458,17 @@ it('keeps public page navigation and zoom events working for a loaded document',
   expect(wrapper.get('.zoom-info').text()).toBe('100%')
   expect(wrapper.emitted('page-changed')).toEqual([[2], [1]])
   expect(wrapper.emitted('scale-changed')).toEqual([[1.25], [1]])
+
+  const fit = wrapper.get('[role="radiogroup"][aria-label="页面适应方式"]')
+  const [fitWidth, fitPage] = fit.findAll('[role="radio"]')
+  expect(fitWidth!.attributes('aria-checked')).toBe('false')
+  await fitWidth!.trigger('click')
+  expect(fitWidth!.attributes('aria-checked')).toBe('true')
+  await fitWidth!.trigger('keydown', { key: 'ArrowRight' })
+  expect(fitPage!.attributes('aria-checked')).toBe('true')
+  expect(wrapper.emitted('page-changed')).toEqual([[2], [1]])
+  await wrapper.get('button.btn-toolbar[title="放大"]').trigger('click')
+  expect(fitPage!.attributes('aria-checked')).toBe('false')
 })
 
 it('renders the initially visible PDF pages into their canvases on first load', async () => {

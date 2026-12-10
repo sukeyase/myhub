@@ -116,9 +116,10 @@ describe('Shared action palette', () => {
     expect(tokens['--action-secondary-bg']).toContain('var(--color-primary) 9%')
     expect(tokens['--action-secondary-border']).toContain('var(--color-primary) 28%')
     const buttons = read('components/common/AppButton.vue')
-    expect(buttons).toContain('color: var(--action-primary-fg)')
-    expect(buttons).toContain('background: var(--action-secondary-bg)')
-    expect(buttons).toMatch(/&--tertiary\s*\{\s*background: transparent/)
+    expect(buttons).toContain('--button-solid-ink: var(--action-primary-fg)')
+    expect(buttons).toContain('background: color-mix(in srgb, var(--button-tint) 6%, transparent)')
+    expect(buttons).toContain("props.type === 'tertiary') return 'ghost'")
+    expect(buttons).toContain('background: transparent')
     expect(read('styles/themes/custom.css')).not.toContain('--action-primary-fg:')
   })
   it('preserves glass surfaces and artwork while limiting night overrides to built-ins', () => {

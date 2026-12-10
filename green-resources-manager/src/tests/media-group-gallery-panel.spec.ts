@@ -352,7 +352,9 @@ describe('media group hydrated gallery panel', () => {
   it('keeps the two-line title above 12px gallery controls and metadata', () => {
     const gallery = readFileSync('src/components/MediaGroupGallery.vue', 'utf8')
     expect(gallery).toMatch(/\.mg-gallery__name\s*\{[^}]*-webkit-line-clamp: 2;[^}]*font-size: var\(--font-size-card-title, 15px\);[^}]*font-weight: 600;/)
-    expect(gallery).toMatch(/\.mg-gallery__filters button,[^{]*\{[^}]*min-height: 30px;[^}]*font-size: var\(--font-size-sm, 12px\);/)
+    expect(gallery).toMatch(/<AppSegmentedControl\b[^>]*class="mg-gallery__filters"/)
+    const segmented = readFileSync('src/components/common/AppSegmentedControl.vue', 'utf8')
+    expect(segmented).toMatch(/\.app-segmented__option\s*\{[^}]*font-size: var\(--font-size-sm, 12px\);/)
     expect(gallery).toMatch(/\.mg-gallery__metadata\s*\{[^}]*font-size: var\(--font-size-sm, 12px\);[^}]*font-weight: 400;/)
   })
 

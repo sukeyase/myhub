@@ -17,9 +17,7 @@
         <button v-if="group && canOpenCoverStudio()" type="button" class="mgdp-btn" @click="changeGroupCover">更换封面</button>
         <button v-if="group && canOpenDossierStudio()" type="button" class="mgdp-btn"
           @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
-        <button ref="standaloneCloseButton" type="button" class="mgdp-close" @click="close" :aria-label="$t('common.close')">
-          <AppIcon name="close" decorative size="16" />
-        </button>
+        <AppIconButton ref="standaloneCloseButton" class="mgdp-close" icon="close" :label="$t('common.close')" @click="close" />
       </div>
       <div v-if="group" class="mgdp-body">
         <div v-if="!group.hasMain" class="mgdp-warning">{{ t('common.mediaGroups.mainMissingHint') }}</div>
@@ -148,7 +146,7 @@
 <script lang="ts">
 import { canOpenDossierStudio, openDossierEntity, studioText } from './dossier/dossierStudio'
 import { defineComponent, computed, ref, watch, onBeforeUnmount, nextTick, type PropType } from 'vue'
-import AppIcon from './common/AppIcon.vue'
+import AppIconButton from './common/AppIconButton.vue'
 import ResolvedCoverImage from './common/ResolvedCoverImage.vue'
 import { useDossierDisguise } from './dossier/useDossierDisguise'
 import ComicViewer from './ComicViewer.vue'
@@ -178,7 +176,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default defineComponent({
   name: 'MediaGroupDetailPanel',
-  components: { AppIcon, ComicViewer, MediaGroupGallery, ResolvedCoverImage },
+  components: { AppIconButton, ComicViewer, MediaGroupGallery, ResolvedCoverImage },
   props: {
     visible: { type: Boolean, default: false },
     group: { type: Object as PropType<MediaGroupData | null>, default: null },
@@ -222,7 +220,7 @@ export default defineComponent({
     const expandedAlbumMemberId = ref<string | null>(null)
     const expandedAlbumPages = ref<Record<string, string[]>>({})
     const standaloneDialog = ref<HTMLElement | null>(null)
-    const standaloneCloseButton = ref<HTMLButtonElement | null>(null)
+    const standaloneCloseButton = ref<InstanceType<typeof AppIconButton> | null>(null)
     let standaloneOpener: HTMLElement | null = null
     let standaloneFocusGeneration = 0
     let galleryGeneration = 0
@@ -640,7 +638,8 @@ export default defineComponent({
       if (!dialog) return
       const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
         'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-      )).filter(element => !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true')
+      )).filter(element => element.tabIndex >= 0 && !element.hasAttribute('hidden') &&
+        element.getAttribute('aria-hidden') !== 'true')
       if (focusable.length === 0) {
         event.preventDefault()
         dialog.focus()
@@ -738,7 +737,6 @@ export default defineComponent({
 .mgdp-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 .mgdp-header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-2xl, 24px); font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; min-width: 0; }
 .mgdp-count { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
-.mgdp-close { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: none; border-radius: var(--radius-sm, .375rem); background: transparent; color: inherit; cursor: pointer; font-size: var(--font-size-base, .875rem); padding: 4px 8px; }
 .mgdp-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
 .mgdp-warning { padding: 10px 14px; border-radius: 8px; background: var(--status-error-soft, rgba(239,68,68,.1)); color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary)); font-size: var(--font-size-compact, .8125rem); }
 .mgdp-role-section { display: flex; flex-direction: column; gap: 6px; }
@@ -753,8 +751,8 @@ export default defineComponent({
 .mgdp-btn { min-height: 36px; padding: 6px 16px; border: 1px solid var(--border-color, rgba(128,128,128,.35)); border-radius: var(--radius-sm, .375rem); background: transparent; color: var(--text-primary); cursor: pointer; font-size: var(--font-size-base, .875rem); font-weight: var(--font-weight-medium, 500); }
 .mgdp-btn-danger { border-color: color-mix(in srgb, var(--status-error, #b91c1c) 55%, transparent); color: color-mix(in srgb, var(--status-error, #b91c1c) 65%, var(--text-primary)); }
 .mgdp-btn:disabled { opacity: .5; cursor: not-allowed; }
-.mgdp-close:focus-visible,.mgdp-content :is(.mgdp-btn,.mgdp-btn-sm):focus-visible,.mgdp-context button:focus-visible { outline: 2px solid var(--color-primary, var(--accent-color, #6e9ef8)); outline-offset: 2px; }
-@media (pointer: coarse) { .mgdp-close,.mgdp-btn,.mgdp-btn-sm { min-height: 44px; } .mgdp-close,.mgdp-btn-sm { min-width: 44px; } }
+.mgdp-content :is(.mgdp-btn,.mgdp-btn-sm):focus-visible,.mgdp-context button:focus-visible { outline: 2px solid var(--color-primary, var(--accent-color, #6e9ef8)); outline-offset: 2px; }
+@media (pointer: coarse) { .mgdp-btn,.mgdp-btn-sm { min-height: 44px; } .mgdp-btn-sm { min-width: 44px; } }
 
 .mgdp-context {
   display: flex;

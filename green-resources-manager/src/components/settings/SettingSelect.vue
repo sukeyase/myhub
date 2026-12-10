@@ -1,6 +1,6 @@
 <template>
   <div class="setting-item">
-    <label class="setting-label" :for="selectId">
+    <label class="setting-label" :for="selectId" :id="`${selectId}-label`">
       <span class="setting-title">{{ title }}</span>
       <span class="setting-desc" v-if="description">{{ description }}</span>
     </label>
@@ -8,6 +8,7 @@
       <FunSelect
         ref="selectControl"
         :id="selectId"
+        :aria-labelledby="`${selectId}-label`"
         :model-value="modelValue"
         :options="options"
         @update:model-value="$emit('update:modelValue', $event)"

@@ -106,13 +106,13 @@ describe('Quiet progress and control feedback', () => {
     expect(mediaDeclarations(settingInput.css, '.setting-input').transition).toBe('none')
   })
 
-  it('SettingSelect receives the theme-aware native FunSelect focus and quiet transition', () => {
+  it('SettingSelect receives the theme-aware FunSelect focus and quiet transition', () => {
     expect(settingSelectSource).toContain('<FunSelect')
     expect(settingSelectSource).toContain('class="setting-select"')
     const base = declarations(funSelect.css, '.fun-select')
     expect(base['transition-property']).toBe('color, background-color, border-color')
-    expect(base['transition-duration']).toBe('var(--duration-fast, 120ms)')
-    expect(base['transition-timing-function']).toBe('var(--ease-out, ease-out)')
+    expect(base['transition-duration']).toBe('var(--duration-ui-press, 150ms)')
+    expect(base['transition-timing-function']).toBe('var(--ease-ui-press, ease-out)')
     const focus = declarations(funSelect.css, '.fun-select:focus-visible')
     expect(focus.outline).toBe('2px solid var(--color-primary)')
     expect(focus['outline-offset']).toBe('2px')

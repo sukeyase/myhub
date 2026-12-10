@@ -951,7 +951,7 @@ export default defineComponent({
 .category-resource-toolbar__count { flex: 0 0 auto; color: var(--text-secondary); font-size: var(--font-size-sm, 12px); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .category-resource-toolbar__search { flex: 1 1 240px; min-width: min(240px, 100%); max-width: 420px; }
 .category-resource-toolbar__control { display: flex; align-items: center; gap: var(--spacing-sm, 8px); color: var(--text-secondary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
-.category-resource-select { flex: 0 1 180px; min-width: 150px; max-width: 220px; }
+.category-resource-toolbar :deep(.fun-select.category-resource-select) { flex: 0 1 180px; min-width: 150px; max-width: 220px; }
 .category-resource-size { min-width: 220px; }
 .category-resource-size :deep(.fun-slider) { min-width: 150px; }
 /* 批 6｜面包屑：弱化路径导航（分类中心 / 祖先…… / 当前），祖先与中心段可点击。 */

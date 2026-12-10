@@ -122,17 +122,17 @@
       <button v-if="creatorFilter" type="button" class="grv-cover-fit__option" @click="creatorFilter = null">
         {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
       </button>
-      <div v-if="showLibraryCoverFit" class="grv-cover-fit" role="group" :aria-label="$t('common.mediaCoverFit.label')">
-        <button
-          v-for="fit in libraryCoverFits"
-          :key="fit"
-          type="button"
-          class="grv-cover-fit__option"
-          :data-testid="'resource-cover-fit-' + fit"
-          :aria-pressed="libraryCoverFit === fit"
-          @click="libraryCoverFit = fit"
-        >{{ $t('common.mediaCoverFit.' + fit) }}</button>
-      </div>
+      <AppSegmentedControl
+        v-if="showLibraryCoverFit"
+        v-model="libraryCoverFit"
+        :options="libraryCoverFits.map(value => ({
+          value,
+          label: $t('common.mediaCoverFit.' + value),
+          testId: 'resource-cover-fit-' + value,
+        }))"
+        :aria-label="$t('common.mediaCoverFit.label')"
+        pill pressed
+      />
     </template>
 
     <!-- 主内容区域 -->

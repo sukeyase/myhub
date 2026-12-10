@@ -69,13 +69,15 @@ describe('global foundations at native and component consumers', () => {
     const host = fixture(names.map(name => `<button class="${name}" data-state-focus-visible>Action</button>`).join(''))
     for (const element of host.children) {
       expect(declarations(actionCss, element), element.className).toMatchObject({
-        'min-height': 'var(--control-min-block-size)',
+        'min-height': element.classList.contains('btn-sm') ? '1.875rem' : 'var(--control-min-block-size)',
         'font-family': 'inherit',
         outline: '2px solid var(--color-primary)',
         'outline-offset': '2px',
         'max-inline-size': '100%',
       })
     }
+    const small = host.querySelector('.btn-sm')!
+    expect(declarations(actionCss, small, ['(pointer: coarse)'])['min-height']).toBe('2.75rem')
   })
 
   it('preserves pressed and disabled states even when the pointer remains over the action', () => {
@@ -105,7 +107,9 @@ describe('global foundations at native and component consumers', () => {
       '--_action-active': 'var(--color-primary-active)',
     })
     expect(declarations(actionCss, host.children[2]!)['--_action-fill']).toContain('var(--status-error)')
-    expect(declarations(actionCss, host.children[2]!)['--_action-ink']).toBe('var(--text-primary)')
+    expect(declarations(actionCss, host.children[2]!)['--_action-ink']).toBe(
+      'color-mix(in srgb, var(--status-error) 88%, var(--text-primary))',
+    )
     const literals: string[] = []
     actionCss.walkDecls(declaration => { if (/#[\da-f]{3,8}\b/i.test(declaration.value)) literals.push(declaration.value) })
     expect(literals).toEqual([])

@@ -1,16 +1,17 @@
 <template>
   <div class="category-center">
     <nav v-if="discoveryAvailable" class="category-discovery-nav" :aria-label="t('views.category-center.name')">
-      <button
-        v-for="tab in facetDimensions"
-        :key="tab"
-        type="button"
-        class="category-scope__chip"
-        :class="{ 'category-scope__chip--active': dimension === tab }"
-        :aria-current="dimension === tab ? 'page' : undefined"
-        :data-testid="'category-dimension-' + tab"
-        @click="selectDimension(tab)"
-      >{{ t('categories.discovery.' + tab) }}</button>
+      <AppSegmentedControl
+        :model-value="dimension"
+        :options="facetDimensions.map(value => ({
+          value,
+          label: t('categories.discovery.' + value),
+          testId: 'category-dimension-' + value,
+        }))"
+        :aria-label="t('views.category-center.name')"
+        current-page
+        @update:model-value="selectDimension"
+      />
     </nav>
     <CategoryDiscoveryPortal v-if="dimension !== 'collections'" :dimension="dimension" />
     <template v-else>
@@ -58,23 +59,19 @@
              复选框）与分类名称搜索（纯前端过滤）。搜索始终在当前范围内执行；
              过滤与路径计算零 IPC、不修改任何分类数据。 -->
         <div class="category-toolbar">
-          <div
+          <AppSegmentedControl
             class="category-scope"
-            role="group"
+            :model-value="scope"
+            :options="scopeOptions.map(option => ({
+              value: option.value,
+              label: t(option.labelKey),
+              testId: 'category-scope-' + option.value,
+            }))"
             :aria-label="t('categories.center.scopePlaceholder')"
             data-testid="category-scope"
-          >
-            <button
-              v-for="option in scopeOptions"
-              :key="option.value"
-              type="button"
-              class="category-scope__chip"
-              :class="{ 'category-scope__chip--active': scope === option.value }"
-              :aria-pressed="scope === option.value ? 'true' : 'false'"
-              :data-testid="'category-scope-' + option.value"
-              @click="setScope(option.value)"
-            >{{ t(option.labelKey) }}</button>
-          </div>
+            pressed
+            @update:model-value="setScope"
+          />
 
           <div class="category-toolbar__spacer" aria-hidden="true"></div>
         </div>
@@ -353,6 +350,7 @@ import {
   type MyCategoryNode,
   type ContextChildRow,
 } from '../components/category/center/myCategoryTree'
+import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
@@ -402,6 +400,7 @@ export default defineComponent({
     CategoryContextContent,
     MoveCategoryDialog,
     AppIcon,
+    AppSegmentedControl,
     AppSearchField,
     AppPageHeader,
     AppStateBlock,
@@ -1142,7 +1141,6 @@ export default defineComponent({
   padding-inline: var(--spacing-lg);
   border-block-end: 1px solid var(--border-color);
 }
-.category-discovery-nav button { flex: 0 0 auto; }
 .category-toolbar {
   display: flex;
   align-items: stretch;
@@ -1162,61 +1160,15 @@ export default defineComponent({
 .category-center :deep(.app-page-header__leading) {
   flex: 1 1 12rem;
 }
-/* 范围是页面内导航：用位置、字重与下划线区分当前项，主操作留给新建。 */
 .category-scope {
-  display: flex;
-  align-items: stretch;
   flex: 0 1 auto;
   flex-wrap: wrap;
-  min-width: 0;
-  gap: var(--spacing-md);
-  padding: 0;
-  background: transparent;
 }
-.category-scope__chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 2.5rem;
-  padding: var(--spacing-xs) 0.25rem;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
+.category-scope :deep(.app-segmented__option) {
+  flex: 0 1 auto;
   font-size: var(--font-size-base);
-  font-weight: 400;
   line-height: 1.5;
-  text-align: center;
   white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
-}
-.category-scope__chip:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text-primary);
-}
-.category-scope__chip:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
-}
-.category-scope__chip:active:not(:disabled) {
-  background: transparent;
-  color: var(--color-primary);
-}
-.category-scope__chip--active,
-.category-scope__chip--active:hover:not(:disabled) {
-  background: transparent;
-  border-bottom-color: var(--color-primary);
-  color: var(--color-primary);
-  box-shadow: none;
-  font-weight: var(--font-weight-semibold);
 }
 
 /* 分类搜索沿用共享控件外观；此处只约束工具栏宽度。 */

@@ -276,9 +276,13 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
       fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5',
     })
 
-    expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-scope__chip'), {
-      fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5',
-    })
+    const scopeOption = unconditionalRule(
+      categoryStyle,
+      deepSelector(categoryStyle, '.category-scope', '.app-segmented__option'),
+      'font-size',
+    )
+    expect(resolveTypeToken(declaration(scopeOption, 'font-size'))).toBe('0.875rem')
+    expect(declaration(scopeOption, 'line-height')).toBe('1.5')
     expect(categoryCenterSource.includes('<AppSearchField')).toBe(true)
     expect(categoryCenterSource.includes('input-class="category-search__input"')).toBe(true)
     const sharedSearchInput = unconditionalRule(

@@ -26,12 +26,11 @@ if (compiledFunButtonStyle.errors.length > 0) throw compiledFunButtonStyle.error
 
 const compiledFunButtonCss = postcss.parse(compiledFunButtonStyle.code)
 const scopedButtonSelector = '.fun-button[data-v-button-transition-contract]'
-const explicitTransition = [
-  'background-color var(--transition-base, 0.3s ease)',
-  'color var(--transition-base, 0.3s ease)',
-  'border-color var(--transition-base, 0.3s ease)',
-  'opacity var(--transition-base, 0.3s ease)',
-].join(', ')
+const explicitTransitions = [
+  { prop: 'transition-property', value: 'background-color, color, border-color, box-shadow, opacity, transform' },
+  { prop: 'transition-duration', value: 'var(--duration-ui-press)' },
+  { prop: 'transition-timing-function', value: 'var(--ease-ui-press)' },
+]
 
 let wrapper: VueWrapper | undefined
 
@@ -56,62 +55,36 @@ function topLevelRule(root: Root, selector: string): Rule {
   return rule
 }
 
-function assertExplicitTransition(root: Root, selector: string): void {
-  const declarations = directTransitionDeclarations(topLevelRule(root, selector))
-  if (
-    declarations.length !== 1 ||
-    declarations[0].prop !== 'transition' ||
-    declarations[0].value !== explicitTransition
-  ) {
-    throw new Error('FunButton must use the explicit color and opacity transition whitelist')
-  }
-}
-
 describe('button transition contract', () => {
-  it('compiles only the approved color and opacity transitions with the existing base token', () => {
+  it('transitions only painted feedback and the press transform with the shared tokens', () => {
     const baseRule = topLevelRule(compiledFunButtonCss, scopedButtonSelector)
-    expect(() => assertExplicitTransition(compiledFunButtonCss, scopedButtonSelector)).not.toThrow()
-    expect(directTransitionDeclarations(baseRule)).toEqual([
-      { prop: 'transition', value: explicitTransition },
-    ])
+    expect(directTransitionDeclarations(baseRule)).toEqual(explicitTransitions)
 
-    const allTransitionDeclarations: string[] = []
-    compiledFunButtonCss.walkDecls(declaration => {
-      if (declaration.prop === 'transition' || declaration.prop.startsWith('transition-')) {
-        allTransitionDeclarations.push(declaration.value)
-      }
-    })
-    expect(allTransitionDeclarations).toEqual([explicitTransition, 'none'])
+    const active = topLevelRule(compiledFunButtonCss, scopedButtonSelector + ':active:not(:disabled)')
+    expect(active.nodes).toContainEqual(expect.objectContaining({ prop: 'transform', value: 'scale(0.97)' }))
+    const allTransitions: Array<{ prop: string; value: string }> = []
+    compiledFunButtonCss.walkRules(rule => { allTransitions.push(...directTransitionDeclarations(rule)) })
+    expect(allTransitions).toEqual([...explicitTransitions, { prop: 'transition', value: 'none' }])
   })
 
-  it('rejects the previous all-transition declaration in a controlled CSS fixture', () => {
-    const legacyAllTransitionCss = postcss.parse(
-      '.fun-button { transition: all var(--transition-base, 0.3s ease); }',
-    )
-
-    expect(() => assertExplicitTransition(legacyAllTransitionCss, '.fun-button')).toThrow(
-      'FunButton must use the explicit color and opacity transition whitelist',
-    )
-  })
-
-  it('scopes reduced motion to FunButton and disables its transition', () => {
+  it('disables transitions, pressed scaling and spinner animation for reduced motion', () => {
     const reducedMotionRules: AtRule[] = []
     compiledFunButtonCss.walkAtRules('media', rule => {
       if (rule.params === '(prefers-reduced-motion: reduce)') reducedMotionRules.push(rule)
     })
 
     expect(reducedMotionRules).toHaveLength(1)
-    const nestedRules: Rule[] = []
+    const declarations = new Map<string, Array<{ prop: string; value: string }>>()
     reducedMotionRules[0].walkRules(rule => {
-      nestedRules.push(rule)
+      declarations.set(rule.selector, rule.nodes
+        .filter((node): node is Declaration => node.type === 'decl')
+        .map(({ prop, value }) => ({ prop, value })))
     })
-    expect(nestedRules).toHaveLength(1)
-    expect(nestedRules[0].selectors).toEqual([scopedButtonSelector])
-
-    const declarations = nestedRules[0].nodes
-      .filter((node): node is Declaration => node.type === 'decl')
-      .map(({ prop, value }) => ({ prop, value }))
-    expect(declarations).toEqual([{ prop: 'transition', value: 'none' }])
+    expect(declarations).toEqual(new Map([
+      [scopedButtonSelector, [{ prop: 'transition', value: 'none' }]],
+      [scopedButtonSelector + ':active:not(:disabled)', [{ prop: 'transform', value: 'none' }]],
+      ['.fun-button__spinner[data-v-button-transition-contract]', [{ prop: 'animation', value: 'none' }]],
+    ]))
   })
 
   it('preserves nativeType, suppresses disabled clicks, and emits one ordinary click', async () => {

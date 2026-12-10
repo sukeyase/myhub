@@ -9,7 +9,8 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
   --_action-hover: var(--action-secondary-hover);
   --_action-active: color-mix(in srgb, var(--color-primary) 23%, var(--bg-card));
   --_action-ink: var(--action-secondary-fg);
-  --_action-edge: var(--action-secondary-border);
+  --_action-edge: var(--btn-hairline);
+  --_action-shadow: var(--btn-shadow-secondary);
   --_action-hover-edge: var(--color-primary);
 
   display: inline-flex;
@@ -24,6 +25,7 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
   border: 1px solid var(--_action-edge);
   border-radius: var(--radius-md);
   background: var(--_action-fill);
+  box-shadow: var(--_action-shadow);
   color: var(--_action-ink);
   font-family: inherit;
   font-size: var(--control-font-size);
@@ -34,8 +36,13 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
   overflow-wrap: anywhere;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--transition-fast), color var(--transition-fast),
-    border-color var(--transition-fast), opacity var(--transition-fast);
+  transition-property: background-color, color, border-color, box-shadow, opacity, transform;
+  transition-duration: var(--duration-ui-press);
+  transition-timing-function: var(--ease-ui-press);
+
+  &:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.97);
+  }
 
   &:focus-visible {
     outline: 2px solid var(--color-primary);
@@ -70,6 +77,7 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
   --_action-hover: var(--color-primary-hover);
   --_action-active: var(--color-primary-active);
   --_action-ink: var(--action-primary-fg);
+  --_action-shadow: var(--btn-shadow-primary);
   --_action-edge: transparent;
 }
 
@@ -77,17 +85,18 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
 .btn-edit,
 .btn-select-file {
   --_action-fill: var(--bg-input);
-  --_action-edge: var(--border-color-input);
+  --_action-edge: var(--btn-hairline);
 }
 
 .btn-danger,
 .btn-remove {
-  --_action-fill: color-mix(in srgb, var(--status-error) 12%, var(--bg-card));
-  --_action-hover: color-mix(in srgb, var(--status-error) 20%, var(--bg-card));
-  --_action-active: color-mix(in srgb, var(--status-error) 30%, var(--bg-card));
-  --_action-edge: color-mix(in srgb, var(--status-error) 60%, var(--border-color));
+  --_action-fill: color-mix(in srgb, var(--status-error) 6%, var(--bg-card));
+  --_action-hover: color-mix(in srgb, var(--status-error) 8%, var(--bg-card));
+  --_action-active: color-mix(in srgb, var(--status-error) 8%, var(--bg-card));
+  --_action-edge: transparent;
+  --_action-shadow: none;
   --_action-hover-edge: var(--status-error);
-  --_action-ink: var(--text-primary);
+  --_action-ink: color-mix(in srgb, var(--status-error) 88%, var(--text-primary));
 
   &:focus-visible {
     outline-color: var(--status-error);
@@ -98,6 +107,7 @@ $action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.bt
 .btn-close {
   --_action-fill: transparent;
   --_action-ink: var(--text-secondary);
+  --_action-shadow: none;
   --_action-edge: transparent;
 }
 
@@ -147,6 +157,10 @@ a.btn-icon,
 @media (prefers-reduced-motion: reduce) {
   #{$action-controls} {
     transition: none;
+
+    &:active:not(:disabled):not([aria-disabled="true"]) {
+      transform: none;
+    }
   }
 }
 

@@ -144,6 +144,18 @@ describe('immersive reader', () => {
 })
 
 describe('comic reader mode controls', () => {
+  it('gives arrows in the mode control precedence over reader page navigation', async () => {
+    const wrapper = await openReader(6, 2)
+    const single = element('.reader-segments button:nth-child(1)')
+    const continuous = element('.reader-segments button:nth-child(2)')
+    single.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowRight', bubbles: true, cancelable: true,
+    }))
+    await flushPromises()
+    expect(continuous.getAttribute('aria-pressed')).toBe('true')
+    expect(wrapper.emitted('page-change')).toBeUndefined()
+  })
+
   it('preserves the selected page when changing modes and persists spread settings', async () => {
     const wrapper = await openReader(6, 2)
     await select('适应方式', 'width')

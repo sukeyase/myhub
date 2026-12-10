@@ -13,10 +13,15 @@
           </span>
         </div>
         <div class="comic-controls">
-          <div v-if="!isSingleImage" class="reader-segments" role="group" aria-label="阅读模式">
-            <button v-for="mode in modeOptions" :key="mode.value" type="button"
-              :aria-pressed="readingMode === mode.value" @click="preferences.mode = mode.value">{{ mode.label }}</button>
-          </div>
+          <AppSegmentedControl
+            v-if="!isSingleImage"
+            class="reader-segments"
+            :model-value="readingMode"
+            :options="modeOptions"
+            aria-label="阅读模式"
+            pressed
+            @update:model-value="preferences.mode = $event"
+          />
           <details class="reader-options" @toggle="displayOpen = $event.target.open">
             <summary>显示选项</summary>
             <div class="reader-options-menu reader-glass">
@@ -82,14 +87,7 @@
           >
             全屏
           </fun-button>
-          <fun-button
-            type="secondary"
-            @click="closeViewer"
-            aria-label="关闭"
-            title="关闭"
-          >
-            <AppIcon name="close" decorative size="16" />
-          </fun-button>
+          <AppIconButton icon="close" label="关闭" variant="soft" @click="closeViewer" />
         </div>
       </div>
       
@@ -240,6 +238,8 @@
 </template>
 
 <script>
+import AppSegmentedControl from './common/AppSegmentedControl.vue'
+import AppIconButton from './common/AppIconButton.vue'
 import AppIcon from './common/AppIcon.vue'
 import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { resolveCover } from '../utils/themeRuntime'
@@ -281,7 +281,9 @@ function readPreferences() {
 export default {
   name: 'ComicViewer',
   components: {
-    AppIcon
+    AppIcon,
+    AppSegmentedControl,
+    AppIconButton
   },
   props: {
     visible: {
@@ -1130,12 +1132,12 @@ export default {
       if (event.key === 'Tab' && !this.chromeVisible) {
         this.pinnedChrome = true
         event.preventDefault()
-        this.$nextTick(() => content.querySelector('.comic-viewer-header button, .comic-viewer-header summary')?.focus())
+        this.$nextTick(() => content.querySelector('.comic-viewer-header button:not([tabindex="-1"]), .comic-viewer-header summary')?.focus())
         return
       }
       if (event.key === 'Tab') {
         const controls = Array.from(content.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex="0"]'))
-          .filter(element => !element.closest('[inert]') &&
+          .filter(element => element.tabIndex >= 0 && !element.closest('[inert]') &&
             (!element.closest('details:not([open])') || element.tagName === 'SUMMARY'))
         const first = controls[0]
         const last = controls.at(-1)
@@ -1161,6 +1163,8 @@ export default {
         return
       }
       if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+          event.target?.closest?.('.reader-segments')) return
 
       if (event.key === ' ' && !this.isSingleImage && !event.target?.closest?.('button, a')) {
         event.preventDefault()
@@ -1296,8 +1300,8 @@ export default {
 .page-info { flex: 0 0 auto; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .page-info strong { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
 .comic-controls { display: flex; align-items: center; flex-wrap: wrap; flex: 0 1 auto; gap: 6px; }
-.comic-controls :deep(button) { min-width: var(--control-min-block-size); }
-.comic-controls :deep(button:focus-visible), .navigation-controls :deep(button:focus-visible), .page-input:focus-visible, .thumbnail-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.comic-controls :deep(button:not(.app-icon-button, .app-segmented__option)) { min-width: var(--control-min-block-size); }
+.comic-controls :deep(button:not(.app-icon-button, .app-segmented__option):focus-visible), .navigation-controls :deep(button:focus-visible), .page-input:focus-visible, .thumbnail-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .zoom-level { min-width: 3.25em; color: var(--text-primary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: center; }
 .comic-viewer-body { display: flex; flex: 1 1 auto; gap: var(--reader-inset); min-width: 0; min-height: 0; overflow: hidden; padding: var(--reader-inset); background: var(--reader-stage); }
 .sidebar-preview { display: flex; flex-direction: column; flex: 0 0 clamp(104px, 16%, 168px); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--reader-line); border-radius: var(--radius-md); background: var(--reader-chrome); }
@@ -1334,7 +1338,7 @@ export default {
 @container comic-reader (max-width: 512px) {
   .comic-info { flex-basis: 100%; }
   .comic-controls { margin-inline-start: auto; gap: 4px; }
-  .comic-controls :deep(button) { padding-inline: 8px; }
+  .comic-controls :deep(button:not(.app-icon-button, .app-segmented__option)) { padding-inline: 8px; }
   .sidebar-preview { flex-basis: 76px; }
   .sidebar-title { padding-inline: 6px; }
   .thumbnail-list { padding-inline: 5px; }
@@ -1421,8 +1425,7 @@ export default {
   width: clamp(88px, 20vw, 160px);
   z-index: 3;
 }
-.reader-segments { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--reader-line); border-radius: var(--radius-md); }
-.reader-segments button, .reader-options summary, .reader-options-menu button, .reader-resume button, .reader-bookmarks button,
+.reader-options summary, .reader-options-menu button, .reader-resume button, .reader-bookmarks button,
 .reader-bookmarks select {
   border: 1px solid var(--reader-line);
   border-radius: var(--radius-sm);
@@ -1431,8 +1434,7 @@ export default {
   background: var(--bg-card);
   font: inherit;
 }
-.reader-segments button, .reader-options summary, .reader-options-menu button, .reader-resume button, .reader-bookmarks button { cursor: pointer; }
-.reader-segments button[aria-pressed="true"] { color: var(--text-primary); background: var(--color-primary-soft); border-color: var(--color-primary); }
+.reader-options summary, .reader-options-menu button, .reader-resume button, .reader-bookmarks button { cursor: pointer; }
 .reader-options-menu {
   position: absolute;
   z-index: 1;
@@ -1471,7 +1473,7 @@ export default {
   .comic-viewer-header, .comic-viewer-footer { padding-block: 4px; }
   .comic-viewer-header { gap: 4px 8px; }
   .comic-controls { gap: 4px; }
-  .comic-controls :deep(button), .navigation-controls :deep(button), .reader-autoplay {
+  .comic-controls :deep(button:not(.app-icon-button, .app-segmented__option)), .navigation-controls :deep(button), .reader-autoplay {
     min-height: 30px;
     padding-block: 3px;
     padding-inline: 8px;

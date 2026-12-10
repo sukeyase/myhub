@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import AppIcon from '../common/AppIcon.vue'
+import AppIconButton from '../common/AppIconButton.vue'
+import AppSegmentedControl from '../common/AppSegmentedControl.vue'
 import type { UnifiedCoverStudioRequest } from '../../composables/useUnifiedCoverStudio'
 import type { CoverStudioFocal, CoverStudioOverride, CoverStudioSource } from '../../types/coverStudio'
 import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
@@ -35,6 +36,13 @@ const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/bmp'
 const videos = computed(() => sources.value.filter(source => source.kind === 'video'))
 const stills = computed(() => sources.value.filter(source => source.kind !== 'video'))
 const showContent = computed(() => target.targetKind !== 'resource' || /album/i.test(target.targetType) || stills.value.length > 0)
+const sourceOptions = computed(() => {
+  const options: { value: typeof tab.value; label: string }[] = []
+  if (videos.value.length) options.push({ value: 'video', label: '视频抽帧' })
+  if (showContent.value) options.push({ value: 'content', label: '内容选图' })
+  options.push({ value: 'local', label: '本地 / 贴图' })
+  return options
+})
 const preview = computed(() => selectedUrl.value || selectedMember.value?.src ||
   override.value?.coverUrl || props.request.defaultSrc || '')
 const position = computed(() => `${focal.value.focalX}% ${focal.value.focalY}%`)
@@ -347,18 +355,17 @@ onBeforeUnmount(() => {
           <h2 id="cover-studio-title">统一封面工坊</h2>
           <p v-if="request.label">{{ request.label }}</p>
         </div>
-        <button type="button" class="cover-studio__close" aria-label="关闭" :disabled="busy" @click="dismiss()">
-          <AppIcon name="close" decorative size="16" />
-        </button>
+        <AppIconButton class="cover-studio__close" icon="close" label="关闭" :disabled="busy" @click="dismiss()" />
       </header>
 
       <div class="cover-studio__body">
         <section aria-label="封面来源" class="cover-studio__sources">
-          <nav class="cover-studio__buttons" aria-label="选择封面来源">
-            <button v-if="videos.length" type="button" :aria-pressed="tab === 'video'" @click="chooseTab('video')">视频抽帧</button>
-            <button v-if="showContent" type="button" :aria-pressed="tab === 'content'" @click="chooseTab('content')">内容选图</button>
-            <button type="button" :aria-pressed="tab === 'local'" @click="chooseTab('local')">本地 / 贴图</button>
-          </nav>
+          <AppSegmentedControl
+            :model-value="tab"
+            :options="sourceOptions"
+            aria-label="选择封面来源"
+            @update:model-value="chooseTab"
+          />
           <template v-if="tab === 'video'">
             <label v-if="videos.length > 1" class="cover-studio__label">
               视频来源

@@ -111,7 +111,7 @@ const existingControlCases: ExistingControlCase[] = [
   {
     name: 'SettingSelect',
     component: SettingSelect,
-    controlSelector: 'select.setting-select',
+    controlSelector: 'button.setting-select[role=combobox]',
     props: {
       title: 'Existing select setting',
       description: 'Existing select description',

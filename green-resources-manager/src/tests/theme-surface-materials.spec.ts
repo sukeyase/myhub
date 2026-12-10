@@ -395,9 +395,10 @@ function compileScopedSfcStyle(relativePath: string, component: unknown) {
   }
 }
 
-function exactRule(root: postcss.Root, selector: string): postcss.Rule {
+function exactRule(root: postcss.Root, selector: string, topLevel = false): postcss.Rule {
   const matches: postcss.Rule[] = []
   root.walkRules(rule => {
+    if (topLevel && rule.parent !== root) return
     if (rule.selectors.some(candidate => candidate.trim() === selector)) matches.push(rule)
   })
   expect(matches, `compiled selector ${selector}`).toHaveLength(1)
@@ -422,7 +423,7 @@ function scopedRule(
   selector: string,
   state = '',
 ): postcss.Rule {
-  return exactRule(style.root, scopedSelector(style, selector, state))
+  return exactRule(style.root, scopedSelector(style, selector, state), true)
 }
 
 function expectVariable(value: string, token: string): void {
@@ -521,28 +522,37 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
   })
 
   it('FunButton、FunEmptyState 和 FunConfirmDialog 编译后保留主次操作颜色职责', () => {
-    const buttonPrimary = scopedRule(funButtonStyle, '.fun-button--primary')
-    expectVariable(oneDeclaration(buttonPrimary, 'background'), '--color-primary')
-    expect(oneDeclaration(buttonPrimary, 'color')).toBe('var(--action-primary-fg)')
+    const buttonBase = scopedRule(funButtonStyle, '.fun-button')
+    const buttonSolid = scopedRule(funButtonStyle, '.fun-button--solid')
+    expectVariable(oneDeclaration(buttonBase, '--button-solid'), '--color-primary')
+    expectVariable(oneDeclaration(buttonBase, '--button-solid-ink'), '--action-primary-fg')
+    expectVariable(oneDeclaration(buttonBase, '--button-solid-hover'), '--color-primary-hover')
+    expectVariable(oneDeclaration(buttonBase, '--button-solid-active'), '--color-primary-active')
+    expectVariable(oneDeclaration(buttonSolid, 'background'), '--button-solid')
+    expectVariable(oneDeclaration(buttonSolid, 'color'), '--button-solid-ink')
+    expectVariable(oneDeclaration(buttonSolid, 'box-shadow'), '--btn-shadow-primary')
     expectVariable(
-      oneDeclaration(scopedRule(funButtonStyle, '.fun-button--primary', ':hover:not(:disabled)'), 'background'),
-      '--color-primary-hover',
+      oneDeclaration(scopedRule(funButtonStyle, '.fun-button--solid', ':hover:not(:disabled)'), 'background'),
+      '--button-solid-hover',
     )
     expectVariable(
-      oneDeclaration(scopedRule(funButtonStyle, '.fun-button--primary', ':active:not(:disabled)'), 'background'),
-      '--color-primary-active',
+      oneDeclaration(scopedRule(funButtonStyle, '.fun-button--solid', ':active:not(:disabled)'), 'background'),
+      '--button-solid-active',
     )
     expectValueUsesVariable(
       oneDeclaration(scopedRule(funButtonStyle, '.fun-button', ':focus-visible'), 'outline'),
       '--color-primary',
     )
 
-    const buttonSecondary = scopedRule(funButtonStyle, '.fun-button--secondary')
-    expectVariable(oneDeclaration(buttonSecondary, 'background'), '--action-secondary-bg')
-    expectVariable(oneDeclaration(buttonSecondary, 'color'), '--action-secondary-fg')
-    const secondaryHover = scopedRule(funButtonStyle, '.fun-button--secondary', ':hover:not(:disabled)')
-    expectVariable(oneDeclaration(secondaryHover, 'background'), '--action-secondary-hover')
-    expectVariable(oneDeclaration(secondaryHover, 'border-color'), '--color-primary')
+    expectVariable(oneDeclaration(buttonBase, '--button-tint'), '--text-primary')
+    expectVariable(oneDeclaration(buttonBase, '--button-ink'), '--text-primary')
+    const softButton = scopedRule(funButtonStyle, '.fun-button--soft')
+    const softHover = scopedRule(funButtonStyle, '.fun-button--soft', ':hover:not(:disabled)')
+    expect(oneDeclaration(softButton, 'background')).toBe('color-mix(in srgb, var(--button-tint) 6%, transparent)')
+    expect(oneDeclaration(softHover, 'background')).toBe('color-mix(in srgb, var(--button-tint) 10%, transparent)')
+    const outlineButton = scopedRule(funButtonStyle, '.fun-button--outline')
+    expectVariable(oneDeclaration(outlineButton, 'border-color'), '--btn-hairline')
+    expectVariable(oneDeclaration(outlineButton, 'box-shadow'), '--btn-shadow-secondary')
 
     const empty = mount(FunEmptyState, { props: { showButton: true, buttonText: 'Add resource' } })
     try {

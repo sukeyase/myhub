@@ -31,18 +31,21 @@
             {{ t(optionsNoticeKey) }}
           </p>
 
-          <label v-if="optionsLoaded" class="resource-open-with-dialog__choice-label" for="resource-open-with-temporary-choice">
-            {{ t('settings.openWith.temporary.title') }}
+          <div v-if="optionsLoaded" class="resource-open-with-dialog__choice-label">
+            <label id="resource-open-with-temporary-label" for="resource-open-with-temporary-choice">
+              {{ t('settings.openWith.temporary.title') }}
+            </label>
             <FunSelect
               id="resource-open-with-temporary-choice"
               ref="choiceSelect"
+              aria-labelledby="resource-open-with-temporary-label"
               data-testid="open-with-temporary-choice"
               :model-value="selectedChoiceKey"
               :options="choiceOptions"
               :disabled="busy || loading"
               @update:model-value="selectChoice"
             />
-          </label>
+          </div>
 
           <p v-if="optionsLoaded && choiceOptions.length === 0" class="resource-open-with-dialog__status" role="status" data-testid="open-with-empty">
             {{ t('settings.openWith.temporary.empty') }}
@@ -245,7 +248,7 @@ async function loadOptions(): Promise<void> {
   loading.value = false
   await nextTick()
   if (props.visible && alive && generation === requestGeneration) {
-    choiceSelect.value?.getSelectElement?.()?.focus()
+    choiceSelect.value?.focus()
   }
 }
 
@@ -270,7 +273,8 @@ function handleModalVisibility(visible: boolean): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (event.target instanceof Element && event.target.closest('[role=combobox][aria-expanded=true]')) return
   event.preventDefault()
   event.stopPropagation()
   emit('close')
@@ -292,11 +296,11 @@ function releaseFocus(restore: boolean): void {
 
 watch(
   () => [props.visible, props.kind, props.resourceChoice, props.initialNoticeKey] as const,
-  ([visible]) => {
+  ([visible], previous) => {
     requestGeneration += 1
     if (!visible) {
       loading.value = false
-      releaseFocus(true)
+      releaseFocus(previous?.[0] === true)
       return
     }
     const active = document.activeElement

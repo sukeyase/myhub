@@ -102,9 +102,17 @@ describe('button control foundation', () => {
     })
   })
 
-  it('compiles FunButton scoped styles to the shared control aliases', () => {
+  it('uses compact AppButton dimensions and retains shared typography', () => {
     expect(declarationsFor(compiledFunButtonCss, '.fun-button[data-v-button-control-foundation]')).toMatchObject({
-      ...sharedButtonDeclarations,
+      'font-size': 'var(--button-font-size)',
+      'font-weight': 'var(--control-action-font-weight)',
+      'line-height': 'var(--control-line-height)',
+      '--button-height': '36px',
+      '--button-padding': '14px',
+      '--button-radius': '9px',
+      '--button-font-size': 'var(--font-size-base, 14px)',
+      height: 'var(--button-height)',
+      padding: '0 var(--button-padding)',
       'font-family': 'inherit',
       'box-sizing': 'border-box',
     })

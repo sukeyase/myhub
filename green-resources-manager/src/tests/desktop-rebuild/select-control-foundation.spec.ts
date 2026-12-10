@@ -166,7 +166,7 @@ describe('FunSelect control foundation', () => {
     expect(select.classList.contains('fun-select--disabled')).toBe(true)
   })
 
-  it('keeps the exposed focus and blur methods bound to the native select', () => {
+  it('keeps the exposed focus and blur methods bound to the visible combobox', () => {
     const wrapper = mountFunSelect({
       modelValue: 'first',
       options: [{ value: 'first', label: 'First' }],
@@ -177,8 +177,9 @@ describe('FunSelect control foundation', () => {
       blur: () => void
       getSelectElement: () => HTMLSelectElement | null
     }
-    const focusSpy = vi.spyOn(select, 'focus')
-    const blurSpy = vi.spyOn(select, 'blur')
+    const trigger = wrapper.get('button[role=combobox]').element as HTMLButtonElement
+    const focusSpy = vi.spyOn(trigger, 'focus')
+    const blurSpy = vi.spyOn(trigger, 'blur')
 
     exposed.focus()
     exposed.blur()
@@ -188,7 +189,101 @@ describe('FunSelect control foundation', () => {
     expect(blurSpy).toHaveBeenCalledOnce()
   })
 
-  it('compiles the shared control role, native appearance, state colors, and reduced motion', () => {
+  it.each(['initial', 'delayed', 'reinserted', 'deferred reset action'])('submits and resets in the native form with %s options', async (scenario) => {
+    const options = [{ value: 'first', label: 'First' }, { value: 2, label: 'Second' }]
+    const form = document.createElement('form')
+    form.id = 'select-foundation-form'
+    document.body.append(form)
+    const wrapper = mount(FunSelect, {
+      attachTo: document.body,
+      props: {
+        modelValue: 2,
+        options: scenario === 'delayed' ? [] : options,
+        'onUpdate:modelValue': value => void wrapper.setProps({ modelValue: value }),
+      },
+      attrs: {
+        id: 'select-foundation-field',
+        name: 'choice',
+        form: form.id,
+        required: '',
+        'aria-label': 'Choice',
+      },
+    })
+    try {
+      const native = wrapper.get('select').element as HTMLSelectElement
+      const trigger = wrapper.get('button[role=combobox]')
+      expect(native.form).toBe(form)
+      expect(native.required).toBe(true)
+      expect(trigger.attributes('id')).toBe('select-foundation-field')
+      expect(native.id).toBe('')
+      expect(native.tabIndex).toBe(-1)
+      expect(trigger.attributes('aria-required')).toBe('true')
+      if (scenario === 'delayed') await wrapper.setProps({ options })
+      expect(new FormData(form).get('choice')).toBe('2')
+
+      await trigger.trigger('keydown', { key: 'Home' })
+      await trigger.trigger('keydown', { key: 'Enter' })
+      expect(wrapper.emitted('update:modelValue')).toEqual([['first']])
+
+      if (scenario === 'reinserted') {
+        await wrapper.setProps({ options: options.slice(0, 1) })
+        await wrapper.setProps({ options })
+      }
+      expect(new FormData(form).get('choice')).toBe('first')
+      expect(trigger.text()).toBe('First')
+
+      expect(form.checkValidity()).toBe(true)
+      if (scenario === 'deferred reset action') {
+        form.dispatchEvent(new Event('reset', { bubbles: true, cancelable: true }))
+        // The fixture's reset() applies defaults before the event. Model a host
+        // that checkpoints microtasks before it applies the default action.
+        await Promise.resolve()
+        native.value = '2'
+      } else {
+        form.reset()
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 0))
+      await wrapper.vm.$nextTick()
+      expect(wrapper.emitted('update:modelValue')).toEqual([['first'], ['2']])
+      expect(new FormData(form).get('choice')).toBe('2')
+      expect(trigger.text()).toBe('Second')
+    } finally {
+      wrapper.unmount()
+      form.remove()
+    }
+  })
+
+  it('adds the teleported list to its modal dialog while preserving other owned elements', async () => {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    dialog.setAttribute('aria-owns', 'existing-owner')
+    document.body.append(dialog)
+    const wrapper = mount(FunSelect, {
+      attachTo: dialog,
+      props: { modelValue: 'first', options: [{ value: 'first', label: 'First' }] },
+    })
+    try {
+      const trigger = wrapper.get('button[role=combobox]')
+      await trigger.trigger('click')
+      const listId = trigger.attributes('aria-controls')
+      expect(document.getElementById(listId)?.parentElement).toBe(document.body)
+      expect(dialog.getAttribute('aria-owns')).toBe(`existing-owner ${listId}`)
+
+      dialog.setAttribute('aria-owns', `existing-owner ${listId} added-later`)
+      await trigger.trigger('keydown', { key: 'Escape' })
+      expect(dialog.getAttribute('aria-owns')).toBe('existing-owner added-later')
+
+      await trigger.trigger('click')
+      expect(dialog.getAttribute('aria-owns')).toBe(`existing-owner added-later ${listId}`)
+    } finally {
+      wrapper.unmount()
+      expect(dialog.getAttribute('aria-owns')).toBe('existing-owner added-later')
+      dialog.remove()
+    }
+  })
+
+  it('compiles the shared control role, themed trigger, state colors, and reduced motion', () => {
     const selectRule = findRule(
       compiledFunSelectStyle,
       selectors =>
@@ -230,15 +325,15 @@ describe('FunSelect control foundation', () => {
     )
 
     expect(declaration(selectRule, 'padding-block')).toBe(
-      'var(--control-padding-block, var(--spacing-sm, 8px))',
+      '0',
     )
     expect(declaration(selectRule, 'padding-inline')).toBe(
-      'var(--control-padding-inline, var(--spacing-md, 12px))',
+      'var(--control-padding-inline, 12px)',
     )
     expect(declaration(selectRule, 'border')).toBe(
-      '1px solid var(--border-color-input, var(--border-color))',
+      '1px solid var(--btn-hairline, var(--border-color))',
     )
-    expect(declaration(selectRule, 'border-radius')).toBe('var(--radius-md, 6px)')
+    expect(declaration(selectRule, 'border-radius')).toBe('var(--radius-md, 9px)')
     expect(declaration(selectRule, 'background-color')).toBe(
       'var(--bg-input)',
     )
@@ -252,14 +347,14 @@ describe('FunSelect control foundation', () => {
       'var(--control-line-height, var(--line-height-base, 1.5))',
     )
     expect(declaration(selectRule, 'min-width')).toBe('0')
-    expect(declaration(selectRule, 'min-height')).toBe('var(--control-min-block-size, 2.75rem)')
+    expect(declaration(selectRule, 'min-height')).toBe('var(--control-min-block-size, 36px)')
     expect(declaration(selectRule, 'width')).toBe('100%')
     expect(declaration(selectRule, 'box-sizing')).toBe('border-box')
-    expect(declaration(selectRule, 'appearance')).toBe('auto')
+    expect(declaration(selectRule, 'display')).toBe('inline-flex')
     expect(declaration(selectRule, 'transition-property')).toBe(
       'color, background-color, border-color',
     )
-    expect(declaration(selectRule, 'transition-duration')).toBe('var(--duration-fast, 120ms)')
+    expect(declaration(selectRule, 'transition-duration')).toBe('var(--duration-ui-press, 150ms)')
     expect(declaration(hoverRule, 'border-color')).toBe('var(--border-color-strong)')
 
     expect(declaration(disabledRule, 'background-color')).toBe(

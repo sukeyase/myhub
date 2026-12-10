@@ -1041,7 +1041,11 @@ describe('SettingsView 父退出终止与取消边界', () => {
       expect(audioLayout).not.toBeNull()
       expect(audioLayout?.value).toBe('mainbar')
       expect(Array.from(audioLayout?.options ?? []).map(option => option.value)).toEqual(['mainbar', 'bottom'])
-      expect(audioCard?.querySelector('label')?.htmlFor).toBe(audioLayout?.id)
+      const audioTrigger = audioCard?.querySelector<HTMLButtonElement>('button.setting-select[role=combobox]')
+      const audioLabel = audioCard?.querySelector<HTMLLabelElement>('label.setting-label')
+      expect(audioTrigger?.id).toBeTruthy()
+      expect(audioLabel?.htmlFor).toBe(audioTrigger?.id)
+      expect(audioLabel?.control).toBe(audioTrigger)
       expect(mounted.host.querySelector('.grm-desktop-game-settings-page')).toBeNull()
       expect(mounted.host.querySelector('.grm-desktop-general-settings')).toBeNull()
 

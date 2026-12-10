@@ -142,14 +142,14 @@ afterEach(() => {
   if (cleanupFailed) throw cleanupError
 })
 
-describe('SettingSelect native label association', () => {
-  it('associates each mounted label with its own native select', () => {
+describe('SettingSelect label association', () => {
+  it('associates each mounted label with its own visible combobox', () => {
     const first = mountSettingSelect('First setting')
     const second = mountSettingSelect('Second setting')
     const firstLabel = first.wrapper.get('label.setting-label').element as HTMLLabelElement
     const secondLabel = second.wrapper.get('label.setting-label').element as HTMLLabelElement
-    const firstSelect = first.wrapper.get('select.setting-select').element as HTMLSelectElement
-    const secondSelect = second.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const firstSelect = first.wrapper.get('button[role=combobox]').element as HTMLButtonElement
+    const secondSelect = second.wrapper.get('button[role=combobox]').element as HTMLButtonElement
 
     expect(firstLabel.control).toBe(firstSelect)
     expect(secondLabel.control).toBe(secondSelect)
@@ -169,7 +169,8 @@ describe('SettingSelect native label association', () => {
     const mounted = mountSettingSelect('Initial setting')
     const label = mounted.wrapper.get('label.setting-label').element as HTMLLabelElement
     const select = mounted.wrapper.get('select.setting-select').element as HTMLSelectElement
-    const originalId = select.id
+    const trigger = select.previousElementSibling as HTMLButtonElement
+    const originalId = trigger.id
 
     await mounted.wrapper.setProps({
       title: 'Updated setting',
@@ -183,20 +184,20 @@ describe('SettingSelect native label association', () => {
 
     expect(mounted.wrapper.get('select.setting-select').element).toBe(select)
     expect(select.value).toBe('2')
-    expect(label.control).toBe(select)
+    expect(label.control).toBe(select.previousElementSibling)
     expect(label.htmlFor).toBe(originalId)
-    expect(select.id).toBe(originalId)
+    expect(trigger.id).toBe(originalId)
     expect(mounted.wrapper.get('.setting-title').text()).toBe('Updated setting')
     expect(mounted.wrapper.find('.setting-desc').exists()).toBe(false)
   })
 
-  it('forwards each connected label click only to its own select', () => {
+  it('forwards each connected label click only to its own visible combobox', () => {
     const first = mountSettingSelect('First setting')
     const second = mountSettingSelect('Second setting')
     const firstLabel = first.wrapper.get('label.setting-label').element as HTMLLabelElement
     const secondLabel = second.wrapper.get('label.setting-label').element as HTMLLabelElement
-    const firstSelect = first.wrapper.get('select.setting-select').element as HTMLSelectElement
-    const secondSelect = second.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const firstSelect = first.wrapper.get('button[role=combobox]').element as HTMLButtonElement
+    const secondSelect = second.wrapper.get('button[role=combobox]').element as HTMLButtonElement
     let firstClicks = 0
     let secondClicks = 0
     firstSelect.addEventListener('click', () => { firstClicks += 1 })
@@ -205,23 +206,25 @@ describe('SettingSelect native label association', () => {
     firstLabel.click()
     expect(firstClicks).toBe(1)
     expect(secondClicks).toBe(0)
+    expect(document.activeElement).toBe(firstSelect)
 
     secondLabel.click()
     expect(firstClicks).toBe(1)
     expect(secondClicks).toBe(1)
+    expect(document.activeElement).toBe(secondSelect)
   })
 
   it('keeps a surviving instance isolated when another unmounts and a new one mounts', () => {
     const retired = mountSettingSelect('Retired setting')
     const survivor = mountSettingSelect('Surviving setting')
-    const retiredSelect = retired.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const retiredSelect = retired.wrapper.get('button[role=combobox]').element as HTMLButtonElement
     const survivorLabel = survivor.wrapper.get('label.setting-label').element as HTMLLabelElement
-    const survivorSelect = survivor.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const survivorSelect = survivor.wrapper.get('button[role=combobox]').element as HTMLButtonElement
 
     unmountOwned(retired)
     const reopened = mountSettingSelect('Reopened setting')
     const reopenedLabel = reopened.wrapper.get('label.setting-label').element as HTMLLabelElement
-    const reopenedSelect = reopened.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const reopenedSelect = reopened.wrapper.get('button[role=combobox]').element as HTMLButtonElement
 
     expect(retiredSelect.isConnected).toBe(false)
     expect(survivorLabel.control).toBe(survivorSelect)
@@ -255,10 +258,10 @@ describe('SettingSelect native label association', () => {
     expect(numericSelect).toBeInstanceOf(HTMLSelectElement)
     expect(stringSelect.value).toBe('first')
     expect(numericSelect.value).toBe('2')
-    expect(stringLabel.control).toBe(stringSelect)
-    expect(numericLabel.control).toBe(numericSelect)
-    expect(stringSelect.id).toBe(stringLabel.htmlFor)
-    expect(numericSelect.id).toBe(numericLabel.htmlFor)
+    expect(stringLabel.control).toBe(stringSelect.previousElementSibling)
+    expect(numericLabel.control).toBe(numericSelect.previousElementSibling)
+    expect(stringSelect.previousElementSibling?.id).toBe(stringLabel.htmlFor)
+    expect(numericSelect.previousElementSibling?.id).toBe(numericLabel.htmlFor)
   })
 
   it('keeps the native select and label stable through option updates and an unmatched value', async () => {
@@ -277,7 +280,7 @@ describe('SettingSelect native label association', () => {
     expect(mounted.wrapper.get('select.setting-select').element).toBe(select)
     expect(select.value).toBe('2')
     expect(select.options[1]?.textContent).toBe('Updated second')
-    expect(label.control).toBe(select)
+    expect(label.control).toBe(select.previousElementSibling)
 
     await mounted.wrapper.setProps({
       modelValue: 'not-present',
@@ -286,7 +289,7 @@ describe('SettingSelect native label association', () => {
 
     expect(mounted.wrapper.get('select.setting-select').element).toBe(select)
     expect(select.selectedIndex).toBe(-1)
-    expect(label.control).toBe(select)
+    expect(label.control).toBe(select.previousElementSibling)
   })
 
   it('forwards the real FunSelect change value as a string and preserves its native event', () => {
@@ -326,7 +329,7 @@ describe('SettingSelect native label association', () => {
     expect(select.classList.contains('fun-select--disabled')).toBe(true)
   })
 
-  it('keeps the exposed focus and blur methods bound to the native select', () => {
+  it('keeps the exposed focus and blur methods bound to the visible combobox', () => {
     const mounted = mountFunSelect({
       modelValue: 'first',
       options: [{ value: 'first', label: 'First' }],
@@ -349,7 +352,8 @@ describe('SettingSelect native label association', () => {
     const settingSelect = mounted.wrapper.findComponent(SettingSelect)
     const label = settingSelect.get('label.setting-label').element as HTMLLabelElement
     const select = settingSelect.get('select.setting-select').element as HTMLSelectElement
-    const originalId = select.id
+    const trigger = select.previousElementSibling as HTMLButtonElement
+    const originalId = trigger.id
 
     expect(select.value).toBe('theme')
     select.focus()
@@ -363,10 +367,10 @@ describe('SettingSelect native label association', () => {
     expect(select.value).toBe('theme')
     expect(settingSelect.get('select.setting-select').element).toBe(select)
     expect(settingSelect.get('label.setting-label').element).toBe(label)
-    expect(label.control).toBe(select)
-    expect(select.id).toBe(originalId)
+    expect(label.control).toBe(select.previousElementSibling)
+    expect(trigger.id).toBe(originalId)
     expect(label.htmlFor).toBe(originalId)
-    expect(document.activeElement).toBe(select)
+    expect(document.activeElement).toBe(settingSelect.get('button[role=combobox]').element)
     expect(settingSelect.emitted('update:modelValue')).toEqual([['user']])
   })
 })

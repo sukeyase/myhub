@@ -85,22 +85,11 @@
           <section class="search-results-area">
             <div v-if="state.total > 0" class="search-results-toolbar">
               <span class="search-results-toolbar__count">{{ $t('search.foundResults', { count: state.total }) }}</span>
-              <div class="search-results-toolbar__layout" role="group" :aria-label="$t('search.view.label')">
-                <button
-                  type="button"
-                  class="search-view-toggle"
-                  :class="{ 'is-active': resultLayout === 'list' }"
-                  :aria-pressed="resultLayout === 'list'"
-                  @click="resultLayout = 'list'"
-                >{{ $t('search.view.list') }}</button>
-                <button
-                  type="button"
-                  class="search-view-toggle"
-                  :class="{ 'is-active': resultLayout === 'grid' }"
-                  :aria-pressed="resultLayout === 'grid'"
-                  @click="resultLayout = 'grid'"
-                >{{ $t('search.view.grid') }}</button>
-              </div>
+              <AppSegmentedControl
+                v-model="resultLayout"
+                :options="resultLayoutOptions"
+                :aria-label="$t('search.view.label')"
+              />
             </div>
             <!-- loading（AppStateBlock 共享状态块） -->
             <AppStateBlock
@@ -294,6 +283,7 @@ import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 import SearchConditionBar from '../components/SearchConditionBar.vue'
 import SearchFacetPanel from '../components/SearchFacetPanel.vue'
 import SearchFilterControls from '../components/search/SearchFilterControls.vue'
+import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
@@ -382,7 +372,7 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
   setup() {
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     const search = useGlobalSearch()
@@ -425,6 +415,12 @@ export default defineComponent({
     }
   },
   computed: {
+    resultLayoutOptions() {
+      return [
+        { value: 'list', label: this.$t('search.view.list') },
+        { value: 'grid', label: this.$t('search.view.grid') },
+      ] as const
+    },
     conditions(): SearchConditions {
       return this.search.conditions as unknown as SearchConditions
     },
@@ -864,44 +860,6 @@ export default defineComponent({
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
   font-variant-numeric: tabular-nums;
-}
-
-.search-results-toolbar__layout {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-}
-
-.search-view-toggle {
-  min-height: 2rem;
-  padding: 3px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.search-view-toggle:hover:not(.is-active) {
-  background: var(--action-secondary-hover, var(--bg-hover));
-  color: var(--text-primary);
-}
-
-.search-view-toggle.is-active {
-  border-color: var(--action-secondary-border, var(--border-color));
-  background: var(--action-secondary-bg, var(--bg-card));
-  color: var(--action-secondary-fg, var(--text-primary));
-}
-
-.search-view-toggle:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
 }
 
 @media (max-width: 800px) {

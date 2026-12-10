@@ -134,6 +134,11 @@
 
   /* ---- 动效（仅作用于 transform/opacity/color；尊重 prefers-reduced-motion） ---- */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-ui-press: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-ui-press: 150ms;
+  --btn-shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(15, 23, 42, 0.12), 0 2px 6px color-mix(in srgb, var(--color-primary) 24%, transparent);
+  --btn-shadow-secondary: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 1px 2px rgba(15, 23, 42, 0.05);
+  --btn-hairline: color-mix(in srgb, var(--text-primary) 11%, transparent);
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --duration-slow: 300ms;
@@ -175,6 +180,8 @@
 /* 系统深色偏好兜底：JS 尚未写入 data-theme 时按系统深浅展示（auto 支持） */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
+    --btn-shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 3px rgba(0, 0, 0, 0.32);
+    --btn-shadow-secondary: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --action-primary-fg: #241f19;
     --action-accent-fg: #241f19;
     --bg-page: #22211f;
@@ -204,11 +211,11 @@
     --color-accent-soft: rgba(198, 175, 146, 0.15);
     --status-success: #5cb85c;
     --status-warning: #f0ad4e;
-    --status-error: #d9534f;
+    --status-error: #e5a1a0;
     --status-info: #4299e1;
     --status-success-soft: rgba(92, 184, 92, 0.15);
     --status-warning-soft: rgba(240, 173, 78, 0.15);
-    --status-error-soft: rgba(217, 83, 79, 0.15);
+    --status-error-soft: rgba(229, 161, 160, 0.15);
     --status-info-soft: rgba(66, 153, 225, 0.15);
     --cover-placeholder-bg: #2d2b28;
     --cover-placeholder-fg: #b7aa99;

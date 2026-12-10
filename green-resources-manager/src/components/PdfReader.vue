@@ -4,10 +4,12 @@
       <div class="toolbar-right">
         <button type="button" class="btn-toolbar" :disabled="!totalPages" :aria-expanded="sidebarOpen"
           aria-controls="pdf-navigation-panel" @click="toggleSidebar">{{ outline.length ? '目录' : '缩略图' }}</button>
-        <button type="button" class="btn-toolbar" :disabled="!totalPages" :aria-pressed="fitMode === 'width'"
-          @click="changeFit('width')">适应宽度</button>
-        <button type="button" class="btn-toolbar" :disabled="!totalPages" :aria-pressed="fitMode === 'page'"
-          @click="changeFit('page')">适应页面</button>
+        <AppSegmentedControl
+          :model-value="fitMode"
+          :options="fitOptions"
+          aria-label="页面适应方式"
+          @update:model-value="changeFit"
+        />
         <button type="button" class="btn-toolbar pdf-dim-toggle" :aria-pressed="dimPages"
           @click="dimPages = !dimPages">柔和反色</button>
         <div class="reader-tool-group" role="group" aria-label="缩放">
@@ -87,6 +89,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import AppSegmentedControl from './common/AppSegmentedControl.vue'
 import AppIcon from './common/AppIcon.vue'
 import PdfOutlineList, { type OutlineEntry } from './PdfOutlineList.vue'
 
@@ -187,7 +190,7 @@ function describeError(error: unknown) {
 
 export default {
   name: 'PdfReader',
-  components: { AppIcon, PdfOutlineList },
+  components: { AppIcon, AppSegmentedControl, PdfOutlineList },
   props: {
     filePath: { type: String, required: true },
     initialPage: { type: Number, default: 1 },
@@ -207,6 +210,10 @@ export default {
     const dimPages = ref(false)
     const outline = ref<OutlineEntry[]>([])
     const fitMode = ref<'width' | 'page' | null>(null)
+    const fitOptions = computed(() => [
+      { value: 'width', label: '适应宽度', disabled: !totalPages.value },
+      { value: 'page', label: '适应页面', disabled: !totalPages.value },
+    ] as const)
     const stageSize = ref({ width: 0, height: 0 })
     const pageSizes = ref(new Map<number, PageSize>())
     const visiblePages = ref(new Set<number>())
@@ -598,7 +605,7 @@ export default {
 
     function onReaderKey(event: KeyboardEvent) {
       if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
-      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"], .app-segmented')) return
       const keys: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, PageUp: -1, ArrowRight: 1, ArrowDown: 1, PageDown: 1 }
       if (!(event.key in keys) || !totalPages.value) return
       event.preventDefault()
@@ -649,7 +656,7 @@ export default {
       loading, error, currentPage, totalPages, displayScale, pdfContainer, visiblePages,
       slots, tailHeight, outline, thumbnailPanel, sidebarOpen, toggleSidebar, openDestination, thumbnailPages, updateThumbnails,
       setPageRef, setThumbnailRef, loadPdf, changePage, onScroll, onReaderKey, pageInput, submitPage,
-      dimPages, fitMode, changeFit,
+      dimPages, fitMode, fitOptions, changeFit,
       previousPage: () => changePage(currentPage.value - 1, true),
       nextPage: () => changePage(currentPage.value + 1, true),
       zoomIn: () => changeScale(displayScale.value + 0.25),

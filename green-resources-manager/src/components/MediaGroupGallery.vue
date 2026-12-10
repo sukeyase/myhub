@@ -5,19 +5,21 @@
       <span>{{ t('collections.galleryMemberCount', { count: total }) }}</span>
     </header>
     <div class="mg-gallery__toolbar">
-      <div class="mg-gallery__filters" role="group" :aria-label="t('collections.galleryFilters')">
-        <button
-          v-for="filter in filters"
-          :key="filter.id"
-          type="button"
-          :aria-pressed="activeFilter === filter.id"
-          @click="activeFilter = filter.id"
-        >{{ t(filter.label) }}</button>
-      </div>
-      <div class="mg-gallery__filters mg-gallery__fit" role="group" :aria-label="t('collections.galleryFit')">
-        <button type="button" :aria-pressed="!contain" @click="contain = false">{{ t('collections.galleryFill') }}</button>
-        <button type="button" :aria-pressed="contain" @click="contain = true">{{ t('collections.galleryContain') }}</button>
-      </div>
+      <AppSegmentedControl
+        v-model="activeFilter"
+        class="mg-gallery__filters"
+        :options="filters.map(filter => ({ value: filter.id, label: t(filter.label) }))"
+        :aria-label="t('collections.galleryFilters')"
+        pill pressed
+      />
+      <AppSegmentedControl
+        class="mg-gallery__filters mg-gallery__fit"
+        :model-value="contain ? 'contain' : 'cover'"
+        :options="[{ value: 'cover', label: t('collections.galleryFill') }, { value: 'contain', label: t('collections.galleryContain') }]"
+        :aria-label="t('collections.galleryFit')"
+        pill pressed
+        @update:model-value="contain = $event === 'contain'"
+      />
     </div>
     <div class="mg-gallery__grid" :class="{ 'mg-gallery__grid--contain': contain }">
       <article v-for="member in visibleMembers" :key="member.memberId" class="mg-gallery__tile">
@@ -74,11 +76,12 @@
           </span>
         </button>
         <div class="mg-gallery__overlays">
-          <button
+          <AppIconButton
             v-if="groupId && !disguiseMode && canOpenCoverStudio() && isCoverMember(member)"
-            type="button" class="mg-gallery__cover-action" title="设为本包封面"
-            aria-label="设为本包封面" :disabled="settingGroupCover" @click="setGroupCover(member)"
-          ><AppIcon name="manga" decorative size="14" /></button>
+            class="mg-gallery__cover-action" icon="manga" label="设为本包封面"
+            size="sm" shape="circle" variant="glass"
+            :disabled="settingGroupCover" @click="setGroupCover(member)"
+          />
           <span v-if="coverFeedback?.memberId === member.memberId" class="mg-gallery__cover-feedback" role="status">{{ coverFeedback.text }}</span>
           <template v-if="member.kind === 'gif' && !disguiseMode">
             <span class="mg-gallery__gif-badge" aria-hidden="true">GIF</span>
@@ -131,8 +134,9 @@
 </template>
 
 <script setup lang="ts">
+import AppSegmentedControl from './common/AppSegmentedControl.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import AppIcon from './common/AppIcon.vue'
+import AppIconButton from './common/AppIconButton.vue'
 import type { CoverStudioAPI } from '../types/coverStudio'
 import i18n from '../locales'
 import MediaCardCover from './media-card/MediaCardCover.vue'
@@ -324,9 +328,8 @@ onBeforeUnmount(() => {
 .mg-gallery__header h3, .mg-gallery__album-header h4 { margin: 0; font-size: var(--font-size-card-title, 15px); font-weight: 600; }
 .mg-gallery__header > span, .mg-gallery__state { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); }
 .mg-gallery__toolbar { flex-wrap: wrap; }
-.mg-gallery__filters { display: flex; flex-wrap: wrap; gap: .4rem; }
 .mg-gallery__fit { margin-inline-start: auto; }
-.mg-gallery__filters button, .mg-gallery__album-close {
+.mg-gallery__album-close {
   box-sizing: border-box;
   min-height: 30px;
   padding: 0 12px;
@@ -338,12 +341,6 @@ onBeforeUnmount(() => {
   font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
-}
-.mg-gallery__filters button[aria-pressed="true"] {
-  border-color: var(--color-primary, var(--accent-color, #6e9ef8));
-  background: color-mix(in srgb, var(--color-primary, #6e9ef8) 12%, var(--bg-card));
-  color: var(--text-primary);
-  font-weight: 600;
 }
 .mg-gallery__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--spacing-sm, .5rem); min-width: 0; }
 .mg-gallery__tile { position: relative; min-width: 0; padding: 0; overflow: hidden; border-radius: 12px; background: var(--bg-card); box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
@@ -377,10 +374,10 @@ onBeforeUnmount(() => {
 .mg-gallery__type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg-gallery__availability { flex: none; border-radius: 999px; padding-inline: 5px; font-size: 11px; color: color-mix(in srgb, var(--status-error, #b91c1c) 70%, var(--text-primary)); background: color-mix(in srgb, var(--status-error, #b91c1c) 12%, var(--bg-card)); }
 .mg-gallery__overlays { position: absolute; inset: 0 0 auto; z-index: 2; pointer-events: none; }
-.mg-gallery__gif-badge, :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle, .mg-gallery__cover-action) { position: absolute; display: inline-flex; align-items: center; justify-content: center; background: rgba(20, 20, 22, .62); color: white; }
+.mg-gallery__gif-badge, :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle) { position: absolute; display: inline-flex; align-items: center; justify-content: center; background: rgba(20, 20, 22, .62); color: white; }
 .mg-gallery__gif-badge, .mg-gallery__gif-toggle { backdrop-filter: blur(6px); }
 .mg-gallery__gif-badge { inset: 8px auto auto 8px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-:is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle, .mg-gallery__cover-action) { pointer-events: auto; border: 0; cursor: pointer; }
+:is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle) { pointer-events: auto; border: 0; cursor: pointer; }
 .mg-gallery__gif-toggle { inset: 8px 8px auto auto; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
 .mg-gallery__play-icon { width: 0; height: 0; border-block: 5px solid transparent; border-inline-start: 8px solid currentColor; }
 .mg-gallery__pause-icon { width: 8px; height: 10px; border-inline: 2px solid currentColor; }
@@ -410,10 +407,10 @@ onBeforeUnmount(() => {
 .mg-gallery__error { margin: 0; color: var(--status-error, #b91c1c); }
 @media (pointer: coarse) {
   .mg-gallery__filters button, .mg-gallery__album-close { min-height: 44px; }
-  :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle, .mg-gallery__cover-action)::after { position: absolute; inset: 50% 0 auto; min-width: 44px; height: 44px; translate: 0 -50%; inset-inline-start: auto; content: ""; }
+  :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle)::after { position: absolute; inset: 50% 0 auto; min-width: 44px; height: 44px; translate: 0 -50%; inset-inline-start: auto; content: ""; }
 }
 @media (max-width: 560px) { .mg-gallery__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.mg-gallery__cover-action { inset: 8px 8px auto auto; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+.mg-gallery__cover-action { position: absolute; inset: 8px 8px auto auto; pointer-events: auto; }
 .mg-gallery__cover-feedback { position: absolute; inset: 36px 8px auto auto; padding: 4px 6px; border-radius: 4px; color: white; background: rgb(0 0 0 / 75%); font-size: 0.72rem; }
 </style>

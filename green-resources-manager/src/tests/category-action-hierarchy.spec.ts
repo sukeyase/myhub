@@ -85,20 +85,16 @@ describe('category action hierarchy', () => {
     expect(wrapper.emitted('enter')).toHaveLength(1)
   })
 
-  it('makes scopes a quiet navigation row while retaining full readable labels and narrow layout', () => {
+  it('uses shared segmented navigation for scopes with readable wrapping labels', () => {
     const path = 'src/pages/CategoryCenterView.vue'
+    const source = readFileSync(resolve(process.cwd(), path), 'utf8')
+    expect(source).toMatch(/<AppSegmentedControl\s+class="category-scope"/)
     const group = css(path, '.category-scope')
-    expect(group.display).toBe('flex')
     expect(group.flex).toBe('0 1 auto')
     expect(group['flex-wrap']).toBe('wrap')
-    const chip = css(path, '.category-scope__chip')
-    expect(chip.border).toBe('0')
-    expect(chip['border-bottom']).toBe('2px solid transparent')
-    expect(chip['min-height']).toBe('2.5rem')
-    expect(chip['font-size']).toBe('var(--font-size-base)')
-    expect(chip['white-space']).toBe('normal')
-    expect(css(path, '.category-scope__chip--active').background).toBe('transparent')
-    expect(css(path, '.category-scope__chip--active')['border-bottom-color']).toBe('var(--color-primary)')
+    const option = css(path, '.category-scope :deep(.app-segmented__option)')
+    expect(option['font-size']).toBe('var(--font-size-base)')
+    expect(option['white-space']).toBe('normal')
     expect(css(path, '.category-btn-primary').background).toBe('var(--color-primary)')
     expect(css(path, '.category-btn-primary')['border-radius']).toBe('var(--radius-lg)')
   })
