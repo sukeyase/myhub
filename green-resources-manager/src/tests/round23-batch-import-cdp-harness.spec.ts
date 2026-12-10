@@ -517,7 +517,7 @@ describe('R8 runner control contract', () => {
     expect(evidence.coordinator).toMatchObject({
       provider: 'export useBatchImportCoordinator -> singleton=create() -> return singleton',
       publicAliases: { openForResourcePage: 'openForRP', openFromGlobal: 'openFromG', onTargetPageSelected: 'onTPS', confirm: 'confirm' },
-      confirmExecution: 'executeBatchImport(req, deps, ctx.saveData)',
+      confirmExecution: 'executeBatchImport(req, bd(ctx), ctx.saveData)',
       confirmCleanup: 'current operation finally -> op.cleanupOnce.run()',
     })
     const expectedProductViteEvidence = {
@@ -695,8 +695,8 @@ describe('R8 runner control contract', () => {
         file: 'src/components/BatchImportDialog.vue',
         source: replaceSourceExactlyOnce(
           fs.readFileSync(resolve(process.cwd(), 'src/components/BatchImportDialog.vue'), 'utf8'),
-          "if (localStep.value !== 'confirm') return",
-          "if (localStep.value !== 'metadata') return",
+          "if (localStep.value !== 'confirm' && !(props.streamlined && showCandidatesView.value)) return",
+          "if (localStep.value !== 'metadata' && !(props.streamlined && showCandidatesView.value)) return",
         ),
         expected: 'R8 source contract failed: batch-import-dialog-confirm-cancel-state',
       },
@@ -1057,7 +1057,7 @@ describe('R8 runner control contract', () => {
       file: 'src/composables/useBatchImportCoordinator.ts',
       provider: 'export useBatchImportCoordinator -> singleton=create() -> return singleton',
       publicAliases: { openForResourcePage: 'openForRP', openFromGlobal: 'openFromG', onTargetPageSelected: 'onTPS', confirm: 'confirm' },
-      confirmExecution: 'executeBatchImport(req, deps, ctx.saveData)',
+      confirmExecution: 'executeBatchImport(req, bd(ctx), ctx.saveData)',
       confirmCleanup: 'current operation finally -> op.cleanupOnce.run()',
     })
   })
@@ -1077,8 +1077,18 @@ describe('R8 runner control contract', () => {
         expected: 'R8 coordinator public API aliases are not wired to the real methods',
       },
       {
-        search: 'await executeBatchImport(req, deps, ctx.saveData)',
-        replacement: 'await executeBatchImport(req, deps, ctx.onImported)',
+        search: 'await executeBatchImport(req, bd(ctx), ctx.saveData)',
+        replacement: 'await executeBatchImport(req, bd(ctx), ctx.onImported)',
+        expected: 'R8 coordinator confirm must execute the real BatchImport service with its current save callback',
+      },
+      {
+        search: 'result = await executeBatchImport(req, bd(ctx), ctx.saveData)',
+        replacement: 'const executeBatchImport = async () => null\n        result = await executeBatchImport(req, bd(ctx), ctx.saveData)',
+        expected: 'R8 coordinator confirm must execute the real BatchImport service with its current save callback',
+      },
+      {
+        search: "const showSummary = () => {\n        state.summary = result;",
+        replacement: "const showSummary = () => {\n        state.summary = null;",
         expected: 'R8 coordinator confirm must execute the real BatchImport service with its current save callback',
       },
       {
@@ -1098,8 +1108,8 @@ describe('R8 runner control contract', () => {
     const source = fs.readFileSync(resolve(process.cwd(), coordinatorPath), 'utf8')
     const unreachableExecution = replaceSourceExactlyOnce(
       source,
-      'await executeBatchImport(req, deps, ctx.saveData)',
-      'await (false ? executeBatchImport(req, deps, ctx.saveData) : Promise.resolve(null))',
+      'await executeBatchImport(req, bd(ctx), ctx.saveData)',
+      'await (false ? executeBatchImport(req, bd(ctx), ctx.saveData) : Promise.resolve(null))',
     )
     expectSourceContractRejection(
       { [coordinatorPath]: unreachableExecution },
@@ -1112,13 +1122,13 @@ describe('R8 runner control contract', () => {
     const source = fs.readFileSync(resolve(process.cwd(), coordinatorPath), 'utf8')
     const mutations = [
       {
-        search: 'const result = await executeBatchImport(req, deps, ctx.saveData)',
-        replacement: 'let result = null\n      if (false) result = await executeBatchImport(req, deps, ctx.saveData)',
+        search: 'result = await executeBatchImport(req, bd(ctx), ctx.saveData)',
+        replacement: 'if (false) result = await executeBatchImport(req, bd(ctx), ctx.saveData)',
         expected: 'R8 coordinator confirm must execute the real BatchImport service with its current save callback',
       },
       {
-        search: 'const result = await executeBatchImport(req, deps, ctx.saveData)',
-        replacement: 'function unusedExecuteBatchImport() { return executeBatchImport(req, deps, ctx.saveData) }\n      const result = await Promise.resolve(null)',
+        search: 'result = await executeBatchImport(req, bd(ctx), ctx.saveData)',
+        replacement: 'function unusedExecuteBatchImport() { return executeBatchImport(req, bd(ctx), ctx.saveData) }\n      result = await Promise.resolve(null)',
         expected: 'R8 coordinator confirm must execute the real BatchImport service with its current save callback',
       },
       {
@@ -1251,7 +1261,7 @@ describe('R8 runner control contract', () => {
         expected: 'R8 App must import, register, and mount one AppSidebar and one GlobalBatchImportHost',
       },
       {
-        sourceTexts: { [appPath]: replaceSourceExactlyOnce(app, ':pages="pages"', ':pages="[]"') },
+        sourceTexts: { [appPath]: replaceSourceExactlyOnce(app, hostTag as string, (hostTag as string).replace(':pages="pages"', ':pages="[]"')) },
         expected: 'R8 App GlobalBatchImportHost provider binding is incorrect: pages',
       },
       {
@@ -1263,7 +1273,11 @@ describe('R8 runner control contract', () => {
         expected: 'R8 App must import, register, and mount one AppSidebar and one GlobalBatchImportHost',
       },
       {
-        sourceTexts: { [appPath]: replaceSourceExactlyOnce(app, 'this.globalBatchImportHostRef()?.openBatchImport()', 'if (false) this.globalBatchImportHostRef()?.openBatchImport()') },
+        sourceTexts: { [appPath]: replaceSourceExactlyOnce(
+          app,
+          'openSidebarBatchImport() {\n      this.teardownNavigationOverlayFocus()\n      this.globalBatchImportHostRef()?.openBatchImport()',
+          'openSidebarBatchImport() {\n      this.teardownNavigationOverlayFocus()\n      if (false) this.globalBatchImportHostRef()?.openBatchImport()',
+        ) },
         expected: 'R8 App event/ref/provider path must reach the shared Host; workspace-start must reuse that Host',
       },
     ]

@@ -1,15 +1,15 @@
 <template>
   <div class="batch-import-metadata">
     <!-- 步骤上下文 -->
-    <div class="batch-import__step-context">
+    <div v-if="!compact" class="batch-import__step-context">
       <span class="batch-import__step-context-label">{{ t('common.batchImport.stepMetadata') }}</span>
       <span v-if="targetName" class="batch-import-metadata__target">{{ targetName }}</span>
     </div>
 
-    <p class="batch-import-metadata__hint" role="note">{{ t('common.batchImport.metadataHint') }}</p>
+    <p v-if="!compact" class="batch-import-metadata__hint" role="note">{{ t('common.batchImport.metadataHint') }}</p>
 
     <!-- 选中候选只读清单 -->
-    <div class="batch-import-metadata__section">
+    <div v-if="!compact" class="batch-import-metadata__section">
       <p class="batch-import-metadata__section-title">
         {{ t('common.batchImport.metadataName') }}
         <span class="batch-import-metadata__count">{{ t('common.batchImport.selectedCount', { count: candidates.length }) }}</span>
@@ -39,10 +39,20 @@
           type="text"
           class="batch-import__tag-input"
           :placeholder="t('common.batchImport.commonTagsPlaceholder')"
+          :aria-label="t('common.batchImport.commonTags')"
           @keydown.enter.prevent="addTag"
           @keydown.backspace="handleTagBackspace"
         />
       </div>
+      <template v-if="compact">
+        <div v-for="dimension in suggestionDimensions" :key="dimension" class="batch-import-metadata__suggestions">
+          <template v-if="unusedSuggestions(dimension).length">
+            <span>{{ t(`categories.discovery.${suggestionLabels[dimension]}`) }}</span>
+            <button v-for="name in unusedSuggestions(dimension)" :key="name"
+              type="button" @click="addSuggestedTag(suggestionTag(dimension, name))">{{ name }}</button>
+          </template>
+        </div>
+      </template>
     </div>
 
     <CompatibleCustomCategorySelector
@@ -71,6 +81,8 @@ const props = withDefaults(defineProps<{
   resourceTypes?: string[]
   targetName: string
   rootPath: string
+  compact?: boolean
+  suggestions?: { tag: string[]; character: string[]; creator: string[] }
 }>(), {
   categoryIds: () => [],
   resourceTypes: () => [],
@@ -84,6 +96,21 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const tagInputRef = ref<HTMLInputElement | null>(null)
 const tagInputValue = ref('')
+const suggestionDimensions = ['creator', 'character', 'tag'] as const
+type SuggestionDimension = (typeof suggestionDimensions)[number]
+const suggestionLabels = { creator: 'creators', character: 'characters', tag: 'tags' }
+
+function suggestionTag(dimension: SuggestionDimension, value: string): string {
+  return dimension === 'tag' ? value : `${dimension}:${value}`
+}
+
+function unusedSuggestions(dimension: SuggestionDimension): string[] {
+  return props.suggestions?.[dimension].filter(name => !props.tags.includes(suggestionTag(dimension, name))) || []
+}
+
+function addSuggestedTag(value: string) {
+  if (!props.tags.includes(value)) emit('update:tags', [...props.tags, value])
+}
 
 function addTag() {
   const value = tagInputValue.value.trim()
@@ -130,6 +157,24 @@ function safeDisplayName(candidate: ImportCandidate): string {
 </script>
 
 <style scoped lang="scss">
+.batch-import-metadata__suggestions:not(:empty) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs, 4px);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.batch-import-metadata__suggestions button {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 2px var(--spacing-xs, 4px);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
 .batch-import-metadata {
   display: flex;
   flex-direction: column;

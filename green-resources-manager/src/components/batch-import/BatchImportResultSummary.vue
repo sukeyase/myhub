@@ -41,6 +41,10 @@
         : t('common.batchImport.categoryLinkFailed') }}
     </p>
 
+    <p v-if="streamlined && !groupCommit?.ok" class="batch-import-result__summary-line">
+      {{ t('common.batchImport.t2GroupCreated', { count: summary.groupIds?.length ?? 0 }) }}
+    </p>
+
     <!-- T2 分组结果 -->
     <div v-if="groupCommit" class="batch-import-result__group" role="region" :aria-label="t('common.batchImport.t2GroupCreated', { count: t2Groups })">
       <p class="batch-import-result__group-title">{{ t('common.mediaGroups.recognizeAndGroup') }}</p>
@@ -98,6 +102,7 @@ const props = defineProps<{
   summary: BatchImportSummary
   groupCommit: GroupCommitResult | null
   localizeReason: (reason: string) => string
+  streamlined?: boolean
 }>()
 
 const { t } = useI18n()
@@ -108,6 +113,7 @@ const partial = computed(() => props.summary.succeeded > 0 && props.summary.fail
 const titleText = computed(() => {
   if (allFailed.value) return t('common.batchImport.importFailedTitle')
   if (partial.value) return t('common.batchImport.importIncompleteTitle')
+  if (props.streamlined) return t('common.batchImport.importComplete')
   return t('common.batchImport.importIncompleteTitle')
 })
 

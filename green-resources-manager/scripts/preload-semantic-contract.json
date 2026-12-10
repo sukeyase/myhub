@@ -42,6 +42,12 @@
       ["importSourceRelease", "import-source-release", 1],
       ["importScanFolderSource", "import-scan-folder-source", 1],
       ["importScanSelectedSources", "import-scan-selected-sources", 1],
+      ["importCancelSelectedScan", "import-cancel-selected-scan", 1],
+      ["importListRecentSources", "import-list-recent-sources", 0],
+      ["importRecordRecentSources", "import-record-recent-sources", 2],
+      ["importDiscardRecentSourceProof", "import-discard-recent-source-proof", 1],
+      ["importGetPreferredMode", "import-get-preferred-mode", 0],
+      ["importSetPreferredMode", "import-set-preferred-mode", 1],
       ["importBuildFileCandidate", "import-build-file-candidate", 1],
       ["readDisguiseImages", "read-disguise-images", 0],
       ["getAppRootPath", "get-app-root-path", 0],
@@ -285,6 +291,7 @@
       ["renewLanMobileCode", "lan-mobile:renew-code", 0]
     ],
     "events": [
+      ["onImportScanProgress", "import-scan-progress", 1, "payload", "remove-listener"],
       ["onDatabaseRestoreOutcomeReady", "database-restore-outcome-ready", 1, "no-args", "remove-listener"],
       ["onAppExitRequest", "app-exit-request", 1, "payload", "remove-listener"],
       ["onAppZoomChanged", "app-zoom-changed", 1, "payload", "remove-listener"],

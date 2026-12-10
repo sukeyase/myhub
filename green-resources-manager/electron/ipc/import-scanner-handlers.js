@@ -7,12 +7,76 @@
 
 const importScanner = require('../services/import-scanner')
 const mixedPackageScanner = require('../services/mixed-package-scanner')
-const { CLASS_IMPORT_POLICY } = require('../services/import-policy')
+const { CLASS_IMPORT_POLICY, SCAN_POLICY_VERSION, resolvePageImportPolicy } = require('../services/import-policy')
 const { secureHandle } = require('../utils/ipc-gate')
 
 const fs = require('fs')
 const path = require('path')
 const sourceToken = require('../services/import-source-token')
+const { createRecentImportSources } = require('../services/recent-import-sources')
+const db = () => require('../database/sqlite')
+const recentSources = createRecentImportSources({
+  getDatabasePath: () => db().getDatabasePath(),
+  getHistoryDirectory: () => path.join(require('electron').app.getPath('userData'), 'recent-import-sources'),
+  validateSelectedPath: importScanner.validateSelectedPath,
+})
+
+const activeScans = new WeakMap()
+const authorizedDrops = new WeakMap()
+const isOperationId = value => Number.isSafeInteger(value) && value > 0
+const isPathList = paths => Array.isArray(paths) && paths.length > 0 &&
+  paths.length <= 256 && paths.every(value => typeof value === 'string' && path.isAbsolute(value))
+
+async function recentSourcesVisible(databasePath) {
+  const result = await db().getSettingsFromSqlite()
+  if (databasePath !== db().getDatabasePath()) return false
+  if (!result.ok) return result.code === 'SETTINGS_NOT_FOUND'
+  const settings = result.settings
+  return settings && typeof settings === 'object' && !Array.isArray(settings) &&
+    (settings.disguiseMode === undefined || settings.disguiseMode === false)
+}
+
+function createScanControl(sender, operationId, resourceType) {
+  let cancelled = false
+  let lastSent = 0
+  let visited = 0
+  const seen = new Set()
+  const countsByType = {}
+  const typeByExtension = new Map()
+  const sendProgress = () => sender.send('import-scan-progress', { operationId, discovered: seen.size, countsByType: { ...countsByType } })
+  const valid = () => !cancelled && !sender.isDestroyed?.()
+  return {
+    get cancelled() { return !valid() },
+    cancel() { cancelled = true },
+    check() { if (!valid()) throw new Error('CANCELLED') },
+    async checkpoint() {
+      if (++visited % 128 === 0) await new Promise(resolve => setImmediate(resolve))
+      this.check()
+    },
+    discover(candidate) {
+      const filePath = candidate.absolutePath
+      this.check()
+      const key = process.platform === 'win32' ? filePath.toLowerCase() : filePath
+      if (seen.has(key)) return
+      seen.add(key)
+      let type = resourceType || candidate.classifiedResourceType
+      if (!type) {
+        const extension = candidate.extension
+        if (!typeByExtension.has(extension)) typeByExtension.set(extension, importScanner._internal.getAutoResourceType(extension))
+        type = typeByExtension.get(extension) || 'Other'
+      }
+      countsByType[type] = (countsByType[type] || 0) + 1
+      if (operationId && Date.now() - lastSent >= 75) {
+        lastSent = Date.now()
+        sendProgress()
+      }
+    },
+    finish() {
+      this.check()
+      if (operationId) sendProgress()
+    },
+  }
+}
 
 /**
  * 注册 IPC 处理器。
@@ -66,76 +130,158 @@ function rejectExtraSourceFields(input, allowed) {
     }
   })
 
+  secureHandle(ipcMain, 'import-register-native-drop', (event, paths) => {
+    if (!isPathList(paths)) return false
+    authorizedDrops.set(event.sender, { databasePath: db().getDatabasePath(), paths: new Set(paths), expires: Date.now() + 10000 })
+    return true
+  })
+
+  secureHandle(ipcMain, 'import-list-recent-sources', async () => {
+    const databasePath = db().getDatabasePath()
+    return await recentSourcesVisible(databasePath) ? recentSources.list() : []
+  })
+  secureHandle(ipcMain, 'import-get-preferred-mode', () => recentSources.getPreferredMode())
+  secureHandle(ipcMain, 'import-set-preferred-mode', (_event, mode) => {
+    if (typeof mode !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(mode)) return false
+    return recentSources.setPreferredMode(mode)
+  })
+  secureHandle(ipcMain, 'import-discard-recent-source-proof', (event, id) => recentSources.discard(event.sender, id))
+  secureHandle(ipcMain, 'import-record-recent-sources', async (event, scanProof, resources) => {
+    if (typeof scanProof !== 'string' || !Array.isArray(resources) || resources.length > 5000 ||
+        resources.some(item => typeof item?.resourceType !== 'string' || typeof item.resourceId !== 'string')) return false
+    return recentSources.record(event.sender, scanProof, resources)
+  })
+  secureHandle(ipcMain, 'import-cancel-selected-scan', (event, operationId) => {
+    if (!isOperationId(operationId)) return false
+    const scan = activeScans.get(event.sender)?.get(operationId)
+    scan?.cancel()
+    return !!scan
+  })
+
   // One-call native source selection and scan. File/folder paths come from the
   // OS chooser; drop paths are validated by the scanner before traversal.
   secureHandle(ipcMain, 'import-scan-selected-sources', async (event, input) => {
-    if (!isPlainObject(input) || !['files', 'folder', 'drop'].includes(input.source) || !['page', 'auto'].includes(input.mode)) {
+    if (!isPlainObject(input) || !['files', 'folder', 'drop', 'recent'].includes(input.source) || !['page', 'auto'].includes(input.mode)) {
       return sourceErr('INVALID_INPUT', '参数不合法')
     }
-    const allowed = ['source', 'mode', 'pageId', 'resourceType', 'paths', 'operationId']
+    const allowed = ['source', 'mode', 'pageId', 'resourceType', 'paths', 'operationId', 'recentRootId']
     if (rejectExtraSourceFields(input, allowed)) return sourceErr('INVALID_INPUT', '参数不合法')
     if (input.operationId !== undefined && (!Number.isSafeInteger(input.operationId) || input.operationId <= 0)) {
       return sourceErr('INVALID_INPUT', '操作编号无效')
     }
     let policy = null
     if (input.mode === 'page') {
-      const resolved = require('../services/import-policy').resolvePageImportPolicy(input.pageId, input.resourceType)
+      const resolved = resolvePageImportPolicy(input.pageId, input.resourceType)
       if (!resolved.ok) return sourceErr(resolved.code, resolved.message)
       policy = resolved.policy
     } else if (input.pageId !== undefined || input.resourceType !== undefined) {
       return sourceErr('INVALID_INPUT', '自动识别不接受页面类型')
     }
 
-    let paths = input.paths
-    if (input.source === 'drop') {
-      if (!Array.isArray(paths) || paths.length === 0 || paths.length > 256 || paths.some(value => typeof value !== 'string')) {
-        return sourceErr('INVALID_INPUT', '来源路径数量无效')
-      }
-    } else {
-      if (input.paths !== undefined) return sourceErr('INVALID_INPUT', '参数不合法')
-      try {
-        const { BrowserWindow, dialog } = require('electron')
-        const parent = BrowserWindow.fromWebContents(event.sender)
-        if (!parent || parent.isDestroyed()) return sourceErr('SOURCE_SELECTION_FAILED', '主窗口不可用')
-        const properties = input.source === 'files' ? ['openFile', 'multiSelections'] : ['openDirectory']
-        const extensions = (policy?.extensions || []).filter(value => value !== '*' && value !== '<folder>').map(value => value.replace(/^\./, '').toLowerCase())
-        const filters = input.source === 'files' && extensions.length
-          ? [{ name: '支持的文件', extensions }, { name: '所有文件', extensions: ['*'] }]
-          : undefined
-        const result = await dialog.showOpenDialog(parent, {
-          title: input.source === 'files' ? '选择导入文件' : '选择导入文件夹',
-          properties,
-          ...(filters ? { filters } : {}),
-        })
-        if (result.canceled || !result.filePaths?.length) return sourceErr('CANCELLED', '已取消选择')
-        paths = result.filePaths
-      } catch (_) {
-        return sourceErr('SOURCE_SELECTION_FAILED', '文件选择器不可用')
-      }
+    if (input.source !== 'recent' && input.recentRootId !== undefined) return sourceErr('INVALID_INPUT', '参数不合法')
+    let scans = activeScans.get(event.sender)
+    if (!scans) {
+      scans = new Map()
+      activeScans.set(event.sender, scans)
     }
-
+    if (scans.has(input.operationId) || scans.size >= 4) return sourceErr('SCAN_BUSY', '已有扫描正在进行')
+    const control = createScanControl(event.sender, input.operationId, input.mode === 'page' ? input.resourceType : undefined)
+    scans.set(input.operationId, control)
     try {
+      const databasePath = db().getDatabasePath()
+      let paths = input.paths
+      let source = input.source
+      let expectedRootIdentity
+      if (source === 'drop') {
+        if (!isPathList(paths)) return sourceErr('INVALID_INPUT', '来源路径数量无效')
+        const drop = authorizedDrops.get(event.sender)
+        authorizedDrops.delete(event.sender)
+        if (!drop || drop.databasePath !== databasePath || drop.expires <= Date.now() || !paths.every(value => drop.paths.has(value))) {
+          return sourceErr('SOURCE_SELECTION_FAILED', '请重新拖入文件或文件夹')
+        }
+      } else if (source === 'recent') {
+        if (paths !== undefined || typeof input.recentRootId !== 'string') return sourceErr('INVALID_INPUT', '参数不合法')
+        if (!await recentSourcesVisible(databasePath)) return sourceErr('SOURCE_SELECTION_FAILED', '最近来源目录已不可用')
+        const recentRoot = await recentSources.resolve(input.recentRootId, databasePath)
+        if (!recentRoot) return sourceErr('SOURCE_SELECTION_FAILED', '最近来源目录已不可用')
+        source = 'folder'
+        paths = [recentRoot.absolutePath]
+        expectedRootIdentity = recentRoot.identity
+      } else {
+        if (paths !== undefined) return sourceErr('INVALID_INPUT', '参数不合法')
+        try {
+          const { BrowserWindow, dialog } = require('electron')
+          const parent = BrowserWindow.fromWebContents(event.sender)
+          if (!parent || parent.isDestroyed()) return sourceErr('SOURCE_SELECTION_FAILED', '主窗口不可用')
+          const properties = input.source === 'files' ? ['openFile', 'multiSelections'] : ['openDirectory']
+          const extensions = (policy?.extensions || []).filter(value => value !== '*' && value !== '<folder>').map(value => value.replace(/^\./, '').toLowerCase())
+          const filters = input.source === 'files' && extensions.length
+            ? [{ name: '支持的文件', extensions }, { name: '所有文件', extensions: ['*'] }]
+            : undefined
+          const result = await dialog.showOpenDialog(parent, {
+            title: input.source === 'files' ? '选择导入文件' : '选择导入文件夹',
+            properties,
+            ...(filters ? { filters } : {}),
+          })
+          if (result.canceled || !result.filePaths?.length) return sourceErr('CANCELLED', '已取消选择')
+          paths = result.filePaths
+        } catch (_) {
+          return sourceErr('SOURCE_SELECTION_FAILED', '文件选择器不可用')
+        }
+      }
+
+      control.check()
       const result = await importScanner.scanSelectedSources({
-        source: input.source,
+        source,
         mode: input.mode,
         ...(input.mode === 'page' ? { pageId: input.pageId, resourceType: input.resourceType } : {}),
         paths,
-      }, { includeMixedPackageScan: input.mode === 'auto' })
+      }, { includeMixedPackageScan: input.mode === 'auto', includeSelectedRoots: true, expectedRootIdentity, control })
       if (!result.success) return result
 
+      control.finish()
+      // Let the renderer respond to the final progress update before issuing tokens.
+      await new Promise(resolve => setImmediate(resolve))
+      if (input.source === 'recent' && !await recentSourcesVisible(databasePath)) return sourceErr('CANCELLED', '最近来源目录已不可用')
+      control.check()
+      if (databasePath !== db().getDatabasePath()) return sourceErr('CANCELLED', '当前资料库已切换')
+
       const packageScanInput = result.mixedPackageScanInput
+      const selectedRoots = result.selectedRoots
       delete result.mixedPackageScanInput
-      if (input.mode !== 'auto' || !packageScanInput) return result
+      delete result.selectedRoots
+      const finish = (albumPaths = []) => {
+        const scanProof = recentSources.issue(
+          event.sender, databasePath, selectedRoots, packageScanInput?.candidates || result.candidates, albumPaths,
+        )
+        return scanProof ? { ...result, scanProof } : result
+      }
+      if (input.mode === 'page' && input.resourceType === 'Video' && selectedRoots.length === 1 && paths.length === 1) {
+        const folder = selectedRoots[0].absolutePath
+        const authorized = sourceToken.createSourceToken(
+          { webContentsId: event.sender.id }, 'folder', input.pageId, input.resourceType,
+          { policyId: policy.policyId, policyVersion: SCAN_POLICY_VERSION, strategy: policy.strategy, extensionsSnapshot: policy.extensions },
+          folder, path.basename(folder), '',
+        )
+        if (!authorized.ok) return sourceErr(authorized.code, '来源授权失败')
+        result.sourceToken = authorized.sourceToken
+      }
+      if (input.mode !== 'auto' || !packageScanInput) return finish()
 
       const packageDrafts = mixedPackageScanner.buildPackageDrafts({
         rootPath: result.rootPath,
         candidates: packageScanInput.candidates,
         completeDirectoryRoots: packageScanInput.completeDirectoryRoots,
       })
-      if (packageDrafts.length === 0) return result
+      if (packageDrafts.length === 0) return finish()
       if (!Number.isSafeInteger(input.operationId) || input.operationId <= 0) {
         return sourceErr('INVALID_INPUT', '缺少有效的导入操作编号')
       }
+
+      await new Promise(resolve => setImmediate(resolve))
+      if (input.source === 'recent' && !await recentSourcesVisible(databasePath)) return sourceErr('CANCELLED', '最近来源目录已不可用')
+      control.check()
+      if (databasePath !== db().getDatabasePath()) return sourceErr('CANCELLED', '当前资料库已切换')
 
       // The selected-source scan already validated each path in main. This
       // opaque source token binds the resulting manifest to that exact sender;
@@ -195,9 +341,17 @@ function rejectExtraSourceFields(input, allowed) {
       })
       result.sourceToken = authorizedSource.sourceToken
       result.mixedPackageManifest = mixedPackageManifest
-      return result
+      const compiled = mixedPackageScanner.inspectMixedPackageManifest(
+        mixedPackageManifest.manifestToken, event.sender.id, authorizedSource.sourceToken, input.operationId,
+      )
+      const eligibleAlbumPaths = compiled.ok
+        ? compiled.manifest.packages.filter(pkg => pkg.albumEligible).map(pkg => pkg.albumPath)
+        : []
+      return finish(eligibleAlbumPaths)
     } catch (_) {
-      return sourceErr('SCAN_ERROR', '扫描处理失败')
+      return control.cancelled ? sourceErr('CANCELLED', '已取消扫描') : sourceErr('SCAN_ERROR', '扫描处理失败')
+    } finally {
+      scans.delete(input.operationId)
     }
   })
 

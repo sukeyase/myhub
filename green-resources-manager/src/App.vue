@@ -211,6 +211,9 @@
           :pages="pages"
           :registry-categories="registryCategories"
           :navigate-to="navigateToBatchImportTarget"
+          :navigate-result="navigateToBatchImportResult"
+          :restart-import="restartBatchImport"
+          :streamlined="nativeBatchImportAvailable()"
         />
         <DossierStudioHost v-if="!isLoading" :capture-navigation="captureDossierNavigation" />
         <GlobalShortcutHost
@@ -281,6 +284,8 @@ import pluginNavigationManager from './utils/PluginNavigationManager.ts'
 import { unlockAchievement } from './utils/achievementUtils'
 import { useGameRunningStore } from './stores/game-running'
 import { onRendererEvent } from './services/rendererEventBus'
+import type { RouteLocationRaw } from 'vue-router'
+import { isDisguiseModeEnabled } from './utils/disguiseMode'
 import { buildResourceDeepLink } from './utils/searchResultActions'
 import { buildSearchLocation } from './utils/searchQueryRoute'
 
@@ -956,6 +961,9 @@ export default {
 
     // Round 23A-17：宿主组件 ref 的明确本地契约（静态可检查，不使用类型逃逸）。
     // GlobalBatchImportHost / GlobalDialogHost 通过 defineExpose 公开方法。
+    nativeBatchImportAvailable(): boolean {
+      return typeof window.electronAPI?.importListRecentSources === 'function'
+    },
     globalBatchImportHostRef(): GlobalBatchImportHostApi | undefined {
       return this.$refs.globalBatchImportHost as GlobalBatchImportHostApi | undefined
     },
@@ -1289,6 +1297,18 @@ export default {
       }
       this.workspaceStartImportOwner = { tabId, operationId: state.operationId }
     },
+    restartBatchImport(): void {
+      const owner = this.workspaceStartImportOwner
+      const state = this.batchImportCoordinator.state
+      const owned = owner && this.isCurrentWorkspaceStartImport(owner)
+      this.batchImportCoordinator.close()
+      if (state.phase !== 'idle') return
+      if (owned) {
+        if (this.isConfirmedWorkspaceStartTab(owner.tabId)) this.openWorkspaceStartBatchImport(owner.tabId)
+      } else {
+        this.globalBatchImportHostRef()?.openBatchImport()
+      }
+    },
     async navigateToBatchImportTarget(viewId: string): Promise<void> {
       const owner = this.workspaceStartImportOwner
       if (!owner) {
@@ -1331,6 +1351,21 @@ export default {
         || navigation.activeStartTabId.value !== owner.tabId
         || !navigation.routeReady.value
       ) throw new Error('NAVIGATION_FAILED')
+    },
+    async navigateToBatchImportResult(location: RouteLocationRaw): Promise<void> {
+      if (isDisguiseModeEnabled()) return
+      const navigation = this.workspaceStartNavigationOwner
+      const tabId = navigation?.activeStartTabId.value
+      if (tabId && navigation) {
+        if (!this.isConfirmedWorkspaceStartTab(tabId)) return
+        let capture = navigation.captureChildRoute(tabId)
+        if (!capture && await navigation.openLibrary(tabId)) capture = navigation.captureChildRoute(tabId)
+        if (capture && this.isConfirmedWorkspaceStartTab(tabId) && !isDisguiseModeEnabled()) {
+          await navigation.navigateChildRoute(tabId, capture, location, 'push')
+        }
+        return
+      }
+      if (this.workspaceStartPageProjection.activeSurfaceStatus !== 'pending') await this.$router.push(location)
     },
     captureDossierNavigation(): (dossierId: string) => Promise<void> {
       const navigation = this.workspaceStartNavigationOwner

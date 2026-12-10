@@ -16,17 +16,17 @@
     >
       <!-- Header -->
       <div class="batch-import__header">
-        <div class="batch-import__step-badge" aria-hidden="true">
+        <div v-if="!streamlined" class="batch-import__step-badge" aria-hidden="true">
           <span class="batch-import__step-badge-index">{{ stepNumber }}</span>
         </div>
         <h3 :id="dialogTitleId" class="batch-import__title">{{ t('common.batchImport.title') }}</h3>
-        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :aria-label="t('common.close')" :disabled="blocking">
+        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :aria-label="t('common.close')" :disabled="closeBlocked">
           <AppIcon name="close" decorative size="16" />
         </button>
       </div>
 
       <BatchImportWorkflowSteps
-        v-if="workflowProgressStep > 0"
+        v-if="!streamlined && workflowProgressStep > 0"
         :active-step="workflowProgressStep"
         :complete="workflowProgressComplete"
       />
@@ -52,7 +52,8 @@
           v-else-if="showScanning"
           :target-name="targetName"
           :root-path="emptyRootPath"
-          :found-count="foundCount"
+          :found-count="streamlined ? scanDiscovered : foundCount"
+          :counts-by-type="streamlined ? coordinator.state.scanCountsByType : undefined"
           :scan-error="''"
           :retrying="false"
           @close="handleCancel"
@@ -82,10 +83,12 @@
           :summary="listSummary!"
           :group-commit="listGroupCommit"
           :localize-reason="localizedReason"
+          :streamlined="streamlined"
         />
 
         <!-- 候选 / 冲突 / 分组（coordinator 或 props 回退） -->
-        <div v-else-if="showCandidatesView" class="batch-import__workbench-grid">
+        <div v-else-if="showCandidatesView" class="batch-import__workbench-grid"
+          :class="{ 'batch-import__workbench-grid--streamlined': streamlined }">
           <section class="batch-import__workbench-panel batch-import__workbench-panel--candidates">
             <div class="batch-import__workbench-panel-heading">
               <h4>{{ t('common.batchImport.sourceCandidates') }}</h4>
@@ -95,9 +98,13 @@
               <span class="batch-import__count-found">{{ t('common.batchImport.foundCount', { count: listCandidates.length }) }}</span>
               <span class="batch-import__count-selected">{{ t('common.batchImport.selectedCount', { count: selectedCount }) }}</span>
             </div>
+            <label v-if="streamlined" class="batch-import__group-label">
+              <input v-model="onlyNew" type="checkbox" @change="applyNewOnly">
+              {{ t('common.batchImport.onlyNew') }}
+            </label>
             <div class="batch-import__candidate-list" @keydown="handleCandidateKeydown">
               <BatchImportConflictList
-                :candidates="listCandidates"
+                :candidates="shownCandidates"
                 :descriptor="candidateTargetDescriptor"
                 :planned-resource-type="plannedCandidateResourceType"
                 :selected-set="selectedSet"
@@ -107,6 +114,7 @@
                 :warnings="listWarnings"
                 :preview-enabled="candidatePreviewEnabled"
                 :preview-revision="coordinator.state.operationId"
+                :can-select="streamlined ? canSelectCandidate : undefined"
                 @toggle="toggleCandidate"
                 @toggle-all="toggleSelectAll"
                 @update:search-text="searchText = $event"
@@ -133,7 +141,12 @@
                 <dd>{{ listWarnings.length }}</dd>
               </div>
             </dl>
-            <BatchImportGroupingStep :disabled="blocking" @close="handleCancel" />
+            <BatchImportGroupingStep
+              :disabled="blocking"
+              :streamlined="streamlined"
+              :creator-suggestions="suggestions.creator"
+              @close="handleCancel"
+            />
           </section>
 
           <aside class="batch-import__workbench-panel batch-import__workbench-panel--summary" :aria-label="t('common.batchImport.importSummary')">
@@ -156,13 +169,33 @@
               </div>
               <div>
                 <dt>{{ t('common.batchImport.labelDuplicate') }}</dt>
-                <dd>{{ confirmStats.duplicate }}</dd>
+                <dd>{{ streamlined ? candidateConflictStats.duplicate : confirmStats.duplicate }}</dd>
               </div>
               <div>
                 <dt>{{ t('common.batchImport.labelSkipped') }}</dt>
-                <dd>{{ confirmStats.skipped }}</dd>
+                <dd>{{ streamlined ? candidateConflictStats.skipped : confirmStats.skipped }}</dd>
               </div>
             </dl>
+            <BatchImportMetadataStep
+              v-if="streamlined"
+              :candidates="[]"
+              :tags="commonTags"
+              :category-ids="selectedCategoryIds"
+              :resource-types="selectedResourceTypes"
+              :target-name="targetName"
+              :root-path="displayRootPath"
+              :compact="true"
+              :suggestions="suggestions"
+              @update:tags="commonTags = $event"
+              @update:category-ids="selectedCategoryIds = $event"
+            />
+            <div v-if="streamlined && mixedPackagePreviewRows.length" class="batch-import__workbench-packages">
+              <label v-for="pkg in mixedPackagePreviewRows" v-show="pkg.creatorName" :key="pkg.packageId" class="batch-import__group-label">
+                <input type="checkbox" :checked="pkg.createOrLinkCategory" :disabled="Array.from(pkg.creatorName.trim()).length > 50"
+                  @change="coordinator.updateMixedPackagePlan(pkg.packageId, { createOrLinkCategory: ($event.target as HTMLInputElement).checked })">
+                {{ t('common.batchImport.linkCreatorCategory', { name: pkg.creatorName }) }}
+              </label>
+            </div>
             <div v-if="mixedPackagePreviewRows.length" class="batch-import__workbench-packages">
               <strong>{{ t('common.batchImport.smartPackages') }}</strong>
               <span>{{ mixedPackagePreviewSummary }}</span>
@@ -224,10 +257,37 @@
         <div v-else-if="showFallbackEmpty" class="batch-import__empty">
           {{ t('common.batchImport.noCandidates') }}
         </div>
+        <div v-if="streamlined && showSummary && resultCreatorNames.length" class="batch-import__result-creator-actions">
+          <fun-button
+            v-for="name in resultCreatorNames"
+            :key="name"
+            class="batch-import__button"
+            :disabled="resultCreatorLinking"
+            @click="emit('link-result-creator', name)"
+          >
+            {{ t('common.batchImport.linkCreatorCategory', { name }) }}
+          </fun-button>
+          <span v-if="resultCreatorStatus" role="status">{{ resultCreatorStatus }}</span>
+        </div>
       </div>
 
       <!-- Footer -->
-      <div class="batch-import__footer">
+      <div class="batch-import__footer" :class="{ 'batch-import__footer--streamlined': streamlined }">
+        <span v-if="streamlined && showCandidatesView && !hasSelected" class="batch-import__footer-message" role="status">
+          {{ t('common.batchImport.noneSelected') }}
+        </span>
+        <template v-if="streamlined && showSummary">
+          <fun-button class="batch-import__button" @click="emit('continue-import')">
+            {{ t('common.batchImport.continueImport') }}
+          </fun-button>
+          <fun-button class="batch-import__button" @click="copyResult">
+            {{ t('common.batchImport.copySummary') }}
+          </fun-button>
+          <span v-if="copyStatus" role="status">{{ copyStatus }}</span>
+          <fun-button v-if="canViewResult" class="batch-import__button batch-import__button--confirm" @click="emit('view-import-result')">
+            {{ t('common.batchImport.viewImported') }}
+          </fun-button>
+        </template>
         <fun-button
           v-if="showBackButton"
           class="batch-import__button batch-import__button--back"
@@ -239,7 +299,7 @@
         <fun-button
           class="batch-import__button batch-import__button--cancel"
           @click="handleCancel"
-          :disabled="blocking"
+          :disabled="closeBlocked"
         >
           {{ cancelLabel }}
         </fun-button>
@@ -295,6 +355,11 @@ interface Props {
   warnings?: ImportWarning[]
   /** Host's current registry/page projection; omitted only for props-only compatibility mounts. */
   targetName?: string
+  streamlined?: boolean
+  scanDiscovered?: number
+  resultCreatorNames?: string[]
+  resultCreatorLinking?: boolean
+  resultCreatorStatus?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -305,10 +370,15 @@ const props = withDefaults(defineProps<Props>(), {
   showSummary: false,
   summary: null,
   mgPageId: 'videos',
+  scanDiscovered: 0,
+  resultCreatorNames: () => [],
 })
 
 const emit = defineEmits<{
   close: []
+  'continue-import': []
+  'view-import-result': []
+  'link-result-creator': [creatorName: string]
   confirm: [selectedCandidates: ImportCandidate[], commonTags: string[], categoryIds: string[]]
 }>()
 
@@ -426,6 +496,7 @@ const importErrorMessage = computed(() => {
 const foundCount = computed(() => listCandidates.value.length)
 const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪造
 const blocking = computed(() => listLoading.value || retrying.value)
+const closeBlocked = computed(() => blocking.value && !(props.streamlined && showScanning.value))
 const groupScanBlocking = computed(() => coordinator.state.groupingEnabled && coordinator.state.groupingScanPending)
 
 // ============================================================================
@@ -435,9 +506,11 @@ const groupScanBlocking = computed(() => coordinator.state.groupingEnabled && co
 const internalVisible = ref(false)
 const localStep = ref<LocalStep>('candidates')
 const selectedSet = ref<Set<string>>(new Set())
+const onlyNew = ref(true)
 const searchText = ref('')
 const groupByFolder = ref(false)
 const commonTags = ref<string[]>([])
+const copyStatus = ref('')
 const tagInputRef = ref<HTMLInputElement | null>(null)
 
 // 扫描重试守卫：防止快速重复点击并发启动第二次扫描
@@ -471,7 +544,10 @@ const localizedTargetType = computed(() => targetResourceType.value
   : coordinator.state.smartMode ? t('common.batchImport.autoClassifyLabel') : '—')
 
 const targetName = computed(() => {
-  if (coordinator.state.smartMode) return t('common.batchImport.autoClassifyLabel')
+  if (coordinator.state.smartMode &&
+      (!props.streamlined || (!coordinator.state.targetPageId && !props.targetName?.trim()))) {
+    return t('common.batchImport.autoClassifyLabel')
+  }
   if (props.targetName !== undefined) {
     return props.targetName.trim() ? props.targetName : localizedTargetType.value
   }
@@ -494,23 +570,31 @@ const presentationAllowedResourceTypes = computed<readonly string[] | null>(() =
 )
 
 /** Still files count as Manga only while every approved album still is selected. */
-const selectedAlbumStillIds = computed<ReadonlySet<string>>(() => {
+const enabledAlbumStillSets = computed(() => {
   const state = coordinator.state
   const manifest = state.mixedPackageManifest
-  const ids = new Set<string>()
   const allowedTypes = presentationAllowedResourceTypes.value
   const albumAllowed = allowedTypes === null || allowedTypes.length === 0 || allowedTypes.includes('manga')
-  if (!isCoordDriven.value || hasFixedTarget.value || !albumAllowed || !state.mixedPackagingAvailable || !state.mixedPackagingEnabled || !manifest) return ids
+  if (!isCoordDriven.value || hasFixedTarget.value || !albumAllowed || !state.mixedPackagingAvailable || !state.mixedPackagingEnabled || !manifest) return []
+  const packages = new Map(manifest.packages.map(pkg => [pkg.packageId, pkg]))
+  return state.mixedPackagePlans.flatMap(plan => {
+    const pkg = packages.get(plan.packageId)
+    return plan.enabled && plan.staticMode === 'album' && pkg?.albumEligible && pkg.members.still.length
+      ? [pkg.members.still] : []
+  })
+})
+const enabledAlbumStillIds = computed(() => new Set(enabledAlbumStillSets.value.flat()))
+const selectedAlbumStillIds = computed<ReadonlySet<string>>(() => {
+  const manifest = coordinator.state.mixedPackageManifest
+  const ids = new Set<string>()
+  if (!manifest) return ids
   const candidateById = new Map(manifest.candidates.map(entry => [entry.candidateId, entry.candidate]))
-  for (const plan of state.mixedPackagePlans) {
-    if (!plan.enabled || plan.staticMode !== 'album') continue
-    const pkg = manifest.packages.find(item => item.packageId === plan.packageId)
-    if (!pkg?.albumEligible || pkg.members.still.length === 0) continue
-    const complete = pkg.members.still.every(candidateId => {
+  for (const memberIds of enabledAlbumStillSets.value) {
+    const complete = memberIds.every(candidateId => {
       const candidate = candidateById.get(candidateId)
       return Boolean(candidate && selectedSet.value.has(candidate.absolutePath))
     })
-    if (complete) for (const candidateId of pkg.members.still) ids.add(candidateId)
+    if (complete) for (const candidateId of memberIds) ids.add(candidateId)
   }
   return ids
 })
@@ -674,7 +758,7 @@ const candidateConflictStatuses = computed<ReadonlyMap<string, ImportConflictCod
   }
   for (const candidate of candidates) {
     if (!candidate.duplicateInDB) continue
-    if (smartMode || statusByPath.get(candidate.absolutePath) === 'importable') {
+    if (props.streamlined || smartMode || statusByPath.get(candidate.absolutePath) === 'importable') {
       statusByPath.set(candidate.absolutePath, 'duplicateInDB')
     }
   }
@@ -692,6 +776,14 @@ const candidateConflictStats = computed(() => {
   }
   return { duplicate, skipped }
 })
+
+const shownCandidates = computed(() => props.streamlined && onlyNew.value
+  ? listCandidates.value.filter(canSelectCandidate)
+  : listCandidates.value)
+const streamlinedSelection = computed(() => getSelectedCandidates().filter(candidate =>
+  !isCoordDriven.value || (!isDuplicateCandidate(candidate) && !candidate.warning && !candidate.isNoiseCandidate
+    && candidateConflictStatuses.value.get(candidate.absolutePath) === 'importable'),
+))
 
 /** 最终确认的只读 preflight 统计（可导入/重复/跳过/冲突），不写库。 */
 const confirmStats = computed(() => {
@@ -748,13 +840,70 @@ const showBackButton = computed(() => showMetadataView.value || showConfirmView.
 const showPrimaryButton = computed(() => showCandidatesView.value || showMetadataView.value || showConfirmView.value)
 const backLabel = computed(() => (showConfirmView.value || showMetadataView.value ? t('common.batchImport.backToEdit') : t('common.batchImport.back')))
 const primaryLabel = computed(() => {
+  if (props.streamlined && showCandidatesView.value) return t('common.batchImport.commitItems', streamlinedSelection.value.length)
   if (showCandidatesView.value) return t('common.batchImport.nextEditMetadata')
   if (showMetadataView.value) return t('common.batchImport.nextConfirmImport')
   if (showConfirmView.value) return t('common.batchImport.confirmImport', { count: selectedCount.value })
   return ''
 })
+const canViewResult = computed(() => Boolean(
+  listSummary.value?.groupIds?.length
+  || listSummary.value?.items.some(item => item.status === 'success' && item.pageId && item.resourceType && item.resourceId),
+))
+
+async function copyResult() {
+  const summary = listSummary.value
+  if (!summary) return
+  const { succeeded, duplicate, skipped, failed } = summary
+  const lines = [t('common.batchImport.summaryOutcome', { succeeded, duplicate, skipped, failed })]
+  const group = listGroupCommit.value
+  if (group?.ok) lines.push(t('common.batchImport.t2GroupCreated', { count: group.data.createdGroupIds.length }))
+  else if (group) lines.push(t('common.batchImport.t2FailedTitle'))
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    if (listSummary.value === summary) copyStatus.value = t('common.batchImport.summaryCopied')
+  } catch {
+    if (listSummary.value === summary) copyStatus.value = t('common.batchImport.summaryCopyFailed')
+  }
+}
+
+const suggestions = computed(() => {
+  const names = { creator: new Set<string>(), character: new Set<string>(), tag: new Set<string>() }
+  if (props.streamlined && showCandidatesView.value) {
+    for (const candidate of shownCandidates.value) {
+      const relative = candidate.relativePath
+      if (/^(?:[a-z]:|[/\\])/iu.test(relative) || /[\u0000-\u001f\u007f]/u.test(relative)) continue
+      const segments = relative.split(/[/\\]+/).filter(segment => segment && segment !== '.')
+      if (segments.includes('..')) continue
+      const leaf = segments.pop() || candidate.name
+      if (!leaf || /^(?:[a-z]:)/iu.test(leaf) || /[/\\\u0000-\u001f\u007f]/u.test(leaf)) continue
+      const workName = candidate.extension && leaf.toLowerCase().endsWith(candidate.extension.toLowerCase())
+        ? leaf.slice(0, -candidate.extension.length) : leaf
+      const parent = segments[segments.length - 1]
+      if (parent) addSuggestion(names.tag, parent)
+      for (const name of [workName, ...(parent ? [parent] : [])]) {
+        const creator = /^\s*[\[【]\s*([^\]】]+)[\]】]\s*.+$/u.exec(name)
+        const character = /^\s*(.{1,80}?)\s+[-—–]\s+.+$/u.exec(name)
+        if (creator) addSuggestion(names.creator, creator[1])
+        else if (character) addSuggestion(names.character, character[1])
+      }
+    }
+    for (const pkg of coordinator.state.mixedPackageManifest?.packages || []) {
+      addSuggestion(names.creator, pkg.suggestedCreator)
+    }
+  }
+  return { creator: [...names.creator], character: [...names.character], tag: [...names.tag] }
+})
+
+function addSuggestion(values: Set<string>, raw: string) {
+  const value = raw.trim().normalize('NFC')
+  if (value && !/[/\\\u0000-\u001f\u007f]/u.test(value) && Array.from(value).length <= 80 && values.size < 8) {
+    values.add(value)
+  }
+}
 const primaryDisabled = computed(() => {
   if (blocking.value || groupScanBlocking.value) return true
+  if (props.streamlined && showCandidatesView.value) return streamlinedSelection.value.length === 0
   if (showCandidatesView.value || showConfirmView.value) return selectedCount.value === 0
   return false
 })
@@ -787,6 +936,7 @@ function isSelected(candidate: ImportCandidate): boolean {
 }
 
 function toggleCandidate(candidate: ImportCandidate) {
+  if (!canSelectCandidate(candidate)) return
   const key = candidate.absolutePath
   if (selectedSet.value.has(key)) {
     selectedSet.value.delete(key)
@@ -797,10 +947,11 @@ function toggleCandidate(candidate: ImportCandidate) {
 }
 
 function toggleSelectAll() {
-  if (selectedSet.value.size === listCandidates.value.length && listCandidates.value.length > 0) {
+  const selectable = listCandidates.value.filter(canSelectCandidate)
+  if (selectedSet.value.size === selectable.length && selectable.length > 0) {
     selectedSet.value = new Set()
   } else {
-    selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
+    selectedSet.value = new Set(selectable.map((c) => c.absolutePath))
   }
 }
 
@@ -849,6 +1000,7 @@ function getSelectedCandidates(): ImportCandidate[] {
 /** 子步骤前进：候选 → 元数据 → 确认；只有“确认导入”才真正走 coordinator.confirm。 */
 function handlePrimaryAction() {
   if (blocking.value || groupScanBlocking.value) return
+  if (props.streamlined && showCandidatesView.value) { handleConfirm(); return }
   if (showCandidatesView.value) { moveToLocalStep('metadata'); return }
   if (showMetadataView.value) { moveToLocalStep('confirm'); return }
   if (showConfirmView.value) { handleConfirm() }
@@ -866,7 +1018,7 @@ function handleBack() {
 // ============================================================================
 
 function handleCancel() {
-  if (blocking.value) return // loading / importing / retrying 期间禁止关闭
+  if (closeBlocked.value) return
   localStepFocusEpoch += 1
   internalVisible.value = false
   emit('close')
@@ -876,8 +1028,8 @@ function handleCancel() {
 function handleConfirm() {
   if (!internalVisible.value) return
   if (blocking.value) return
-  if (localStep.value !== 'confirm') return
-  const selected = getSelectedCandidates()
+  if (localStep.value !== 'confirm' && !(props.streamlined && showCandidatesView.value)) return
+  const selected = props.streamlined ? streamlinedSelection.value : getSelectedCandidates()
   if (selected.length === 0) return
   emit('confirm', selected, [...commonTags.value], [...selectedCategoryIds.value])
   focusDialogContainer()
@@ -885,6 +1037,10 @@ function handleConfirm() {
 
 /** 扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再重新 openForResourcePage。 */
 async function handleRetryScan() {
+  if (props.streamlined && isCoordDriven.value) {
+    emit('continue-import')
+    return
+  }
   if (retrying.value) return
   retrying.value = true
   try {
@@ -932,13 +1088,15 @@ function handleCandidateKeydown(event: KeyboardEvent) {
   if (nearestDialog && nearestDialog !== dialogContainer.value) return
   if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
     event.preventDefault()
-    selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
+    selectedSet.value = new Set(listCandidates.value.filter(canSelectCandidate).map((c) => c.absolutePath))
   }
 }
 
 // Issue 4 fix: full state reset on open
 function resetDialogState() {
   localStepFocusEpoch += 1
+  onlyNew.value = true
+  copyStatus.value = ''
   const duplicatePaths = new Set<string>()
   if (!coordinator.state.smartMode && targetDescriptor.value) {
     const conflicts = preflightImportConflicts(
@@ -963,8 +1121,26 @@ function resetDialogState() {
 function isDefaultCandidateSelected(candidate: ImportCandidate, duplicatePaths: Set<string>): boolean {
   const extended = candidate as ImportCandidate & { isNoiseCandidate?: boolean; duplicateInDB?: boolean }
   if (extended.isNoiseCandidate || extended.duplicateInDB) return false
+  if (props.streamlined) return canSelectCandidate(candidate)
   if (coordinator.state.smartMode) return true // Smart scan annotates cross-table duplicates.
   return !duplicatePaths.has(candidate.absolutePath)
+}
+
+function canSelectCandidate(candidate: ImportCandidate): boolean {
+  if (!props.streamlined || !isCoordDriven.value) return true
+  return !isDuplicateCandidate(candidate) && !candidate.warning && !candidate.isNoiseCandidate &&
+    (candidateConflictStatuses.value.get(candidate.absolutePath) === 'importable'
+      || Boolean(candidate.candidateId && enabledAlbumStillIds.value.has(candidate.candidateId)))
+}
+
+function isDuplicateCandidate(candidate: ImportCandidate): boolean {
+  const code = candidateConflictStatuses.value.get(candidate.absolutePath)
+  return Boolean(candidate.duplicateInDB || code === 'duplicateInDB' || code === 'duplicateInBatch')
+}
+
+function applyNewOnly() {
+  if (!onlyNew.value) return
+  selectedSet.value = new Set(getSelectedCandidates().filter(canSelectCandidate).map(candidate => candidate.absolutePath))
 }
 
 watch(

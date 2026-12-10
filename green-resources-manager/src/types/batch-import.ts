@@ -209,7 +209,8 @@ export interface ImportScanError {
 
 /** Atomic native file/folder selection and scan request. */
 export interface ImportSelectedSourcesInput {
-  source: 'files' | 'folder' | 'drop'
+  source: 'files' | 'folder' | 'drop' | 'recent'
+  recentRootId?: string
   mode: 'page' | 'auto'
   /** Renderer operation identity; stored with package manifests to reject stale commits. */
   operationId?: number
@@ -227,6 +228,7 @@ export type ImportSelectedSourcesResult =
       warnings: ImportWarning[]
       rootPath: string
       sourceToken?: string
+      scanProof?: string
       mixedPackageManifest?: MixedPackageManifest
     }
   | { success: false; code: string; message: string }
@@ -273,6 +275,8 @@ export interface BatchImportItemResult {
   reason?: string
   /** 创建后的资源 ID（成功时） */
   resourceId?: string
+  pageId?: string
+  resourceType?: string
 }
 
 /** 批量导入摘要 */
@@ -291,6 +295,7 @@ export interface BatchImportSummary {
   categoryLinkResult?: { ok: boolean; addedCount: number; skippedCount?: number; message?: string }
   /** 逐项结果明细 */
   items: BatchImportItemResult[]
+  groupIds?: string[]
 }
 // ============================================================================
 // 23B-02 受信批量导入：源选择 / 草稿扫描 / 分组提交类型

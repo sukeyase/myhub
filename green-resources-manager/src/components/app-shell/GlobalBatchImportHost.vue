@@ -23,8 +23,57 @@
         <h3 class="batch-import__title">{{ t('nav.batchImport') }}</h3>
         <button class="batch-import__close-btn" @click="coordinator.close()" :aria-label="t('common.close')"><AppIcon name="close" decorative size="16" /></button>
       </div>
-      <BatchImportWorkflowSteps :active-step="1" />
-      <div class="batch-import__body">
+      <BatchImportWorkflowSteps v-if="!streamlined" :active-step="1" />
+      <div v-if="streamlined" class="batch-import__body">
+        <div class="global-batch-import__modes" role="group" :aria-label="t('common.batchImport.importMode')">
+          <button type="button" class="global-batch-import__smart-button" :aria-pressed="effectiveMode === 'smart'" @click="setMode('smart')">
+            {{ t('common.batchImport.autoClassifyLabel') }}
+            <small>{{ t('common.batchImport.recommendedMode') }}</small>
+          </button>
+          <button type="button" class="global-batch-import__smart-button" :aria-pressed="effectiveMode !== 'smart'"
+            :disabled="!modeChoices.length" @click="selectFixedMode">
+            {{ t('common.batchImport.fixedCategory') }}
+          </button>
+        </div>
+        <label v-if="effectiveMode !== 'smart'" class="global-batch-import__mode">
+          {{ t('common.batchImport.selectTargetPage') }}
+          <select :value="effectiveMode" @change="setMode(($event.target as HTMLSelectElement).value)">
+            <optgroup :label="t('common.batchImport.fixedCategory')">
+              <option v-for="choice in modeChoices" :key="choice.id" :value="choice.id">{{ choice.name }}</option>
+            </optgroup>
+          </select>
+        </label>
+        <div
+          class="global-batch-import__drop-zone global-batch-import__drop-zone--large"
+          role="region"
+          :aria-label="t('common.batchImport.autoClassifyDropHint')"
+          @dragenter="onExternalFileDragOver"
+          @dragover="onExternalFileDragOver"
+          @drop="onExternalFileDrop"
+        >
+          <AppIcon name="folder" decorative size="26" />
+          <span id="batch-import-step-context">{{ t('common.batchImport.autoClassifyDropHint') }}</span>
+          <div class="global-batch-import__smart-actions">
+            <button type="button" class="global-batch-import__smart-button global-batch-import__choose-folder" @click="openSource('folder')">
+              <AppIcon name="folder" decorative size="16" />{{ t('common.batchImport.chooseImportFolder') }}
+            </button>
+            <button type="button" class="global-batch-import__smart-button global-batch-import__choose-files" @click="openSource('files')">
+              <AppIcon name="file" decorative size="16" />{{ t('common.batchImport.chooseImportFiles') }}
+            </button>
+          </div>
+        </div>
+        <p v-if="dropError" class="global-batch-import__drop-error" role="alert">{{ dropError }}</p>
+        <div v-if="!disguised && recentSources.length" class="global-batch-import__recent">
+          <h4>{{ t('common.batchImport.recentFolders') }}</h4>
+          <div class="global-batch-import__recent-chips">
+            <button v-for="source in recentSources" :key="source.id" type="button" class="global-batch-import__smart-button"
+              :title="source.label" @click="openSource('recent', undefined, source.id)">
+              <AppIcon name="folder" decorative size="16" /><span>{{ source.label }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div v-else class="batch-import__body">
         <div class="batch-import__step-context" id="batch-import-step-context">
           <span class="batch-import__step-context-label">{{ t('common.batchImport.selectTargetPage') }}</span>
         </div>
@@ -96,6 +145,14 @@
     :target-folder-context="coordinator.state.targetFolderContext"
     :mg-page-id="coordinator.state.mgPageId"
     :target-name="currentTargetName"
+    :streamlined="streamlined"
+    :scan-discovered="coordinator.state.scanDiscovered"
+    :result-creator-names="resultCreatorCategories.map(category => category.displayName)"
+    :result-creator-linking="coordinator.state.resultCreatorLinking"
+    :result-creator-status="creatorLinkStatus"
+    @link-result-creator="linkResultCreator"
+    @continue-import="continueImport"
+    @view-import-result="viewImportResult"
     @close="coordinator.close()"
     @confirm="onSharedBatchImportConfirm"
   />
@@ -113,11 +170,18 @@ import type { CategoryRecord } from '../../types/category'
 import type { PageConfig } from '../../types/page'
 import type { ImportCandidate } from '../../types/batch-import'
 import { activateFocusTrap, isolateBackground, getFocusableElements } from '../../utils/modalFocus'
+import type { RouteLocationRaw } from 'vue-router'
+import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
+import { onRendererEvent } from '../../services/rendererEventBus'
+import { buildResourceDeepLink } from '../../utils/searchResultActions'
 import { batchImportResourceTypeLabel } from '../../utils/batchImportDisplay'
 
 interface Props {
   /** 真实页面配置（App.vue 的 this.pages），宿主据此构造目标页 */
   pages: PageConfig[]
+  streamlined?: boolean
+  restartImport?: () => void
+  navigateResult?: (location: RouteLocationRaw) => Promise<void>
   /** 分类注册表 overlay（null=未加载/失败，回退 pageConfig 原样） */
   registryCategories: CategoryRecord[] | null
   /** 目标页选择后的导航回调（薄层转发，不复制第二套导航分发） */
@@ -161,7 +225,7 @@ function currentPageName(pageId: string): string {
 
 const currentTargetName = computed(() => {
   const targetPageId = coordinator.state.targetPageId
-  if (!targetPageId) return ''
+  if (!targetPageId) return props.registryCategories?.find(category => category.id === coordinator.state.defaultCategoryIds[0])?.displayName || ''
   const currentName = currentPageName(targetPageId)
   if (currentName) return currentName
   const page = props.pages.find((item) => item.id === targetPageId)
@@ -189,14 +253,137 @@ function buildBatchImportTargetPages(): Array<{ id: string; name: string; icon: 
     })
 }
 
+type RecentSource = { id: string; label: string }
+type ImportPreferencesApi = {
+  importListRecentSources?: () => Promise<RecentSource[]>
+  importGetPreferredMode?: () => Promise<string | null>
+  importSetPreferredMode?: (mode: string) => Promise<unknown>
+}
+
+const disguised = ref(isDisguiseModeEnabled())
+const recentSources = ref<RecentSource[]>([])
+const preferredMode = ref('smart')
+const lastFixedMode = ref('')
+const modeChoices = computed(() => [
+  ...coordinator.state.availablePages,
+  ...(props.registryCategories ?? []).filter(category => category.kind === 'custom' && !category.isHidden)
+    .map(category => ({ id: category.id, name: category.displayName, resourceTypes: [] as string[] })),
+])
+const effectiveMode = computed(() => modeChoices.value.some(choice => choice.id === preferredMode.value)
+  ? preferredMode.value : 'smart')
+let historyGeneration = 0
+let preferenceGeneration = 0
+
+function importPreferences(): ImportPreferencesApi | undefined {
+  return window.electronAPI as ImportPreferencesApi | undefined
+}
+
+function refreshRecentSources() {
+  const generation = ++historyGeneration
+  recentSources.value = []
+  if (disguised.value || isDisguiseModeEnabled()) return
+  void importPreferences()?.importListRecentSources?.().then(sources => {
+    if (generation !== historyGeneration || disguised.value || isDisguiseModeEnabled() ||
+        coordinator.state.phase !== 'selecting-target') return
+    recentSources.value = sources.slice(0, 5)
+  }).catch(() => {})
+}
+
+function setMode(mode: string) {
+  if (mode !== 'smart' && !modeChoices.value.some(choice => choice.id === mode)) return
+  if (mode === preferredMode.value) return
+  if (mode !== 'smart') lastFixedMode.value = mode
+  else if (effectiveMode.value !== 'smart') lastFixedMode.value = effectiveMode.value
+  preferenceGeneration += 1
+  preferredMode.value = mode
+  void importPreferences()?.importSetPreferredMode?.(mode).catch(() => {})
+}
+
+function selectFixedMode() {
+  if (effectiveMode.value !== 'smart') return
+  const remembered = modeChoices.value.find(choice => choice.id === lastFixedMode.value)
+  const category = remembered || modeChoices.value[0]
+  if (category) setMode(category.id)
+}
+
+function openSource(source: 'files' | 'folder' | 'drop' | 'recent', paths?: string[], recentRootId?: string) {
+  if (source === 'recent' && (disguised.value || isDisguiseModeEnabled())) return
+  if (coordinator.state.phase !== 'selecting-target') return
+  dropError.value = ''
+  const choice = modeChoices.value.find(item => item.id === effectiveMode.value)
+  const resourceType = choice?.resourceTypes[0]
+  const custom = choice && !resourceType ? props.registryCategories?.find(item => item.id === choice.id && item.kind === 'custom') : undefined
+  void coordinator.openSmartImport({
+    source, paths, recentRootId, fromGlobalChooser: true,
+    ...(choice && resourceType ? { fixedTarget: { pageId: choice.id, resourceType } } : {}),
+    ...(custom ? { categoryId: custom.id, allowedResourceTypes: custom.allowedResourceTypes } : {}),
+  })
+}
+
+function isImportIdle() {
+  return coordinator.state.phase === 'idle'
+}
+
+const normalizeCreatorName = (name: string) => name.normalize('NFKC').trim().toLocaleLowerCase()
+const resultCreatorCategories = computed(() => {
+  const names = new Set(coordinator.state.resultCreatorNames.map(normalizeCreatorName))
+  return (props.registryCategories ?? []).filter(category =>
+    category.kind === 'custom' && !category.isHidden && names.has(normalizeCreatorName(category.displayName)),
+  )
+})
+const creatorLinkStatus = computed(() => {
+  const status = coordinator.state.resultCreatorStatus
+  return status ? t(status === 'success' ? 'common.batchImport.categoryLinkSucceeded' : 'common.batchImport.categoryLinkFailed', { count: coordinator.state.categoryLinkResult?.addedCount || 0 }) : ''
+})
+function linkResultCreator(name: string) {
+  if (disguised.value || isDisguiseModeEnabled()) return
+  const category = resultCreatorCategories.value.find(item => item.displayName === name)
+  const creator = coordinator.state.resultCreatorNames.find(item => normalizeCreatorName(item) === normalizeCreatorName(name))
+  if (category && creator) void coordinator.linkResultCreatorCategory(category.id, creator)
+}
+
+function continueImport() {
+  if (coordinator.state.phase !== 'summary' && !coordinator.state.scanError) return
+  if (props.restartImport) {
+    props.restartImport()
+    return
+  }
+  coordinator.close()
+  if (isImportIdle()) openBatchImport()
+}
+
+async function viewImportResult() {
+  if (disguised.value || isDisguiseModeEnabled() || !props.navigateResult) return
+  const summary = coordinator.state.summary
+  const groupId = summary?.groupIds?.[0]
+  const item = summary?.items.find(row => row.status === 'success' && row.pageId && row.resourceType && row.resourceId)
+  const location = groupId ? { name: 'collections', query: { groupId } }
+    : item?.pageId && item.resourceType && item.resourceId
+      ? buildResourceDeepLink({ pageId: item.pageId, resourceType: item.resourceType, resourceId: item.resourceId })
+      : null
+  if (!location) return
+  const navigation = props.navigateResult(location)
+  coordinator.close()
+  await navigation
+}
+
+let stopDisguiseListener: (() => void) | undefined
+
 /** 侧边栏/首页入口与 Collections 快捷入口复用唯一 coordinator。 */
 function openBatchImport(entry: 'targets' | 'smart-folder' = 'targets'): void {
-  if (entry === 'smart-folder') {
+  if (entry === 'smart-folder' && !props.streamlined) {
     openSmartImport('folder')
     return
   }
   targetSource.value = 'folder'
-  void coordinator.openFromGlobal(buildBatchImportTargetPages())
+  const generation = ++preferenceGeneration
+  void coordinator.openFromGlobal(buildBatchImportTargetPages()).then(opened => {
+    if (!opened || !props.streamlined) return
+    refreshRecentSources()
+    void importPreferences()?.importGetPreferredMode?.().then(mode => {
+      if (generation === preferenceGeneration && coordinator.state.phase === 'selecting-target') preferredMode.value = mode || 'smart'
+    }).catch(() => {})
+  })
 }
 
 function openSmartImport(source: 'files' | 'folder'): void {
@@ -240,7 +427,8 @@ function onExternalFileDrop(event: DragEvent): void {
     return
   }
   dropError.value = ''
-  void coordinator.openSmartImport({ source: 'drop', paths })
+  if (props.streamlined) void openSource('drop', paths)
+  else void coordinator.openSmartImport({ source: 'drop', paths })
 }
 
 // ---- 目标页选择与实际导入确认的衔接 ----
@@ -387,6 +575,11 @@ phaseWatcherStop = watch(
 )
 
 onMounted(() => {
+  stopDisguiseListener = onRendererEvent('disguise-mode-changed', ({ enabled }) => {
+    disguised.value = enabled
+    if (coordinator.state.phase === 'selecting-target') refreshRecentSources()
+    else recentSources.value = []
+  })
   // ESC 治理：document 级监听只对 selecting-target 阶段生效，关闭后焦点恢复由 phase watcher 统一处理。
   batchImportEscHandler = (event: KeyboardEvent) => {
     if (
@@ -402,6 +595,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopDisguiseListener?.()
+  historyGeneration += 1
+  preferenceGeneration += 1
   if (batchImportEscHandler) {
     document.removeEventListener('keydown', batchImportEscHandler)
     batchImportEscHandler = null
@@ -485,4 +681,62 @@ defineExpose({
   background: var(--bg-card);
   box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, .08));
 }
+.global-batch-import__drop-zone--large {
+  flex-direction: column;
+  gap: 16px;
+  min-height: 180px;
+  padding: 20px;
+}
+.global-batch-import__drop-zone--large .global-batch-import__smart-actions,
+.global-batch-import__modes,
+.global-batch-import__recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm, 8px);
+}
+.global-batch-import__drop-zone--large .global-batch-import__smart-actions { justify-content: center; margin: 0; }
+.global-batch-import__choose-folder, .global-batch-import__choose-files,
+.global-batch-import__modes button, .global-batch-import__recent button { min-height: 44px; }
+.global-batch-import__choose-folder {
+  padding-inline: 20px;
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 24%, var(--bg-card));
+  font-weight: 650;
+}
+.global-batch-import__choose-folder:hover { background: color-mix(in srgb, var(--color-primary) 32%, var(--bg-card)); }
+.global-batch-import__choose-files { border-color: var(--border-color); background: var(--bg-card); }
+.global-batch-import__modes { margin-block-end: var(--spacing-md, 12px); }
+.global-batch-import__modes button, .global-batch-import__recent button { border-radius: var(--radius-pill, 999px); }
+.global-batch-import__modes button[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 17%, var(--bg-card));
+  font-weight: 650;
+}
+.global-batch-import__modes small { color: var(--text-secondary); font-weight: 400; }
+.global-batch-import__modes button:disabled { opacity: .55; cursor: default; }
+.global-batch-import__mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  margin-block-end: var(--spacing-md, 12px);
+}
+.global-batch-import__mode select {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  min-height: 44px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  color: var(--text-primary);
+  background: var(--bg-card);
+}
+.global-batch-import__recent {
+  margin-top: 16px;
+  display: grid;
+  gap: 6px;
+}
+.global-batch-import__recent h4 { margin: 0; }
+.global-batch-import__recent button { justify-content: start; min-width: 0; max-width: min(100%, 18rem); }
+.global-batch-import__recent button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

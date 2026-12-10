@@ -997,6 +997,10 @@ function assertBatchImportR8GlobalHostSourceContract(hostSource) {
   const exposeHasOpen = exposes.length === 1 && exposes[0].arguments.length === 1 && ts.isObjectLiteralExpression(exposes[0].arguments[0]) &&
     batchImportR8FindObjectMembers(exposes[0].arguments[0], 'openBatchImport').some((member) => ts.isShorthandPropertyAssignment(member))
   const opensFromGlobal = openFunctions.length === 1 && batchImportR8HasDirectStatementCall(openFunctions[0], (node) => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'then' && node.arguments.length === 1 && ts.isArrowFunction(node.arguments[0])) {
+      node = node.expression.expression
+    }
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== 'openFromGlobal' ||
         batchImportR8PropertyPath(node.expression.expression) !== 'coordinator' || node.arguments.length !== 1) return false
     const arg = node.arguments[0]
@@ -1180,13 +1184,27 @@ function assertBatchImportR8CoordinatorSourceContract(sourceFile) {
     batchImportR8CoordinatorApiAlias(apiObject, 'confirm', 'confirm')
   if (!aliasesGood) throw new Error('R8 coordinator public API aliases are not wired to the real methods')
 
-  const executeImports = batchImportR8ScriptImport(scripts, 'executeBatchImport', '../services/BatchImportService')
-  const confirmBody = nestedFunctions.get('confirm')[0].body
+  const executeName = 'executeBatchImport'
+  const executeImport = batchImportR8HasNamedImport(sourceFile, '../services/BatchImportService', executeName, executeName)
+  const confirmFunction = nestedFunctions.get('confirm')[0]
+  const confirmBody = confirmFunction.body
   const executeCalls = []
+  let executeNameShadowed = false
+  walkBatchImportR8Ts(createFunctions[0], (node) => {
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+        batchImportR8PropertyPath(node.name) === executeName) executeNameShadowed = true
+  })
   if (confirmBody) walkBatchImportR8Ts(confirmBody, (node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'executeBatchImport') executeCalls.push(node)
   })
   const executionFlows = []
+  const assignmentOf = (statement, name) => {
+    const expression = ts.isExpressionStatement(statement) ? statement.expression : null
+    return expression && ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      batchImportR8PropertyPath(expression.left) === name ? expression.right : null
+  }
+  const isSummaryAssignment = (statement) => batchImportR8PropertyPath(assignmentOf(statement, 'state.summary')) === 'result'
   if (confirmBody) {
     for (const confirmStatement of confirmBody.statements) {
       if (!ts.isTryStatement(confirmStatement)) continue
@@ -1201,38 +1219,93 @@ function assertBatchImportR8CoordinatorSourceContract(sourceFile) {
       }
       if (directResultDeclarations.length !== 1) continue
       const resultDeclaration = directResultDeclarations[0]
-      const initializer = resultDeclaration.declaration.initializer
+      const statements = confirmStatement.tryBlock.statements
+      let executionStatement = resultDeclaration.statement
+      let initializer = resultDeclaration.declaration.initializer
+      let legacyBranch = false
+      if (!initializer) {
+        const dispatches = statements.filter((statement) => ts.isIfStatement(statement) &&
+          batchImportR8PropertyPath(statement.expression) === 'isSmartOperation' &&
+          statement.elseStatement && ts.isBlock(statement.elseStatement))
+        if (dispatches.length !== 1) continue
+        const dispatch = dispatches[0]
+        const fallback = dispatch.elseStatement.statements
+        if (fallback.length !== 3 || statements.indexOf(dispatch) <= statements.indexOf(resultDeclaration.statement)) continue
+        const captures = [
+          ['op', 'currentOp'],
+          ['ctx', 'op.context'],
+          ['o', 'state.operationId'],
+        ]
+        if (!captures.every(([name, value]) => {
+          const declarations = batchImportR8DirectVariable(sourceFile, confirmFunction, name)
+          return declarations.length === 1 &&
+            !!(declarations[0].statement.declarationList.flags & ts.NodeFlags.Const) &&
+            batchImportR8PropertyPath(declarations[0].declaration.initializer) === value &&
+            confirmBody.statements.indexOf(declarations[0].statement) < confirmBody.statements.indexOf(confirmStatement)
+        })) continue
+        const [guard, request, assignment] = fallback
+        if (!ts.isIfStatement(guard) || guard.elseStatement ||
+            !ts.isPrefixUnaryExpression(guard.expression) || guard.expression.operator !== ts.SyntaxKind.ExclamationToken ||
+            batchImportR8PropertyPath(guard.expression.operand) !== 'ctx' ||
+            !ts.isReturnStatement(guard.thenStatement) || guard.thenStatement.expression?.kind !== ts.SyntaxKind.NullKeyword ||
+            !ts.isVariableStatement(request) || request.declarationList.declarations.length !== 1 ||
+            batchImportR8PropertyPath(request.declarationList.declarations[0].name) !== 'req' ||
+            !request.declarationList.declarations[0].initializer ||
+            !ts.isObjectLiteralExpression(request.declarationList.declarations[0].initializer)) continue
+        initializer = assignmentOf(assignment, 'result')
+        executionStatement = dispatch
+        legacyBranch = true
+      }
       const executeCall = initializer && ts.isAwaitExpression(initializer) &&
         ts.isCallExpression(initializer.expression) && ts.isIdentifier(initializer.expression.expression) &&
         initializer.expression.expression.text === 'executeBatchImport'
         ? initializer.expression : null
+      const dependencies = executeCall && executeCall.arguments[1]
+      const dependenciesGood = legacyBranch
+        ? !!dependencies && ts.isCallExpression(dependencies) && batchImportR8PropertyPath(dependencies.expression) === 'bd' &&
+          dependencies.arguments.length === 1 && batchImportR8PropertyPath(dependencies.arguments[0]) === 'ctx'
+        : batchImportR8PropertyPath(dependencies) === 'deps'
       const executeArgumentsGood = !!executeCall && executeCall.arguments.length === 3 &&
         batchImportR8PropertyPath(executeCall.arguments[0]) === 'req' &&
-        batchImportR8PropertyPath(executeCall.arguments[1]) === 'deps' &&
+        dependenciesGood &&
         batchImportR8PropertyPath(executeCall.arguments[2]) === 'ctx.saveData'
-      const summaryAssignments = confirmStatement.tryBlock.statements.filter((statement) => {
-        if (!ts.isExpressionStatement(statement) || !ts.isBinaryExpression(statement.expression)) return false
-        const assignment = statement.expression
-        return assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-          batchImportR8PropertyPath(assignment.left) === 'state.summary' &&
-          batchImportR8PropertyPath(assignment.right) === 'result'
-      })
+      const summaryAssignments = statements.filter(isSummaryAssignment)
+      if (legacyBranch && summaryAssignments.length === 0) {
+        const closures = batchImportR8DirectVariable(sourceFile, { body: confirmStatement.tryBlock }, 'showSummary')
+        const closure = closures.length === 1 ? closures[0].declaration.initializer : null
+        if (closure && ts.isArrowFunction(closure) && closure.parameters.length === 0 && ts.isBlock(closure.body) &&
+            closure.body.statements.filter(isSummaryAssignment).length === 1) {
+          const closureIndex = statements.indexOf(closures[0].statement)
+          const summaryCalls = statements.slice(closureIndex + 1).filter((statement) => {
+            if (!ts.isIfStatement(statement) || statement.elseStatement || !ts.isExpressionStatement(statement.thenStatement)) return false
+            const call = statement.thenStatement.expression
+            return ts.isCallExpression(call) && batchImportR8PropertyPath(call.expression) === 'showSummary' && call.arguments.length === 0
+          })
+          const [early, late] = summaryCalls
+          if (summaryCalls.length === 2 && ts.isPrefixUnaryExpression(early.expression) &&
+              early.expression.operator === ts.SyntaxKind.ExclamationToken &&
+              batchImportR8PropertyPath(early.expression.operand) === 'op.smartOptions.fromGlobalChooser' &&
+              batchImportR8PropertyPath(late.expression) === 'op.smartOptions.fromGlobalChooser') summaryAssignments.push(late)
+        }
+      }
       const resultReturns = confirmStatement.tryBlock.statements.filter((statement) =>
         ts.isReturnStatement(statement) && batchImportR8PropertyPath(statement.expression) === 'result')
-      const resultStatementIndex = confirmStatement.tryBlock.statements.indexOf(resultDeclaration.statement)
+      const resultStatementIndex = statements.indexOf(executionStatement)
       const summaryStatementIndex = summaryAssignments.length === 1
         ? confirmStatement.tryBlock.statements.indexOf(summaryAssignments[0]) : -1
       const returnStatementIndex = resultReturns.length === 1
         ? confirmStatement.tryBlock.statements.indexOf(resultReturns[0]) : -1
       const resultDataFlowGood = resultStatementIndex >= 0 && summaryStatementIndex > resultStatementIndex &&
-        returnStatementIndex > summaryStatementIndex
+        returnStatementIndex > summaryStatementIndex &&
+        !statements.slice(resultStatementIndex + 1, returnStatementIndex).some((statement) =>
+          !!assignmentOf(statement, 'result') || ts.isReturnStatement(statement) || ts.isThrowStatement(statement))
       if (executeCall && executeArgumentsGood && resultDataFlowGood &&
           executeCalls.length === 1 && executeCalls[0] === executeCall) {
-        executionFlows.push({ tryStatement: confirmStatement, executeCall })
+        executionFlows.push({ tryStatement: confirmStatement, legacyBranch })
       }
     }
   }
-  if (executeImports.length !== 1 || executeCalls.length !== 1 || executionFlows.length !== 1) {
+  if (!executeImport || executeNameShadowed || executeCalls.length !== 1 || executionFlows.length !== 1) {
     throw new Error('R8 coordinator confirm must execute the real BatchImport service with its current save callback')
   }
 
@@ -1270,7 +1343,8 @@ function assertBatchImportR8CoordinatorSourceContract(sourceFile) {
     file: BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE,
     provider: 'export useBatchImportCoordinator -> singleton=create() -> return singleton',
     publicAliases: Object.freeze({ openForResourcePage: 'openForRP', openFromGlobal: 'openFromG', onTargetPageSelected: 'onTPS', confirm: 'confirm' }),
-    confirmExecution: 'executeBatchImport(req, deps, ctx.saveData)',
+    confirmExecution: executionFlows[0].legacyBranch
+      ? 'executeBatchImport(req, bd(ctx), ctx.saveData)' : 'executeBatchImport(req, deps, ctx.saveData)',
     confirmCleanup: 'current operation finally -> op.cleanupOnce.run()',
   })
 }
@@ -1318,7 +1392,7 @@ function batchImportR8HasNamedImport(sourceFile, moduleName, importedName, local
   if (imports.length !== 1) return false
   const bindings = imports[0].importClause && imports[0].importClause.namedBindings
   if (!bindings || !ts.isNamedImports(bindings)) return false
-  const matches = bindings.elements.filter((element) => element.name.text === localName &&
+  const matches = bindings.elements.filter((element) => !imports[0].importClause.isTypeOnly && !element.isTypeOnly && element.name.text === localName &&
     (element.propertyName || element.name).text === importedName)
   return matches.length === 1
 }
@@ -1454,7 +1528,27 @@ function assertBatchImportR8ViteSourceContract(sourceFile) {
   const plugins = batchImportR8UniqueObjectMemberValue(config, 'plugins')
   const vuePlugins = plugins && ts.isArrayLiteralExpression(plugins) ? plugins.elements.filter((element) =>
     ts.isCallExpression(element) && ts.isIdentifier(element.expression) && element.expression.text === 'vue' && element.arguments.length === 0) : []
-  const approvedPlugins = !!plugins && ts.isArrayLiteralExpression(plugins) && plugins.elements.length === 1 && vuePlugins.length === 1
+  const cspCallbacks = batchImportR8FindTopLevelFunction([sourceFile], 'mainRendererCspDevPlugin')
+  const cspDefinition = cspCallbacks.length === 1 ? cspCallbacks[0] : null
+  const cspReturns = cspDefinition?.body?.statements.filter(ts.isReturnStatement) || []
+  const cspPlugin = cspReturns.length === 1 ? cspReturns[0].expression : null
+  const cspHook = cspPlugin && ts.isObjectLiteralExpression(cspPlugin)
+    ? batchImportR8UniqueObjectMemberValue(cspPlugin, 'transformIndexHtml') : null
+  const cspMembers = cspHook && ts.isObjectLiteralExpression(cspHook) ? batchImportR8FindObjectMembers(cspHook, 'handler') : []
+  const cspHandler = cspMembers.length === 1 && ts.isMethodDeclaration(cspMembers[0]) ? cspMembers[0] : null
+  const cspApproved = !!cspDefinition && cspDefinition.parameters.length === 0 &&
+    !!cspPlugin && ts.isObjectLiteralExpression(cspPlugin) && cspPlugin.properties.length === 2 &&
+    batchImportR8HasUniqueStaticObjectProperties(cspPlugin) &&
+    batchImportR8StringLiteral(batchImportR8UniqueObjectMemberValue(cspPlugin, 'name'), 'myhub-main-renderer-csp-dev-hmr') &&
+    !!cspHandler?.body && cspHook.properties.length === 2 &&
+    batchImportR8StringLiteral(batchImportR8UniqueObjectMemberValue(cspHook, 'order'), 'post') &&
+    batchImportR8HasGuardedReturn(cspHandler.body, (condition) =>
+      batchImportR8ContainsPropertyPath(condition, 'context.server') && batchImportR8ContainsPropertyPath(condition, 'context.filename')) &&
+    batchImportR8FindCallExpressions(cspHandler.body, 'html.replace').length === 1
+  const approvedPlugins = !!plugins && ts.isArrayLiteralExpression(plugins) && vuePlugins.length === 1 &&
+    (plugins.elements.length === 1 || (plugins.elements.length === 2 && plugins.elements[0] === vuePlugins[0] &&
+      cspApproved && ts.isCallExpression(plugins.elements[1]) &&
+      batchImportR8PropertyPath(plugins.elements[1].expression) === 'mainRendererCspDevPlugin' && plugins.elements[1].arguments.length === 0))
   const base = batchImportR8UniqueObjectMemberValue(config, 'base')
   const publicDir = batchImportR8UniqueObjectMemberValue(config, 'publicDir')
   const build = batchImportR8UniqueObjectMemberValue(config, 'build')
@@ -1962,6 +2056,34 @@ function batchImportR8AssertBatchImportDialogSource(source) {
   const stepCalls = openStep ? batchImportR8FindCallExpressions(openStep, 'moveToLocalStep') : []
   const movesToMetadata = stepCalls.some((call) => batchImportR8StringLiteral(call.arguments[0], 'metadata'))
   const movesToConfirm = stepCalls.some((call) => batchImportR8StringLiteral(call.arguments[0], 'confirm'))
+  const isConfirmStepGuard = (condition) => {
+    const isWrongStep = (node) => ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+      batchImportR8PropertyPath(node.left) === 'localStep.value' && batchImportR8StringLiteral(node.right, 'confirm')
+    if (isWrongStep(condition)) return true
+    if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken ||
+        !isWrongStep(condition.left) || !ts.isPrefixUnaryExpression(condition.right) ||
+        condition.right.operator !== ts.SyntaxKind.ExclamationToken || !ts.isParenthesizedExpression(condition.right.operand)) return false
+    const exception = condition.right.operand.expression
+    return ts.isBinaryExpression(exception) && exception.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      batchImportR8PropertyPath(exception.left) === 'props.streamlined' &&
+      batchImportR8PropertyPath(exception.right) === 'showCandidatesView.value'
+  }
+  const closeBlocked = batchImportR8FindTopLevelVariableDeclaration(source.scripts, 'closeBlocked')
+  const closeGuard = closeBlocked.length === 1 ? closeBlocked[0].initializer : null
+  const closeCallback = closeGuard && ts.isCallExpression(closeGuard) &&
+    batchImportR8PropertyPath(closeGuard.expression) === 'computed' && closeGuard.arguments.length === 1
+    ? closeGuard.arguments[0] : null
+  const closePolicy = closeCallback && ts.isArrowFunction(closeCallback) ? closeCallback.body : null
+  const scanningException = closePolicy && ts.isBinaryExpression(closePolicy) &&
+    closePolicy.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+    batchImportR8PropertyPath(closePolicy.left) === 'blocking.value' && ts.isPrefixUnaryExpression(closePolicy.right) &&
+    closePolicy.right.operator === ts.SyntaxKind.ExclamationToken && closePolicy.right.operand
+  const scanningConditions = scanningException && ts.isParenthesizedExpression(scanningException) ? scanningException.expression : null
+  const scansCanClose = !!scanningConditions && ts.isBinaryExpression(scanningConditions) &&
+    scanningConditions.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+    batchImportR8PropertyPath(scanningConditions.left) === 'props.streamlined' &&
+    batchImportR8PropertyPath(scanningConditions.right) === 'showScanning.value'
   if (overlays.length !== 1 || dialogs.length !== 1 || !dialogNode ||
       batchImportR8TemplateAttributeValue(dialogNode, 'role') !== 'dialog' ||
       batchImportR8TemplateAttributeValue(dialogNode, 'aria-modal') !== 'true' ||
@@ -1973,12 +2095,13 @@ function batchImportR8AssertBatchImportDialogSource(source) {
       !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => ts.isPrefixUnaryExpression(condition) &&
         condition.operator === ts.SyntaxKind.ExclamationToken && batchImportR8PropertyPath(condition.operand) === 'internalVisible.value') ||
       !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => batchImportR8PropertyPath(condition) === 'blocking.value') ||
-      !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => batchImportR8HasComparison(condition, 'localStep.value', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'confirm')) ||
+      !batchImportR8HasGuardedReturn(confirm[0].body, isConfirmStepGuard) ||
       !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => batchImportR8HasComparison(condition, 'selected.length', ts.SyntaxKind.EqualsEqualsEqualsToken, 0)) ||
       batchImportR8FindCallExpressions(confirm[0].body, 'getSelectedCandidates').length !== 1 ||
       !batchImportR8ContainsStringLiteral(confirmEmits[0], 'confirm') ||
       !batchImportR8ContainsPropertyPath(confirmEmits[0], 'selected') || !batchImportR8ContainsPropertyPath(confirmEmits[0], 'commonTags.value') ||
-      !batchImportR8HasGuardedReturn(cancel[0].body, (condition) => batchImportR8PropertyPath(condition) === 'blocking.value') ||
+      !batchImportR8HasGuardedReturn(cancel[0].body, (condition) => batchImportR8PropertyPath(condition) === 'blocking.value' ||
+        (scansCanClose && batchImportR8PropertyPath(condition) === 'closeBlocked.value')) ||
       !batchImportR8ContainsPropertyPath(cancel[0].body, 'internalVisible.value') ||
       !batchImportR8HasCallWithFirstString(cancel[0].body, 'emit', 'close') ||
       batchImportR8FindCallExpressions(cancel[0].body, 'emit').some((call) => batchImportR8StringLiteral(call.arguments[0], 'confirm')) ||

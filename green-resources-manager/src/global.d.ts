@@ -365,6 +365,13 @@ declare global {
       importSourceRelease: (input: { sourceToken: string }) => Promise<{ ok: true } | { ok: false; code: string }>
       importScanFolderSource: (input: { sourceToken: string }) => Promise<ImportScanResult | ImportScanError>
       importScanSelectedSources: (input: ImportSelectedSourcesInput) => Promise<ImportSelectedSourcesResult>
+      importCancelSelectedScan: (operationId: number) => Promise<boolean>
+      importListRecentSources: () => Promise<Array<{ id: string; label: string; lastScannedAt: number }>>
+      importRecordRecentSources: (scanProof: string, resources: Array<{ resourceType: string; resourceId: string }>) => Promise<boolean>
+      importDiscardRecentSourceProof: (scanProof: string) => Promise<boolean>
+      importGetPreferredMode: () => Promise<string | null>
+      importSetPreferredMode: (mode: string) => Promise<boolean>
+      onImportScanProgress: (callback: (payload: { operationId: number; discovered: number; countsByType: Record<string, number> }) => void) => () => void
       importBuildFileCandidate: (input: { sourceToken: string }) => Promise<{ success: true; candidate: ImportCandidate } | { success: false; code: string; message: string }>
       listImageFiles: (folderPath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       listImageFilesInArchive: (archivePath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>

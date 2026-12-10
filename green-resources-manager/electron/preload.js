@@ -69,6 +69,17 @@ const electronApi = {
   importSourceRelease: (input) => ipcRenderer.invoke('import-source-release', input),
   importScanFolderSource: (input) => ipcRenderer.invoke('import-scan-folder-source', input),
   importScanSelectedSources: (input) => ipcRenderer.invoke('import-scan-selected-sources', input),
+  importCancelSelectedScan: (operationId) => ipcRenderer.invoke('import-cancel-selected-scan', operationId),
+  importListRecentSources: () => ipcRenderer.invoke('import-list-recent-sources'),
+  importRecordRecentSources: (scanProof, resources) => ipcRenderer.invoke('import-record-recent-sources', scanProof, resources),
+  importDiscardRecentSourceProof: (scanProof) => ipcRenderer.invoke('import-discard-recent-source-proof', scanProof),
+  importGetPreferredMode: () => ipcRenderer.invoke('import-get-preferred-mode'),
+  importSetPreferredMode: (mode) => ipcRenderer.invoke('import-set-preferred-mode', mode),
+  onImportScanProgress: (callback) => {
+    const listener = (_event, payload) => callback(payload)
+    ipcRenderer.on('import-scan-progress', listener)
+    return () => ipcRenderer.removeListener('import-scan-progress', listener)
+  },
   importBuildFileCandidate: (input) => ipcRenderer.invoke('import-build-file-candidate', input),
   
   // Disguise image support
@@ -546,3 +557,12 @@ ipcRenderer.on('app-ready', () => {
 window.addEventListener('DOMContentLoaded', () => {
   console.log('Vue application loaded')
 })
+
+// Only a browser-generated drop grants the scanner access to these paths.
+globalThis.addEventListener?.('drop', event => {
+  if (!event.isTrusted || !event.dataTransfer) return
+  const files = event.dataTransfer.files
+  if (files.length === 0 || files.length > 256) return
+  const paths = Array.from(files, file => webUtils.getPathForFile(file)).filter(Boolean)
+  if (paths.length > 0) void ipcRenderer.invoke('import-register-native-drop', paths).catch(() => {})
+}, true)

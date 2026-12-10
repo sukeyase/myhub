@@ -17,6 +17,7 @@ import {
 } from '../services/BatchImportService'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
 import type { ImportCandidate, BatchImportSummary, BatchImportRequest, GroupDraft, ConfirmDraftGroup, ConfirmDraftRole, GroupCommitResult, ConfirmDraftMember, ImportWarning, MixedPackageManifest, MixedPackagePlan, ImportSelectedSourcesResult, SmartPackageCommitInput, SmartPackageCommitResult } from '../types/batch-import'
+import type { ImportSelectedSourcesInput } from '../types/batch-import'
 import type { GroupCandidateData } from '../types/MediaGroup'
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
 import { applyImportedCategoryMemberships } from '../services/category-import-link'
@@ -45,6 +46,8 @@ export interface CoordinatorState {
   smartMode: boolean; defaultCategoryIds: string[]
   /** Read-only UI projection of the active operation policy; null means category policy is still resolving. */
   presentationAllowedResourceTypes: string[] | null
+  incremental: boolean; scanDiscovered: number; scanCountsByType: Record<string, number>
+  resultCreatorNames: string[]; resultCreatorLinking: boolean; resultCreatorStatus: string
   categoryLinkResult: { ok: boolean; addedCount: number; message?: string } | null
 }
 
@@ -67,6 +70,8 @@ interface ActiveOp {
   cleanupOnce: { count: number; run(): void }
   smartMode?: boolean
   smartOptions?: OpenSmartImportOptions
+  scanProof?: string
+  resultCreatorPaths?: Map<string, Set<string>>
   categoryId?: string
   allowedResourceTypes?: string[]
   categoryPolicies?: Map<string, string[]>
@@ -75,7 +80,10 @@ interface ActiveOp {
 }
 
 export interface OpenSmartImportOptions {
-  source: 'files' | 'folder' | 'drop'
+  source: ImportSelectedSourcesInput['source']
+  recentRootId?: string
+  fromGlobalChooser?: boolean
+  fixedTarget?: { pageId: string; resourceType: string }
   paths?: string[]
   target?: ResourcePageImportContext
   categoryId?: string
@@ -171,6 +179,8 @@ function es(): CoordinatorState {
     sourceToken: '', groupDraft: null, groupCommit: null, warnings: [],
     groupingEnabled: false, groupingAvailable: false, groupingScanPending: false,
     draftConfirm: [], groupingError: '',
+    incremental: false, scanDiscovered: 0, scanCountsByType: {},
+    resultCreatorNames: [], resultCreatorLinking: false, resultCreatorStatus: '',
     smartMode: false, defaultCategoryIds: [], presentationAllowedResourceTypes: [], categoryLinkResult: null,
   }
 }
@@ -200,9 +210,11 @@ type SelectedSourceScanResult =
   | Extract<ImportSelectedSourcesResult, { success: true }>
   | { success: false; code: string; message: string }
 type ElectronImportIpc = BaseElectronImportIpc & {
-  importScanSelectedSources?: (input: {
-    source: 'files' | 'folder' | 'drop'; mode: 'page' | 'auto'; operationId?: number; pageId?: string; resourceType?: string; paths?: string[]
-  }) => Promise<SelectedSourceScanResult>
+  importScanSelectedSources?: (input: ImportSelectedSourcesInput) => Promise<SelectedSourceScanResult>
+  importCancelSelectedScan?: (operationId: number) => Promise<unknown>
+  onImportScanProgress?: (listener: (progress: { operationId: number; discovered: number; countsByType?: Record<string, number> }) => void) => () => void
+  importDiscardRecentSourceProof?: (scanProof: string) => Promise<unknown>
+  importRecordRecentSources?: (scanProof: string, resources: Array<{ resourceType: string; resourceId: string }>) => Promise<unknown>
   mediaGroupCommitSmartPackages?: (input: SmartPackageCommitInput) => Promise<SmartPackageCommitResult>
   sqliteGetPageData?: (pageId: string) => Promise<{ ok: boolean; data?: Array<any>; message?: string }>
   sqliteBatchAddResourcesToPages?: (entries: SmartBatchImportEntry[]) => Promise<{ ok: boolean; count?: number; code?: string; message?: string }>
@@ -568,7 +580,7 @@ function create() {
 
   function refreshMixedPackageCandidates() {
     const manifest = state.mixedPackageManifest
-    if (!state.mixedPackagingAvailable || !manifest || !state.mixedPackagingEnabled) {
+    if (!state.mixedPackagingAvailable || !manifest || (!state.mixedPackagingEnabled && !state.incremental)) {
       state.candidates = state.legacyCandidates.slice()
       return
     }
@@ -582,8 +594,11 @@ function create() {
     const representedContainerFolders = new Map<string, Set<'Manga' | 'Anime'>>()
     const enabledPlanIds = new Set(state.mixedPackagePlans.filter(plan => plan.enabled).map(plan => plan.packageId))
     for (const pkg of eligiblePackages) {
-      if (!enabledPlanIds.has(pkg.packageId)) continue
-      for (const candidateId of packageMemberIds(pkg)) {
+      const memberIds = packageMemberIds(pkg)
+      const alreadyCovered = state.incremental && pkg.autoEligible && memberIds.length > 0
+        && memberIds.every(id => candidateById.get(id)?.duplicateInDB)
+      if (!(state.mixedPackagingEnabled && enabledPlanIds.has(pkg.packageId)) && !alreadyCovered) continue
+      for (const candidateId of memberIds) {
         eligibleMemberIds.add(candidateId)
       }
       const addRepresentedContainer = (candidateIds: string[], className: 'Manga' | 'Anime') => {
@@ -888,7 +903,7 @@ function create() {
       const rawType = op.smartMode && !op.resourceType
         ? (candidate as (ImportCandidate & { classifiedResourceType?: string }) | undefined)?.classifiedResourceType
         : op.resourceType
-      const identity = canonicalSmartImportIdentity(rawType)
+      const identity = canonicalSmartImportIdentity(item.resourceType || rawType)
       if (!identity) continue
       const key = `${identity}\u0000${item.resourceId}`
       if (seenRefs.has(key)) continue
@@ -1018,26 +1033,31 @@ function create() {
   async function openSmartImport(options: OpenSmartImportOptions): Promise<boolean> {
     // The global Auto-Classify entry is opened from the existing page chooser.
     // It may replace that idle chooser, but never an active scan or save.
-    if (active && state.phase === 'selecting-target' && !importing) dispOp(null)
+    const chooserId = options.fromGlobalChooser && state.phase === 'selecting-target' ? state.operationId : 0
+    if (active && state.phase === 'selecting-target' && !importing) {
+      if (chooserId) active = false
+      else dispOp(null)
+    }
     if (active) return false
     const ipc = getIpc()
     if (!isEl() || !ipc) return false
-    const target = options.target || null
+    const target = options.target || options.fixedTarget || null
+    const context = options.target || null
     if (target && !vpr(target.pageId, target.resourceType)) {
-      target.notify.toast('error', '导入失败', `不支持: ${target.pageId}/${target.resourceType}`)
+      context?.notify.toast('error', '导入失败', `不支持: ${target.pageId}/${target.resourceType}`)
       return false
     }
     if (options.source === 'drop' && (!Array.isArray(options.paths) || options.paths.length === 0)) return false
 
     active = true
-    const operationId = nop()
+    const operationId = chooserId || nop()
     const op: ActiveOp = {
       opId: operationId,
       pageId: target?.pageId || '',
       resourceType: target?.resourceType || '',
-      context: target,
-      targetContext: snapshotTargetContext(target?.targetFolderContext),
-      cleanupOnce: makeCO(() => target?.onCleanup?.()),
+      context,
+      targetContext: snapshotTargetContext(context?.targetFolderContext),
+      cleanupOnce: makeCO(() => context?.onCleanup?.()),
       smartMode: true,
       smartOptions: {
         ...options,
@@ -1052,6 +1072,17 @@ function create() {
     }
     currentOp = op
     const isOperationCurrent = () => ownsCurrentOperation(op)
+    const handlePickerCancellation = () => {
+      if (!isOperationCurrent()) return
+      if (!chooserId) {
+        dispOp(op)
+        return
+      }
+      op.cleanupOnce.run()
+      currentOp = null
+      state.loading = false
+      state.phase = 'selecting-target'
+    }
     op.categoryPoliciesPromise = readCategoryPolicies(ipc, {
       categoryId: options.categoryId,
       allowedResourceTypes: options.allowedResourceTypes,
@@ -1078,8 +1109,8 @@ function create() {
     state.warnings = []
     state.sourceToken = ''
     state.targetPageId = target?.pageId || ''
-    state.targetFolderContext = target?.targetFolderContext || null
-    state.mgPageId = target?.mgPageId || target?.pageId || ''
+    state.targetFolderContext = context?.targetFolderContext || null
+    state.mgPageId = context?.mgPageId || target?.pageId || ''
     state.showSummary = false
     state.summary = null
     state.smartMode = true
@@ -1092,34 +1123,49 @@ function create() {
     state.groupCommit = null
     clearGroupDraftState()
 
-    const desc = target ? resolveRCM(target.resourceType) : undefined
+    state.incremental = options.source === 'recent'
+    state.scanDiscovered = 0
+    state.scanCountsByType = {}
+    const desc = context ? resolveRCM(context.resourceType) : undefined
+    let unsubscribe: (() => void) | undefined
     try {
       let sc: FolderScanOutcome | { ok: true; sourceToken: string; rootPath: string; candidates: ImportCandidate[]; warnings: ImportWarning[]; scanError: string; mixedPackageManifest?: MixedPackageManifest; cancelled?: boolean }
-      if (options.source === 'folder' && target && desc) {
+      if (options.source === 'folder' && context && desc) {
         // Reuse the trusted folder-source lifecycle so Video grouping remains available.
-        sc = await chooseAndScanFolder(ipc, target.pageId, target.resourceType, desc, isOperationCurrent)
-      } else if (options.source === 'files' && target) {
-        sc = await chooseAndScanFilesForPage(ipc, target.pageId, target.resourceType, isOperationCurrent)
+        sc = await chooseAndScanFolder(ipc, context.pageId, context.resourceType, desc, isOperationCurrent)
+      } else if (options.source === 'files' && context) {
+        sc = await chooseAndScanFilesForPage(ipc, context.pageId, context.resourceType, isOperationCurrent)
       } else if (typeof ipc.importScanSelectedSources === 'function') {
+        unsubscribe = ipc.onImportScanProgress?.(progress => {
+          if (isOperationCurrent() && progress.operationId === operationId) {
+            state.scanDiscovered = progress.discovered
+            state.scanCountsByType = progress.countsByType || {}
+          }
+        })
         const scanResult = await ipc.importScanSelectedSources({
           source: options.source,
           mode: target ? 'page' : 'auto',
-          ...(!target ? { operationId } : {}),
+          operationId,
+          ...(options.recentRootId ? { recentRootId: options.recentRootId } : {}),
           ...(target ? { pageId: target.pageId, resourceType: canonicalClassFor(target.pageId, target.resourceType) } : {}),
           ...(Array.isArray(options.paths) ? { paths: [...options.paths] } : {}),
         })
         if (!isOperationCurrent()) {
           const lateToken = (scanResult as any)?.sourceToken
+          if (scanResult?.success && scanResult.scanProof) {
+            void ipc.importDiscardRecentSourceProof?.(scanResult.scanProof).catch(() => {})
+          }
           if ((scanResult as any)?.success && typeof lateToken === 'string') await releaseLateFolderSource(ipc, lateToken)
           return false
         }
         if (scanResult.success === false && scanResult.code === 'CANCELLED') {
-          dispOp(op)
+          handlePickerCancellation()
           return false
         }
         if (scanResult.success === false) {
           sc = { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: scanResult.message || '扫描失败，请检查来源后重试' }
         } else {
+          op.scanProof = scanResult.scanProof
           const sourceToken = typeof (scanResult as any).sourceToken === 'string' ? (scanResult as any).sourceToken : ''
           sc = {
             ok: true,
@@ -1138,7 +1184,7 @@ function create() {
       }
 
       if (!isOperationCurrent()) return false
-      if (sc.cancelled) { dispOp(op); return false }
+      if (sc.cancelled) { handlePickerCancellation(); return false }
       if (!sc.ok) {
         state.scanError = sc.scanError || '扫描失败，请检查来源后重试'
         state.sourceToken = sc.sourceToken
@@ -1147,6 +1193,7 @@ function create() {
         return false
       }
 
+      state.sourceToken = sc.sourceToken
       const scanMode = target ? 'page' : 'auto'
       const mixedManifest = 'mixedPackageManifest' in sc ? sc.mixedPackageManifest || null : null
       const packageCandidates = mixedManifest?.candidates.map(entry => ({ ...entry.candidate, candidateId: entry.candidateId })) || []
@@ -1154,9 +1201,14 @@ function create() {
       const candidatePageIds = [...new Set(preflightCandidates
         .map(candidate => resolveSmartImportTargetPageId(candidate, scanMode, target?.pageId))
         .filter((pageId): pageId is string => Boolean(pageId)))]
+      const incrementalAlbumPackages = state.incremental && typeof ipc.mediaGroupCommitSmartPackages === 'function'
+        && (!op.allowedResourceTypes?.length || op.allowedResourceTypes.includes('manga'))
+        ? mixedManifest?.packages.filter(pkg => pkg.autoEligible && pkg.albumEligible && pkg.albumCandidateId && pkg.defaultStaticMode === 'album') || []
+        : []
+      if (incrementalAlbumPackages.length && !candidatePageIds.includes('images')) candidatePageIds.push('images')
       let existingSnapshot: Map<string, Array<{ resourcePath?: string }>>
       try {
-        existingSnapshot = await readExistingPageImportItemsByPage(ipc, candidatePageIds, target)
+        existingSnapshot = await readExistingPageImportItemsByPage(ipc, candidatePageIds, context)
       } catch {
         if (!isOperationCurrent()) return false
         state.candidates = []
@@ -1169,6 +1221,28 @@ function create() {
       }
       if (!isOperationCurrent()) return false
       markCandidateDatabaseDuplicates(preflightCandidates, existingSnapshot, scanMode, target?.pageId)
+
+      if (incrementalAlbumPackages.length) {
+        const existingAlbums = new Set((existingSnapshot.get('images') || []).flatMap(item =>
+          item.resourcePath ? [normalizePathForComparison(item.resourcePath)] : [],
+        ))
+        const packageCandidateById = new Map(packageCandidates.map(candidate => [candidate.candidateId, candidate]))
+        const automaticallyCoveredPaths = new Set<string>()
+        for (const pkg of incrementalAlbumPackages) {
+          const stills = pkg.members.still.map(id => packageCandidateById.get(id))
+          const parents = new Set(stills.map(still => still?.kind === 'file' ? normalizedParent(still.absolutePath) : ''))
+          const albumPath = parents.values().next().value
+          if (parents.size !== 1 || !albumPath || !existingAlbums.has(normalizePathForComparison(albumPath))) continue
+          for (const still of stills) {
+            if (still) automaticallyCoveredPaths.add(normalizePathForComparison(still.absolutePath))
+          }
+        }
+        for (const candidate of preflightCandidates) {
+          if (candidate.kind === 'file' && automaticallyCoveredPaths.has(normalizePathForComparison(candidate.absolutePath))) {
+            candidate.duplicateInDB = true
+          }
+        }
+      }
 
       const duplicateByCandidateId = new Map(packageCandidates
         .filter(candidate => candidate.candidateId)
@@ -1184,6 +1258,7 @@ function create() {
       state.rootPath = sc.rootPath
       state.sourceToken = sc.sourceToken
       state.warnings = sc.warnings
+      state.scanDiscovered = Math.max(state.scanDiscovered, sc.candidates.length)
       initializeMixedPackageState(markedManifest, sc.candidates, typeof ipc.mediaGroupCommitSmartPackages === 'function')
       if (target) prepareGroupDraftScan(ipc, target.pageId, target.resourceType, sc.sourceToken)
       else clearGroupDraftState()
@@ -1196,6 +1271,8 @@ function create() {
       state.loading = false
       state.phase = 'selecting-candidates'
       return false
+    } finally {
+      unsubscribe?.()
     }
   }
 
@@ -1352,9 +1429,14 @@ function create() {
       if (!auth) return null // 扫描外路径拒绝
       if (seenPaths.has(key)) continue // 重复选择安全去重
       seenPaths.add(key)
+      if (state.incremental && auth.duplicateInDB) continue
       resolved.push(auth) // 使用权威扫描对象，忽略调用者 name/kind/extension/relativePath
     }
     if (resolved.length === 0) return null
+    const resolvedPaths = new Set(resolved.map(candidate => normalizePathForComparison(candidate.absolutePath)))
+    const excludedDuplicates = currentOp.smartOptions?.fromGlobalChooser
+      ? [...authByPath].filter(([path, candidate]) => candidate.duplicateInDB && !resolvedPaths.has(path))
+      : []
     const selectedIdsForPackages = new Set(resolved.map(candidate => candidate.candidateId).filter((id): id is string => Boolean(id)))
     const selectedPackagePlans = state.mixedPackagingAvailable && state.mixedPackagingEnabled && state.mixedPackageManifest
       ? state.mixedPackagePlans.filter(plan => plan.enabled && state.mixedPackageManifest?.packages.some(pkg =>
@@ -1400,6 +1482,10 @@ function create() {
 
     // v11：最终标签由 coordinator 从调用方 commonTags + 私有快照生成（权威合并，稳定去重）
     const effectiveTags = buildEffectiveTags(ct, op.targetContext)
+    const requestedCategories = [...new Set([
+      ...(selectedCategoryIds === undefined ? state.defaultCategoryIds : selectedCategoryIds),
+      ...(op.smartOptions?.fromGlobalChooser && op.categoryId ? [op.categoryId] : []),
+    ])]
 
     try {
       let result: BatchImportSummary
@@ -1512,7 +1598,7 @@ function create() {
               operationId: o,
               selectedCandidateIds: selectedIds,
               packages: packagePlans,
-              categoryIds: [...new Set(selectedCategoryIds === undefined ? state.defaultCategoryIds : selectedCategoryIds)],
+              categoryIds: requestedCategories,
               commonTags: effectiveTags,
               ...(op.allowedResourceTypes !== undefined ? { allowedResourceTypes: [...op.allowedResourceTypes] } : {}),
             })
@@ -1625,7 +1711,38 @@ function create() {
         }
       }
 
-      const requestedCategories = selectedCategoryIds === undefined ? state.defaultCategoryIds : selectedCategoryIds
+      if (result.succeeded > 0) {
+        const explicitCreators = new Set(effectiveTags.flatMap(tag => {
+          const match = /^(?:creator|author|artist|developer|publisher|作者|创作者|創作者|画师|畫師)[:：]\s*(.+)$/iu.exec(tag)
+          return match ? [match[1].trim()] : []
+        }).filter(Boolean))
+        const creatorByCandidateId = new Map<string, Set<string>>()
+        if (smartPackageCommitUsed) for (const plan of selectedPackagePlans) {
+          const pkg = state.mixedPackageManifest?.packages.find(pkg => pkg.packageId === plan.packageId)
+          const creator = plan.creatorName.trim()
+          if (!pkg || !creator) continue
+          for (const id of [...pkg.members.still, ...pkg.members.gif, ...pkg.members.video]) {
+            const creators = creatorByCandidateId.get(id) || new Set<string>()
+            creators.add(creator)
+            creatorByCandidateId.set(id, creators)
+          }
+        }
+        const creatorPaths = new Map<string, Set<string>>()
+        for (const item of result.items) {
+          if (item.status !== 'success' || !item.resourceId) continue
+          const path = normalizePathForComparison(item.absolutePath)
+          const candidateId = authByPath.get(path)?.candidateId
+          const inferred = candidateId ? creatorByCandidateId.get(candidateId) : undefined
+          const names = inferred || explicitCreators
+          if (names.size !== 1) continue
+          const creator = [...names][0]
+          const paths = creatorPaths.get(creator) || new Set<string>()
+          paths.add(path)
+          creatorPaths.set(creator, paths)
+        }
+        op.resultCreatorPaths = creatorPaths
+        state.resultCreatorNames = [...creatorPaths.keys()]
+      }
       if (!smartPackageCommitUsed && result.succeeded > 0 && requestedCategories.length > 0) {
         const linkResult = await applySelectedCategories(op, requestedCategories, result, authByPath)
         if (state.operationId !== o) return null
@@ -1634,7 +1751,34 @@ function create() {
           state.categoryLinkResult = linkResult
         }
       }
-      state.summary = result; state.showSummary = true; state.loading = false; state.phase = 'summary'
+      if (excludedDuplicates.length > 0) {
+        const summarizedPaths = new Set(result.items.map(item => normalizePathForComparison(item.absolutePath)))
+        for (const [path, candidate] of excludedDuplicates) {
+          if (summarizedPaths.has(path)) continue
+          result.items.push({ absolutePath: candidate.absolutePath, status: 'duplicate', reason: 'duplicateInDB' })
+          result.duplicate += 1
+          result.total += 1
+        }
+      }
+      if (state.groupCommit?.ok) result.groupIds ??= [...state.groupCommit.data.createdGroupIds]
+      if (op.pageId) for (const item of result.items) {
+        if (item.status === 'success') {
+          item.pageId ??= op.pageId
+          item.resourceType ??= resolveRCM(op.resourceType)?.resourceTypeValue
+        }
+      }
+      if (op.scanProof && result.succeeded > 0) {
+        const committed = result.items.flatMap(item =>
+          item.status === 'success' && item.resourceType && item.resourceId
+            ? [{ resourceType: item.resourceType, resourceId: item.resourceId }] : [],
+        )
+        if (committed.length) await getIpc()?.importRecordRecentSources?.(op.scanProof, committed).catch(() => {})
+      }
+      if (!ownsCurrentOperation(op)) return null
+      const showSummary = () => {
+        state.summary = result; state.showSummary = true; state.loading = false; state.phase = 'summary'
+      }
+      if (!op.smartOptions?.fromGlobalChooser) showSummary()
 
       // onImported 异常：数据已保存，保留摘要 + 稳定通知 + 错误状态
       if (result.succeeded > 0) {
@@ -1656,6 +1800,8 @@ function create() {
           notify?.toast('warning', '导入完成', result.categoryLinkResult.message || '资源已保存，但分类关联失败')
         }
       }
+      if (!ownsCurrentOperation(op)) return null
+      if (op.smartOptions?.fromGlobalChooser) showSummary()
       // success cleanup（finally 统一执行，这里不重复）
       return result
     } catch {
@@ -1677,6 +1823,8 @@ function create() {
     if (importing) return
     const ipc = getIpc()
     const op = currentOp
+    if (op?.scanProof) void ipc?.importDiscardRecentSourceProof?.(op.scanProof).catch(() => {})
+    if (op && state.phase === 'scanning') void ipc?.importCancelSelectedScan?.(op.opId).catch(() => {})
     const draftToken = state.groupDraft?.draftSessionToken || ''
     if (ipc && typeof ipc.mediaGroupRevokeDraft === 'function' && draftToken) {
       ipc.mediaGroupRevokeDraft({ draftSessionToken: draftToken }).catch(() => {})
@@ -1697,12 +1845,18 @@ function create() {
       state.draftConfirm = []
     }
     const ipc = getIpc()
+    const op = currentOp
+    const discardProof = () => {
+      if (op?.scanProof) void ipc?.importDiscardRecentSourceProof?.(op.scanProof).catch(() => {})
+    }
     const src = state.sourceToken
     if (src && ipc && typeof ipc.importSourceRelease === 'function') {
       try {
         const rel = await ipc.importSourceRelease({ sourceToken: src })
+        if (op !== currentOp) return { ok: false }
         if (rel && rel.ok) {
-          dispOp(currentOp)
+          discardProof()
+          dispOp(op)
           return { ok: true }
         }
         // 释放失败：不清空本地状态/旧 source token，保留以便重试；返回脱敏、可重试错误
@@ -1712,7 +1866,8 @@ function create() {
       }
     }
     // 无 source token 或 IPC 不可用：安全释放本地 operation，不发送空 token
-    dispOp(currentOp)
+    discardProof()
+    dispOp(op)
     return { ok: true }
   }
 
@@ -1754,6 +1909,27 @@ function create() {
     Object.assign(state, es()); opIdC = 0; gN = null
   }
 
+  async function linkResultCreatorCategory(categoryId: string, creatorName: string) {
+    const op = currentOp
+    const summary = state.summary
+    const paths = op?.resultCreatorPaths?.get(creatorName)
+    if (!op || !summary || !paths?.size || state.phase !== 'summary' || state.resultCreatorLinking) return
+    state.resultCreatorLinking = true
+    state.resultCreatorStatus = ''
+    try {
+      const candidateByPath = new Map(state.candidates.map(candidate => [normalizePathForComparison(candidate.absolutePath), candidate]))
+      const creatorSummary = { ...summary, items: summary.items.filter(item => paths.has(normalizePathForComparison(item.absolutePath))) }
+      const result = await applySelectedCategories(op, [categoryId], creatorSummary, candidateByPath)
+      if (currentOp !== op) return
+      state.resultCreatorStatus = result?.ok ? 'success' : 'failed'
+      if (result) state.categoryLinkResult = result
+    } catch {
+      if (currentOp === op) state.resultCreatorStatus = 'failed'
+    } finally {
+      if (currentOp === op) state.resultCreatorLinking = false
+    }
+  }
+
   return {
     state, setGlobalNotify: setGN,
     registerPageContext,
@@ -1764,7 +1940,7 @@ function create() {
     openSmartImport,
     openFromGlobal: openFromG,
     onTargetPageSelected: onTPS,
-    confirm, close, releaseSource, retrySmartImport,
+    confirm, close, releaseSource, retrySmartImport, linkResultCreatorCategory,
     setGroupingEnabled, setDraftConfirm,
     setMixedPackagingEnabled, setForceSameKindPackaging,
     setMixedPackageSelection, updateMixedPackagePlan,

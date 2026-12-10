@@ -34,12 +34,13 @@
         type="checkbox"
         :checked="isAllSelected"
         :indeterminate="isIndeterminate"
+        :disabled="selectableCount === 0"
         @change="emit('toggle-all')"
         class="batch-import__checkbox"
       />
       <span class="batch-import__select-all-text">{{ t('common.selectAll') }}</span>
     </label>
-    <span v-if="isIndeterminate" class="batch-import__partial">({{ selectedCount }}/{{ candidates.length }})</span>
+    <span v-if="isIndeterminate" class="batch-import__partial">({{ selectedCount }}/{{ selectableCount }})</span>
   </div>
 
   <!-- 候选列表 -->
@@ -55,7 +56,7 @@
         class="batch-import__file-item"
         :class="{ 'batch-import__file-item--selected': isSelected(candidate) }"
       >
-        <input type="checkbox" :checked="isSelected(candidate)" @change="emit('toggle', candidate)" class="batch-import__checkbox" />
+        <input type="checkbox" :checked="isSelected(candidate)" :disabled="canSelect && !canSelect(candidate)" @change="emit('toggle', candidate)" class="batch-import__checkbox" />
         <span class="batch-import__candidate-preview" aria-hidden="true">
           <MediaCardCover
             :resource-path="previewPath(candidate)"
@@ -147,6 +148,7 @@ const props = defineProps<{
   warnings?: ImportWarning[]
   previewEnabled?: boolean
   previewRevision?: string | number
+  canSelect?: (candidate: ImportCandidate) => boolean
 }>()
 
 const emit = defineEmits<{
@@ -170,9 +172,10 @@ onBeforeUnmount(() => window.removeEventListener('disguise-mode-changed', syncDi
 
 const selectedCount = computed(() => props.selectedSet.size)
 
-const isAllSelected = computed(() => props.candidates.length > 0 && props.selectedSet.size === props.candidates.length)
+const selectableCount = computed(() => props.canSelect ? props.candidates.filter(props.canSelect).length : props.candidates.length)
+const isAllSelected = computed(() => selectableCount.value > 0 && props.selectedSet.size === selectableCount.value)
 
-const isIndeterminate = computed(() => props.selectedSet.size > 0 && props.selectedSet.size < props.candidates.length)
+const isIndeterminate = computed(() => props.selectedSet.size > 0 && props.selectedSet.size < selectableCount.value)
 
 const filteredCandidates = computed(() => {
   if (!props.searchText.trim()) return props.candidates

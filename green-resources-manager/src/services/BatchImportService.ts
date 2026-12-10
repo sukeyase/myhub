@@ -251,6 +251,8 @@ export async function executeSmartBatchImport(
       absolutePath: candidate.absolutePath,
       status: 'success',
       resourceName: extractResourceName(candidate),
+      pageId: targetPageId,
+      resourceType: descriptor.resourceTypeValue,
       ...(resourceId == null ? {} : { resourceId: String(resourceId) }),
     })
     entries.push({
@@ -357,6 +359,8 @@ export function summarizeSmartPackageCommit(
       status: item.reused ? 'duplicate' : 'success',
       resourceName: item.resourceName,
       resourceId: item.resourceId,
+      resourceType: item.resourceType,
+      pageId: SMART_IDENTITY_PAGE[canonicalSmartImportIdentity(item.resourceType) ?? ''],
       ...(item.reused ? { reason: 'duplicateInDB' } : {}),
     }
   })
@@ -385,6 +389,7 @@ export function summarizeSmartPackageCommit(
       ...nativeSkippedItems,
     ],
     categoryLinkResult: data.categoryLinkResult,
+    groupIds: [...data.groupIds],
   }
 }
 

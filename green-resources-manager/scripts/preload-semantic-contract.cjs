@@ -738,6 +738,23 @@ function validateStartupListener(statement, expected, errors) {
   return true
 }
 
+// Pin the isolated-world listener body. This single deferred IPC grant must
+// stay behind the browser's trusted-file-drop check and remain off the bridge.
+const NATIVE_DROP_LISTENER = `globalThis.addEventListener?.('drop', event => {
+  if (!event.isTrusted || !event.dataTransfer) return
+  const files = event.dataTransfer.files
+  if (files.length === 0 || files.length > 256) return
+  const paths = Array.from(files, file => webUtils.getPathForFile(file)).filter(Boolean)
+  if (paths.length > 0) void ipcRenderer.invoke('import-register-native-drop', paths).catch(() => {})
+}, true)`
+
+function scanTokens(source) {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, source)
+  const tokens = []
+  while (scanner.scan() !== ts.SyntaxKind.EndOfFileToken) tokens.push(scanner.getTokenText())
+  return tokens
+}
+
 function analyzePreloadSemantics(source, manifest) {
   const errors = []
   if (typeof source !== 'string') {
@@ -754,8 +771,8 @@ function analyzePreloadSemantics(source, manifest) {
   }
 
   const statements = file.statements
-  if (statements.length !== 6) {
-    fail(errors, 'TOP_LEVEL_COUNT', 'preload must contain exactly the six approved top-level statements')
+  if (statements.length !== 7) {
+    fail(errors, 'TOP_LEVEL_COUNT', 'preload must contain exactly the seven approved top-level statements')
   }
   if (statements.length < 6) {
     return { ok: false, errors, keys: [], expectedKeys: expected ? topLevel(expected.keys) : [], noEagerInvoke: false }
@@ -840,6 +857,10 @@ function analyzePreloadSemantics(source, manifest) {
       !ts.isIdentifier(expose.expression.arguments[1]) ||
       expose.expression.arguments[1].text !== 'electronApi') {
     fail(errors, 'EXPOSE', 'preload must expose the single explicit electronAPI object')
+  }
+
+  if (!statements[6] || !sameJson(scanTokens(statements[6].getText(file)), scanTokens(NATIVE_DROP_LISTENER))) {
+    fail(errors, 'NATIVE_DROP_LISTENER', 'native drop grant must remain deferred behind the trusted-drop check')
   }
 
   const startup = manifest && Array.isArray(manifest.startupListeners) ? manifest.startupListeners : []

@@ -95,7 +95,10 @@ describe('smart multi-type batch import coordinator', () => {
       mediaGroupCommitSmartPackages: commit,
       sqliteGetPageData: vi.fn().mockResolvedValue({ ok: true, data: [] }),
       sqliteBatchAddResourcesToPages: vi.fn(),
-      categoryList: vi.fn().mockResolvedValue({ ok: true, data: { categories: [] } }),
+      categoryList: vi.fn().mockResolvedValue({
+        ok: true, data: { categories: [{ id: 'custom-creator', allowedResourceTypes: [] }] },
+      }),
+      categoryMembersApply: vi.fn().mockResolvedValue({ ok: true, data: { addedCount: 2 } }),
     }
     Object.assign(window, { electronAPI: api })
 
@@ -134,6 +137,12 @@ describe('smart multi-type batch import coordinator', () => {
     expect(coordinator.state.groupCommit).toMatchObject({ ok: true, data: { createdCompanionCount: 1 } })
     expect(imageReload).toHaveBeenCalledOnce()
     expect(videoReload).toHaveBeenCalledOnce()
+    expect(coordinator.state.resultCreatorNames).toEqual(['Creator'])
+    await coordinator.linkResultCreatorCategory('custom-creator', 'Creator')
+    expect(api.categoryMembersApply).toHaveBeenCalledWith({
+      addCategoryIds: ['custom-creator'], removeCategoryIds: [],
+      members: [{ resourceType: 'manga', resourceId: 'manga-1' }, { resourceType: 'video', resourceId: 'video-1' }],
+    })
   })
 
   it('passes explicitly checked package duplicates to atomic reuse while keeping unrelated duplicates skipped', async () => {

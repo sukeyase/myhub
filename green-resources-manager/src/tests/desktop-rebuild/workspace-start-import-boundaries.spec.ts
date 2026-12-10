@@ -8,6 +8,7 @@ import {
   type RouteRecordRaw,
   type Router,
 } from 'vue-router'
+import BatchImportDialog from '../../components/BatchImportDialog.vue'
 import GlobalBatchImportHost from '../../components/app-shell/GlobalBatchImportHost.vue'
 import WorkspaceStartPage from '../../components/workspace-tabs/WorkspaceStartPage.vue'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../../configs/batchImportResourceMap'
@@ -612,6 +613,28 @@ afterEach(async () => {
 })
 
 describe('真实 App 新标签页导入来源与 Tag 目标边界', () => {
+  it('keeps a restarted import owned by the start tab until that tab switches away', async () => {
+    const fixture = await mountWorkspaceStartImportBoundaryApp(
+      makeProjection(1, START_A.id, [HOME_TAB, START_A, START_B]),
+    )
+    await openImportFromStartPage(fixture)
+    const firstOperation = fixture.coordinator.state.operationId
+    Object.assign(fixture.coordinator.state, {
+      phase: 'summary', showSummary: true,
+      summary: { total: 1, succeeded: 1, duplicate: 0, skipped: 0, failed: 0, items: [] },
+    })
+    await settleView()
+    fixture.wrapper.getComponent(BatchImportDialog).vm.$emit('continue-import')
+    await settleView()
+    expect(fixture.coordinator.state.phase).toBe('selecting-target')
+    expect(fixture.coordinator.state.operationId).not.toBe(firstOperation)
+    fixture.publishProjection(makeProjection(2, START_B.id, [HOME_TAB, START_A, START_B]))
+    await settleView()
+    expect(fixture.activeTabId()).toBe(START_B.id)
+    expect(fixture.coordinator.state.phase).toBe('idle')
+    expect(fixture.wrapper.find('.batch-import-overlay').exists()).toBe(false)
+  })
+
   it('从真实 Tag 选择发起导入时清空旧 Tag，并在同一 start A 的真实资源路由注册上下文后扫描一次', async () => {
     const fixture = await mountWorkspaceStartImportBoundaryApp(
       makeProjection(1, START_A.id, [HOME_TAB, START_A]),

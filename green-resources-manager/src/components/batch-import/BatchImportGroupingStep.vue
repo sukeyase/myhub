@@ -39,7 +39,7 @@
             {{ t('common.batchImport.smartPackagesSameKindHint') }}
           </p>
           <div v-if="planFor(pkg.packageId)?.enabled" class="batch-import-grouping__package-fields">
-            <label>
+            <label :class="{ 'batch-import-grouping__display-name-field': streamlined }">
               <span>{{ t('common.batchImport.smartPackagesDisplayName') }}</span>
               <input
                 class="batch-import-grouping__package-display-name"
@@ -64,7 +64,9 @@
             </label>
             <label>
               <span>{{ t('common.batchImport.smartPackagesCreator') }}</span>
-              <input :value="planFor(pkg.packageId)?.creatorName" maxlength="160" :disabled="disabled" @input="updatePlan(pkg.packageId, 'creatorName', $event)" />
+              <input :value="planFor(pkg.packageId)?.creatorName" maxlength="160" :disabled="disabled"
+                :list="streamlined && creatorSuggestions?.length ? 'batch-import-creator-suggestions' : undefined"
+                @input="updatePlan(pkg.packageId, 'creatorName', $event)" />
               <small>{{ codePointLength(planFor(pkg.packageId)?.creatorName || '') }}/80</small>
             </label>
             <label v-if="pkg.albumEligible" class="batch-import-grouping__package-inline">
@@ -74,7 +76,7 @@
                 <option value="singles">{{ t('common.batchImport.smartPackagesSingles') }}</option>
               </select>
             </label>
-            <label class="batch-import__group-label">
+            <label v-if="!streamlined" class="batch-import__group-label">
               <input
                 type="checkbox"
                 :checked="planFor(pkg.packageId)?.createOrLinkCategory || false"
@@ -89,6 +91,9 @@
           </div>
         </article>
       </div>
+      <datalist v-if="streamlined && creatorSuggestions?.length" id="batch-import-creator-suggestions">
+        <option v-for="name in creatorSuggestions" :key="name" :value="name" />
+      </datalist>
     </section>
 
     <!-- 识别并分组开关 -->
@@ -136,6 +141,8 @@ import type { ConfirmDraftGroup, ConfirmDraftRole } from '../../types/batch-impo
 
 const props = defineProps<{
   disabled?: boolean
+  streamlined?: boolean
+  creatorSuggestions?: string[]
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -356,7 +363,7 @@ watch(() => enabled.value, (v) => { if (v) initSelection(); if (!v) coordinator.
   gap: var(--spacing-xs, 4px);
 }
 
-.batch-import-grouping__package-fields > label:not(.batch-import__group-label) {
+.batch-import-grouping__package-fields > label:not(.batch-import__group-label):not(.batch-import-grouping__display-name-field) {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm, 8px);
@@ -367,6 +374,26 @@ watch(() => enabled.value, (v) => { if (v) initSelection(); if (!v) coordinator.
 .batch-import-grouping__package-fields small {
   color: var(--text-secondary);
   font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import-grouping__package-fields > .batch-import-grouping__display-name-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--spacing-xs, 4px) var(--spacing-sm, 8px);
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import-grouping__display-name-field > :first-child,
+.batch-import-grouping__display-name-field > small:nth-child(n+4) {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.batch-import-grouping__display-name-field > input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .batch-import-grouping__package-error { color: var(--status-danger, #b91c1c) !important; }

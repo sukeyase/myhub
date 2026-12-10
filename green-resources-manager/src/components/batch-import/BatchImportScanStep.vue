@@ -30,6 +30,11 @@
       <p class="batch-import-scan__progress-count">
         {{ t('common.batchImport.foundCount', { count: foundCount }) }}
       </p>
+      <ul v-if="countsByType && Object.keys(countsByType).length" class="batch-import-scan__type-counts">
+        <li v-for="(count, type) in countsByType" :key="type">
+          {{ batchImportResourceTypeLabel(type, t, t('common.batchImport.fileType')) }} {{ count }}
+        </li>
+      </ul>
     </div>
   </div>
 </template>
@@ -37,6 +42,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import FunButton from '../../fun-ui/basic/Button/FunButton.vue'
+import { batchImportResourceTypeLabel } from '../../utils/batchImportDisplay'
 
 defineProps<{
   targetName: string
@@ -44,6 +50,7 @@ defineProps<{
   foundCount: number
   scanError: string
   retrying: boolean
+  countsByType?: Record<string, number>
 }>()
 
 const emit = defineEmits<{
@@ -56,6 +63,18 @@ const scanFallback = '' // 保留位：无目标名时由父级传入空串，�
 </script>
 
 <style scoped lang="scss">
+.batch-import-scan__type-counts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-xs, 4px) var(--spacing-md, 12px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .batch-import-scan {
   display: flex;
   flex-direction: column;
