@@ -198,31 +198,50 @@ export function useMyhubReaderSessions<TScope extends ReaderScope>(
       }
       if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
       const api = window.electronAPI
-      if (!api || typeof api.sqliteGetPageData !== 'function') throw new Error('SOURCE_PAGE_UNAVAILABLE')
-      const pageResult = await api.sqliteGetPageData(session.sourcePageId)
-      if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
-      if (!pageResult?.ok || !Array.isArray(pageResult.data)) throw new Error('SOURCE_PAGE_UNAVAILABLE')
+      let persistedFields: Record<string, unknown>
+      const saveMangaReading = session.progressOwnerKind === 'comic' ? api?.saveMangaReading : undefined
+      if (saveMangaReading) {
+        const result = await saveMangaReading({
+          resourceId: session.resourceId,
+          sourcePageId: session.sourcePageId,
+          sourcePath: session.sourcePath,
+          ...(fieldSnapshot.currentPage === undefined ? {} : { currentPage: fieldSnapshot.currentPage }),
+          ...(visitSnapshot === null ? {} : { visitedAt: visitSnapshot }),
+        })
+        if (result.ok === false) throw new Error(result.code)
+        persistedFields = {
+          ...(fieldSnapshot.currentPage === undefined ? {} : { currentPage: fieldSnapshot.currentPage }),
+          ...(visitSnapshot === null ? {} : { visitedSessions: result.visitedSessions }),
+        }
+        if (visitSnapshot !== null && !Array.isArray(result.visitedSessions)) throw new Error('INVALID_MANGA_READING_ACK')
+      } else {
+        if (!api || typeof api.sqliteGetPageData !== 'function') throw new Error('SOURCE_PAGE_UNAVAILABLE')
+        const pageResult = await api.sqliteGetPageData(session.sourcePageId)
+        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
+        if (!pageResult?.ok || !Array.isArray(pageResult.data)) throw new Error('SOURCE_PAGE_UNAVAILABLE')
 
-      const row = pageResult.data.find((candidate: any) =>
-        String(candidate?.id ?? '').trim() === session.resourceId &&
-        normalizeMediaResourceIdentity(candidate?.resourceType) === session.canonicalType,
-      ) as Record<string, unknown> | undefined
-      if (!row) throw new Error('RESOURCE_NOT_IN_SOURCE_PAGE')
-      const rowPath = String(BaseResources.extractPrimitiveValue(
-        (row as any).resourcePath?.value || (row as any).filePath?.value ||
-          (row as any).resourcePath || (row as any).filePath,
-      ) ?? '')
-      if (rowPath !== session.sourcePath) throw new Error('RESOURCE_SOURCE_CHANGED')
+        const row = pageResult.data.find((candidate: any) =>
+          String(candidate?.id ?? '').trim() === session.resourceId &&
+          normalizeMediaResourceIdentity(candidate?.resourceType) === session.canonicalType,
+        ) as Record<string, unknown> | undefined
+        if (!row) throw new Error('RESOURCE_NOT_IN_SOURCE_PAGE')
+        const rowPath = String(BaseResources.extractPrimitiveValue(
+          (row as any).resourcePath?.value || (row as any).filePath?.value ||
+            (row as any).resourcePath || (row as any).filePath,
+        ) ?? '')
+        if (rowPath !== session.sourcePath) throw new Error('RESOURCE_SOURCE_CHANGED')
 
-      const candidate: Record<string, unknown> = { ...row }
-      if (fieldSnapshot.currentPage !== undefined) candidate.currentPage = fieldSnapshot.currentPage
-      if (fieldSnapshot.epubLocation !== undefined) candidate.epubLocation = fieldSnapshot.epubLocation
-      if (visitSnapshot !== null) {
-        const visited = Array.isArray(row.visitedSessions) ? [...row.visitedSessions] : []
-        candidate.visitedSessions = visited.includes(visitSnapshot) ? visited : [...visited, visitSnapshot]
+        const candidate: Record<string, unknown> = { ...row }
+        if (fieldSnapshot.currentPage !== undefined) candidate.currentPage = fieldSnapshot.currentPage
+        if (fieldSnapshot.epubLocation !== undefined) candidate.epubLocation = fieldSnapshot.epubLocation
+        if (visitSnapshot !== null) {
+          const visited = Array.isArray(row.visitedSessions) ? [...row.visitedSessions] : []
+          candidate.visitedSessions = visited.includes(visitSnapshot) ? visited : [...visited, visitSnapshot]
+        }
+        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
+        await session.saver.saveResourceCandidate(session.resource, candidate)
+        persistedFields = candidate
       }
-      if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
-      await session.saver.saveResourceCandidate(session.resource, candidate)
 
       // Keep the ACK on its verified source candidate, even after another album
       // takes over. Never project it to a new album or over newer comic progress.
@@ -246,6 +265,9 @@ export function useMyhubReaderSessions<TScope extends ReaderScope>(
           : session.isSessionCurrent())
         : session.isActionCurrent()
       if (stillOwnsLiveModel) {
+        if (saveMangaReading) {
+          session.saver.applyPersistedPatch(session.resourceId, persistedFields, 'manga-reading')
+        }
         if (fieldSnapshot.currentPage !== undefined && currentPageAckIsLatest && !newerComicPositionIsPending) {
           setNovelField(session.resource, 'currentPage', fieldSnapshot.currentPage)
         }
@@ -253,7 +275,7 @@ export function useMyhubReaderSessions<TScope extends ReaderScope>(
           setNovelField(session.resource, 'epubLocation', fieldSnapshot.epubLocation)
         }
         if (visitSnapshot !== null) {
-          setNovelField(session.resource, 'visitedSessions', candidate.visitedSessions)
+          setNovelField(session.resource, 'visitedSessions', persistedFields.visitedSessions)
         }
       }
       for (const [field, value] of Object.entries(fieldSnapshot)) {

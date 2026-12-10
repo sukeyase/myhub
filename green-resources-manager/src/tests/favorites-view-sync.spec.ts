@@ -65,6 +65,7 @@ import i18n from '../locales'
 import { useFavorites } from '../composables/useFavorites'
 import FavoritesView from '../pages/FavoritesView.vue'
 import CollectionsView from '../pages/CollectionsView.vue'
+import type { MediaCoverUpdated } from '../types/mediaBookmark'
 import { canonicalTypeOf } from '../utils/favoriteStatus'
 
 function makeRow(table: 'games' | 'novel', id: string, opts: { name?: string; tags?: string[]; addedDate?: string } = {}) {
@@ -161,6 +162,36 @@ it('收藏布局默认瀑布流，并在重新进入时独立恢复', async () =
 })
 
 describe('T7: FavoritesView 与跨窗口同步', () => {
+  it('updates a hydrated favorite cover without reloading or affecting the same ID of another type', async () => {
+    const favorite = makeRow('games', 'same-id')
+    const video = {
+      ...favorite, resourceType: 'video', pageId: 'videos',
+      jsonData: { ...favorite.jsonData, resourceType: 'video', coverPath: 'video/old.jpg' },
+    }
+    let updateCover: ((event: MediaCoverUpdated) => void) | undefined
+    const unsubscribe = vi.fn()
+    window.electronAPI!.onMediaCoverUpdated = callback => {
+      updateCover = callback
+      return unsubscribe
+    }
+    favoritesList.mockResolvedValue(okList([favorite, video]))
+    const fav = useFavorites()
+    fav.subscribe()
+    try {
+      await fav.load()
+      const [game, loadedVideo] = fav.rawItems.value
+      const originalGameCover = game.resource.coverPath?.value
+      expect(loadedVideo.resource.coverPath.value).toBe('video/old.jpg')
+      updateCover!({ resourceType: 'video', resourceId: 'same-id', coverPath: 'video/replaced.jpg' })
+      expect(loadedVideo.resource.coverPath.value).toBe('video/replaced.jpg')
+      expect(game.resource.coverPath?.value).toBe(originalGameCover)
+      expect(favoritesList).toHaveBeenCalledTimes(1)
+    } finally {
+      fav.dispose()
+    }
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
   it('加载成功渲染卡片；empty 空态与筛选空态区分', async () => {
     favoritesList.mockResolvedValue(okList([]))
     const w1 = mountView()

@@ -68,6 +68,7 @@ export interface ResourceViewerDeps {
 }
 
 export interface ResourceViewerController {
+  ownsCanonicalImagePreview: (item: unknown) => boolean
   /** 详情预览图片列表（唯一提交目标；模板与 useImageCache 只读消费）。 */
   detailPages: Ref<string[]>
   /** 是否有进行中的详情预览请求。 */
@@ -214,6 +215,13 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
    * 游戏截图目录、图片预览设置加载。每个 await 恢复后校验门禁；
    * 当前有效请求成功才提交 detailPages/更新分页/回写 pagesCount。
    */
+  let canonicalImagePreviewOwner: unknown = null
+
+  function ownsCanonicalImagePreview(item: unknown): boolean {
+    return item != null && item === canonicalImagePreviewOwner && item === selectedItem.value &&
+      isOpen.value && !isLoading.value && detailPages.value.length > 0
+  }
+
   async function loadImagePreview(item: unknown, previewArea: string, gen: number): Promise<void> {
     // 与既有行为一致：请求开始时先清空预览并重置分页
     detailPages.value = []
@@ -255,6 +263,7 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
         }
       }
       if (!isCurrentRequest(gen)) return
+      canonicalImagePreviewOwner = previewArea === 'useSelfFolder' && files.length ? item : null
       detailPages.value = files
       deps.updateTotalPages()
       writePagesCount(item, files.length)
@@ -281,6 +290,7 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
     () => [isOpen.value, selectedItem.value],
     async (state) => {
       if (disposed) return
+      canonicalImagePreviewOwner = null
       const open = state[0]
       const item = state[1]
       if (open && item !== null && item !== undefined) {
@@ -317,5 +327,5 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
     detailPages.value = []
   }
 
-  return { detailPages, isLoading, error, dispose }
+  return { detailPages, isLoading, error, ownsCanonicalImagePreview, dispose }
 }

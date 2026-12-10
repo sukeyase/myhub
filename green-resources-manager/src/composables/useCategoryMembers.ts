@@ -18,6 +18,7 @@
  */
 
 import { ref, computed } from 'vue'
+import { applyMediaCoverUpdate } from '../utils/applyMediaCoverUpdate'
 import { createResourceClassByTypeMap } from '../utils/resourceTypeRegistry'
 import {
   CATEGORY_IDENTITY_TO_RAW_TYPE,
@@ -64,6 +65,7 @@ export function useCategoryMembers(categoryId: string) {
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   let metaRefreshTimer: ReturnType<typeof setTimeout> | null = null
   let disposeBroadcast: (() => void) | null = null
+  let disposeCoverBroadcast: (() => void) | undefined
   const classMap = createResourceClassByTypeMap()
 
   // ---- 可切换会话（ACCEPT-119 P1）----
@@ -268,6 +270,10 @@ export function useCategoryMembers(categoryId: string) {
   }
 
   function subscribe(): void {
+    disposeCoverBroadcast ??= window.electronAPI?.onMediaCoverUpdated?.(update => {
+      if (!alive) return
+      for (const item of rawItems.value) applyMediaCoverUpdate(item.resource, update)
+    })
     // 幂等：同一实例重复 subscribe 不叠加全局订阅（同路由多次参数切换只订阅一次）。
     if (disposeBroadcast) return
     const a = api()
@@ -278,6 +284,8 @@ export function useCategoryMembers(categoryId: string) {
 
   function dispose(): void {
     alive = false
+    disposeCoverBroadcast?.()
+    disposeCoverBroadcast = undefined
     generation += 1 // 使卸载后所有晚到结果零写入
     if (reloadTimer) {
       clearTimeout(reloadTimer)

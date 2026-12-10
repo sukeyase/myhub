@@ -175,7 +175,7 @@ describe('standalone video HUD renderer', () => {
     expect(beginPlayback).toHaveBeenCalledTimes(2)
   })
 
-  it('auto-advances with a completed sample and resolves a concurrent window close without rebinding the renderer', async () => {
+  it('acknowledges close during auto-advance without waiting for the renderer to rebind', async () => {
     const closePlayback = vi.fn(async () => ({ ok: true }))
     const beginPlayback = vi.fn(async () => ({ ok: true, lease: 'finished-lease' }))
     let resolveSwitch!: (value: unknown) => void
@@ -197,11 +197,14 @@ describe('standalone video HUD renderer', () => {
     })
     const closing = onClose()
     await settle()
-    expect(close).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledOnce()
+    expect(closePlayback).toHaveBeenCalledExactlyOnceWith({
+      lease: 'finished-lease',
+      finalSample: { lease: 'finished-lease', sequence: 2, positionMs: 0, durationMs: 120_000, completed: true },
+    })
     resolveSwitch({ ok: true, activeId: 'second', label: 'Second', mediaUrl: 'file:///C:/Videos/next.mp4' })
     await closing
     expect(close).toHaveBeenCalledOnce()
-    expect(closePlayback).not.toHaveBeenCalled()
     expect(video.src).toContain('movie.mp4')
   })
 })

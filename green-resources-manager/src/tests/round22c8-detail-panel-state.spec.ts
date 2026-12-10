@@ -28,7 +28,7 @@
  * 数据层 / SaveManager / IPC / 网络全部 typed mock / 内存；不访问真实 SaveData；
  * 不创建 pet-data.json。新代码无 any / as any / unknown as X / @ts-ignore / @ts-nocheck。
  */
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref, watch, type App, type Component, type ComponentPublicInstance, type Plugin, type Ref } from 'vue'
 import { createPinia, getActivePinia, setActivePinia, type Pinia } from 'pinia'
@@ -368,6 +368,11 @@ type FolderListFn = (input: { pageId: string; resourceType: string | string[] })
 type FolderChildrenFn = (input: { folderId: string }) => Promise<{ ok: boolean; data?: unknown[]; code?: string; message?: string }>
 type SqliteGetPageDataFn = (pageId: string) => Promise<{ ok: boolean; data?: unknown[]; message?: string }>
 type SqliteGetSettingsFn = () => Promise<{ ok: boolean; settings?: Record<string, unknown> }>
+type SettingsPatch =
+  | { op: 'set'; path: string[]; value: unknown }
+  | { op: 'delete'; path: string[] }
+type SqlitePatchSettingsFn = (operations: SettingsPatch[], defaults?: Record<string, unknown>) =>
+  Promise<{ ok: boolean; settings?: Record<string, unknown> }>
 type SqliteSaveSettingsFn = (settings: Record<string, unknown>) => Promise<{ ok: boolean }>
 type OkBooleanFn = (input: unknown) => Promise<{ ok: boolean }>
 type ActivityAddFn = (input: { resourceId: string; resourceType: string; pageId: string; action: string }) => Promise<{ ok: boolean; data?: { id?: string; skipped?: boolean } }>
@@ -389,6 +394,7 @@ interface GrvApiMock {
   sqliteGetPageData: Mock<SqliteGetPageDataFn>
   sqliteGetSettings: Mock<SqliteGetSettingsFn>
   sqliteSaveSettings: Mock<SqliteSaveSettingsFn>
+  sqlitePatchSettings: Mock<SqlitePatchSettingsFn>
   sqliteSavePageResources: Mock<(pageId: string, resources: unknown[]) => Promise<{ ok: boolean }>>
   sqliteSaveResource: Mock<(resourceType: string, resource: unknown) => Promise<{ ok: boolean; message?: string }>>
   checkFileExists: Mock<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>
@@ -736,6 +742,20 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
       savedSettings = settings
       return { ok: true }
     }),
+    sqlitePatchSettings: vi.fn<SqlitePatchSettingsFn>(async operations => {
+      const next = structuredClone(savedSettings)
+      for (const operation of operations) {
+        const [key, surface, field] = operation.path
+        if (key !== WORKSPACE_LAYOUT_SETTINGS_KEY || surface !== WORKSPACE_PANEL_SURFACE_KEY ||
+            !field || operation.path.length !== 3) return { ok: false }
+        const layouts = next[key] as Record<string, Record<string, unknown>>
+        const preference = layouts[surface] ??= {}
+        if (operation.op === 'set') preference[field] = operation.value
+        else delete preference[field]
+      }
+      savedSettings = next
+      return { ok: true, settings: savedSettings }
+    }),
     sqliteSavePageResources: vi.fn<(pageId: string, resources: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true })),
     sqliteSaveResource: vi.fn<(resourceType: string, resource: unknown) => Promise<{ ok: boolean; message?: string }>>(async () => ({ ok: true })),
     checkFileExists: vi.fn<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>(async () => ({ success: true, exists: true })),
@@ -843,6 +863,18 @@ afterEach(async () => {
 })
 
 describe('真实 GRV 集成：详情打开/关闭与右栏单向契约（要求 14~21、25）', () => {
+  beforeAll(async () => {
+    // Warm the renderer transform outside the behavior timeout. Each fixture still
+    // resets modules and mounts with its own controlled bridge and locale state.
+    vi.stubGlobal('electronAPI', undefined)
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('NETWORK_DISABLED_IN_TEST')))
+    try {
+      await import('../components/MyhubResourceView.vue')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }, 15000)
+
   it('14: 真实 GRV 普通资源卡点击打开详情（进入同一 controller 状态）', async () => {
     const { w, api } = await mountGrv({ pageData: [gameRow('g1', 'G1')] })
     const vm = w.vm as GrvVm
@@ -892,10 +924,11 @@ describe('真实 GRV 集成：详情打开/关闭与右栏单向契约（要求 
     expect(w.find('.grv-right-panel-empty').exists()).toBe(false)
     expect(savedRightPreference(savedSettings())).toBeUndefined()
     expect(api.sqliteSaveSettings).not.toHaveBeenCalled()
+    expect(api.sqlitePatchSettings).not.toHaveBeenCalled()
   })
 
   it('16a: 明确打开偏好在详情关闭后保留右栏空态', async () => {
-    const { w, savedSettings } = await mountGrv({ pageData: [gameRow('g-open', 'Open preference')] })
+    const { w, api, savedSettings } = await mountGrv({ pageData: [gameRow('g-open', 'Open preference')] })
     const vm = w.vm as GrvVm
     await flushPromises()
     expect(vm.workspaceRightOpen).toBe(false)
@@ -915,6 +948,7 @@ describe('真实 GRV 集成：详情打开/关闭与右栏单向契约（要求 
     expect(vm.workspaceRightOpen).toBe(true)
     expect(w.find('.grv-right-panel-empty').exists()).toBe(true)
     expect(savedRightPreference(savedSettings())).toBe(true)
+    expect(api.sqlitePatchSettings).toHaveBeenCalledTimes(1)
   })
 
   it('17: onRightPanelToggle(false) 同时关闭右栏和详情', async () => {

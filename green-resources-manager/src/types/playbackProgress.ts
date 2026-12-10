@@ -18,7 +18,7 @@ export type PlaybackBeginResult =
   | { ok: false; code: string }
 
 export type PlaybackReadResult =
-  | { ok: true; progress: PlaybackProgressSnapshot | null }
+  | { ok: true; progress: PlaybackProgressSnapshot | null; bookmarkPositionMs?: number }
   | { ok: false; code: string }
 
 export interface PlaybackProgressUpdate {

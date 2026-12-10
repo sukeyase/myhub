@@ -5,6 +5,8 @@ import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
 import { resolveCover } from '../utils/themeRuntime'
+import { normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { resolveDisplayTexts } from '../utils/mediaCardPresentation'
 import { useResolvedCoverSource } from '../composables/useResolvedCoverSource'
@@ -47,6 +49,7 @@ const props = withDefaults(defineProps<{
   type: DetailPanelType
   isRunning?: boolean
   canTerminate?: boolean
+  mediaBookmarksEnabled?: boolean
   stats?: DetailStat[]
   actions?: DetailAction[]
   onUpdateResource?: (id: any, patch: Record<string, unknown>) => unknown | Promise<unknown>
@@ -59,6 +62,7 @@ const props = withDefaults(defineProps<{
   item: null,
   isRunning: false,
   canTerminate: true,
+  mediaBookmarksEnabled: true,
   stats: () => [],
   actions: () => [],
   groupData: null,
@@ -221,6 +225,84 @@ const primaryActions = computed(() => props.embedded ? displayActions.value.filt
 const removalActions = computed(() => props.embedded ? displayActions.value.filter(isRemoval) : [])
 const groupId = computed(() => getFieldValue(props.groupData?.id))
 const groupName = computed(() => text(getFieldValue(props.groupData?.displayName)) || text(groupId.value))
+
+interface VideoBookmark {
+  id: string
+  label?: string | null
+  note?: string | null
+  positionMs?: number | null
+}
+const videoBookmarks = ref<VideoBookmark[]>([])
+const bookmarkStatus = ref('')
+const bookmarkOpening = ref(false)
+const disguised = ref(isDisguiseModeEnabled())
+const bookmarkResourceId = computed(() => {
+  const id = fieldValue('id')
+  return props.mediaBookmarksEnabled && !disguised.value && (props.visible || props.embedded) && normalizeMediaResourceIdentity(rawType.value) === 'video' &&
+    typeof id === 'string' && id.trim() ? id : null
+})
+let bookmarkGeneration = 0
+function syncDisguise(): void { disguised.value = isDisguiseModeEnabled() }
+function refreshFocusedBookmarks(): void {
+  syncDisguise()
+  if (!bookmarkOpening.value) void refreshVideoBookmarks()
+}
+window.addEventListener('disguise-mode-changed', syncDisguise)
+window.addEventListener('storage', syncDisguise)
+window.addEventListener('focus', refreshFocusedBookmarks)
+onBeforeUnmount(() => {
+  bookmarkGeneration++
+  window.removeEventListener('disguise-mode-changed', syncDisguise)
+  window.removeEventListener('storage', syncDisguise)
+  window.removeEventListener('focus', refreshFocusedBookmarks)
+})
+watch([bookmarkResourceId, () => props.item], () => {
+  videoBookmarks.value = []
+  bookmarkStatus.value = ''
+  bookmarkOpening.value = false
+  void refreshVideoBookmarks()
+}, { immediate: true, flush: 'sync' })
+async function refreshVideoBookmarks(): Promise<void> {
+  const id = bookmarkResourceId.value
+  const generation = ++bookmarkGeneration
+  if (!id || !window.electronAPI?.listMediaBookmarks) return
+  try {
+    const result = await window.electronAPI.listMediaBookmarks({ resourceType: 'video', resourceId: id })
+    if (generation !== bookmarkGeneration) return
+    if (!result.ok) throw new Error()
+    bookmarkStatus.value = ''
+    videoBookmarks.value = (result.bookmarks || []).filter(bookmark =>
+      typeof bookmark.positionMs === 'number' && Number.isFinite(bookmark.positionMs) && bookmark.positionMs >= 0)
+  } catch {
+    if (generation === bookmarkGeneration) bookmarkStatus.value = '无法读取视频书签'
+  }
+}
+async function openBookmark(id: string): Promise<void> {
+  const resourceId = bookmarkResourceId.value
+  if (!resourceId || bookmarkOpening.value || !videoBookmarks.value.some(mark => mark.id === id)) return
+  const generation = bookmarkGeneration
+  bookmarkOpening.value = true
+  bookmarkStatus.value = ''
+  try {
+    const { themePack, colorScheme } = document.documentElement.dataset
+    const result = await window.electronAPI?.openVideoBookmark?.({
+      resourceId, id,
+      ...(themePack === 'a' || themePack === 'b' || themePack === 'd' ? { themePack } : {}),
+      ...(colorScheme === 'light' || colorScheme === 'dark' ? { colorScheme } : {}),
+    })
+    if (!result?.ok && generation === bookmarkGeneration) bookmarkStatus.value = '无法从此书签播放'
+  } catch {
+    if (generation === bookmarkGeneration) bookmarkStatus.value = '无法从此书签播放'
+  } finally {
+    if (generation === bookmarkGeneration) bookmarkOpening.value = false
+  }
+}
+function bookmarkTimestamp(positionMs: number): string {
+  const seconds = Math.floor(positionMs / 1000)
+  const minutes = Math.floor(seconds / 60)
+  return [Math.floor(minutes / 60), minutes % 60, seconds % 60]
+    .map((part, index) => index ? String(part).padStart(2, '0') : String(part)).join(':')
+}
 
 const detailCoverPath = computed(() => {
   for (const key of ['coverPath', 'image', 'cover', 'thumbnail', 'favicon']) {
@@ -405,6 +487,18 @@ onBeforeUnmount(() => {
               <span class="stat-value">{{ stat.value }}</span>
             </div>
           </div>
+          <section v-if="bookmarkResourceId && (videoBookmarks.length || bookmarkStatus)" class="detail-video-bookmarks">
+            <h3 class="description-title">视频书签</h3>
+            <ul v-if="videoBookmarks.length">
+              <li v-for="mark in videoBookmarks" :key="mark.id">
+                <button type="button" :disabled="bookmarkOpening" @click="openBookmark(mark.id)">
+                  {{ bookmarkTimestamp(mark.positionMs ?? 0) }}<template v-if="mark.label"> · {{ mark.label }}</template>
+                </button>
+                <span v-if="mark.note" class="detail-video-bookmark-note">{{ mark.note }}</span>
+              </li>
+            </ul>
+            <p v-if="bookmarkStatus" role="status">{{ bookmarkStatus }}</p>
+          </section>
           <section v-if="description" class="detail-description">
             <h3 class="description-title">{{ config.descriptionTitle || '简介' }}</h3>
             <p class="description-content">{{ description }}</p>
@@ -470,6 +564,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
+.detail-video-bookmarks ul { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
+.detail-video-bookmark-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-video-bookmarks button {
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
 .detail-overlay {
   position: fixed;
   inset: 0;

@@ -2,6 +2,18 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Expose secure APIs to renderer process
 const electronApi = {
+  saveMangaReading: (input) => ipcRenderer.invoke('manga:save-reading', input),
+  listMediaBookmarks: (input) => ipcRenderer.invoke('media:bookmarks:list', input),
+  addMediaBookmark: (input) => ipcRenderer.invoke('media:bookmarks:add', input),
+  updateMediaBookmark: (input) => ipcRenderer.invoke('media:bookmarks:update', input),
+  deleteMediaBookmark: (input) => ipcRenderer.invoke('media:bookmarks:delete', input),
+  setMangaPageCover: (input) => ipcRenderer.invoke('manga:set-page-cover', input),
+  openVideoBookmark: (input) => ipcRenderer.invoke('video:open-bookmark', input),
+  onMediaCoverUpdated: (callback) => {
+    const listener = (_event, data) => callback(data)
+    ipcRenderer.on('media:cover-updated', listener)
+    return () => ipcRenderer.removeListener('media:cover-updated', listener)
+  },
   getPathForFile: (file) => webUtils.getPathForFile(file),
   onAppearanceCommitted: (callback) => {
     const fn = () => callback()

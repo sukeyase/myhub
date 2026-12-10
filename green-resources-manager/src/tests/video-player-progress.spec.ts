@@ -189,10 +189,10 @@ describe('standalone video playback progress renderer', () => {
     player.video.dispatch('ended')
     await flushMicrotasks()
     expect(player.video.currentTime).toBe(0)
-    expect(player.updatePlayback).toHaveBeenLastCalledWith({
-      lease: 'video-lease', sequence: 3, positionMs: 0, durationMs: 120_000, completed: true,
+    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({
+      lease: 'video-lease',
+      finalSample: { lease: 'video-lease', sequence: 3, positionMs: 0, durationMs: 120_000, completed: true },
     })
-    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({ lease: 'video-lease' })
   })
 
   it('accepts an incomplete cursor at the end of the playable duration', async () => {
@@ -236,7 +236,7 @@ describe('standalone video playback progress renderer', () => {
     expect(player.videoPlaybackCloseReady).toHaveBeenCalledExactlyOnceWith()
   })
 
-  it('clears completed state only on real playback and drains the final sample before close ack', async () => {
+  it('clears completed state only on real playback and commits the final sample before close ack', async () => {
     const readPlayback = vi.fn(async () => ({ ok: true, progress: progress(118_000, true) }))
     const beginPlayback = vi.fn(async () => ({ ok: true, lease: 'restarted-video', progress: null }))
     const player = createPlayer(readPlayback, beginPlayback)
@@ -254,11 +254,24 @@ describe('standalone video playback progress renderer', () => {
 
     player.video.currentTime = 12
     await player.requestClose()
-    expect(player.updatePlayback).toHaveBeenLastCalledWith({
-      lease: 'restarted-video', sequence: 2, positionMs: 12_000, durationMs: 120_000, completed: false,
+    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({
+      lease: 'restarted-video',
+      finalSample: { lease: 'restarted-video', sequence: 2, positionMs: 12_000, durationMs: 120_000, completed: false },
     })
-    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({ lease: 'restarted-video' })
     expect(player.videoPlaybackCloseReady).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it('sends only the lease when decoding resets before it has a checkpoint', async () => {
+    const player = createPlayer(undefined, async () => ({ ok: true, lease: 'no-sample' }))
+    player.video.dispatch('loadedmetadata')
+    await flushMicrotasks()
+    player.video.dispatch('playing')
+    await flushMicrotasks()
+    player.video.duration = NaN
+    player.video.error = { code: 3 }
+    player.video.dispatch('error')
+    await flushMicrotasks()
+    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({ lease: 'no-sample' })
   })
 
   it('does not replace a valid checkpoint with zero after a video decoder reset', async () => {
@@ -285,10 +298,13 @@ describe('standalone video playback progress renderer', () => {
     expect(player.updatePlayback).toHaveBeenCalledExactlyOnceWith({
       lease: 'decoder-reset-video', sequence: 1, positionMs: 55_000, durationMs: 120_000, completed: false,
     })
-    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({ lease: 'decoder-reset-video' })
+    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({
+      lease: 'decoder-reset-video',
+      finalSample: { lease: 'decoder-reset-video', sequence: 2, positionMs: 55_000, durationMs: 120_000, completed: false },
+    })
   })
 
-  it('waits for a queued seek checkpoint before closing the video window', async () => {
+  it('commits the latest unsampled position despite a stalled earlier update', async () => {
     let releaseFirst!: () => void
     const updatePlayback = vi.fn((input: unknown) => {
       if (updatePlayback.mock.calls.length === 1) return new Promise<{ ok: true }>(resolve => { releaseFirst = () => resolve({ ok: true }) })
@@ -315,20 +331,35 @@ describe('standalone video playback progress renderer', () => {
     await flushMicrotasks()
     expect(updatePlayback).toHaveBeenCalledTimes(1)
 
-    let closeFinished = false
-    const close = player.requestClose().then(() => { closeFinished = true })
-    await flushMicrotasks()
-    expect(closeFinished).toBe(false)
-    expect(player.closePlayback).not.toHaveBeenCalled()
-    expect(player.videoPlaybackCloseReady).not.toHaveBeenCalled()
+    player.video.currentTime = 56.5
+    await player.requestClose()
+    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({
+      lease: 'drain-video',
+      finalSample: { lease: 'drain-video', sequence: 3, positionMs: 56_500, durationMs: 120_000, completed: false },
+    })
+    expect(player.videoPlaybackCloseReady).toHaveBeenCalledExactlyOnceWith()
 
     releaseFirst()
-    await close
-    expect(updatePlayback).toHaveBeenCalledTimes(2)
-    expect(updatePlayback).toHaveBeenLastCalledWith({
-      lease: 'drain-video', sequence: 2, positionMs: 55_000, durationMs: 120_000, completed: false,
+    await flushMicrotasks()
+    expect(updatePlayback).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([[117.599, false], [117.6, true]])('computes completion at the 98%% boundary (%s seconds)', async (position, completed) => {
+    const player = createPlayer(undefined, async () => ({ ok: true, lease: 'threshold' }))
+    player.video.dispatch('loadedmetadata')
+    await flushMicrotasks()
+    player.video.dispatch('playing')
+    await flushMicrotasks()
+    player.video.currentTime = position
+    player.video.dispatch('seeked')
+    await flushMicrotasks()
+    expect(player.updatePlayback).toHaveBeenLastCalledWith(expect.objectContaining({
+      positionMs: Math.round(position * 1000), completed: false,
+    }))
+    await player.requestClose()
+    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({
+      lease: 'threshold',
+      finalSample: { lease: 'threshold', sequence: 2, positionMs: completed ? 0 : Math.round(position * 1000), durationMs: 120_000, completed },
     })
-    expect(player.closePlayback).toHaveBeenCalledExactlyOnceWith({ lease: 'drain-video' })
-    expect(player.videoPlaybackCloseReady).toHaveBeenCalledExactlyOnceWith()
   })
 })

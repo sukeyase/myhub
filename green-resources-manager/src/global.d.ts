@@ -29,6 +29,7 @@ import type {
   GameSessionTerminateInput,
   GameSessionOperationResult,
 } from './types/gameSession'
+import type { AddMediaBookmarkInput, MediaBookmark, MediaBookmarkIdentity, MediaBookmarkResult, MediaCoverUpdated } from './types/mediaBookmark'
 import type { BackgroundProviderStatusResult } from './types/backgroundProvider'
 import type { LanMobileStatusResult } from './types/lanMobile'
 import type {
@@ -346,7 +347,17 @@ declare global {
       beginPlayback?: (identity?: PlaybackProgressIdentity & { audioSourcePath?: string }) => Promise<PlaybackBeginResult>
       readAudioSidecar?: (leaseToken: string) => Promise<{ status: 'ready' | 'unavailable'; rows?: Array<{ time: number | null; text: string }> }>
       updatePlayback?: (input: PlaybackProgressUpdate) => Promise<PlaybackOperationResult>
-      closePlayback?: (input: { lease: string }) => Promise<PlaybackOperationResult>
+      closePlayback?: (input: { lease: string; finalSample?: PlaybackProgressUpdate }) => Promise<PlaybackOperationResult>
+      saveMangaReading?: (input: {
+        resourceId: string; sourcePageId: string; sourcePath: string; currentPage?: number; visitedAt?: string
+      }) => Promise<MediaBookmarkResult<{ visitedSessions?: string[] }>>
+      listMediaBookmarks?: (input: MediaBookmarkIdentity) => Promise<MediaBookmarkResult<{ bookmarks: MediaBookmark[] }>>
+      addMediaBookmark?: (input: AddMediaBookmarkInput) => Promise<MediaBookmarkResult<{ bookmark: MediaBookmark }>>
+      updateMediaBookmark?: (input: MediaBookmarkIdentity & { id: string; label?: string; note?: string | null }) => Promise<MediaBookmarkResult<{ bookmark: MediaBookmark }>>
+      deleteMediaBookmark?: (input: MediaBookmarkIdentity & { id: string }) => Promise<MediaBookmarkResult>
+      setMangaPageCover?: (input: { resourceId: string; pageIndex: number; pageName: string }) => Promise<MediaBookmarkResult<{ coverPath: string }>>
+      openVideoBookmark?: (input: { resourceId: string; id: string; themePack?: 'a' | 'b' | 'd'; colorScheme?: 'light' | 'dark' }) => Promise<MediaBookmarkResult>
+      onMediaCoverUpdated?: (callback: (data: MediaCoverUpdated) => void) => () => void
       onVideoPlaybackCloseRequested?: (callback: () => void | Promise<void>) => () => void
       videoPlaybackCloseReady?: () => Promise<PlaybackOperationResult>
 

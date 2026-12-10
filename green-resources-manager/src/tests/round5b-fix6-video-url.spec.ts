@@ -48,6 +48,15 @@ describe('Round 5B-Fix 6 — buildVideoPageUrl 规范 URL 构造', () => {
     expect(isAllowedVideoNavigation(`${url}#/jump`, PAGE)).toBe(true)
   })
 
+  it('keeps a verified numeric bookmark in the trusted video page URL', () => {
+    const url = buildVideoPageUrl(PAGE, 'D:\\movies\\a.mp4', '标题', { themePack: 'b', colorScheme: 'dark' }, 1250)
+    const query = new URL(url).searchParams
+    expect(query.get('bookmarkPositionMs')).toBe('1250')
+    expect(query.get('theme')).toBe('b')
+    expect(query.get('scheme')).toBe('dark')
+    expect(isAllowedVideoNavigation(url, PAGE)).toBe(true)
+  })
+
   it('编码后路径 / 逃逸仍被拒绝', () => {
     const base = PAGE_URL.href.slice(0, PAGE_URL.href.lastIndexOf('/') + 1)
     expect(isAllowedVideoNavigation(PAGE_URL.href, PAGE)).toBe(true)

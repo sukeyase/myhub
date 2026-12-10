@@ -51,6 +51,7 @@ function registerMediaPlaybackIpcHandlers(ipcMain, { service, getVideoBinding, a
   secureHandle(ipcMain, 'playback:read', async (event, input) => {
     const role = getTrustedRole(event.sender)
     let reference
+    let bookmarkPositionMs
     if (role === 'main' || role === 'folder') {
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
           Reflect.ownKeys(input).length !== 2 ||
@@ -63,12 +64,14 @@ function registerMediaPlaybackIpcHandlers(ipcMain, { service, getVideoBinding, a
       const binding = getVideoBinding(event.sender)
       if (!binding || binding.resourceType !== 'video' || !validResourceId(binding.resourceId)) return fail('NOT_FOUND')
       reference = { resourceType: 'video', resourceId: binding.resourceId, libraryId: binding.libraryId }
+      bookmarkPositionMs = binding.bookmarkPositionMs
     } else {
       return fail('UNAUTHORIZED')
     }
     const snapshot = service.readProgress(reference)
     if (!snapshot?.ok) return fail(snapshot?.code || 'PLAYBACK_UNAVAILABLE')
-    return { ok: true, progress: snapshot.progress }
+    return { ok: true, progress: snapshot.progress,
+      ...(Number.isSafeInteger(bookmarkPositionMs) ? { bookmarkPositionMs } : {}) }
   }, { allowedRoles: roles })
 
   secureHandle(ipcMain, 'playback:begin', async (event, input) => {
@@ -119,10 +122,17 @@ function registerMediaPlaybackIpcHandlers(ipcMain, { service, getVideoBinding, a
       : role === 'video' ? `electron:video:${event.sender.id}` : null
     if (!owner) return fail('UNAUTHORIZED')
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Reflect.ownKeys(input).length !== 1 || !Object.prototype.hasOwnProperty.call(input, 'lease') ||
+        !Reflect.ownKeys(input).every(key => key === 'lease' || (role === 'video' && key === 'finalSample')) ||
+        !Object.prototype.hasOwnProperty.call(input, 'lease') ||
         typeof input.lease !== 'string' || !LEASE_PATTERN.test(input.lease)) return fail('INVALID_INPUT')
     if (role === 'video' && !getVideoBinding(event.sender)) return fail('STALE_LEASE')
-    return service.close(input, owner)
+    if (Object.hasOwn(input, 'finalSample')) {
+      const finalSample = input.finalSample
+      if (!validSample(finalSample) || finalSample.lease !== input.lease) return fail('INVALID_INPUT')
+      const saved = service.update(finalSample, owner)
+      if (!saved?.ok) return saved || fail('PLAYBACK_UNAVAILABLE')
+    }
+    return service.close({ lease: input.lease }, owner)
   }, { allowedRoles: roles })
 
   const sidecarReads = new WeakSet()

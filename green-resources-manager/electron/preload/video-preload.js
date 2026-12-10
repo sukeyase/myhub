@@ -20,6 +20,11 @@ const api = {
     ipcRenderer.on('playback:prepare-video-close', listener)
     return () => ipcRenderer.removeListener('playback:prepare-video-close', listener)
   },
+  listVideoBookmarks: () => ipcRenderer.invoke('video:bookmarks:list'),
+  addVideoBookmark: (input) => ipcRenderer.invoke('video:bookmarks:add', input),
+  updateVideoBookmark: (input) => ipcRenderer.invoke('video:bookmarks:update', input),
+  deleteVideoBookmark: (input) => ipcRenderer.invoke('video:bookmarks:delete', typeof input === 'string' ? { id: input } : input),
+  saveVideoFrame: (input) => ipcRenderer.invoke('video:save-frame', input),
   listVideoEpisodes: () => ipcRenderer.invoke('video:list-episodes'),
   switchVideoEpisode: (id, sample) => ipcRenderer.invoke('video:switch-episode', id, sample),
   loadVideoSubtitles: () => ipcRenderer.invoke('video:load-subtitles'),

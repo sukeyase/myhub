@@ -10,13 +10,14 @@ vi.mock('../composables/themeAssets/useThemeAssets', () => ({
 
 let viewer: VueWrapper | undefined
 
-async function openReader(count = 6, initialPageIndex = 0) {
+async function openReader(count = 6, initialPageIndex = 0, overrides: Record<string, unknown> = {}) {
   viewer = mount(ComicViewer, {
     props: {
       visible: true,
       initialPageIndex,
       album: { name: 'Sample', resourceType: 'manga' },
       pages: Array.from({ length: count }, (_, index) => 'archive:///book.cbz#' + index + '.png'),
+      ...overrides,
     },
     global: { stubs: { 'fun-button': { template: '<button><slot /></button>' }, AppIcon: true } },
   })
@@ -28,6 +29,11 @@ function element<T extends HTMLElement>(selector: string): T {
   const result = document.querySelector<T>('.comic-viewer-overlay ' + selector)
   if (!result) throw new Error('Missing reader element ' + selector)
   return result
+}
+
+async function setMode(modeIndex: number) {
+  element<HTMLButtonElement>('.reader-segments button:nth-child(' + modeIndex + ')').click()
+  await flushPromises()
 }
 
 async function select(label: string, value: string) {
@@ -50,6 +56,93 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('immersive reader', () => {
+  it('reserves center clicks for chrome and reverses the two edge turn zones in RTL', async () => {
+    const wrapper = await openReader(6, 2)
+    vi.useFakeTimers()
+    const stage = element('.main-reading-area')
+    Object.defineProperty(stage, 'getBoundingClientRect', { value: () => ({ left: 0, width: 1000 }) })
+    const clickAt = (clientX: number) => stage.dispatchEvent(new MouseEvent('click', { clientX, detail: 1, bubbles: true }))
+    expect(element('.comic-viewer-header').hasAttribute('inert')).toBe(true)
+    clickAt(500)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(element('.comic-viewer-header').hasAttribute('inert')).toBe(false)
+    clickAt(780)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.emitted('page-change')).toBeUndefined()
+    clickAt(781)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.emitted('page-change')).toEqual([[3]])
+    await select('阅读方向', 'rtl')
+    clickAt(781)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.emitted('page-change')).toEqual([[3], [2]])
+    clickAt(10)
+    stage.dispatchEvent(new MouseEvent('dblclick', { clientX: 10, bubbles: true }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(wrapper.emitted('page-change')).toEqual([[3], [2]])
+  })
+
+  it('offers the first page for an authoritative resume and expires the notice after four seconds', async () => {
+    vi.useFakeTimers()
+    const wrapper = await openReader(6, 2, { resumedPageIndex: 2 })
+    expect(element('.reader-resume').textContent).toContain('第 3 页')
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(element('.reader-resume')).toBeTruthy()
+    element<HTMLButtonElement>('.reader-resume button').click()
+    expect(wrapper.emitted('page-change')).toEqual([[0]])
+    await nextTick()
+    expect(document.querySelector('.reader-resume')).toBeNull()
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(document.querySelector('.reader-resume')).toBeNull()
+  })
+
+  it('uses only the bound manga identity and selected page for bookmark and cover actions', async () => {
+    const listMediaBookmarks = vi.fn().mockResolvedValue({
+      ok: true, bookmarks: [{ id: 'one', pageIndex: 0, label: '' }, { id: 'three', pageIndex: 2, label: '' }],
+    })
+    const addMediaBookmark = vi.fn().mockResolvedValue({ ok: true })
+    const setMangaPageCover = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('electronAPI', { listMediaBookmarks, addMediaBookmark, setMangaPageCover })
+    try {
+      const wrapper = await openReader(3, 1, { pages: ['C:/book/1.png', 'C:/book/2.png', 'C:/book/3.png'] })
+      key('B')
+      expect(addMediaBookmark).not.toHaveBeenCalled()
+      expect((document.querySelector('.reader-options-menu button:last-child')?.textContent ?? '')).not.toContain('设当前页')
+      await wrapper.setProps({ boundAlbumId: 'album-id' })
+      await flushPromises()
+      key('B')
+      await flushPromises()
+      expect(addMediaBookmark).toHaveBeenCalledWith({
+        resourceType: 'manga', resourceId: 'album-id', pageIndex: 1, label: '',
+      })
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.reader-options-menu button'))
+        .find(button => button.textContent?.includes('设当前页'))!.click()
+      await flushPromises()
+      expect(setMangaPageCover).toHaveBeenCalledWith({ resourceId: 'album-id', pageIndex: 1, pageName: '2.png' })
+      key('T')
+      await nextTick()
+      const mark = element<HTMLSelectElement>('.reader-bookmarks select')
+      mark.value = '0'
+      mark.dispatchEvent(new Event('change', { bubbles: true }))
+      expect(wrapper.emitted('page-change')).toEqual([[0]])
+      await select('筛选页面', 'true')
+      expect(Array.from(document.querySelectorAll('.thumbnail-item'), node => node.getAttribute('data-page-index')))
+        .toEqual(['0', '2'])
+      element<HTMLButtonElement>('.thumbnail-item[data-page-index="2"]').click()
+      await flushPromises()
+      expect(wrapper.emitted('page-change')).toEqual([[0], [2]])
+      expect(element('.reader-bookmark-action').getAttribute('aria-pressed')).toBe('true')
+      await select('筛选页面', 'false')
+      expect(document.querySelectorAll('.thumbnail-item')).toHaveLength(3)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('comic reader mode controls', () => {
   it('preserves the selected page when changing modes and persists spread settings', async () => {
     const wrapper = await openReader(6, 2)
@@ -57,7 +150,7 @@ describe('comic reader mode controls', () => {
     expect(element('.comic-image').classList.contains('image-width')).toBe(true)
     await select('适应方式', 'original')
     expect(element('.comic-image').classList.contains('image-original')).toBe(true)
-    await select('阅读模式', 'spread')
+    await setMode(3)
     await select('阅读方向', 'rtl')
     element<HTMLInputElement>('.reader-checkbox input').click()
     await flushPromises()
@@ -71,14 +164,14 @@ describe('comic reader mode controls', () => {
     expect(element('.comic-spread').querySelectorAll('img')).toHaveLength(1)
     wrapper.unmount()
     await openReader(6, 2)
-    expect(element<HTMLSelectElement>('[aria-label="阅读模式"]').value).toBe('spread')
+    expect(element('.reader-segments button:nth-child(3)').getAttribute('aria-pressed')).toBe('true')
     expect(element<HTMLSelectElement>('[aria-label="阅读方向"]').value).toBe('rtl')
     expect(element<HTMLInputElement>('.reader-checkbox input').checked).toBe(true)
   })
 
   it('loads a bounded Webtoon neighborhood and preserves the visible offset after images resolve', async () => {
     const wrapper = await openReader(500, 250)
-    await select('阅读模式', 'webtoon')
+    await setMode(2)
     const scroller = element('.webtoon-scroll')
     const rows = scroller.querySelectorAll<HTMLElement>('.webtoon-page')
     expect(rows).toHaveLength(500)
@@ -110,13 +203,13 @@ describe('comic reader mode controls', () => {
     scroller.dispatchEvent(new Event('scroll'))
     expect(wrapper.emitted('page-change')).toEqual([[252]])
 
+    expect(document.querySelector('.sidebar-preview')).toBeNull()
     key('t')
     await nextTick()
-    expect(document.querySelector('.sidebar-preview')).toBeNull()
-    expect(document.querySelector('.comic-viewer-overlay.rail-hidden')).not.toBeNull()
+    expect(element('.sidebar-preview')).toBeTruthy()
     key('T')
     await nextTick()
-    expect(element('.sidebar-preview')).toBeTruthy()
+    expect(document.querySelector('.comic-viewer-overlay.rail-hidden')).not.toBeNull()
   })
 
   it('throttles paged wheel navigation and reserves modified wheel and double click for zoom', async () => {
@@ -176,7 +269,7 @@ describe('comic reader mode controls', () => {
     expect(image.style.transform).toBe('translate3d(0px, 0px, 0) scale(1)')
     expect(container.scrollTop).toBe(0)
     image.dispatchEvent(new MouseEvent('dblclick', { clientX: 200, clientY: 200, bubbles: true }))
-    await select('阅读模式', 'spread')
+    await setMode(3)
     expect(element('.comic-spread').style.transform).toBe('translate3d(0px, 0px, 0) scale(1)')
     expect(element('.page-info strong').textContent).toBe('3')
     expect(wrapper.emitted('page-change')).toBeUndefined()
@@ -184,14 +277,14 @@ describe('comic reader mode controls', () => {
 
   it('stops playback when making the current spread terminal with the cover option', async () => {
     const wrapper = await openReader(5, 3)
-    await select('阅读模式', 'spread')
+    await setMode(3)
     vi.useFakeTimers()
     key(' ')
     await nextTick()
-    expect(element('.slideshow-controls').classList.contains('slideshow-playing')).toBe(true)
+    expect(element('.reader-autoplay').textContent).toContain('暂停')
     element<HTMLInputElement>('.reader-checkbox input').click()
     await nextTick()
-    expect(element('.slideshow-controls').classList.contains('slideshow-playing')).toBe(false)
+    expect(element('.reader-autoplay').textContent).toContain('自动播放')
     await vi.advanceTimersByTimeAsync(6000)
     expect(wrapper.emitted('page-change')).toBeUndefined()
   })
@@ -214,7 +307,7 @@ describe('comic reader mode controls', () => {
 
   it.each([3, 5, 8])('advances after %d seconds, supports Space pause, and clears the timer on close', async (interval) => {
     const wrapper = await openReader()
-    const control = element<HTMLSelectElement>('.slideshow-controls select')
+    const control = element<HTMLSelectElement>('[aria-label="播放间隔"]')
     control.value = String(interval)
     control.dispatchEvent(new Event('change', { bubbles: true }))
     await nextTick()

@@ -50,7 +50,18 @@ type PageRow = Record<string, unknown>
 type Result = { ok: boolean; message?: string }
 type ResourceActionOptions = { handlerName?: string }
 
+type SaveMangaReading = (input: {
+  resourceId: string
+  sourcePageId: string
+  sourcePath: string
+  currentPage?: number
+  visitedAt?: string
+}) => Promise<Result & { visitedSessions?: string[] }>
+type MediaCoverUpdate = { resourceType: 'manga' | 'video'; resourceId: string; coverPath: string }
+
 interface ApiMock {
+  saveMangaReading?: Mock<SaveMangaReading>
+  onMediaCoverUpdated: Mock<(callback: (event: MediaCoverUpdate) => void) => () => void>
   onMediaGroupsChanged: Window['electronAPI']['onMediaGroupsChanged']
   readJsonFile: Mock<(path: string) => Promise<{ success: boolean; data?: unknown; error?: string }>>
   writeJsonFile: Mock<(path: string, data: unknown) => Promise<{ success: boolean }>>
@@ -194,6 +205,7 @@ function mangaRow(id: string, resourcePath: string, currentPage = 0): PageRow {
 
 interface MountOptions {
   rows: PageRow[]
+  saveMangaReading?: SaveMangaReading
   listImageFiles?: (path: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
   saveResource?: (resourceType: string, resource: unknown) => Promise<Result>
 }
@@ -207,6 +219,8 @@ interface MountedPage {
 
 async function mountMangaPage(options: MountOptions): Promise<MountedPage> {
   const api: ApiMock = {
+    ...(options.saveMangaReading ? { saveMangaReading: vi.fn(options.saveMangaReading) } : {}),
+    onMediaCoverUpdated: vi.fn(() => () => {}),
     onMediaGroupsChanged: vi.fn(() => () => undefined),
     readJsonFile: vi.fn(async () => ({ success: false, error: 'not found' })),
     writeJsonFile: vi.fn(async () => ({ success: true })),
@@ -346,6 +360,36 @@ describe('comic progress persistence owner', () => {
     expect(entry.page.currentPageIndex).toBe(1)
     expect(entry.api.sqliteSaveResource).toHaveBeenCalledTimes(1)
     expect(savedCandidate(entry.api)).toMatchObject({ id: 'preview', currentPage: 2 })
+  })
+
+  it('writes native manga reading fields without overwriting a newer cover or marking the whole resource saved', async () => {
+    const patch = deferred<Result>()
+    deferredReleases.push(() => patch.resolve({ ok: true }))
+    const sourcePath = 'C:\\owned-fixtures\\atomic'
+    const entry = await mountMangaPage({
+      rows: [mangaRow('atomic', sourcePath, 1)],
+      saveMangaReading: input => input.visitedAt
+        ? Promise.resolve({ ok: true, visitedSessions: [input.visitedAt] })
+        : patch.promise,
+    })
+    mounted.push(entry)
+    await openManga(entry.page, 'atomic')
+    await vi.waitFor(() => expect(entry.api.saveMangaReading).toHaveBeenCalledWith({
+      resourceId: 'atomic', sourcePageId: 'images', sourcePath, visitedAt: expect.any(String),
+    }))
+    const write = entry.page.handleComicViewerPageChange(1)
+    await vi.waitFor(() => expect(entry.api.saveMangaReading).toHaveBeenLastCalledWith({
+      resourceId: 'atomic', sourcePageId: 'images', sourcePath, currentPage: 2,
+    }))
+    const coverUpdated = entry.api.onMediaCoverUpdated.mock.calls[0][0]
+    coverUpdated({ resourceType: 'video', resourceId: 'atomic', coverPath: 'video/foreign.jpg' })
+    expect(entry.page.items[0].coverPath.value).toBe('')
+    coverUpdated({ resourceType: 'manga', resourceId: 'atomic', coverPath: 'manga/new.jpg' })
+    patch.resolve({ ok: true })
+    await write
+    expect(entry.api.sqliteSaveResource).not.toHaveBeenCalled()
+    expect(entry.page.items[0].coverPath.value).toBe('manga/new.jpg')
+    expect(entry.page.items[0].currentPage.value).toBe(2)
   })
 
   it('persists the 1-based page as a narrow source-row candidate and drains it on page exit', async () => {

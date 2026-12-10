@@ -207,7 +207,7 @@ describe('B4 封面迁移 — 租约与生命周期', () => {
     expect(mediaSrc).toMatch(/removeEventListener\('storage', this\.handleStorageChange\)/)
     expect(mediaSrc).toMatch(/removeEventListener\('disguise-mode-changed'/)
     const comicSrc = readFileSync(resolve(process.cwd(), 'src/components/ComicViewer.vue'), 'utf8')
-    expect(comicSrc).toMatch(/removeEventListener\('keydown', this\.handleKeydown\)/)
+    expect(comicSrc).toMatch(/removeEventListener\('keydown', this\.handleKeydown, true\)/)
     expect(comicSrc).toMatch(/this\.cleanup\(\)/)
   })
 })
@@ -225,6 +225,41 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
     expect(w.find('img').attributes('src')).toBe('file:///user-cover.png')
     const w2 = mountDetailPanel({ resourceType: 'game', name: 'G' }, 'game')
     expect(w2.find('img').attributes('src')).toBe('themes/a/covers/game.svg')
+  })
+
+  it('refreshes bookmarks for a visible legacy video row and only opens the identified bookmark', async () => {
+    const listMediaBookmarks = vi.fn()
+      .mockResolvedValueOnce({ ok: true, bookmarks: [] })
+      .mockResolvedValue({ ok: true, bookmarks: [{ id: 'mark-a', positionMs: 65_200, label: 'Scene', note: 'Plain text' }] })
+    const openVideoBookmark = vi.fn().mockResolvedValue({ ok: true })
+    const originalApi = window.electronAPI
+    const originalThemePack = document.documentElement.dataset.themePack
+    const originalColorScheme = document.documentElement.dataset.colorScheme
+    document.documentElement.dataset.themePack = 'd'
+    document.documentElement.dataset.colorScheme = 'dark'
+    Object.defineProperty(window, 'electronAPI', { configurable: true, writable: true, value: { listMediaBookmarks, openVideoBookmark } })
+    try {
+      const panel = mountDetailPanel({ resourceType: 'movie', id: 'registered-video' }, 'video')
+      await flushPromises()
+      expect(panel.find('.detail-video-bookmarks').exists()).toBe(false)
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(listMediaBookmarks).toHaveBeenLastCalledWith({ resourceType: 'video', resourceId: 'registered-video' })
+      expect(panel.get('.detail-video-bookmarks button').text()).toContain('0:01:05')
+      expect(panel.get('.detail-video-bookmark-note').text()).toBe('Plain text')
+      await panel.get('.detail-video-bookmarks button').trigger('click')
+      expect(openVideoBookmark).toHaveBeenCalledWith({
+        resourceId: 'registered-video', id: 'mark-a', themePack: 'd', colorScheme: 'dark',
+      })
+      await panel.setProps({ mediaBookmarksEnabled: false })
+      expect(panel.find('.detail-video-bookmarks').exists()).toBe(false)
+    } finally {
+      Object.defineProperty(window, 'electronAPI', { configurable: true, writable: true, value: originalApi })
+      if (originalThemePack === undefined) delete document.documentElement.dataset.themePack
+      else document.documentElement.dataset.themePack = originalThemePack
+      if (originalColorScheme === undefined) delete document.documentElement.dataset.colorScheme
+      else document.documentElement.dataset.colorScheme = originalColorScheme
+    }
   })
 
   it('ComicViewer 漫画封面使用 manga', async () => {
@@ -296,6 +331,7 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
     resolvePage(pages[1])
     await flushPromises()
     expect(w.get('.comic-image').attributes('src')).toBe(pages[1])
+    await w.get('[title="页面预览 (T)"]').trigger('click')
     expect(w.get('.thumbnail-item[aria-current="page"]').attributes('aria-label')).toBe('第 2 页')
     await w.setProps({ initialPageIndex: 1 })
     expect(w.emitted('page-change')).toEqual([[1]])
@@ -593,6 +629,7 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
 
   it('ComicViewer 缩略图终态后来源变化不继承旧终态', async () => {
     const w = mountComicViewer({ pages: ['bad1.png', 'bad2.png'] })
+    await w.get('[title="页面预览 (T)"]').trigger('click')
     let thumbs = w.findAll('.thumbnail-image')
     expect(thumbs).toHaveLength(2)
     await thumbs[0].trigger('error')

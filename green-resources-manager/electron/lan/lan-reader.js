@@ -341,4 +341,4 @@ function createLanReader({ Database, resolveDatabasePath, resolveMediaPath = cre
   return { readLanReader, readReaderKind, readReadingId }
 }
 
-module.exports = { createLanReader, createLanReadingKey }
+module.exports = { createLanReader, createLanReadingKey, checkedStat, withFile, dimensions }

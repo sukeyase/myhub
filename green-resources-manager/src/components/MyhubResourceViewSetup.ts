@@ -186,6 +186,7 @@ import GroupSplitDialog from './GroupSplitDialog.vue'
 import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
 import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
+import { applyMediaCoverUpdate } from '../utils/applyMediaCoverUpdate'
 import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup, canViewMediaGroupsForResourcePage, isAnimatedGifResource } from '../utils/mediaResourceIdentity'
 import { mediaCardTypeForResource, resolveChildInstances } from '../utils/resourceTypeRegistry'
 
@@ -2622,6 +2623,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       isDetailOpen: () => detailPanel.showDetailDialog.value,
       onViewActivity: async (album: unknown) => {
         // PLAN-031：按完整权威身份（`${resourceType}:${id}`）匹配，避免同 id 不同资源类型写错对象
+        if (window.electronAPI?.saveMangaReading && album instanceof BaseResources &&
+            normalizeMediaResourceIdentity(String(BaseResources.extractPrimitiveValue(album.resourceType))) === 'manga') return
         const albumKey = resourceIdentityKey(album)
         if (albumKey === null) return
         const item = items.value.find((i) => resourceIdentityKey(i) === albumKey)
@@ -2657,6 +2660,32 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const ebookReaderV2FilePath = ref<string>('')
     const epubReadingSession = ref<any>(null)
     const novelReaderResolvedPath = ref('')
+    const unsubscribeMediaCover = window.electronAPI?.onMediaCoverUpdated?.(update => {
+      const scope = captureBatchSaveScope()
+      if (!isBatchSaveScopeCurrent(scope)) return
+      for (const item of scope.items) {
+        if (applyMediaCoverUpdate(item, update)) {
+          scopedSaver.applyPersistedPatch(update.resourceId, { coverPath: update.coverPath }, 'media-cover')
+        }
+      }
+      for (const cache of folderTree.childrenCache.value.values()) {
+        for (const row of cache.resources) {
+          if (row && typeof row === 'object') {
+            applyMediaCoverUpdate(row, update)
+            applyMediaCoverUpdate(folderTreeResourceInstances.get(row), update)
+          }
+        }
+      }
+      for (const { resource, saver } of cacheOnlyResourceSavers.values()) {
+        if (applyMediaCoverUpdate(resource, update)) {
+          saver.applyPersistedPatch(update.resourceId, { coverPath: update.coverPath }, 'media-cover')
+        }
+      }
+      applyMediaCoverUpdate(detailPanel.selectedItem.value, update)
+      applyMediaCoverUpdate(comicViewerSession.currentAlbum.value, update)
+    })
+    onBeforeUnmount(() => unsubscribeMediaCover?.())
+
     type NovelReaderSourceSession = MyhubNovelReaderSourceSession<ReturnType<typeof captureBatchSaveScope>>
     const readerSessions = useMyhubReaderSessions<ReturnType<typeof captureBatchSaveScope>>({
       scopedSaver,
@@ -2798,6 +2827,19 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       if (!snapshot.sourcePath) throw new Error('OPEN_WITH_TARGET_INVALID')
       const now = new Date().toISOString()
       const target = snapshot.mutationTarget
+
+      if (snapshot.canonicalType === 'manga' && window.electronAPI?.saveMangaReading) {
+        const result = await window.electronAPI.saveMangaReading({
+          resourceId: snapshot.id, sourcePageId: snapshot.sourcePageId, sourcePath: snapshot.sourcePath, visitedAt: now,
+        })
+        if (result.ok === false) throw new Error(result.code)
+        if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+        if (!Array.isArray(result.visitedSessions)) throw new Error('INVALID_MANGA_READING_ACK')
+        setResourceVisitedSessions(snapshot.resource, result.visitedSessions)
+        const saver = target && !target.cacheOnly ? scopedSaver : getResourceOpenWithSourceSaver(snapshot)
+        saver.applyPersistedPatch(snapshot.id, { visitedSessions: result.visitedSessions }, 'manga-reading')
+        return
+      }
 
       if (target && !target.cacheOnly) {
         const item = target.scope.items.find(candidate => sameResourceObjectReference(candidate, snapshot.resource))
@@ -6543,6 +6585,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         album: selected,
         pages: detailPages.value,
         initialPageIndex: actualIndex,
+        canonicalPages: previewKind === 'manga' && previewLoader.ownsCanonicalImagePreview(selected),
       })
 
       if (previewKind !== 'manga' || !(selected instanceof BaseResources)) {
@@ -6566,6 +6609,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           isActionCurrent,
         )
         activateComicReaderProgressSession(session)
+        if (window.electronAPI?.saveMangaReading) session.pendingVisitAt = new Date().toISOString()
         void session.saveProgress({ currentPage: comicViewerSession.currentPageIndex.value + 1 })
           .catch(() => reportComicReaderProgressFailure(session))
       } catch {
@@ -7205,6 +7249,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       terminateGame,
       // PLAN-030：漫画查看器会话状态与方法（同一 ref / 同一函数，不复制第二份）
       showComicViewer: comicViewerSession.showComicViewer,
+      comicResumedPageIndex: comicViewerSession.resumedPageIndex,
+      comicBoundAlbumId: comicViewerSession.boundAlbumId,
       currentAlbum: comicViewerSession.currentAlbum,
       pages: comicViewerSession.pages,
       currentPageIndex: comicViewerSession.currentPageIndex,

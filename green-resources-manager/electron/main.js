@@ -62,6 +62,8 @@ const { createLanDiscoveryReader } = require('./lan/lan-discovery')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 const { createMediaPlaybackService } = require('./database/media-playback')
 const { registerMediaPlaybackIpcHandlers } = require('./ipc/media-playback-handlers')
+const { registerMediaBookmarkHandlers } = require('./ipc/media-bookmark-handlers')
+const { createMediaBookmarks } = require('./database/media-bookmarks')
 const { createMediaPathResolver } = require('./lan/lan-media')
 const { createResourcePreviewService } = require('./services/resource-preview-service')
 const { createResourceGifAuthorizer } = require('./services/resource-gif-authorizer')
@@ -475,6 +477,23 @@ if (!gotTheLock) {
       acknowledgeVideoClose: videoWindowModule.acknowledgePlaybackClose,
     })
     
+    registerMediaBookmarkHandlers(ipcMain, {
+      bookmarks: createMediaBookmarks(lanCatalogStorage),
+      playback: mediaPlayback,
+      getVideoBinding: videoWindowModule.getMediaBookmarkBinding,
+      resolveMediaPath: resolveDesktopMediaPath,
+      openVideoWindow: (file, options) => videoWindowModule.openVideoWindow(file, options, isDev),
+      nativeImage,
+      onCoverUpdated: data => {
+        const { getTrustedRole } = require('./utils/trusted-webcontents')
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.isDestroyed() && ['main', 'folder'].includes(getTrustedRole(window.webContents))) {
+            window.webContents.send('media:cover-updated', data)
+          }
+        }
+      },
+    })
+
     // 桌宠统计和文本阅读按需打开当前存档数据库。测试进程不注入生产工厂。
     const dbFactory = process.env.VITEST || process.env.NODE_ENV === 'test'
       ? null
@@ -642,6 +661,16 @@ if (!gotTheLock) {
 
     // 从数据库读取页面数据
     secureHandle(ipcMain, 'sqlite-get-page-data', (event, pageId) => sqlite.getPageData(pageId))
+
+    const { createMangaReadingWriter } = require('./database/manga-reading')
+    const saveMangaReading = createMangaReadingWriter(lanCatalogStorage)
+    secureHandle(ipcMain, 'manga:save-reading', (event, input, ...extra) => {
+      if (extra.length) return { ok: false, code: 'INVALID_INPUT' }
+      const { getTrustedRole } = require('./utils/trusted-webcontents')
+      const role = getTrustedRole(event.sender)
+      const folderId = role === 'folder' ? folderWindowModule.getFolderScope(event.sender) : undefined
+      return saveMangaReading(input, folderId)
+    }, { allowedRoles: ['main', 'folder'] })
     
     // 保存资源到数据库
     secureHandle(ipcMain, 'sqlite-save-resource', (event, resourceType, resource) => sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted))

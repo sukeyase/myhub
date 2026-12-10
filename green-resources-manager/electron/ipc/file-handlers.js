@@ -36,12 +36,12 @@ const fs = require('fs')
 const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 const { shell } = require('electron')
-const { SUPPORTED_IMAGE_FORMATS, MAX_BACKUP_FILES } = require('../utils/constants')
+const { MAX_BACKUP_FILES } = require('../utils/constants')
+const { sortComicPageNames } = require('../utils/comic-page-list')
 const { normalizePath } = require('../utils/path-utils')
 
 /** CBZ/ZIP 漫画包扩展名 */
 const CBZ_ARCHIVE_EXT = ['.cbz', '.zip']
-const imageExtensions = new Set(SUPPORTED_IMAGE_FORMATS.map(format => '.' + format.toLowerCase()))
 
 /**
  * 注册与文件操作相关的 IPC 处理器。
@@ -178,10 +178,8 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
       }
 
       const entries = await fs.promises.readdir(folderPath, { withFileTypes: true })
-      const files = entries
-        .filter(entry => entry.isFile() && imageExtensions.has(path.extname(entry.name).toLowerCase()))
-        .map(entry => path.join(folderPath, entry.name))
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      const files = sortComicPageNames(entries.filter(entry => entry.isFile()).map(entry => entry.name))
+        .map(name => path.join(folderPath, name))
 
       return { success: true, files }
     } catch (error) {
@@ -202,10 +200,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
         return { success: false, error: '仅支持 .cbz 或 .zip 格式' }
       }
       const entryNames = await require('../utils/archive-protocol').listArchiveEntriesFast(archivePath)
-      const files = entryNames
-        .filter(name => !name.endsWith('/') && !name.endsWith('\\'))
-        .filter(name => imageExtensions.has(path.extname(name).toLowerCase()))
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      const files = sortComicPageNames(entryNames)
       return { success: true, files }
     } catch (error) {
       return { success: false, error: error.code === 'ENOENT' ? '压缩包不存在' : error.message }

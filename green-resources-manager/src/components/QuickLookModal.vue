@@ -30,9 +30,44 @@ const disguiseMode = ref(isDisguiseModeEnabled())
 const preview = useQuickLookPreview()
 let ownedAudioElement: HTMLAudioElement | null = null
 let ownedVideoElement: HTMLVideoElement | null = null
-let autoPreviewTimer: number | null = null
-let autoPreviewElement: HTMLMediaElement | null = null
+const previewVolume = ref(0.75)
+let previewGeneration = 0
 const mediaError = ref(false)
+const IMAGE_ZOOM = 1.75
+const imageZoom = ref<{ width: number; height: number; viewportHeight: number } | null>(null)
+const previewElement = ref<HTMLElement | null>(null)
+
+function resetImageZoom(): void {
+  imageZoom.value = null
+  if (previewElement.value) {
+    previewElement.value.scrollLeft = 0
+    previewElement.value.scrollTop = 0
+  }
+}
+
+async function toggleImageZoom(event?: MouseEvent): Promise<void> {
+  if (!props.visible || disguiseMode.value || preview.state.value.kind !== 'image' || mediaError.value) return
+  const scroller = previewElement.value
+  const image = scroller?.querySelector('img')
+  if (!scroller || !image) return
+  if (imageZoom.value) {
+    resetImageZoom()
+    return
+  }
+  const fit = image.getBoundingClientRect()
+  if (!fit.width || !fit.height) return
+  const viewport = scroller.getBoundingClientRect()
+  const x = event ? Math.min(1, Math.max(0, (event.clientX - fit.left) / fit.width)) : 0.5
+  const y = event ? Math.min(1, Math.max(0, (event.clientY - fit.top) / fit.height)) : 0.5
+  const anchorX = event ? event.clientX - viewport.left : scroller.clientWidth / 2
+  const anchorY = event ? event.clientY - viewport.top : scroller.clientHeight / 2
+  imageZoom.value = { width: fit.width * IMAGE_ZOOM, height: fit.height * IMAGE_ZOOM, viewportHeight: viewport.height }
+
+  await nextTick()
+  if (!imageZoom.value || previewElement.value !== scroller || !image.isConnected) return
+  scroller.scrollLeft = image.offsetLeft + image.offsetWidth * x - anchorX
+  scroller.scrollTop = image.offsetTop + image.offsetHeight * y - anchorY
+}
 const pdfCanvas = ref<HTMLCanvasElement | null>(null)
 const pdfLoading = ref(false)
 const pdfPageCount = ref(0)
@@ -151,14 +186,9 @@ function stopMediaElement(element: HTMLMediaElement | null): void {
   try { element.load() } catch { /* browser media engine may already be closed */ }
 }
 
-function clearAutoPreview(): void {
-  if (autoPreviewTimer !== null) window.clearTimeout(autoPreviewTimer)
-  autoPreviewTimer = null
-  autoPreviewElement = null
-}
-
 function setAudioElement(value: Element | null): void {
   if (value instanceof HTMLAudioElement) {
+    value.volume = previewVolume.value
     ownedAudioElement = value
     return
   }
@@ -168,6 +198,7 @@ function setAudioElement(value: Element | null): void {
 
 function setVideoElement(value: Element | null): void {
   if (value instanceof HTMLVideoElement) {
+    value.volume = previewVolume.value
     ownedVideoElement = value
     return
   }
@@ -176,25 +207,16 @@ function setVideoElement(value: Element | null): void {
 }
 
 function releaseMedia(): void {
-  clearAutoPreview()
+  previewGeneration += 1
   stopMediaElement(ownedAudioElement)
   stopMediaElement(ownedVideoElement)
   ownedAudioElement = null
   ownedVideoElement = null
 }
 
-function beginShortPreview(event: Event): void {
+function rememberVolume(event: Event): void {
   const element = event.currentTarget
-  if (!(element instanceof HTMLMediaElement)) return
-  void element.play().then(() => {
-    clearAutoPreview()
-    autoPreviewElement = element
-    autoPreviewTimer = window.setTimeout(() => {
-      if (autoPreviewElement !== element) return
-      try { element.pause() } catch { /* detached media is already stopped */ }
-      clearAutoPreview()
-    }, 12_000)
-  }).catch(() => { /* controls remain available when autoplay is blocked */ })
+  if (element instanceof HTMLMediaElement) previewVolume.value = element.volume
 }
 
 function handleMediaError(event: Event): void {
@@ -207,6 +229,7 @@ let disguiseListener: (() => void) | null = null
 function refreshDisguiseMode(): void {
   const next = isDisguiseModeEnabled()
   if (next === disguiseMode.value) return
+  resetImageZoom()
   disguiseMode.value = next
   releaseMedia()
   if (next) {
@@ -221,6 +244,7 @@ watch(() => [props.visible, props.currentItem?.key, props.currentItem?.resource]
   releaseMedia()
   clearPdf()
   mediaError.value = false
+  resetImageZoom()
   preview.clear()
   if (visible && props.currentItem) void preview.load(props.currentItem, disguiseMode.value)
   if (visible) {
@@ -236,14 +260,17 @@ watch(() => preview.state.value.pdfBytes, bytes => {
   void renderPdfFirstPage(bytes)
 }, { flush: 'post' })
 
+watch(() => preview.state.value.sourceUrl, resetImageZoom, { flush: 'sync' })
+
 watch(() => preview.state.value.sourceUrl, async sourceUrl => {
   if (!sourceUrl || !props.visible || disguiseMode.value) return
+  const generation = previewGeneration
   await nextTick()
-  if (!props.visible || disguiseMode.value) return
+  if (generation !== previewGeneration || sourceUrl !== preview.state.value.sourceUrl || !props.visible || disguiseMode.value) return
   const media = preview.state.value.kind === 'video' ? ownedVideoElement
     : preview.state.value.kind === 'audio' ? ownedAudioElement
       : null
-  if (media) beginShortPreview({ currentTarget: media } as unknown as Event)
+  if (media) void media.play().catch(() => { /* Manual controls remain available. */ })
 }, { flush: 'post' })
 
 function clearPdf(): void {
@@ -300,6 +327,9 @@ function requestClose(): void {
 }
 
 function requestOpen(mode: QuickLookOpenMode): void {
+  if (disguiseMode.value || !props.visible || !props.currentItem) return
+  ownedAudioElement?.pause()
+  ownedVideoElement?.pause()
   emit('open', mode)
 }
 
@@ -348,7 +378,9 @@ if (typeof window !== 'undefined') {
         </span>
       </div>
 
-      <div class="quicklook-modal__preview" :aria-busy="preview.state.value.loading || pdfLoading">
+      <div ref="previewElement" class="quicklook-modal__preview"
+        :class="{ 'quicklook-modal__preview--zoomed': imageZoom }"
+        :style="imageZoom ? { height: imageZoom.viewportHeight + 'px' } : undefined" :aria-busy="preview.state.value.loading || pdfLoading">
         <p v-if="disguiseMode" class="quicklook-modal__message" role="status">{{ t('app.quickLook.hidden') }}</p>
         <template v-else-if="preview.state.value.kind === 'pdf'">
           <div class="quicklook-modal__pdf-wrap">
@@ -363,15 +395,21 @@ if (typeof window !== 'undefined') {
         </p>
         <p v-else-if="mediaError" class="quicklook-modal__message" role="status">{{ t('app.quickLook.previewFailed') }}</p>
         <template v-else-if="preview.state.value.kind === 'image' && preview.state.value.sourceUrl">
-          <img class="quicklook-modal__image" :src="preview.state.value.sourceUrl" :alt="modalTitle" @error="handleMediaError">
+          <button type="button" class="quicklook-modal__image-zoom" :aria-pressed="Boolean(imageZoom)"
+            :aria-label="(locale.startsWith('zh') ? '缩放预览图 · ' : 'Zoom preview image · ') + modalTitle"
+            @dblclick="toggleImageZoom" @keydown.enter.prevent="toggleImageZoom()" @keydown.space.prevent="toggleImageZoom()">
+            <img :key="preview.state.value.sourceUrl" class="quicklook-modal__image"
+              :style="imageZoom ? { width: imageZoom.width + 'px', height: imageZoom.height + 'px' } : undefined"
+              :src="preview.state.value.sourceUrl" :alt="modalTitle" @error="handleMediaError">
+          </button>
         </template>
         <template v-else-if="preview.state.value.kind === 'video' && preview.state.value.sourceUrl">
-          <video :ref="setVideoElement" class="quicklook-modal__video" :src="preview.state.value.sourceUrl" controls muted playsinline preload="metadata" @error="handleMediaError" />
+          <video :ref="setVideoElement" class="quicklook-modal__video" :src="preview.state.value.sourceUrl" controls muted playsinline preload="metadata" @volumechange="rememberVolume" @error="handleMediaError" />
         </template>
         <template v-else-if="preview.state.value.kind === 'audio' && preview.state.value.sourceUrl">
           <div class="quicklook-modal__audio-card">
             <span class="quicklook-modal__audio-title">{{ modalTitle }}</span>
-            <audio :ref="setAudioElement" class="quicklook-modal__audio" :src="preview.state.value.sourceUrl" controls preload="metadata" @error="handleMediaError" />
+            <audio :ref="setAudioElement" class="quicklook-modal__audio" :src="preview.state.value.sourceUrl" controls preload="metadata" @volumechange="rememberVolume" @error="handleMediaError" />
           </div>
         </template>
         <template v-else-if="preview.state.value.kind === 'text'">
@@ -392,10 +430,10 @@ if (typeof window !== 'undefined') {
 
     <template #footer>
       <div class="quicklook-modal__footer">
-        <button type="button" class="quicklook-modal__button quicklook-modal__button--primary" :disabled="!currentItem" @click="requestOpen('internal')">
+        <button type="button" class="quicklook-modal__button quicklook-modal__button--primary" :disabled="!currentItem || disguiseMode" @click="requestOpen('internal')">
           {{ t('app.quickLook.open') }}
         </button>
-        <button v-if="currentItem?.scope === 'resource-library'" type="button" class="quicklook-modal__button" :disabled="!currentItem" @click="requestOpen('system')">
+        <button v-if="currentItem?.scope === 'resource-library'" type="button" class="quicklook-modal__button" :disabled="!currentItem || disguiseMode" @click="requestOpen('system')">
           {{ t('app.quickLook.openSystem') }}
         </button>
       </div>
@@ -408,7 +446,8 @@ if (typeof window !== 'undefined') {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
-  min-height: min(58vh, 34rem);
+  height: 100%;
+  min-height: 0;
 }
 
 .quicklook-modal__resource-bar,
@@ -451,18 +490,46 @@ if (typeof window !== 'undefined') {
   display: grid;
   flex: 1 1 auto;
   place-items: center;
-  min-height: 20rem;
+  min-height: 0;
+  container-type: size;
   overflow: auto;
   border: 1px solid var(--surface-border-color, var(--border-color));
   border-radius: var(--radius-lg);
   background: var(--bg-secondary);
 }
 
+.quicklook-modal__image-zoom {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.quicklook-modal__image-zoom:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.quicklook-modal__preview--zoomed {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+.quicklook-modal__preview--zoomed .quicklook-modal__image-zoom {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  min-height: 100%;
+  cursor: zoom-out;
+}
+.quicklook-modal__preview--zoomed .quicklook-modal__image {
+  max-width: none;
+  max-height: none;
+}
 .quicklook-modal__image,
 .quicklook-modal__video {
   display: block;
   max-width: 100%;
-  max-height: min(58vh, 46rem);
+  max-height: min(100cqh, 58vh, 46rem);
   object-fit: contain;
 }
 
@@ -577,14 +644,11 @@ if (typeof window !== 'undefined') {
 
 :deep(.quicklook-modal__content) {
   width: min(90vw, 72rem);
+  height: min(85dvh, 50rem);
   max-width: 72rem !important;
 }
 
 @media (max-width: 700px) {
-  .quicklook-modal__body { min-height: 44vh; }
-  .quicklook-modal__preview { min-height: 15rem; }
   .quicklook-modal__resource-bar { align-items: flex-start; flex-direction: column; }
-  .quicklook-modal__image,
-  .quicklook-modal__video { max-height: 45vh; }
 }
 </style>

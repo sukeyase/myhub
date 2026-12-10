@@ -229,14 +229,18 @@ function isAllowedVideoNavigation(navigationUrl, videoPagePath) {
  * @param {string} filePath - 视频文件路径（进入 query 参数）
  * @param {string} [title]
  * @param {{ themePack?: string, colorScheme?: string }} [appearance]
+ * @param {number} [bookmarkPositionMs]
  * @returns {string}
  */
-function buildVideoPageUrl(videoPlayerHtmlPath, filePath, title, { themePack, colorScheme } = {}) {
+function buildVideoPageUrl(videoPlayerHtmlPath, filePath, title, { themePack, colorScheme } = {}, bookmarkPositionMs) {
   const u = pathToFileURL(videoPlayerHtmlPath)
   u.searchParams.set('path', filePath)
   u.searchParams.set('title', title || '视频播放器')
   if (['a', 'b', 'd'].includes(themePack)) u.searchParams.set('theme', themePack)
   if (['light', 'dark'].includes(colorScheme)) u.searchParams.set('scheme', colorScheme)
+  if (Number.isSafeInteger(bookmarkPositionMs) && bookmarkPositionMs >= 0) {
+    u.searchParams.set('bookmarkPositionMs', String(bookmarkPositionMs))
+  }
   return u.toString()
 }
 
@@ -310,6 +314,10 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     const profile = playbackService?.getLibraryId?.()
     const libraryId = profile?.ok ? profile.libraryId : null
     playbackBinding = await verifyBinding(options.resourceId, verifiedFile, libraryId)
+    const bookmarkPositionMs = options.authorizedBookmark?.positionMs
+    if (options.authorizedBookmark && (!Number.isSafeInteger(bookmarkPositionMs) || bookmarkPositionMs < 0 || !playbackBinding || options.authorizedBookmark.databasePath !== profilePath ||
+        options.authorizedBookmark.libraryId !== libraryId)) return { success: false, error: '书签资源不可用' }
+    if (playbackBinding && options.authorizedBookmark) playbackBinding.bookmarkPositionMs = bookmarkPositionMs
     if (!profileMatches(libraryId, profilePath)) return { success: false, error: '当前资料库已改变' }
 
     const appPath = app.getAppPath()
@@ -405,7 +413,7 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     videoWindow.on('destroyed', cleanup)
 
     // Round 5B-Fix 6：pathToFileURL + searchParams 构造规范 file:/// URL
-    const url = buildVideoPageUrl(videoPlayerHtmlPath, verifiedFile, options.title, options)
+    const url = buildVideoPageUrl(videoPlayerHtmlPath, verifiedFile, options.title, options, bookmarkPositionMs)
 
     try {
       await videoWindow.loadURL(url)
@@ -434,8 +442,17 @@ function getAllVideoWindows() {
 function getPlaybackBinding(sender) {
   const entry = getTrustedEntry(sender)
   if (!entry || entry.role !== 'video') return null
+  const state = mediaWindows.get(sender)
+  if (state && profilePathProvider && profilePathProvider() !== state.profilePath) return null
   const binding = playbackBindings.get(sender)
   return binding ? { ...binding } : null
+}
+
+function getMediaBookmarkBinding(sender) {
+  const binding = getPlaybackBinding(sender)
+  const state = mediaWindows.get(sender)
+  if (!binding || !state || state.switching || !currentState(sender, state)) return null
+  return { ...binding, databasePath: state.profilePath, generation: state.generation, file: state.file }
 }
 
 function acknowledgePlaybackClose(sender) {
@@ -465,7 +482,7 @@ function registerIpcHandlers(ipcMain, isDev = false, service = null, scopes = {}
     const episodeScope = folderId ? { kind: 'folder', id: folderId }
       : scope && ['group', 'anime', 'folder'].includes(scope.kind) && validId(scope.id)
         ? { kind: scope.kind, id: scope.id } : undefined
-    return await openVideoWindow(filePath, { ...options, episodeScope }, isDev)
+    return await openVideoWindow(filePath, { ...options, episodeScope, authorizedBookmark: undefined }, isDev)
   }, { allowedRoles: ['main', 'folder'] })
 }
 
@@ -473,6 +490,7 @@ module.exports = {
   openVideoWindow,
   getAllVideoWindows,
   getPlaybackBinding,
+  getMediaBookmarkBinding,
   acknowledgePlaybackClose,
   registerIpcHandlers,
   isAllowedVideoNavigation,

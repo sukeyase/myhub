@@ -7,6 +7,13 @@
   "defaultApis": {
     "nativeFilePath": ["getPathForFile", "webUtils.getPathForFile", 1],
     "invokes": [
+      ["saveMangaReading", "manga:save-reading", 1],
+      ["listMediaBookmarks", "media:bookmarks:list", 1],
+      ["addMediaBookmark", "media:bookmarks:add", 1],
+      ["updateMediaBookmark", "media:bookmarks:update", 1],
+      ["deleteMediaBookmark", "media:bookmarks:delete", 1],
+      ["setMangaPageCover", "manga:set-page-cover", 1],
+      ["openVideoBookmark", "video:open-bookmark", 1],
       ["getAppVersion", "get-app-version", 0],
       ["listLogicalDrives", "list-logical-drives", 0],
       ["minimizeWindow", "minimize-window", 0],
@@ -293,6 +300,7 @@
     "events": [
       ["onImportScanProgress", "import-scan-progress", 1, "payload", "remove-listener"],
       ["onDatabaseRestoreOutcomeReady", "database-restore-outcome-ready", 1, "no-args", "remove-listener"],
+      ["onMediaCoverUpdated", "media:cover-updated", 1, "payload", "remove-listener"],
       ["onAppExitRequest", "app-exit-request", 1, "payload", "remove-listener"],
       ["onAppZoomChanged", "app-zoom-changed", 1, "payload", "remove-listener"],
       ["onMenuAction", "menu-action", 1, "direct", "on-result"],

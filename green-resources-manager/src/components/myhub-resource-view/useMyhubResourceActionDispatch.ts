@@ -555,6 +555,11 @@ export function useMyhubResourceActionDispatch<TScope extends ResourceActionScop
         updateViewInfo: async (album: unknown, lease?: ComicViewerLease | null) => {
           // PLAN-031：会话事务边界——lease 已过期（B 接管 / close / dispose）时不写 activity/save
           if (lease && !comicViewerSession.isLeaseCurrent(lease)) return
+          if (comicSourceSession && window.electronAPI?.saveMangaReading) {
+            if (!sameResourceObjectReference(album, comicSourceSession.resource)) return
+            await saveNovelReaderVisit(comicSourceSession)
+            return
+          }
           if (openWithSnapshot) {
             if (!sameResourceObjectReference(album, openWithSnapshot.resource) || !isActionCurrent()) return
             await recordResourceOpenWithVisit(openWithSnapshot)

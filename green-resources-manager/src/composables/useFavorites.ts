@@ -11,6 +11,7 @@
  */
 
 import { ref, computed } from 'vue'
+import { applyMediaCoverUpdate } from '../utils/applyMediaCoverUpdate'
 import pageConfigManager from '../utils/PageConfigManager'
 import { createResourceClassByTypeMap, CANONICAL_LEAF_TO_RAW_TYPE } from '../utils/resourceTypeRegistry'
 import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
@@ -62,6 +63,7 @@ export function useFavorites() {
   let alive = true
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   let disposeBroadcast: (() => void) | null = null
+  let disposeCoverBroadcast: (() => void) | undefined
   let requestVersion = 0
   const classMap = createResourceClassByTypeMap()
 
@@ -229,11 +231,17 @@ export function useFavorites() {
   }
 
   function subscribe(): void {
+    disposeCoverBroadcast ??= window.electronAPI?.onMediaCoverUpdated?.(update => {
+      if (!alive) return
+      for (const item of rawItems.value) applyMediaCoverUpdate(item.resource, update)
+    })
     disposeBroadcast = onFavoriteChanged(handleBroadcast)
   }
 
   function dispose(): void {
     alive = false
+    disposeCoverBroadcast?.()
+    disposeCoverBroadcast = undefined
     if (reloadTimer) {
       clearTimeout(reloadTimer)
       reloadTimer = null

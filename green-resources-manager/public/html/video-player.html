@@ -31,7 +31,7 @@
       --muted: light-dark(#51594b, #c4ccba);
       --primary: light-dark(#60745e, #b7c3a4);
       --on-primary: light-dark(#ffffff, #22291e);
-      --title-font: Georgia, "Noto Serif SC", "Songti SC", "SimSun", serif;
+      --title-font: Georgia, "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
     }
 
     :root[data-theme="d"] {
@@ -263,7 +263,8 @@
     #rate { border-radius: 16px; }
     #subtitle-layer { position: absolute; inset: auto 6% var(--hud-bottom-gap); text-align: center; pointer-events: none; white-space: pre-line; color: #fff; font-weight: 600; text-shadow: 0 1px 4px #000, 1px 1px 2px #000, -1px -1px 2px #000; }
     #video-stage[data-idle="true"] #subtitle-layer { bottom: 6%; }
-    #playback-status { z-index: 3; bottom: var(--hud-bottom-gap); }
+    #playback-status { z-index: 3; inset: var(--hud-top-gap) var(--gutter) auto; }
+    #video-stage:has(#frame-actions:not([hidden])) #playback-status { inset-block-start: calc(var(--hud-top-gap) + var(--frame-actions-height, 0px) + 8px); }
     .hud-panel {
       inset-inline-start: auto;
       inset-block-start: var(--hud-top-gap);
@@ -272,6 +273,27 @@
       overflow: auto;
       padding: 12px;
     }
+    #playback-controls .control-row { gap: 6px 12px; }
+    .control-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .control-group + .control-group { border-inline-start: 1px solid #ffffff32; padding-inline-start: 8px; }
+    .hud #play-toggle { background: var(--hud-accent); border-color: var(--hud-accent); color: #151c24; font-weight: 650; }
+    .hud #play-toggle:hover { background: #f5f7fb; }
+    #bookmark-markers { position: absolute; inset: 0 8px auto; height: 18px; pointer-events: none; }
+    #bookmark-markers button { position: absolute; top: 0; transform: translateX(-50%); min-height: 12px; width: 12px; padding: 0; border-color: #14191f; border-radius: 50%; background: var(--hud-accent); pointer-events: auto; }
+    #video-stage[data-idle="true"] #bookmark-markers button { pointer-events: none; }
+    #bookmark-markers button:hover { background: #fff; }
+    .timeline:has(#bookmark-markers:not(:empty)) { height: 36px; padding-block-start: 12px; }
+    #bookmark-drawer { width: min(340px, calc(100% - 2 * var(--gutter))); }
+    #bookmark-list { list-style: none; margin: 8px 0 0; padding: 0; }
+    #bookmark-list li { padding: 8px 0; border-block-end: 1px solid #ffffff32; }
+    #bookmark-list li > button { display: block; width: 100%; text-align: start; margin-block-end: 4px; overflow-wrap: anywhere; }
+    #bookmark-editor input { width: 100%; padding: 6px; font: inherit; }
+    #resume-toast, #frame-actions { width: max-content; max-width: calc(100% - 2 * var(--gutter)); padding: 8px 12px; }
+    #resume-toast { inset: auto auto calc(var(--hud-bottom-gap) + var(--subtitle-height, 0px) + 10px) var(--gutter); }
+    #frame-actions { inset: var(--hud-top-gap) auto auto 50%; transform: translateX(-50%); }
+    #resume-toast { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    #frame-actions { z-index: 4; }
+    #frame-actions p { margin: 0 0 6px; }
     .hud-panel h2 { font-size: 1rem; margin: 0 0 8px; }
     .hud-panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: 5px; }
     #episode-list { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -291,6 +313,7 @@
       <h1 id="video-title">视频播放器</h1>
       <p id="video-details" hidden></p>
     </div>
+    <button id="bookmark-toggle" type="button" aria-controls="bookmark-drawer" aria-expanded="false" hidden>书签</button>
     <button id="queue-toggle" type="button" aria-controls="episode-drawer" aria-expanded="false" hidden>队列</button>
     </header>
     <video id="player" playsinline preload="metadata" aria-labelledby="video-title" hidden>
@@ -303,22 +326,30 @@
       <div class="timeline">
         <div class="timeline-track" aria-hidden="true"><span id="buffered"></span><span id="elapsed"></span></div>
         <input id="timeline" type="range" min="0" max="0" step="0.01" value="0" aria-label="播放进度">
+        <div id="bookmark-markers" role="group" aria-label="时间线书签"></div>
         <output id="timeline-preview" aria-hidden="true" hidden></output>
       </div>
       <div class="control-row">
+        <div class="control-group" role="group" aria-label="播放和进度">
         <button id="play-toggle" type="button" aria-keyshortcuts="Space">播放</button>
         <button id="seek-back" type="button" aria-label="快退 10 秒">−10 秒</button>
         <button id="seek-forward" type="button" aria-label="快进 10 秒">+10 秒</button>
         <span id="time-label">0:00 / 0:00</span>
+        </div>
+        <div class="control-group" role="group" aria-label="音量">
         <button id="mute" type="button" aria-label="静音" aria-pressed="false" aria-keyshortcuts="M">音量</button>
         <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量">
+        </div>
+        <div class="control-group" role="group" aria-label="视频选项">
         <button id="episode-previous" type="button" disabled hidden>上一段</button>
         <button id="episode-next" type="button" disabled hidden>下一段</button>
         <select id="rate" aria-label="播放倍速"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select>
         <button id="subtitles-toggle" type="button" aria-pressed="false" disabled>字幕</button>
+        <button id="frame-capture" type="button" aria-keyshortcuts="S" hidden>截图</button>
         <button id="settings-toggle" type="button" aria-controls="playback-settings" aria-expanded="false">设置</button>
         <button id="pip-toggle" type="button" aria-pressed="false" hidden>画中画</button>
         <button id="fullscreen-toggle" type="button" aria-pressed="false" aria-keyshortcuts="F">全屏</button>
+        </div>
       </div>
     </section>
     <section id="playback-settings" class="hud hud-panel" aria-labelledby="settings-title" hidden>
@@ -338,6 +369,33 @@
       <label><input id="episode-autoplay" type="checkbox">自动播放下一段</label>
       <ol id="episode-list"></ol>
     </section>
+    <section id="bookmark-drawer" class="hud hud-panel" aria-labelledby="bookmark-title" hidden>
+      <h2 id="bookmark-title">视频书签</h2>
+      <button id="bookmark-add" type="button" aria-keyshortcuts="B">添加书签</button>
+      <button id="bookmark-add-named" type="button" aria-keyshortcuts="Shift+B">命名书签</button>
+      <div id="bookmark-editor" hidden>
+        <label for="bookmark-name">书签名称</label>
+        <input id="bookmark-name" type="text" maxlength="120" autocomplete="off">
+        <div class="control-row">
+          <button id="bookmark-save" type="button">保存</button>
+          <button id="bookmark-cancel" type="button">取消</button>
+        </div>
+      </div>
+      <p id="bookmark-empty">暂无书签</p>
+      <ol id="bookmark-list"></ol>
+    </section>
+    <div id="resume-toast" class="hud" hidden>
+      <span id="resume-message" role="status"></span>
+      <button id="resume-start-over" type="button">从头播放</button>
+    </div>
+    <section id="frame-actions" class="hud" aria-label="当前帧截图" hidden>
+      <p>当前帧已截取</p>
+      <div class="control-row">
+        <button id="frame-save" type="button">保存到应用截图目录</button>
+        <button id="frame-cover" type="button">设为当前视频封面</button>
+        <button id="frame-cancel" type="button">取消</button>
+      </div>
+    </section>
     <p id="playback-status" role="status"></p>
     <section id="playback-failure" class="failure" aria-labelledby="failure-title" hidden>
       <h2 id="failure-title">无法播放视频</h2>
@@ -354,7 +412,17 @@
     const failure = document.querySelector('#playback-failure')
     const message = document.querySelector('#failure-message')
     const openSystem = document.querySelector('#open-system')
+    let statusTimer
+    function setStatus(text, timeout = 0) {
+      window.clearTimeout(statusTimer)
+      status.textContent = text
+      if (timeout) statusTimer = window.setTimeout(() => { status.textContent = '' }, timeout)
+    }
+
     const params = new URLSearchParams(window.location.search)
+    const bookmarkPositionParam = params.get('bookmarkPositionMs')
+    let initialBookmarkPositionMs = /^[0-9]{1,16}$/.test(bookmarkPositionParam ?? '')
+      ? Number(bookmarkPositionParam) : null
     const title = params.get('title')?.trim() || '视频播放器'
     let filePath = params.get('path') || ''
     const extensions = new Set(['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'mpg', 'mpeg', '3gp', 'ogv', 'ts', 'm2ts', 'ogg'])
@@ -371,7 +439,7 @@
     let progressClosePromise = null
     let progressStartPromise = Promise.resolve()
     let autoplayAfterRead = false
-    let pendingEpisodeSwitch = null
+    let canSetCover = false
 
     const theme = params.get('theme')
     const scheme = params.get('scheme')
@@ -409,7 +477,7 @@
     function showFailure(description, canOpenExternally = false) {
       video.hidden = true
       video.controls = false
-      status.textContent = ''
+      setStatus('')
       message.textContent = description
       openSystem.hidden = !canOpenExternally || typeof window.electronAPI?.openExternal !== 'function'
       failure.hidden = false
@@ -422,17 +490,17 @@
       Promise.resolve(window.electronAPI.closePlayback({ lease: result.lease })).catch(() => {})
     }
 
-    function enqueueProgressUpdate(session, completed = false) {
-      const updatePlayback = window.electronAPI?.updatePlayback
-      if (!session || session.closed || typeof updatePlayback !== 'function') return Promise.resolve()
-      if (!completed && video.error) return Promise.resolve()
+    function samplePlaybackProgress(session, completed = false, final = false) {
+      if (!session || session.closed) return
       const positionSeconds = video.currentTime
-      const durationMs = Number.isFinite(video.duration) && video.duration > 0
-        ? Math.round(video.duration * 1000)
+      const durationIsKnown = Number.isFinite(video.duration) && video.duration > 0
+      const durationMs = durationIsKnown ? Math.round(video.duration * 1000)
         : session.lastDurationMs || session.progress?.durationMs || 0
-      if (!completed && (!Number.isFinite(positionSeconds) || positionSeconds < 0)) return Promise.resolve()
-      const positionMs = completed ? 0 : Math.round(positionSeconds * 1000)
-      if (!durationMs || positionMs > durationMs) return Promise.resolve()
+      if (!completed && (!Number.isFinite(positionSeconds) || positionSeconds < 0)) return
+      const currentPositionMs = Math.round(positionSeconds * 1000)
+      if (!durationMs || (!completed && currentPositionMs > durationMs)) return
+      completed ||= final && durationIsKnown && currentPositionMs >= durationMs * 0.98
+      const positionMs = completed ? 0 : currentPositionMs
       const input = {
         lease: session.lease,
         sequence: ++session.sequence,
@@ -440,13 +508,26 @@
         durationMs,
         completed,
       }
+      return input
+    }
+
+    function recordPlaybackSample(session, { completed, positionMs, durationMs }) {
       session.completed = completed
       session.lastDurationMs = durationMs
       session.lastPositionMs = positionMs
       progressLastWriteAt = Date.now()
       if (completed) progressSnapshot = { ...(progressSnapshot || {}), positionMs: 0, durationMs, completed: true }
       else progressSnapshot = { ...(progressSnapshot || {}), positionMs, durationMs, completed: false }
-      const pending = (session.tail || progressTail).catch(() => {}).then(() => updatePlayback(input)).catch(() => {})
+    }
+
+    function enqueueProgressUpdate(session, completed = false) {
+      const updatePlayback = window.electronAPI?.updatePlayback
+      if (typeof updatePlayback !== 'function' || (!completed && video.error)) return Promise.resolve()
+      const input = samplePlaybackProgress(session, completed)
+      if (!input) return Promise.resolve()
+      recordPlaybackSample(session, input)
+      const pending = (session.tail || progressTail).catch(() => {})
+        .then(() => { if (!session.closed) return updatePlayback(input) }).catch(() => {})
       session.tail = pending
       progressTail = pending
       return pending
@@ -462,16 +543,29 @@
     function applySavedPlaybackPosition(saved) {
       const validSaved = saved && Number.isFinite(saved.positionMs) && saved.positionMs >= 0 &&
         Number.isFinite(saved.durationMs) && saved.durationMs >= 0 && typeof saved.completed === 'boolean'
-      if (!validSaved || saved.completed || saved.positionMs <= 0) return
+      if (!validSaved || saved.completed || saved.positionMs < 3000) return
       const durationMs = Number.isFinite(video.duration) && video.duration > 0
         ? Math.round(video.duration * 1000)
         : saved.durationMs
       if (durationMs <= 0 || saved.positionMs > durationMs) return
-      try { video.currentTime = Math.min(saved.positionMs, durationMs) / 1000 } catch { /* Native playback remains available at the start. */ }
+      try {
+        video.currentTime = Math.min(saved.positionMs, durationMs) / 1000
+        hud?.showResume(video.currentTime)
+      } catch { /* Native playback remains available at the start. */ }
+    }
+
+    function applyBookmarkPosition(positionMs) {
+      if (!Number.isSafeInteger(positionMs) || positionMs < 0 || !Number.isFinite(video.duration) || video.duration <= 0) return false
+      try {
+        video.currentTime = Math.min(positionMs / 1000, video.duration)
+        return true
+      } catch { return false }
     }
 
     async function readPlaybackProgress() {
       if (progressReadPromise) return progressReadPromise
+      const initialBookmarkApplied = applyBookmarkPosition(initialBookmarkPositionMs)
+      initialBookmarkPositionMs = null
       progressReadPromise = (async () => {
         const readPlayback = window.electronAPI?.readPlayback
         if (typeof readPlayback === 'function') {
@@ -485,10 +579,13 @@
           ])
           window.clearTimeout(timer)
           if (result !== timeout && result?.ok) {
+            canSetCover = true
             const saved = result.progress
             if (saved && Number.isFinite(saved.positionMs) && saved.positionMs >= 0 &&
                 Number.isFinite(saved.durationMs) && saved.durationMs >= 0 && typeof saved.completed === 'boolean') {
               progressSnapshot = saved
+            }
+            if (!initialBookmarkApplied && !applyBookmarkPosition(result.bookmarkPositionMs)) {
               applySavedPlaybackPosition(saved)
             }
           }
@@ -497,11 +594,11 @@
         progressReady = !progressClosing
         if (!progressClosing) {
           video.controls = !hud
-          status.textContent = ''
+          setStatus('')
           hud?.ready()
           if (autoplayAfterRead) {
             autoplayAfterRead = false
-            video.play().catch(() => { if (!video.error) status.textContent = '请使用播放器控件开始播放。' })
+            video.play().catch(() => { if (!video.error) setStatus('请使用播放器控件开始播放。') })
           }
         }
       })
@@ -556,25 +653,29 @@
       const session = progressSession
       if (!session || session.closed) return progressTail
       const finalCompleted = completed || session.completed
-      const positionIsValid = Number.isFinite(video.currentTime) && video.currentTime >= 0
-      const preserveReset = options.preserveLastOnReset && (!positionIsValid || video.currentTime === 0)
-      if (finalCompleted) {
-        video.currentTime = 0
-        progressSnapshot = { ...(progressSnapshot || {}), completed: true, positionMs: 0 }
+      const positionWasReset = !Number.isFinite(video.currentTime) || video.currentTime === 0
+      let finalSample = options.preserveLastOnReset && positionWasReset
+        ? undefined : samplePlaybackProgress(session, finalCompleted, !video.error)
+      if (!finalSample && session.lastDurationMs > 0 && (!options.preserveLastOnReset || session.sequence > 0)) {
+        finalSample = {
+          lease: session.lease,
+          sequence: ++session.sequence,
+          positionMs: session.lastPositionMs,
+          durationMs: session.lastDurationMs,
+          completed: session.completed,
+        }
       }
-      const durationMs = Number.isFinite(video.duration) && video.duration > 0
-        ? Math.round(video.duration * 1000)
-        : session.lastDurationMs || session.progress?.durationMs || 0
-      const finalPositionMs = finalCompleted ? 0 : positionIsValid ? Math.round(video.currentTime * 1000) : NaN
-      const alreadyQueued = Number.isFinite(finalPositionMs) && session.lastPositionMs === finalPositionMs &&
-        session.lastDurationMs === durationMs && session.completed === finalCompleted
-      if (!preserveReset && !alreadyQueued) void enqueueProgressUpdate(session, finalCompleted)
+      if (finalSample) recordPlaybackSample(session, finalSample)
+      if (completed) video.currentTime = 0
       session.closed = true
       progressSession = null
       const closePlayback = window.electronAPI?.closePlayback
       if (typeof closePlayback === 'function') {
-        const pending = session.tail.catch(() => {}).then(() => closePlayback({ lease: session.lease })).catch(() => {})
-        progressTail = pending
+        try {
+          progressTail = Promise.resolve(closePlayback(finalSample ? { lease: session.lease, finalSample } : { lease: session.lease })).catch(() => {})
+        } catch {
+          progressTail = Promise.resolve()
+        }
       } else {
         progressTail = session.tail.catch(() => {})
       }
@@ -585,9 +686,8 @@
       if (progressClosePromise) return progressClosePromise
       progressClosing = true
       progressReady = false
-      progressClosePromise = pendingEpisodeSwitch
-        ? pendingEpisodeSwitch.then(() => closePlaybackProgress(false))
-        : closePlaybackProgress(false)
+      hud?.resetMediaActions()
+      progressClosePromise = closePlaybackProgress(false)
       return progressClosePromise
     }
 
@@ -608,7 +708,7 @@
     document.querySelector('#close-player').addEventListener('click', () => window.close())
 
     video.addEventListener('loadedmetadata', () => {
-      status.textContent = ''
+      setStatus('')
       updateDetails()
       void readPlaybackProgress()
     })
@@ -676,12 +776,276 @@
       let entries = []
       let activeId
       let switching = false
+      let bookmarks = []
+      let bookmarkRequest = 0
+      let bookmarkEdit = null
+      let resumeTimer
+      let frame = null
+      const bookmarkToggle = get('bookmark-toggle')
+      const bookmarkDrawer = get('bookmark-drawer')
+      const bookmarkName = get('bookmark-name')
+      const resumeToast = get('resume-toast')
+      const frameActions = get('frame-actions')
+      const preferenceKey = 'myhub.video-player.defaults'
+      const preferenceSelects = ['rate', 'fit', 'subtitle-size']
+
+      function loadDefaults() {
+        let defaults
+        try { defaults = JSON.parse(window.localStorage.getItem(preferenceKey)) } catch { return }
+        if (!defaults || typeof defaults !== 'object') return
+        if (Number.isFinite(defaults.volume) && defaults.volume >= 0 && defaults.volume <= 1) video.volume = defaults.volume
+        if (typeof defaults.muted === 'boolean') video.muted = defaults.muted
+        for (const id of preferenceSelects) {
+          const select = get(id)
+          if (Array.from(select.options).some(option => option.value === defaults[id])) select.value = defaults[id]
+        }
+        video.defaultPlaybackRate = video.playbackRate = Number(get('rate').value)
+        get('episode-autoplay').checked = defaults.autoplay === true
+      }
+
+      function saveDefaults() {
+        try {
+          window.localStorage.setItem(preferenceKey, JSON.stringify({
+            volume: video.volume,
+            muted: video.muted,
+            rate: get('rate').value,
+            fit: get('fit').value,
+            'subtitle-size': get('subtitle-size').value,
+            autoplay: get('episode-autoplay').checked,
+          }))
+        } catch { /* Playback works when local preferences are unavailable. */ }
+      }
+
+      function hideResume() {
+        window.clearTimeout(resumeTimer)
+        if (progressReady && document.activeElement === get('resume-start-over')) get('play-toggle').focus()
+        resumeToast.hidden = true
+        wake()
+      }
+
+      function showResume(seconds) {
+        get('resume-message').textContent = '已续播至 ' + formatTime(seconds)
+        resumeToast.hidden = false
+        window.clearTimeout(resumeTimer)
+        resumeTimer = window.setTimeout(hideResume, 5000)
+        wake()
+      }
+
+      function readyForMediaAction() {
+        return progressReady && !switching && !progressClosing &&
+          Number.isFinite(video.duration) && video.duration > 0
+      }
+
+      function bookmarkButton(label, action) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = label
+        button.addEventListener('click', action)
+        return button
+      }
+
+      function renderBookmarkMarkers() {
+        const markers = get('bookmark-markers')
+        markers.replaceChildren()
+        if (!Number.isFinite(video.duration) || video.duration <= 0) return
+        for (const bookmark of bookmarks) {
+          if (bookmark.positionMs > video.duration * 1000) continue
+          const label = formatTime(bookmark.positionMs / 1000) + (bookmark.label ? ' · ' + bookmark.label : '')
+          const marker = bookmarkButton('', () => seek(bookmark.positionMs / 1000))
+          marker.title = label
+          marker.setAttribute('aria-label', label)
+          marker.style.left = bookmark.positionMs / (video.duration * 10) + '%'
+          markers.append(marker)
+        }
+      }
+
+      function renderBookmarks() {
+        const list = get('bookmark-list')
+        list.replaceChildren()
+        get('bookmark-empty').hidden = bookmarks.length > 0
+        for (const bookmark of bookmarks) {
+          const item = document.createElement('li')
+          const label = formatTime(bookmark.positionMs / 1000) + (bookmark.label ? ' · ' + bookmark.label : '')
+          item.append(bookmarkButton(label, () => seek(bookmark.positionMs / 1000)))
+          const actions = document.createElement('div')
+          actions.className = 'control-row'
+          for (const [name, action] of [
+            ['重命名', () => openBookmarkEditor(bookmark)],
+            ['设为 A 点', () => {
+              if (!readyForMediaAction() || bookmark.positionMs >= video.duration * 1000) return
+              loopA = bookmark.positionMs / 1000
+              loopB = null
+              updateLoop()
+              setStatus('已将 ' + formatTime(loopA) + ' 的书签设为 A 点。', 2800)
+            }],
+            ['删除', () => { void changeBookmark(() => api.deleteVideoBookmark(bookmark.id), '已删除书签。') }],
+          ]) {
+            const button = bookmarkButton(name, action)
+            button.setAttribute('aria-label', name + ' · ' + label)
+            actions.append(button)
+          }
+          item.append(actions)
+          list.append(item)
+        }
+        renderBookmarkMarkers()
+      }
+
+      async function readBookmarks() {
+        const request = ++bookmarkRequest
+        try {
+          const result = await api?.listVideoBookmarks?.()
+          if (request !== bookmarkRequest || !result?.ok || !Array.isArray(result.bookmarks)) return
+          bookmarks = result.bookmarks
+            .filter(item => Number.isSafeInteger(item.positionMs) && item.positionMs >= 0)
+            .sort((a, b) => a.positionMs - b.positionMs)
+          renderBookmarks()
+        } catch { /* The player retains the current list if its refresh fails. */ }
+      }
+
+      async function changeBookmark(action, success) {
+        if (!readyForMediaAction()) return false
+        const currentGeneration = generation
+        try {
+          const result = await action()
+          if (currentGeneration !== generation || !readyForMediaAction()) return false
+          if (result?.ok) {
+            setStatus(success, 2800)
+            void readBookmarks()
+            return true
+          }
+        } catch {
+          if (currentGeneration !== generation || !readyForMediaAction()) return false
+        }
+        setStatus('未能更新视频书签。', 4200)
+        return false
+      }
+
+      function closeBookmarkEditor() {
+        if (get('bookmark-editor').contains(document.activeElement)) get('bookmark-add-named').focus()
+        bookmarkEdit = null
+        bookmarkName.value = ''
+        get('bookmark-editor').hidden = true
+        get('bookmark-save').disabled = false
+      }
+
+      function closeBookmarks() {
+        closeBookmarkEditor()
+        panel(bookmarkToggle, bookmarkDrawer, false)
+      }
+
+      function openBookmarks() {
+        panel(queueToggle, drawer, false)
+        panel(settingsToggle, settings, false)
+        panel(bookmarkToggle, bookmarkDrawer, true)
+      }
+
+      function openBookmarkEditor(bookmark) {
+        if (!readyForMediaAction() || bookmarkToggle.hidden) return
+        bookmarkEdit = bookmark || { positionMs: Math.round(video.currentTime * 1000) }
+        bookmarkName.value = bookmark?.label || ''
+        get('bookmark-editor').hidden = false
+        openBookmarks()
+        bookmarkName.focus()
+        bookmarkName.select()
+      }
+
+      async function saveBookmarkEditor() {
+        const editing = bookmarkEdit
+        if (!editing || get('bookmark-save').disabled) return
+        const label = bookmarkName.value.trim()
+        get('bookmark-save').disabled = true
+        const saved = await changeBookmark(() => editing.id
+          ? api.updateVideoBookmark({ id: editing.id, label })
+          : api.addVideoBookmark({ positionMs: editing.positionMs, label }), '已保存书签。')
+        if (editing !== bookmarkEdit) return
+        if (saved) closeBookmarkEditor()
+        else get('bookmark-save').disabled = false
+      }
+
+      function addBookmark() {
+        const positionMs = Math.round(video.currentTime * 1000)
+        void changeBookmark(() => api.addVideoBookmark({ positionMs, label: '' }), '已添加 ' + formatTime(positionMs / 1000) + ' 的书签。')
+      }
+
+      function jumpBookmark(direction) {
+        const positionMs = Math.round(video.currentTime * 1000)
+        const target = direction > 0 ? bookmarks.find(item => item.positionMs > positionMs && item.positionMs <= video.duration * 1000)
+          : bookmarks.findLast(item => item.positionMs < positionMs)
+        if (target) seek(target.positionMs / 1000)
+      }
+
+      function clearFrame(restoreFocus = true) {
+        if (restoreFocus && frameActions.contains(document.activeElement)) get('frame-capture').focus()
+        frame = null
+        frameActions.hidden = true
+        get('frame-save').disabled = false
+        get('frame-cover').disabled = false
+        wake()
+      }
+
+      function captureFrame() {
+        if (!readyForMediaAction() || typeof api?.saveVideoFrame !== 'function') return
+        if (!video.videoWidth || !video.videoHeight || video.readyState < 2 || video.seeking) {
+          setStatus('视频帧尚未就绪。', 3200)
+          return
+        }
+        clearFrame(false)
+        const canvas = document.createElement('canvas')
+        const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight))
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+        try {
+          canvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0, canvas.width, canvas.height)
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.92)
+          const prefix = 'data:image/jpeg;base64,'
+          if (!dataUrl.startsWith(prefix) || (dataUrl.length - prefix.length) * 0.75 > 4 * 1024 * 1024) {
+            throw new Error('JPEG size limit')
+          }
+          frame = { dataUrl }
+          get('frame-cover').disabled = !canSetCover
+          frameActions.hidden = false
+          get('frame-save').focus()
+          wake()
+        } catch {
+          setStatus('未能截取当前视频帧。', 4200)
+        } finally {
+          canvas.width = canvas.height = 0
+        }
+      }
+
+      async function saveFrame(purpose) {
+        const captured = frame
+        if (!captured || !readyForMediaAction() || get('frame-save').disabled) return
+        get('frame-save').disabled = true
+        get('frame-cover').disabled = true
+        let result
+        try { result = await api.saveVideoFrame({ dataUrl: captured.dataUrl, purpose }) } catch {}
+        if (frame !== captured || !readyForMediaAction()) return
+        if (result?.ok) {
+          clearFrame()
+          setStatus(purpose === 'cover' ? '已设为当前视频封面。' : '已保存到应用截图目录。', 3200)
+        } else {
+          get('frame-save').disabled = false
+          get('frame-cover').disabled = !canSetCover
+          setStatus('未能保存截图。', 4200)
+        }
+      }
+
+      function resetMediaActions() {
+        ++bookmarkRequest
+        bookmarks = []
+        renderBookmarks()
+        closeBookmarks()
+        clearFrame(false)
+        hideResume()
+      }
 
       function wake() {
         stage.dataset.idle = 'false'
         window.clearTimeout(idleTimer)
         const focus = document.activeElement
         if (video.paused || !progressReady || !settings.hidden || !drawer.hidden ||
+            !bookmarkDrawer.hidden || !resumeToast.hidden || !frameActions.hidden ||
             (focus?.closest('.hud') && focus.matches(':focus-visible')) || touchingTimeline) return
         idleTimer = window.setTimeout(() => { stage.dataset.idle = 'true' }, 2500)
       }
@@ -725,7 +1089,7 @@
       }
 
       function seek(position) {
-        if (progressReady && !switching && Number.isFinite(video.duration)) {
+        if (readyForMediaAction() && Number.isFinite(position)) {
           video.currentTime = Math.min(video.duration, Math.max(0, position))
           updateTimeline()
         }
@@ -733,7 +1097,7 @@
 
       function play() {
         video.play().catch(() => {
-          if (!video.error) status.textContent = '请使用播放器控件开始播放。'
+          if (!video.error) setStatus('请使用播放器控件开始播放。')
         })
       }
 
@@ -881,36 +1245,22 @@
         } catch { /* The current video remains available. */ }
       }
 
-      function switchEpisode(entry, autoplay = false) {
-        const operation = performEpisodeSwitch(entry, autoplay)
-        if (!switching || pendingEpisodeSwitch) return operation
-        pendingEpisodeSwitch = operation
-        void operation.finally(() => { pendingEpisodeSwitch = null }).catch(() => {})
-        return operation
-      }
-
-      async function performEpisodeSwitch(entry, autoplay) {
+      async function switchEpisode(entry, autoplay = false) {
         if (!entry || entry.id === activeId || switching || progressClosing || !progressReady) return
         const resume = autoplay || !video.paused || video.ended
         switching = true
         progressReady = false
+        resetMediaActions()
         cancelRight()
         window.clearTimeout(clickTimer)
         renderQueue()
         video.pause()
-        status.textContent = '正在切换视频…'
+        setStatus('正在切换视频…')
         try {
           await progressStartPromise
-          await progressTail
           if (progressClosing) return
           const old = progressSession
-          const durationMs = Math.round(video.duration * 1000)
-          const positionMs = Math.round(video.currentTime * 1000)
-          const completed = autoplay || Boolean(old?.completed)
-          const sample = old && durationMs > 0 && positionMs >= 0 && positionMs <= durationMs ? {
-            lease: old.lease, sequence: ++old.sequence, durationMs,
-            positionMs: completed ? 0 : positionMs, completed,
-          } : undefined
+          const sample = samplePlaybackProgress(old, autoplay || Boolean(old?.completed), true)
           const result = await api.switchVideoEpisode(entry.id, sample)
           if (!result?.ok) throw new Error('episode switch failed')
           const url = new URL(result.mediaUrl)
@@ -920,8 +1270,10 @@
           if (old) old.closed = true
           progressSession = null
           progressSnapshot = null
+          canSetCover = false
           progressTail = Promise.resolve()
           progressReadPromise = null
+          initialBookmarkPositionMs = null
           progressStartPromise = Promise.resolve()
           progressLastWriteAt = 0
           ++generation
@@ -938,14 +1290,15 @@
           controls.hidden = true
           autoplayAfterRead = resume
           video.src = url.href
-          status.textContent = '正在读取视频…'
+          setStatus('正在读取视频…')
           void readSubtitles()
           return true
         } catch {
           if (progressClosing) return
           progressReady = true
           if (resume && !autoplay && !video.ended) play()
-          status.textContent = '未能切换视频。请重试。'
+          setStatus('未能切换视频。请重试。')
+          void readBookmarks()
         } finally {
           switching = false
           renderQueue()
@@ -957,10 +1310,39 @@
       function measureHud() {
         stage.style.setProperty('--hud-top-height', header.offsetHeight + 'px')
         if (!controls.hidden) stage.style.setProperty('--hud-bottom-height', controls.offsetHeight + 'px')
+        stage.style.setProperty('--subtitle-height', subtitleLayer.offsetHeight + 'px')
+        stage.style.setProperty('--frame-actions-height', frameActions.offsetHeight + 'px')
       }
       const hudSizeObserver = new ResizeObserver(measureHud)
       hudSizeObserver.observe(header)
       hudSizeObserver.observe(controls)
+      hudSizeObserver.observe(subtitleLayer)
+      hudSizeObserver.observe(frameActions)
+      loadDefaults()
+      bookmarkToggle.hidden = typeof api?.listVideoBookmarks !== 'function'
+      get('frame-capture').hidden = typeof api?.saveVideoFrame !== 'function'
+      on('bookmark-toggle', 'click', () => bookmarkDrawer.hidden ? openBookmarks() : closeBookmarks())
+      on('bookmark-add', 'click', addBookmark)
+      on('bookmark-add-named', 'click', () => openBookmarkEditor())
+      on('bookmark-save', 'click', () => { void saveBookmarkEditor() })
+      on('bookmark-name', 'keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) {
+          event.preventDefault()
+          void saveBookmarkEditor()
+        }
+      })
+      on('bookmark-cancel', 'click', closeBookmarkEditor)
+      on('frame-capture', 'click', captureFrame)
+      on('frame-cancel', 'click', () => clearFrame())
+      on('frame-save', 'click', () => { void saveFrame('snapshot') })
+      on('frame-cover', 'click', () => { void saveFrame('cover') })
+      on('resume-start-over', 'click', () => {
+        if (!readyForMediaAction()) return
+        hideResume()
+        seek(0)
+        play()
+      })
+      on('episode-autoplay', 'change', saveDefaults)
       on('play-toggle', 'click', togglePlay)
       on('seek-back', 'click', () => seek(video.currentTime - 10))
       on('seek-forward', 'click', () => seek(video.currentTime + 10))
@@ -971,13 +1353,16 @@
         const rate = Number(get('rate').value)
         video.defaultPlaybackRate = rate
         video.playbackRate = rate
+        saveDefaults()
       })
       on('fullscreen-toggle', 'click', fullscreen)
       on('settings-toggle', 'click', () => {
+        closeBookmarks()
         panel(queueToggle, drawer, false)
         panel(settingsToggle, settings, settings.hidden)
       })
       on('queue-toggle', 'click', () => {
+        closeBookmarks()
         panel(settingsToggle, settings, false)
         panel(queueToggle, drawer, drawer.hidden)
       })
@@ -995,20 +1380,20 @@
         applyFraming()
         wake()
       })
-      on('fit', 'change', applyFraming)
+      on('fit', 'change', () => { applyFraming(); saveDefaults() })
       on('aspect', 'change', applyFraming)
       on('rotate', 'click', () => { rotation = (rotation + 90) % 360; applyFraming() })
       on('loop', 'click', () => {
         if (loopB !== null) loopA = loopB = null
         else if (loopA === null) loopA = video.currentTime
         else if (video.currentTime > loopA) loopB = video.currentTime
-        else status.textContent = 'B 点须晚于 A 点。'
+        else setStatus('B 点须晚于 A 点。', 3200)
         updateLoop()
       })
       on('subtitles-toggle', 'click', () => { subtitleEnabled = !subtitleEnabled; updateTrackOptions() })
       on('subtitle-track', 'change', renderSubtitles)
       const sizeSubtitles = () => { subtitleLayer.style.fontSize = get('subtitle-size').value + 'px' }
-      on('subtitle-size', 'change', sizeSubtitles)
+      on('subtitle-size', 'change', () => { sizeSubtitles(); saveDefaults() })
       sizeSubtitles()
       get('subtitle-pick').hidden = typeof api?.pickVideoSubtitles !== 'function'
       on('subtitle-pick', 'click', () => { void readSubtitles(true) })
@@ -1029,13 +1414,13 @@
       })
       timeline.addEventListener('pointerleave', () => { preview.hidden = true })
       video.addEventListener('progress', updateBuffered)
-      video.addEventListener('durationchange', () => { updateTimeline(); updateBuffered() })
+      video.addEventListener('durationchange', () => { updateTimeline(); updateBuffered(); renderBookmarkMarkers() })
       video.addEventListener('timeupdate', () => {
         if (loopB !== null && video.currentTime >= loopB) seek(loopA)
         updateTimeline()
         renderSubtitles()
       })
-      video.addEventListener('volumechange', () => updateVolume())
+      video.addEventListener('volumechange', () => { updateVolume(); saveDefaults() })
       const updatePlay = () => { get('play-toggle').textContent = video.paused ? '播放' : '暂停'; wake() }
       video.addEventListener('playing', updatePlay)
       video.addEventListener('pause', () => { cancelRight(); updatePlay() })
@@ -1071,13 +1456,19 @@
         wake()
         if (event.code === 'Escape') {
           cancelRight()
-          if (!settings.hidden) { panel(settingsToggle, settings, false); settingsToggle.focus() }
+          if (!frameActions.hidden) clearFrame()
+          else if (bookmarkEdit) closeBookmarkEditor()
+          else if (!bookmarkDrawer.hidden) { closeBookmarks(); bookmarkToggle.focus() }
+          else if (!resumeToast.hidden) hideResume()
+          else if (!settings.hidden) { panel(settingsToggle, settings, false); settingsToggle.focus() }
           else if (!drawer.hidden) { panel(queueToggle, drawer, false); queueToggle.focus() }
           else if (document.fullscreenElement) fullscreen()
           return
         }
         if (!progressReady || switching || event.altKey || event.ctrlKey || event.metaKey ||
-            event.target.closest?.('button, input, select, textarea, a, [contenteditable]')) return
+            event.target.closest?.('input, select, textarea, [contenteditable]')) return
+        if (event.target.closest?.('button, a') &&
+            !['KeyB', 'KeyS', 'BracketLeft', 'BracketRight'].includes(event.code)) return
         switch (event.code) {
           case 'Space': if (!event.repeat) togglePlay(); break
           case 'ArrowLeft': seek(video.currentTime - 10); break
@@ -1088,6 +1479,15 @@
             break
           case 'ArrowUp': setVolume((video.muted ? 0 : video.volume) + 0.05); break
           case 'ArrowDown': setVolume((video.muted ? 0 : video.volume) - 0.05); break
+          case 'KeyB':
+            if (!event.repeat && !bookmarkToggle.hidden) {
+              if (event.shiftKey) openBookmarkEditor()
+              else addBookmark()
+            }
+            break
+          case 'BracketLeft': jumpBookmark(-1); break
+          case 'BracketRight': jumpBookmark(1); break
+          case 'KeyS': if (!event.repeat) captureFrame(); break
           case 'KeyM': if (!event.repeat) toggleMute(); break
           case 'KeyF': if (!event.repeat) fullscreen(); break
           default: return
@@ -1095,6 +1495,8 @@
         event.preventDefault()
       })
       return {
+        showResume,
+        resetMediaActions,
         load() { applyFraming(); updateVolume(false); void loadQueue(); void readSubtitles() },
         ready() {
           controls.hidden = false
@@ -1102,10 +1504,13 @@
           updateTimeline()
           updateBuffered()
           updatePlay()
+          if (!bookmarkToggle.hidden) void readBookmarks()
         },
         fail() {
           ++generation
           ++subtitleRequest
+          resetMediaActions()
+          bookmarkToggle.hidden = true
           cancelRight()
           window.clearTimeout(clickTimer)
           controls.hidden = true
@@ -1130,7 +1535,7 @@
 
     const hud = setupVideoHud()
     video.addEventListener('playing', () => {
-      status.textContent = ''
+      setStatus('')
       if (progressSession?.completed) void savePlaybackProgress(true, false)
       else if (!progressSession) void beginPlaybackProgress()
     })
@@ -1141,7 +1546,7 @@
     } else if (!extensions.has(extension)) {
       showFailure('此格式无法在应用内播放。可以改用系统播放器。', true)
     } else {
-      status.textContent = '正在读取视频…'
+      setStatus('正在读取视频…')
       video.hidden = false
       video.src = source.href
       hud?.load()

@@ -181,17 +181,25 @@ export function createScopedResourceSaver(deps: ScopedSaverDeps) {
   /**
    * Phase 12: 把"已确认持久化"的字段补丁应用到快照（字段级，非整份覆盖）。
    *
-   * 仅供收藏广播使用；patch 白名单仅 isFavorite，禁止成为任意字段写入口。
+   * 收藏、阅读进度及封面更新分别使用有限字段白名单。
    * 快照不存在、JSON 损坏或白名单外键出现时安全失败（不动快照）——
    * 绝不把当前 item 的未保存修改标记为已保存。
    */
-  function applyPersistedPatch(resourceId: string, patch: Record<string, unknown>): void {
-    const ALLOWED_PATCH_KEYS = new Set(['isFavorite'])
+  function applyPersistedPatch(
+    resourceId: string,
+    patch: Record<string, unknown>,
+    source: 'favorite' | 'manga-reading' | 'media-cover' = 'favorite',
+  ): void {
+    const allowedKeys = {
+      favorite: ['isFavorite'],
+      'manga-reading': ['currentPage', 'visitedSessions'],
+      'media-cover': ['coverPath'],
+    }[source]
     if (!resourceId || patch === null || typeof patch !== 'object' || Array.isArray(patch)) return
     const keys = Object.keys(patch)
     if (keys.length === 0) return
     for (const k of keys) {
-      if (!ALLOWED_PATCH_KEYS.has(k)) return // 白名单外整体拒绝
+      if (!allowedKeys.includes(k)) return // 白名单外整体拒绝
     }
     const old = snapshots.get(resourceId)
     if (old === undefined) return // 快照不存在：安全失败，不建快照
@@ -201,7 +209,7 @@ export function createScopedResourceSaver(deps: ScopedSaverDeps) {
     } catch {
       return // 旧快照损坏：安全失败，不吞未保存修改
     }
-    obj.isFavorite = patch.isFavorite
+    for (const key of keys) obj[key] = patch[key]
     // 全程不读当前 item、不调 getSaveData —— 其余快照字段原样保留
     snapshots.set(resourceId, JSON.stringify(obj))
   }

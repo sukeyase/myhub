@@ -1,3 +1,4 @@
+import { normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
 import { createArchiveEntryUrl } from '../utils/archiveUrl'
 /**
  * PLAN-030 — 漫画查看器会话状态唯一所有者（useComicViewerSession）。
@@ -118,6 +119,8 @@ export interface ComicViewerSessionController {
   pages: Ref<string[]>
   /** 当前页面索引。 */
   currentPageIndex: Ref<number>
+  resumedPageIndex: Ref<number>
+  boundAlbumId: Ref<string | null>
   /** 查看器是否打开（真实 boolean 真相）。 */
   isOpen: Ref<boolean>
   /** 兼容别名：与 isOpen 是同一个 Ref（模板/useImageCache 消费）。 */
@@ -144,7 +147,7 @@ export interface ComicViewerSessionController {
   /** 卸载清理：作废所有 pending；之后晚到结果无任何写入；幂等。 */
   dispose: () => void
   /** 详情预览到查看器的显式 handoff：原子提交 album/pages/index/open 快照并触发浏览回调。 */
-  openFromPreview: (input: { album: unknown; pages: readonly string[]; initialPageIndex: number }) => void
+  openFromPreview: (input: { album: unknown; pages: readonly string[]; initialPageIndex: number; canonicalPages?: boolean }) => void
   /** 页面变化委托：仅合法索引更新 currentPageIndex；dispose 后无副作用。 */
   changePage: (index: number) => boolean
 }
@@ -152,6 +155,14 @@ export interface ComicViewerSessionController {
 /** 类型收窄：可索引记录（不使用类型逃逸断言）。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
+}
+
+function registeredMangaId(album: unknown): string | null {
+  if (!isRecord(album)) return null
+  const type = BaseResources.extractPrimitiveValue(album.resourceType)
+  if (typeof type !== 'string' || normalizeMediaResourceIdentity(type) !== 'manga') return null
+  const id = BaseResources.extractPrimitiveValue(album.id)
+  return typeof id === 'string' && id.trim() ? id : null
 }
 
 function initialPageIndex(album: unknown, pageCount: number): number {
@@ -199,6 +210,9 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
   const currentAlbum = shallowRef<unknown | null>(null)
   const pages = ref<string[]>([])
   const currentPageIndex = ref(0)
+  const resumedPageIndex = ref(0)
+  const boundAlbumId = ref<string | null>(null)
+  let loadedAlbumId: string | null = null
   const isOpen = ref(false)
 
   /** 会话请求代次：每次 loadAlbumPages 递增；close/dispose 递增以作废 pending。 */
@@ -266,6 +280,8 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     if (!currentAlbum.value) return false
     if (pages.value.length === 0) return false
     if (resourceIdentityKey(currentAlbum.value) !== lease.identity) return false
+    resumedPageIndex.value = initialPageIndex(currentAlbum.value, pages.value.length) === currentPageIndex.value ? currentPageIndex.value : 0
+    boundAlbumId.value = loadedAlbumId
     isOpen.value = true
     return true
   }
@@ -278,7 +294,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     if (disposed) return
     if (show) {
       if (!lease || !isLeaseCurrent(lease)) return
-      isOpen.value = true
+      commitOpen(lease)
       return
     }
     isOpen.value = false
@@ -289,6 +305,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     const album = currentAlbum.value
     if (!album) return { ok: false, pageCount: 0, code: 'NO_ALBUM' }
     const gen = ++generation
+    loadedAlbumId = null
     currentRequestIdentity = resourceIdentityKey(album)
     // 会话事务 lease：绑定本次请求的 generation 与权威身份（PLAN-031）
     const lease: ComicViewerLease = { generation: gen, identity: currentRequestIdentity }
@@ -300,6 +317,8 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     if (!filePath) {
       return { ok: false, pageCount: 0, code: 'NO_PATH', lease }
     }
+
+    const registeredAlbumId = registeredMangaId(album)
 
     // 单张图片：单页专辑
     const singleImageExt = /\.(jpg|jpeg|png|gif|bmp|webp|svg|ico|tiff|tif|heic|heif)$/i
@@ -317,6 +336,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
         if (!isCurrentRequest(gen)) return { ok: false, pageCount: 0, code: 'STALE' }
         if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
           pages.value = resp.files.map((entry: string) => createArchiveEntryUrl(filePath, entry))
+          loadedAlbumId = registeredAlbumId
           currentPageIndex.value = initialPageIndex(album, pages.value.length)
           return { ok: true, pageCount: pages.value.length, lease }
         }
@@ -341,6 +361,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
         if (!isCurrentRequest(gen)) return { ok: false, pageCount: 0, code: 'STALE' }
         if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
           pages.value = resp.files
+          loadedAlbumId = registeredAlbumId
           currentPageIndex.value = initialPageIndex(album, pages.value.length)
           return { ok: true, pageCount: pages.value.length, lease }
         }
@@ -365,6 +386,8 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     generation += 1
     currentRequestIdentity = null
     isOpen.value = false
+    resumedPageIndex.value = 0
+    boundAlbumId.value = null
     currentPageIndex.value = 0
     if (!isDetailOpen()) {
       currentAlbum.value = null
@@ -378,18 +401,22 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     generation += 1
     currentRequestIdentity = null
     isOpen.value = false
+    resumedPageIndex.value = 0
+    boundAlbumId.value = null
     currentPageIndex.value = 0
     currentAlbum.value = null
     pages.value = []
   }
 
-  function openFromPreview(input: { album: unknown; pages: readonly string[]; initialPageIndex: number }): void {
+  function openFromPreview(input: { album: unknown; pages: readonly string[]; initialPageIndex: number; canonicalPages?: boolean }): void {
     if (disposed) return
     // 作废任何进行中的 handler 页面加载；本次 handoff 不依赖详情预览 generation
     generation += 1
     currentRequestIdentity = null
     // 使用详情预览页的稳定快照：后续 detailPages 清空或新请求提交不污染已打开查看器
     const snapshot = [...input.pages]
+    resumedPageIndex.value = 0
+    boundAlbumId.value = input.canonicalPages ? registeredMangaId(input.album) : null
     currentAlbum.value = input.album
     pages.value = snapshot
     const requestedIndex = Number.isInteger(input.initialPageIndex) ? input.initialPageIndex : 0
@@ -418,6 +445,8 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     currentAlbum,
     pages,
     currentPageIndex,
+    resumedPageIndex,
+    boundAlbumId,
     isOpen,
     showComicViewer: isOpen,
     setCurrentAlbum,

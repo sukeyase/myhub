@@ -336,6 +336,7 @@
             :launch-tools-read-status="gameLaunchToolsReadStatus"
             :on-retry-launch-tools="retryGameLaunchToolsRead"
             :on-save-game-launch-config="saveGameLaunchConfig"
+            :media-bookmarks-enabled="!isFolderWindow"
             :recommendation-visible="!isFolderWindow"
             :recommendation-hits="detailRecommendations.state.hits"
             :recommendation-loading="detailRecommendations.state.loading"
@@ -496,6 +497,8 @@
       :album="currentAlbum"
       :pages="pages"
       :initial-page-index="currentPageIndex"
+      :resumed-page-index="comicResumedPageIndex"
+      :bound-album-id="isFolderWindow ? null : comicBoundAlbumId"
       @close="closeComicViewer"
       @page-change="handleComicViewerPageChange"
     />

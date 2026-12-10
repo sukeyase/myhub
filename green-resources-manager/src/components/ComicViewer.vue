@@ -2,9 +2,9 @@
   <Teleport to="body">
   <!-- 漫画阅读器 -->
   <div v-if="visible" class="comic-viewer-overlay" :class="{ 'rail-hidden': !showRail && !isSingleImage }" @click="closeViewer">
-    <div class="comic-viewer-content reader-workspace" ref="viewerContent" role="dialog" aria-modal="true" :aria-label="albumTitle" tabindex="-1" @click.stop>
+    <div class="comic-viewer-content reader-workspace" ref="viewerContent" role="dialog" aria-modal="true" :aria-label="albumTitle" tabindex="-1" @click.stop @pointermove="revealAtEdge" @pointerleave="handleStageLeave" @focusin="revealFocusedChrome">
       <!-- 阅读器头部 -->
-      <div class="comic-viewer-header">
+      <div ref="readerHeader" class="comic-viewer-header reader-glass" :class="{ 'chrome-hidden': !chromeVisible }" :inert="!chromeVisible">
         <div class="comic-info reader-identity">
           <span class="reader-identity-mark"><AppIcon :name="isSingleImage ? 'single-image' : 'manga'" decorative size="19" /></span>
           <h3 class="comic-title reader-heading" :title="albumTitle">{{ albumTitle }}</h3>
@@ -13,25 +13,48 @@
           </span>
         </div>
         <div class="comic-controls">
-          <select v-if="!isSingleImage" v-model="preferences.mode" aria-label="阅读模式" class="reader-select">
-            <option value="single">单页</option>
-            <option value="webtoon">连续</option>
-            <option value="spread">双页</option>
-          </select>
-          <select v-if="readingMode === 'single'" v-model="preferences.fit" aria-label="适应方式" class="reader-select">
-            <option value="fit">适应窗口</option>
-            <option value="width">适应宽度</option>
-            <option value="original">原始大小</option>
-          </select>
-          <template v-if="readingMode === 'spread'">
-            <select v-model="preferences.direction" aria-label="阅读方向" class="reader-select">
-              <option value="ltr">从左到右</option>
-              <option value="rtl">从右到左</option>
-            </select>
-            <label class="reader-checkbox"><input v-model="preferences.firstSolo" type="checkbox"> 首页单独显示</label>
-          </template>
+          <div v-if="!isSingleImage" class="reader-segments" role="group" aria-label="阅读模式">
+            <button v-for="mode in modeOptions" :key="mode.value" type="button"
+              :aria-pressed="readingMode === mode.value" @click="preferences.mode = mode.value">{{ mode.label }}</button>
+          </div>
+          <details class="reader-options" @toggle="displayOpen = $event.target.open">
+            <summary>显示选项</summary>
+            <div class="reader-options-menu reader-glass">
+              <label v-if="readingMode === 'single'">适应方式
+                <select v-model="preferences.fit" aria-label="适应方式" class="reader-select">
+                  <option value="fit">适应窗口</option>
+                  <option value="width">适应宽度</option>
+                  <option value="original">原始大小</option>
+                </select>
+              </label>
+              <label v-if="!isSingleImage">阅读方向
+                <select v-model="preferences.direction" aria-label="阅读方向" class="reader-select">
+                  <option value="ltr">从左到右</option>
+                  <option value="rtl">从右到左</option>
+                </select>
+              </label>
+              <label v-if="readingMode === 'spread'" class="reader-checkbox"><input v-model="preferences.firstSolo" type="checkbox"> 首页单独显示</label>
+              <button type="button" @click="rotatePage">顺时针旋转 90°</button>
+              <label class="reader-checkbox"><input v-model="mirrored" type="checkbox"> 水平镜像</label>
+              <label v-if="!isSingleImage">播放间隔
+                <select v-model.number="preferences.interval" aria-label="播放间隔" class="reader-select">
+                  <option :value="3">3 秒</option>
+                  <option :value="5">5 秒</option>
+                  <option :value="8">8 秒</option>
+                </select>
+              </label>
+              <button v-if="boundAlbumId && pages.length && !disguised" type="button" :disabled="mediaBusy"
+                @click="setPageCover">设当前页为封面</button>
+            </div>
+          </details>
           <fun-button v-if="!isSingleImage" type="secondary" title="页面预览 (T)"
             :aria-pressed="showRail" @click="toggleRail">页面预览</fun-button>
+          <fun-button v-if="boundAlbumId && !disguised && pages.length" type="secondary"
+            class="reader-bookmark-action" :disabled="mediaBusy" :aria-pressed="Boolean(currentBookmark)"
+            :title="currentBookmark ? '删除本页书签 (B)' : '添加本页书签 (B)'" @click="toggleBookmark">
+            <AppIcon name="bookmark" decorative size="16" />
+            {{ currentBookmark ? '已加书签' : '添加书签' }}
+          </fun-button>
           <div class="reader-tool-group" role="group" aria-label="缩放">
             <fun-button
               type="tertiary"
@@ -73,20 +96,41 @@
       <!-- 阅读器主体 -->
       <div class="comic-viewer-body" ref="comicViewerBody">
         <!-- 左侧预览栏 -->
-        <div v-if="!isSingleImage && showRail" class="sidebar-preview">
+        <div v-if="!isSingleImage && showRail" class="sidebar-preview reader-glass" :style="railInsets" @focusin="edgeChrome = true">
           <div class="sidebar-title">页面预览</div>
+          <div v-if="boundAlbumId && !disguised" class="reader-bookmarks">
+            <label>书签
+              <select :value="''" @change="selectBookmark">
+                <option value="" disabled>跳至书签</option>
+                <option v-for="mark in bookmarks" :key="mark.id" :value="mark.pageIndex">
+                  第 {{ mark.pageIndex + 1 }} 页{{ mark.label ? ' · ' + mark.label : '' }}
+                </option>
+              </select>
+            </label>
+            <label>显示
+              <select v-model="bookmarkPagesOnly" aria-label="筛选页面">
+                <option :value="false">全部页</option>
+                <option :value="true">仅看书签页</option>
+              </select>
+            </label>
+          </div>
+          <p v-if="bookmarkPagesOnly && boundAlbumId && !disguised && !railPages.length" class="reader-bookmarks-empty">暂无书签</p>
           <div class="thumbnail-list" ref="thumbnailList">
             <button
-              v-for="(page, index) in pages"
+              v-for="{ page, index } in railPages"
               :key="index"
+              :data-page-index="index"
               type="button"
               class="thumbnail-item"
               :class="{ active: index === currentPageIndex }"
               :aria-current="index === currentPageIndex ? 'page' : undefined"
-              :aria-label="`第 ${index + 1} 页`"
+              :aria-label="`第 ${index + 1} 页${bookmarkedPages.has(index) ? '，已加书签' : ''}`"
               @click="navigateTo(index)"
             >
               <span class="thumbnail-number">{{ index + 1 }}</span>
+              <span v-if="bookmarkedPages.has(index)" class="thumbnail-bookmark">
+                <AppIcon name="bookmark" decorative size="14" />
+              </span>
               <img
                 :key="thumbnailKey(page, index)"
                 :src="getThumbnailUrl(page)"
@@ -100,15 +144,15 @@
         </div>
         
         <!-- 主阅读区域 -->
-        <div class="main-reading-area" @wheel="onImageWheel" @dblclick="onDoubleClick">
+        <div class="main-reading-area" :class="{ 'quarter-turn': pageRotation % 180 }" @wheel="onImageWheel" @dblclick="handleStageDoubleClick" @pointerdown="setStagePress" @click="handleStageClick">
           <div v-if="readingMode === 'webtoon'" class="webtoon-scroll" ref="webtoonScroll" tabindex="0"
             aria-label="连续阅读" @scroll="onWebtoonScroll">
             <div class="webtoon-pages" :style="{ width: webtoonWidth }">
               <div v-for="(page, index) in pages" :key="thumbnailKey(page, index)" class="webtoon-page"
-                :style="{ aspectRatio: webtoonRatios[index] || 0.7 }"
+                :style="{ aspectRatio: webtoonAspect(index), '--page-aspect': webtoonAspect(index) }"
                 :aria-current="index === currentPageIndex ? 'page' : undefined">
                 <img v-if="Math.abs(index - currentPageIndex) <= 4"
-                  :src="getThumbnailUrl(page)" :alt="'第 ' + (index + 1) + ' 页'"
+                  :src="getThumbnailUrl(page)" :alt="'第 ' + (index + 1) + ' 页'" :style="pageOrientation"
                   @load="onWebtoonImageLoad(index, $event)" @error="onImageError">
               </div>
             </div>
@@ -120,7 +164,7 @@
               :style="[imageTransform, { flexDirection: preferences.direction === 'rtl' ? 'row-reverse' : 'row' }]">
               <img v-for="index in spreadPages" :key="thumbnailKey(pages[index], index)"
                 :src="index === currentPageIndex ? currentPageImage : getThumbnailUrl(pages[index])"
-                :alt="'第 ' + (index + 1) + ' 页'" class="comic-image" @error="onImageError">
+                :alt="'第 ' + (index + 1) + ' 页'" class="comic-image" :style="pageOrientation" @error="onImageError">
             </div>
             <img
               v-else-if="currentPageImage"
@@ -130,7 +174,7 @@
               class="comic-image"
               :class="'image-' + preferences.fit"
               ref="readerImage"
-              :style="imageTransform"
+              :style="[imageTransform, pageOrientation]"
               @error="onImageError"
             >
             <div v-else class="loading-placeholder">
@@ -138,24 +182,11 @@
               <p>加载中...</p>
             </div>
           </div>
-          <div v-if="!isSingleImage && pages.length > 1" class="slideshow-controls"
-            :class="{ 'slideshow-playing': slideshowPlaying }" @dblclick.stop @wheel.stop>
-            <label><span class="sr-reader-only">播放间隔</span>
-              <select v-model.number="preferences.interval" class="reader-select">
-                <option :value="3">3 秒</option>
-                <option :value="5">5 秒</option>
-                <option :value="8">8 秒</option>
-              </select>
-            </label>
-            <fun-button type="secondary" title="自动播放 (空格)" @click="toggleSlideshow">
-              {{ slideshowPlaying ? '暂停' : '自动播放' }}
-            </fun-button>
-          </div>
         </div>
       </div>
       
       <!-- 阅读器底部导航 -->
-      <div v-if="!isSingleImage || currentPageImage" class="comic-viewer-footer">
+      <div v-if="!isSingleImage || currentPageImage" ref="readerFooter" class="comic-viewer-footer reader-glass" :class="{ 'chrome-hidden': !chromeVisible }" :inert="!chromeVisible">
         <div v-if="currentPageImage && pages[currentPageIndex]" class="image-filename" :title="getImageFileName(pages[currentPageIndex])">
           {{ getImageFileName(pages[currentPageIndex]) }}
           <span v-if="currentFileSize > 0" class="file-size">({{ formatFileSize(currentFileSize) }})</span>
@@ -195,7 +226,14 @@
             下一页
           </fun-button>
         </nav>
+        <fun-button v-if="!isSingleImage && pages.length > 1" class="reader-autoplay" type="secondary"
+          title="自动播放 (空格)" @click="toggleSlideshow">{{ slideshowPlaying ? '暂停' : '自动播放' }}</fun-button>
       </div>
+      <div v-if="resumePage" class="reader-resume reader-glass">
+        <span role="status">已继续阅读 · 第 {{ resumePage + 1 }} 页</span>
+        <button type="button" @click="restartReading">从第一页开始</button>
+      </div>
+      <p v-if="mediaStatus" class="reader-notice reader-glass" role="status">{{ mediaStatus }}</p>
     </div>
   </div>
   </Teleport>
@@ -207,6 +245,7 @@ import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { localCoverUrl } from '../utils/localCoverUrl'
 
 function comicImageUrl(path) {
@@ -257,6 +296,8 @@ export default {
       type: Array,
       default: () => []
     },
+    resumedPageIndex: { type: Number, default: 0 },
+    boundAlbumId: { type: String, default: null },
     initialPageIndex: {
       type: Number,
       default: 0
@@ -264,6 +305,30 @@ export default {
   },
   emits: ['close', 'page-change', 'view-count-update'],
   computed: {
+    chromeVisible() {
+      return this.pinnedChrome || this.edgeChrome || this.displayOpen
+    },
+    railInsets() {
+      return {
+        insetBlockStart: this.chromeVisible ? (this.readerHeaderHeight + 16) + 'px' : '8px',
+        insetBlockEnd: this.chromeVisible ? (this.readerFooterHeight + 16) + 'px' : '8px',
+      }
+    },
+    bookmarkedPages() {
+      return new Set(this.bookmarks.map(mark => mark.pageIndex))
+    },
+    railPages() {
+      const entries = this.pages.map((page, index) => ({ page, index }))
+      return this.bookmarkPagesOnly && this.boundAlbumId && !this.disguised
+        ? entries.filter(entry => this.bookmarkedPages.has(entry.index))
+        : entries
+    },
+    currentBookmark() {
+      return this.bookmarks.find(mark => mark.pageIndex === this.currentPageIndex)
+    },
+    pageOrientation() {
+      return { rotate: this.pageRotation + 'deg', scale: this.mirrored ? '-1 1' : '1' }
+    },
     isSingleImage() {
       return this.pages.length === 1 &&
         BaseResources.extractPrimitiveValue(this.album?.resourceType) === 'singleImage'
@@ -302,7 +367,27 @@ export default {
   data() {
     return {
       preferences: readPreferences(),
-      showRail: true,
+      showRail: false,
+      chromeSizeObserver: null,
+      readerHeaderHeight: 0,
+      readerFooterHeight: 0,
+      modeOptions: [{ value: 'single', label: '单页' }, { value: 'webtoon', label: '连续' }, { value: 'spread', label: '双页' }],
+      pinnedChrome: false,
+      edgeChrome: false,
+      displayOpen: false,
+      stagePress: null,
+      stageTimer: null,
+      resumePage: 0,
+      resumeTimer: null,
+      pageRotation: 0,
+      mirrored: false,
+      disguised: isDisguiseModeEnabled(),
+      bookmarks: [],
+      bookmarkPagesOnly: false,
+      mediaBusy: false,
+      mediaStatus: '',
+      mediaTimer: null,
+      mediaEpoch: 0,
       slideshowPlaying: false,
       slideshowTimer: null,
       opener: null,
@@ -332,8 +417,12 @@ export default {
         if (visible) {
           this.opener = document.activeElement
           this.syncPage(this.initialPageIndex)
+          this.showResume()
+          void this.refreshBookmarks()
           this.$nextTick(() => {
-            if (this.visible) this.$refs.viewerContent?.focus()
+            if (!this.visible) return
+            this.observeChromeSize()
+            this.$refs.viewerContent?.focus()
           })
           document.addEventListener('keydown', this.handleKeydown, true)
         } else {
@@ -342,6 +431,13 @@ export default {
         }
       },
       immediate: true
+    },
+    boundAlbumId() {
+      this.bookmarkPagesOnly = false
+      if (this.visible) void this.refreshBookmarks()
+    },
+    resumedPageIndex(index) {
+      if (this.visible && index && index === this.currentPageIndex) this.showResume()
     },
     initialPageIndex(index) {
       if (this.visible && pageWithin(index, this.pages) !== this.currentPageIndex) {
@@ -383,11 +479,206 @@ export default {
     }
   },
   methods: {
+    observeChromeSize() {
+      this.chromeSizeObserver?.disconnect()
+      const header = this.$refs.readerHeader
+      const footer = this.$refs.readerFooter
+      const measure = () => {
+        this.readerHeaderHeight = header?.getBoundingClientRect().height ?? 0
+        this.readerFooterHeight = footer?.getBoundingClientRect().height ?? 0
+      }
+      measure()
+      if (typeof ResizeObserver === 'undefined') return
+      this.chromeSizeObserver = new ResizeObserver(measure)
+      if (header) this.chromeSizeObserver.observe(header)
+      if (footer) this.chromeSizeObserver.observe(footer)
+    },
+
     closeViewer() {
       this.$emit('close')
     },
 
+    showResume() {
+      clearTimeout(this.resumeTimer)
+      this.resumePage = this.resumedPageIndex === this.currentPageIndex ? this.resumedPageIndex : 0
+      if (this.resumePage) this.resumeTimer = setTimeout(() => this.clearResume(), 4000)
+    },
+
+    clearResume() {
+      clearTimeout(this.resumeTimer)
+      if (document.activeElement?.closest?.('.reader-resume')) this.$refs.viewerContent?.focus()
+      this.resumePage = 0
+    },
+
+    restartReading() {
+      this.clearResume()
+      this.navigateTo(0)
+    },
+
+    revealFocusedChrome(event) {
+      if (event.target?.closest?.('.comic-viewer-header, .comic-viewer-footer')) this.edgeChrome = true
+    },
+
+    handleStageLeave() {
+      this.edgeChrome = Boolean(document.activeElement?.closest?.('.comic-viewer-header, .comic-viewer-footer'))
+    },
+
+    revealAtEdge(event) {
+      const press = this.stagePress
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) press.moved = true
+      const bounds = this.$refs.viewerContent?.getBoundingClientRect()
+      if (!bounds) return
+      const overChrome = event.target?.closest?.('.comic-viewer-header, .comic-viewer-footer')
+      this.handleStageLeave()
+      this.edgeChrome ||= !!overChrome || event.clientY - bounds.top < 28 || bounds.bottom - event.clientY < 28
+    },
+
+    setStagePress(event) {
+      this.stagePress = { x: event.clientX, y: event.clientY, moved: false }
+    },
+
+    handleStageClick(event) {
+      const press = this.stagePress
+      this.stagePress = null
+      if (event.detail > 1 || (press && (press.moved || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5))) return
+      const bounds = event.currentTarget.getBoundingClientRect()
+      const x = bounds.width ? (event.clientX - bounds.left) / bounds.width : 0.5
+      clearTimeout(this.stageTimer)
+      this.stageTimer = setTimeout(() => {
+        if (!this.visible) return
+        if (!this.isSingleImage && this.readingMode !== 'webtoon' && this.zoomLevel <= 1 && (x < 0.22 || x > 0.78)) {
+          const next = (x > 0.78) !== (this.preferences.direction === 'rtl')
+          if (next) this.nextPage()
+          else this.previousPage()
+        } else if (x >= 0.22 && x <= 0.78) {
+          this.toggleChrome()
+        }
+      }, 500)
+    },
+
+    toggleChrome() {
+      const wasVisible = this.chromeVisible
+      this.pinnedChrome = !wasVisible
+      this.edgeChrome = false
+      if (wasVisible) {
+        const display = this.$refs.viewerContent?.querySelector('.reader-options')
+        if (display) display.open = false
+        this.$refs.viewerContent?.focus()
+      }
+    },
+
+    handleStageDoubleClick(event) {
+      clearTimeout(this.stageTimer)
+      this.onDoubleClick(event)
+    },
+
+    rotatePage() {
+      const anchor = this.captureWebtoonAnchor()
+      this.pageRotation = (this.pageRotation + 90) % 360
+      this.resetPan()
+      this.$nextTick(() => this.restoreWebtoonAnchor(anchor))
+    },
+
+    webtoonAspect(index) {
+      const ratio = this.webtoonRatios[index] || 0.7
+      return this.pageRotation % 180 ? 1 / ratio : ratio
+    },
+
+    disguiseChanged() {
+      this.disguised = isDisguiseModeEnabled()
+      if (this.visible) void this.refreshBookmarks()
+    },
+
+    async refreshBookmarks() {
+      const epoch = ++this.mediaEpoch
+      const resourceId = this.boundAlbumId
+      this.bookmarks = []
+      this.mediaBusy = false
+      this.mediaStatus = ''
+      if (!resourceId || this.disguised || !window.electronAPI?.listMediaBookmarks) return
+      try {
+        const result = await window.electronAPI.listMediaBookmarks({ resourceType: 'manga', resourceId })
+        if (epoch !== this.mediaEpoch) return
+        if (!result?.ok) throw new Error()
+        this.bookmarks = (result.bookmarks || []).filter(mark => Number.isInteger(mark.pageIndex) &&
+          mark.pageIndex >= 0 && mark.pageIndex < this.pages.length)
+          .sort((a, b) => a.pageIndex - b.pageIndex)
+      } catch {
+        if (epoch === this.mediaEpoch) this.showMediaStatus('无法读取书签')
+      }
+    },
+
+    selectBookmark(event) {
+      this.navigateTo(Number(event.target.value))
+      event.target.value = ''
+    },
+
+    async toggleBookmark() {
+      const resourceId = this.boundAlbumId
+      const pageIndex = this.currentPageIndex
+      if (!this.visible || !resourceId || !this.pages.length || this.disguised || this.mediaBusy) return
+      const api = window.electronAPI
+      const epoch = ++this.mediaEpoch
+      const existing = this.currentBookmark
+      this.mediaBusy = true
+      try {
+        const result = existing ? await api?.deleteMediaBookmark?.({ resourceType: 'manga', resourceId, id: existing.id })
+          : await api?.addMediaBookmark?.({ resourceType: 'manga', resourceId, pageIndex, label: '' })
+        if (epoch !== this.mediaEpoch) return
+        if (!result?.ok) throw new Error()
+        await this.refreshBookmarks()
+        if (epoch + 1 === this.mediaEpoch) this.showMediaStatus(existing ? '已删除书签' : '已添加书签')
+      } catch {
+        if (epoch === this.mediaEpoch) this.showMediaStatus('无法保存书签')
+      } finally {
+        if (epoch === this.mediaEpoch) this.mediaBusy = false
+      }
+    },
+
+    async setPageCover() {
+      const resourceId = this.boundAlbumId
+      if (!this.visible || !resourceId || !this.pages.length || this.disguised || this.mediaBusy) return
+      const epoch = ++this.mediaEpoch
+      this.mediaBusy = true
+      try {
+        const pageIndex = this.currentPageIndex
+        const page = this.pages[pageIndex]
+        const pageName = page.startsWith('archive://')
+          ? decodeURIComponent(page.slice(page.indexOf('#') + 1))
+          : this.getImageFileName(page)
+        const result = await window.electronAPI?.setMangaPageCover?.({ resourceId, pageIndex, pageName })
+        if (epoch === this.mediaEpoch) this.showMediaStatus(result?.ok ? '已更新封面' : '无法更新封面')
+      } catch {
+        if (epoch === this.mediaEpoch) this.showMediaStatus('无法更新封面')
+      } finally {
+        if (epoch === this.mediaEpoch) this.mediaBusy = false
+      }
+    },
+
+    showMediaStatus(message) {
+      clearTimeout(this.mediaTimer)
+      this.mediaStatus = message
+      this.mediaTimer = setTimeout(() => { this.mediaStatus = '' }, 4000)
+    },
+
     cleanup() {
+      this.chromeSizeObserver?.disconnect()
+      this.chromeSizeObserver = null
+      clearTimeout(this.stageTimer)
+      clearTimeout(this.mediaTimer)
+      this.clearResume()
+      this.stagePress = null
+      this.pinnedChrome = false
+      this.edgeChrome = false
+      this.displayOpen = false
+      this.showRail = false
+      this.bookmarkPagesOnly = false
+      this.pageRotation = 0
+      this.mirrored = false
+      this.mediaEpoch++
+      this.mediaBusy = false
+      this.bookmarks = []
+      this.mediaStatus = ''
       const content = this.$refs.viewerContent
       const opener = this.opener
       this.opener = null
@@ -428,6 +719,8 @@ export default {
       if (!this.visible || !Number.isInteger(index) || index < 0 ||
           index >= this.pages.length || index === this.currentPageIndex) return
       // The parent can save the selection even if the reader closes before the image is ready.
+      clearTimeout(this.stageTimer)
+      this.clearResume()
       this.currentPageIndex = index
       this.jumpToPage = index + 1
       this.resetPan()
@@ -477,6 +770,7 @@ export default {
 
     toggleRail() {
       if (this.isSingleImage) return
+      this.pinnedChrome = true
       const anchor = this.captureWebtoonAnchor()
       const restoreFocus = this.$refs.thumbnailList?.contains(document.activeElement)
       this.showRail = !this.showRail
@@ -517,6 +811,7 @@ export default {
     },
 
     resetLayout() {
+      clearTimeout(this.stageTimer)
       this.zoomLevel = 1
       this.resetPan()
       this.$nextTick(() => this.resetPagedScroll())
@@ -832,8 +1127,16 @@ export default {
           event.altKey || event.ctrlKey || event.metaKey) return
       const content = this.$refs.viewerContent
       if (!content || (event.target instanceof Element && event.target !== document.body && !content.contains(event.target))) return
+      if (event.key === 'Tab' && !this.chromeVisible) {
+        this.pinnedChrome = true
+        event.preventDefault()
+        this.$nextTick(() => content.querySelector('.comic-viewer-header button, .comic-viewer-header summary')?.focus())
+        return
+      }
       if (event.key === 'Tab') {
-        const controls = Array.from(content.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex="0"]'))
+        const controls = Array.from(content.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex="0"]'))
+          .filter(element => !element.closest('[inert]') &&
+            (!element.closest('details:not([open])') || element.tagName === 'SUMMARY'))
         const first = controls[0]
         const last = controls.at(-1)
         if (first && ((event.shiftKey && (event.target === first || event.target === content)) ||
@@ -842,6 +1145,13 @@ export default {
           const destination = event.shiftKey ? last : first
           destination.focus()
         }
+        return
+      }
+      if (event.key === 'Escape' && this.displayOpen) {
+        event.preventDefault()
+        const display = content.querySelector('.reader-options')
+        display.open = false
+        display.querySelector('summary')?.focus()
         return
       }
       if (event.key === 'Escape') {
@@ -857,12 +1167,16 @@ export default {
         if (!event.repeat) this.toggleSlideshow()
         return
       }
-      const rtl = this.readingMode === 'spread' && this.preferences.direction === 'rtl'
+      const rtl = this.readingMode !== 'webtoon' && this.preferences.direction === 'rtl'
       const actions = {
         ArrowLeft: rtl ? this.nextPage : this.previousPage,
         ArrowRight: rtl ? this.previousPage : this.nextPage,
         t: this.toggleRail,
         T: this.toggleRail,
+        b: () => { if (!event.repeat) void this.toggleBookmark() },
+        B: () => { if (!event.repeat) void this.toggleBookmark() },
+        h: this.toggleChrome,
+        H: this.toggleChrome,
         '+': this.zoomIn,
         '=': this.zoomIn,
         '-': this.zoomOut,
@@ -904,8 +1218,9 @@ export default {
     // 滚动缩略图到可视区域
     scrollThumbnailIntoView(index) {
       const thumbnailList = this.$refs.thumbnailList
-      if (thumbnailList && thumbnailList.children[index]) {
-        thumbnailList.children[index].scrollIntoView?.({
+      const thumbnail = thumbnailList?.querySelector(`[data-page-index="${index}"]`)
+      if (thumbnail) {
+        thumbnail.scrollIntoView?.({
           block: 'nearest',
           behavior: 'smooth'
         })
@@ -916,8 +1231,12 @@ export default {
   created() {
     // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
     this._releaseThemeLease = acquireThemeAssets()
+    window.addEventListener('disguise-mode-changed', this.disguiseChanged)
+    window.addEventListener('storage', this.disguiseChanged)
   },
   beforeUnmount() {
+    window.removeEventListener('disguise-mode-changed', this.disguiseChanged)
+    window.removeEventListener('storage', this.disguiseChanged)
     // 清理事件监听器
     document.removeEventListener('keydown', this.handleKeydown, true)
     this.cleanup()
@@ -988,6 +1307,7 @@ export default {
 .thumbnail-item:hover { background: var(--action-secondary-bg, var(--bg-secondary)); }
 .thumbnail-item.active { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .thumbnail-number { position: absolute; z-index: 1; top: 7px; left: 7px; display: grid; place-items: center; min-width: 24px; min-height: 24px; padding-inline: 4px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 1.4; }
+.thumbnail-bookmark { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); }
 .thumbnail-image { display: block; width: 100%; height: 104px; border-radius: var(--radius-sm); object-fit: contain; }
 .main-reading-area { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--reader-line); border-radius: var(--radius-md); background: color-mix(in srgb, var(--reader-stage) 64%, var(--bg-card)); }
 .comic-image-container { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate; }
@@ -1007,7 +1327,7 @@ export default {
 @container comic-reader (max-width: 680px) {
   .sidebar-preview { flex-basis: 100px; }
   .thumbnail-image { height: 92px; }
-  .comic-viewer-footer { grid-template-columns: minmax(0, 1fr); }
+  .comic-viewer-footer { display: flex; flex-wrap: wrap; justify-content: center; }
   .image-filename { text-align: center; }
   .navigation-controls { grid-column: 1; }
 }
@@ -1058,14 +1378,114 @@ export default {
 .webtoon-page { width: 100%; }
 .webtoon-page:last-child { min-height: 100cqh; }
 .webtoon-page img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.slideshow-controls {
-  position: absolute; inset-inline-end: 8px; inset-block-end: 8px;
-  z-index: 1; display: flex; gap: 6px; padding: 4px; align-items: center;
-  background: var(--reader-chrome); border: 1px solid var(--reader-line); border-radius: var(--radius-md);
+/* Chrome overlays the stage so showing it leaves reading position and geometry intact. */
+.comic-viewer-overlay { padding: 0; }
+.comic-viewer-content { position: relative; width: 100%; height: 100%; border: 0; border-radius: 0; }
+.comic-viewer-body { padding: 0; gap: 0; }
+.main-reading-area { border: 0; border-radius: 0; container-type: size; }
+.quarter-turn .comic-image-container:not(.scrollable-image) > .comic-image {
+  max-width: 100cqh;
+  max-height: 100cqw;
 }
-@media (hover: hover) {
-  .slideshow-playing { opacity: 0; }
-  .main-reading-area:hover .slideshow-playing, .slideshow-playing:focus-within { opacity: 1; }
+.quarter-turn .comic-spread .comic-image {
+  max-height: 48cqw;
 }
-.sr-reader-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.quarter-turn .comic-spread .comic-image:only-child { max-height: 100cqw; }
+.quarter-turn .webtoon-page { position: relative; }
+.quarter-turn .webtoon-page img {
+  position: absolute;
+  width: calc(100% / var(--page-aspect));
+  height: calc(100% * var(--page-aspect));
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}
+.reader-glass {
+  background: color-mix(in srgb, var(--reader-chrome, var(--bg-card)) 90%, transparent);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--reader-line);
+  box-shadow: var(--shadow-lg);
+}
+.comic-viewer-header, .comic-viewer-footer {
+  position: absolute;
+  inset-inline: clamp(8px, 2vw, 20px);
+  z-index: 4;
+  border-radius: var(--radius-lg);
+  transition: opacity 140ms ease;
+}
+.comic-viewer-header { inset-block-start: 8px; }
+.comic-viewer-footer { inset-block-end: 8px; }
+.chrome-hidden { opacity: 0; pointer-events: none; }
+.sidebar-preview {
+  position: absolute;
+  inset-inline-start: 8px;
+  width: clamp(88px, 20vw, 160px);
+  z-index: 3;
+}
+.reader-segments { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--reader-line); border-radius: var(--radius-md); }
+.reader-segments button, .reader-options summary, .reader-options-menu button, .reader-resume button, .reader-bookmarks button,
+.reader-bookmarks select {
+  border: 1px solid var(--reader-line);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  font: inherit;
+}
+.reader-segments button, .reader-options summary, .reader-options-menu button, .reader-resume button, .reader-bookmarks button { cursor: pointer; }
+.reader-segments button[aria-pressed="true"] { color: var(--text-primary); background: var(--color-primary-soft); border-color: var(--color-primary); }
+.reader-options-menu {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 5px);
+  inset-inline-end: 0;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  min-width: min(230px, 90%);
+  max-height: 54vh;
+  overflow: auto;
+}
+.reader-options-menu label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.reader-bookmarks { display: grid; padding: 6px; gap: 4px; }
+.reader-bookmarks select { width: 100%; }
+.reader-bookmarks-empty { padding: 6px; color: var(--text-secondary); text-align: center; }
+.reader-autoplay { justify-self: end; }
+.reader-resume, .reader-notice {
+  position: absolute;
+  z-index: 5;
+  inset-inline-start: 50%;
+  inset-block-start: min(162px, 34%);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+}
+.reader-notice { inset-block-start: min(218px, 46%); }
+@media (max-height: 540px) {
+  .comic-viewer-header, .comic-viewer-footer { padding-block: 4px; }
+  .comic-viewer-header { gap: 4px 8px; }
+  .comic-controls { gap: 4px; }
+  .comic-controls :deep(button), .navigation-controls :deep(button), .reader-autoplay {
+    min-height: 30px;
+    padding-block: 3px;
+    padding-inline: 8px;
+  }
+  .sidebar-preview { display: block; width: clamp(122px, 23vw, 168px); overflow: auto; overscroll-behavior: contain; }
+  .sidebar-title { padding: 4px 6px; }
+  .reader-bookmarks { padding: 4px 6px; gap: 3px; }
+  .reader-bookmarks label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; }
+  .reader-bookmarks select { padding: 2px 3px; }
+  .thumbnail-list { overflow: visible; padding: 4px 6px; }
+  .thumbnail-item { min-height: 46px; padding: 2px; }
+  .thumbnail-image { height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .comic-viewer-header, .comic-viewer-footer { transition: none; }
+}
 </style>

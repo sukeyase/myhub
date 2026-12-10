@@ -60,6 +60,11 @@ export class Video extends BaseResources {
     defaultValue: null,
   })
 
+  coverPath = new ResourceField<string>({
+    saveable: true,
+    defaultValue: "",
+  })
+
   thumbnail = new ResourceField<string>({
     saveable: true,
     editType: new FormField_SelectVideoThumbnail("缩略图", false),
@@ -266,6 +271,7 @@ export class Video extends BaseResources {
       actors: Array.isArray(this.actors.value) ? [...this.actors.value] : [],
       resourcePath: this.resourcePath.value || "",
       openWith: cloneOpenWithJsonValue(this.openWith.value ?? null),
+      ...(this.coverPath.value ? { coverPath: this.coverPath.value } : {}),
       thumbnail: this.thumbnail.value || "",
       duration: this.duration.value ?? 0,
       visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
