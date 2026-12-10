@@ -13,6 +13,7 @@ const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
 
+const { readCoverOverride } = require('./cover-override-repository')
 const { RESOURCE_TABLES } = require('./resource-table-map')
 const { resolveTableName } = require('./resource-table-map')
 const {
@@ -618,7 +619,10 @@ function listGroupsGalleryTx(db, { limit = 24, offset = 0, memberPageId } = {}) 
 
   const projectCover = (group, members) => {
     const imageMembers = members.filter(member => ['manga', 'singleImage'].includes(member.identity))
-    const selected = imageMembers.find(member => member.role === 'cover') ||
+    const override = readCoverOverride(db, { targetKind: 'media_group', targetType: '', targetId: group.id })
+    const preferred = override?.coverFileName && imageMembers.find(member =>
+      member.identity === override.sourceResourceType && member.resourceId === override.sourceResourceId)
+    const selected = preferred || imageMembers.find(member => member.role === 'cover') ||
       imageMembers.find(member => member.role === 'main') || imageMembers[0] ||
       members.find(member => member.identity === 'video' && member.role === 'main') || null
     if (!selected) return null

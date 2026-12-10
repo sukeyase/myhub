@@ -215,6 +215,7 @@
           :restart-import="restartBatchImport"
           :streamlined="nativeBatchImportAvailable()"
         />
+        <UnifiedCoverStudioHost v-if="!isLoading" />
         <DossierStudioHost v-if="!isLoading" :capture-navigation="captureDossierNavigation" />
         <GlobalShortcutHost
           :enabled="!isLoading && !isFolderWindow"
@@ -238,6 +239,7 @@ import AppIcon from './components/common/AppIcon.vue'
 import AppSidebar from './components/app-shell/AppSidebar.vue'
 import GlobalDialogHost from './components/app-shell/GlobalDialogHost.vue'
 import GlobalBatchImportHost from './components/app-shell/GlobalBatchImportHost.vue'
+import UnifiedCoverStudioHost from './components/cover/UnifiedCoverStudioHost.vue'
 import DossierStudioHost from './components/dossier/DossierStudioHost.vue'
 import GlobalShortcutHost from './components/app-shell/GlobalShortcutHost.vue'
 import AppBootOverlay from './components/app-shell/AppBootOverlay.vue'
@@ -337,6 +339,7 @@ export default {
     GlobalBatchImportHost,
     GlobalShortcutHost,
     DossierStudioHost,
+    UnifiedCoverStudioHost,
     AppBootOverlay,
     DesktopFrame,
     WorkspaceStartPage,

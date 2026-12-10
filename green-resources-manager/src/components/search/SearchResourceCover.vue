@@ -7,6 +7,7 @@
       :alt="name"
       :resource-path="resourcePath"
       :resource-type="resourceType"
+      :resource-id="disguiseMode ? '' : hit.resourceId"
       :storage-binding="storageBinding"
       :preview-revision="previewRevision"
       :manual-cover="manualCover"

@@ -13,6 +13,7 @@ vi.mock('../utils/NotificationService.ts', () => ({
 }))
 import notify from '../utils/NotificationService.ts'
 import CategoryResourceView from '../pages/CategoryResourceView.vue'
+import { unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
 import { useQuickLookContext } from '../composables/useQuickLookContext'
 import type {
   CategoryRecord,
@@ -453,6 +454,30 @@ describe('CategoryResourceView 成员操作与广播 (T-V5)', () => {
       expect(api.openFileFolder).toHaveBeenCalledTimes(1)
     } finally {
       quickLook.close()
+      w.unmount()
+    }
+  })
+
+  it('opens Cover Studio for the resource whose context menu is active', async () => {
+    const api = Object.assign(makeApi(), {
+      coverStudioGetOverride: vi.fn(),
+      coverStudioSaveFromBytes: vi.fn(),
+    })
+    const { w } = await mountView(CUSTOM_ID, api)
+    try {
+      w.findAllComponents(MEDIACARD_STUB)[1].vm.$emit('contextmenu', new MouseEvent('contextmenu'))
+      await flushPromises()
+      const action = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.fun-context-item'))
+        .find(button => button.textContent?.includes('更换封面'))
+      expect(action).toBeDefined()
+      action!.click()
+      await flushPromises()
+      expect(unifiedCoverStudioRequest.value?.target).toEqual({
+        targetKind: 'resource', targetType: 'games', targetId: 'g-2',
+      })
+      expect(document.body.querySelector('.fun-context-menu')).toBeNull()
+    } finally {
+      unifiedCoverStudioRequest.value = null
       w.unmount()
     }
   })

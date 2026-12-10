@@ -41,18 +41,18 @@
       <div class="home-package-card__preview">
         <span class="home-package-card__main" aria-hidden="true">
           <MediaCardCover
-            v-if="packageData.mainPreview"
-            :default-cover="!mainCover() && !packageData.mainPreview.resourcePath"
-            :cover-key="memberKey(packageData.mainPreview)"
+            :default-cover="!mainCover() && !packageData.mainPreview?.resourcePath"
+            :cover-key="packageData.mainPreview ? memberKey(packageData.mainPreview) : packageData.groupId"
+            :override-target="{ targetKind: 'media_group', targetType: '', targetId: packageData.groupId }"
             :source="mainCover()"
-            :alt="packageData.mainPreview.name"
-            :resource-path="packageData.mainPreview.resourcePath || ''"
-            :resource-type="packageData.mainPreview.resourceType"
-            :storage-binding="packageData.mainPreview.storageBinding || null"
+            :alt="packageData.mainPreview?.name || displayTitle"
+            :resource-path="packageData.mainPreview?.resourcePath || ''"
+            :resource-type="packageData.mainPreview?.resourceType || ''"
+            :storage-binding="packageData.mainPreview?.storageBinding || null"
             :manual-cover="Boolean(mainCover())"
-            :auto-preview-enabled="!mainBroken && Boolean(packageData.mainPreview.resourcePath)"
+            :auto-preview-enabled="!mainBroken && Boolean(packageData.mainPreview?.resourcePath)"
             :fallback-enabled="false"
-            :cover-icon="packageData.mainPreview.iconKey"
+            :cover-icon="packageData.mainPreview?.iconKey || mainIconKey"
             class="home-package-card__main-cover"
             @cover-error="markMainBroken"
           >
@@ -64,10 +64,9 @@
                 class="home-package-card__main-img"
                 @error="event => { markMainBroken(); handleCoverError(event, coverKey) }"
               />
-              <AppIcon v-else :name="mainBroken ? mainIconKey : packageData.mainPreview.iconKey" decorative size="64" class="home-package-card__main-fallback" />
+              <AppIcon v-else :name="mainBroken ? mainIconKey : (packageData.mainPreview?.iconKey || mainIconKey)" decorative size="64" class="home-package-card__main-fallback" />
             </template>
           </MediaCardCover>
-          <AppIcon v-else :name="mainIconKey" decorative size="64" class="home-package-card__main-fallback" />
         </span>
 
         <div v-if="packageData.representativeMembers.length" class="home-package-card__members" role="list">
@@ -81,6 +80,7 @@
               <MediaCardCover
                 :default-cover="!memberCover(member) && !member.resourcePath"
                 :cover-key="memberKey(member)"
+                :resource-id="member.resourceId"
                 :source="memberCover(member)"
                 :alt="member.name"
                 :resource-path="member.resourcePath || ''"

@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import MediaGroupGallery from '../components/MediaGroupGallery.vue'
+import { unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
+import type { CoverStudioTarget } from '../types/coverStudio'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 import MediaCardCover from '../components/media-card/MediaCardCover.vue'
 import ComicViewer from '../components/ComicViewer.vue'
@@ -218,6 +221,33 @@ describe('media group hydrated gallery panel', () => {
     } finally {
       resolvePendingReads()
       await flushPromises()
+      wrapper.unmount()
+    }
+  })
+
+  it('sets an album as the package cover without using the album toggle', async () => {
+    installGalleryApi([
+      makeMember('album', 'manga', 'album', 0, 'C:\\gallery\\album'),
+      makeMember('clip', 'video', 'video', 1, 'C:\\gallery\\clip.mp4'),
+    ])
+    const save = vi.fn(async () => ({ ok: true, override: null }))
+    Object.assign(window.electronAPI!, {
+      coverStudioGetOverride: vi.fn(),
+      coverStudioSaveFromMember: save,
+    })
+    const wrapper = mountPanel()
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.mg-gallery__cover-action')).toHaveLength(1)
+      await wrapper.get('.mg-gallery__cover-action').trigger('click')
+      await flushPromises()
+      expect(save).toHaveBeenCalledExactlyOnceWith(
+        { targetKind: 'media_group', targetType: '', targetId: 'gallery-group' },
+        { resourceType: 'manga', resourceId: 'album' },
+        { focalX: 50, focalY: 18 },
+      )
+      expect(wrapper.get('.mg-gallery__album-toggle').attributes('aria-expanded')).toBe('false')
+    } finally {
       wrapper.unmount()
     }
   })
@@ -537,4 +567,37 @@ describe('media group hydrated gallery panel', () => {
     expect(wrapper.findAll('.mg-gallery__tile')).toHaveLength(0)
     wrapper.unmount()
   })
+})
+
+it('shows the group cover and member cover actions in the context panel and conceals them in disguise', async () => {
+  installGalleryApi([])
+  const group = groupFixture()
+  const target = { targetKind: 'media_group', targetType: '', targetId: group.id }
+  Object.assign(window.electronAPI, {
+    coverStudioGetOverride: vi.fn(),
+    coverStudioGetOverridesBatch: vi.fn(async (targets: CoverStudioTarget[]) => ({
+      ok: true, entries: targets.map(value => ({ ...value, coverUrl: 'cover-test://group?v=1', focalX: 23, focalY: 54 })),
+    })),
+  })
+  const wrapper = mount(MediaGroupDetailPanel, {
+    props: { visible: true, presentation: 'context', group }, global: { mocks: { $t: (key: string) => key } },
+  })
+  try {
+    await flushPromises()
+    const image = wrapper.get('.mgdp-context__cover-image')
+    expect(image.attributes('src')).toBe('cover-test://group?v=1')
+    expect(image.attributes('style')).toContain('23% 54%')
+    expect(wrapper.getComponent(MediaGroupGallery).props('groupId')).toBe(group.id)
+    await wrapper.get('.mgdp-context__cover button').trigger('click')
+    expect(unifiedCoverStudioRequest.value?.target).toEqual(target)
+    setDisguiseMode(true)
+    window.dispatchEvent(new Event('disguise-mode-changed'))
+    await flushPromises()
+    expect(wrapper.find('.mgdp-context__cover').exists()).toBe(false)
+    expect(wrapper.getComponent(MediaGroupGallery).props('groupId')).toBeUndefined()
+  } finally {
+    unifiedCoverStudioRequest.value = null
+    wrapper.unmount()
+    localStorage.removeItem('butter-manager-settings')
+  }
 })

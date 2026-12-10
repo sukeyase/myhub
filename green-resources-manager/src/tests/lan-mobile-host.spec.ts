@@ -1653,7 +1653,12 @@ test.skipIf(!networkAddress)('serves session-opaque folder and media-group colle
   const nextDatabase = new Database(nextDatabasePath)
   let activeDatabasePath = databasePath
   const storage = { Database, resolveDatabasePath: () => activeDatabasePath }
+  const overridePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
   const decode = (bytes: Buffer, extension: string) => {
+    if (extension === '.jpg') {
+      expect(bytes).toEqual(sampleJpeg)
+      return { ok: true, size: { width: 1, height: 1 }, image: { toPNG: () => overridePng } }
+    }
     expect(bytes).toEqual(samplePng)
     expect(extension).toBe('.png')
     return {
@@ -1845,6 +1850,73 @@ test.skipIf(!networkAddress)('serves session-opaque folder and media-group colle
     expect(JSON.stringify(groupDetails.body)).not.toContain('groupvideo')
     expect(JSON.stringify(groupDetails.body)).not.toContain('group-cover')
     expect(JSON.stringify(groupDetails.body)).not.toContain(databasePath)
+    const { ensureCoverOverrideSchema, writeCoverOverride, deleteCoverOverride } =
+      nodeRequire('../../electron/database/cover-override-repository')
+    database.pragma('user_version = 8')
+    expect(ensureCoverOverrideSchema(database)).toBe(true)
+    const groupTarget = { targetKind: 'media_group', targetType: '', targetId: 'groupvideo' }
+    const coverFileName = createHash('sha256').update(sampleJpeg).digest('hex') + '.jpg'
+    const writeOverride = (updatedAtMs: number) => writeCoverOverride(database, {
+      ...groupTarget, coverFileName, updatedAtMs,
+      sourceResourceType: null, sourceResourceId: null,
+      focalX: 50, focalY: 18, width: 1, height: 1, aspectRatio: 1,
+    }, sampleJpeg)
+    const listGroups = () => api(address, '/api/collections?category=videos', { token })
+    const getCover = (coverId: string) => api(address, '/api/cover/' + coverId, { token })
+    writeOverride(1)
+    const customGroup = (await listGroups()).body.items[0]
+    expect(customGroup.coverId).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(customGroup.coverId).not.toBe(group.coverId)
+    expect(JSON.stringify(customGroup)).not.toContain(coverFileName)
+    expect(JSON.stringify(customGroup)).not.toContain(groupTarget.targetId)
+    const customDetail = await api(address, '/api/collection/' + group.collectionId, { token })
+    expect(customDetail.body.coverId).toBe(customGroup.coverId)
+    expect(await getCover(customGroup.coverId)).toMatchObject({
+      status: 200, body: overridePng, headers: { 'content-type': 'image/png' },
+    })
+
+    database.exec('CREATE TABLE settings (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    database.prepare('INSERT INTO settings VALUES (?, ?)').run('main', JSON.stringify({ disguiseMode: true }))
+    expect((await getCover(customGroup.coverId)).status).toBe(404)
+    expect((await listGroups()).body.items[0].coverId).not.toBe(customGroup.coverId)
+    database.exec("DELETE FROM settings WHERE id = 'main'")
+
+    writeOverride(2)
+    const refreshedGroup = (await listGroups()).body.items[0]
+    expect(refreshedGroup.coverId).not.toBe(customGroup.coverId)
+    expect((await getCover(customGroup.coverId)).status).toBe(404)
+    expect((await getCover(refreshedGroup.coverId)).body).toEqual(overridePng)
+    database.exec("UPDATE categories SET isHidden = 1 WHERE id = 'videos'")
+    expect((await getCover(refreshedGroup.coverId)).status).toBe(404)
+    database.exec("UPDATE categories SET isHidden = 0 WHERE id = 'videos'")
+    deleteCoverOverride(database, groupTarget)
+    expect((await getCover(refreshedGroup.coverId)).status).toBe(404)
+    const resetGroup = (await listGroups()).body.items[0]
+    expect(resetGroup.coverId).toBe(group.coverId)
+    expect((await getCover(resetGroup.coverId)).body).toEqual(samplePng)
+
+    writeOverride(3)
+    database.prepare('DELETE FROM resource_cover_assets WHERE coverFileName = ?').run(coverFileName)
+    const corruptGroup = (await listGroups()).body.items[0]
+    expect((await getCover(corruptGroup.coverId)).body).toEqual(samplePng)
+    database.transaction(() => {
+      database.prepare('DELETE FROM media_group_members WHERE id = ?').run('member-cover')
+      database.prepare('UPDATE media_groups SET version = version + 1 WHERE id = ?').run(groupTarget.targetId)
+    })()
+    expect((await getCover(corruptGroup.coverId)).status).toBe(404)
+    const withoutOldMember = (await listGroups()).body.items[0]
+    expect(withoutOldMember.coverId).not.toBe(corruptGroup.coverId)
+    expect((await getCover(withoutOldMember.coverId)).status).toBe(404)
+    database.transaction(() => {
+      addMember.run('member-cover', 'groupvideo', 'manga', 'group-cover', 'cover', 0, nowValue, nowValue)
+      database.prepare('UPDATE media_groups SET version = version + 1 WHERE id = ?').run(groupTarget.targetId)
+    })()
+    const restoredMember = (await listGroups()).body.items[0]
+    expect(restoredMember.coverId).not.toBe(corruptGroup.coverId)
+    expect((await getCover(restoredMember.coverId)).body).toEqual(samplePng)
+    deleteCoverOverride(database, groupTarget)
+
+
 
     for (let page = 1; page <= 9; page += 1) {
       expect((await api(address, '/api/library?page=' + page, { token })).status).toBe(200)

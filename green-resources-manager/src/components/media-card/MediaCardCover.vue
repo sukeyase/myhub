@@ -2,13 +2,25 @@
   <component :is="tag"
     class="media-image"
     :class="{
-      'media-image--default-cover': defaultCover && !activePreview,
+      'media-image--default-cover': defaultCover && !activePreview && !visibleOverride,
       'media-image--cover-loaded': gifHoverSource ? gifHoverLoaded : coverImageLoaded,
     }"
     ref="coverRoot"
   >
     <img
-      v-if="gifHoverSource"
+      v-if="visibleOverride"
+      :key="visibleOverride.coverUrl"
+      class="media-auto-preview-image"
+      :src="visibleOverride.coverUrl"
+      :style="{ objectPosition: overridePosition }"
+      :alt="alt"
+      loading="lazy"
+      draggable="false"
+      @load="handleOverrideLoad"
+      @error="handleOverrideError"
+    >
+    <img
+      v-else-if="gifHoverSource"
       class="media-auto-preview-image"
       :src="gifHoverSource"
       :alt="alt"
@@ -23,6 +35,7 @@
         class="media-auto-preview-image"
         :src="activePreview.thumbnailUrl"
         :alt="alt"
+        :style="{ objectPosition: coverObjectPosition(persistedOverride) }"
         loading="eager"
         draggable="false"
         @load="handlePreviewImageLoad"
@@ -85,7 +98,7 @@
     />
     <AppIcon v-else :name="coverIcon" decorative size="32" />
     <div
-      v-if="fallbackEnabled && fallbackVisible && fallbackKey === coverKey && !activePreview"
+      v-if="fallbackEnabled && fallbackVisible && fallbackKey === coverKey && !activePreview && !visibleOverride"
       class="resource-library-cover-fallback"
       role="img"
       :aria-label="fallbackLabel"
@@ -100,6 +113,7 @@
 <script>
 import { cloneScalarStorageBinding, isSafeImageDataUrl } from './mediaCardSourceGuards'
 import { markRaw } from 'vue'
+import { coverObjectPosition, resourceCoverTarget, useCoverOverride } from '../../composables/useCoverOverride'
 import AppIcon from '../common/AppIcon.vue'
 
 const GIF_HOVER_DELAY_MS = 260
@@ -392,6 +406,8 @@ export default {
   components: { AppIcon },
   props: {
     tag: { type: String, default: 'div' },
+    overrideTarget: { type: Object, default: null },
+    resourceId: { type: [String, Number], default: '' },
     thumbnailOnly: { type: Boolean, default: false },
     coverIdentity: { type: String, default: '' },
     coverRatioRevision: { type: String, default: '' },
@@ -460,9 +476,14 @@ export default {
     },
   },
   emits: ['cover-error', 'aspect-ratio-change'],
+  setup(props) {
+    const persistedOverride = useCoverOverride(() => props.overrideTarget || resourceCoverTarget(props.resourceType, props.resourceId))
+    return { persistedOverride, coverObjectPosition }
+  },
   data() {
     return {
       previewState: null,
+      failedOverrideUrl: '',
       emittedCoverRatio: null,
       gifHoverTarget: null,
       gifHoverTimer: null,
@@ -479,19 +500,26 @@ export default {
     }
   },
   computed: {
+    visibleOverride() {
+      const override = this.persistedOverride
+      return override?.coverUrl && override.coverUrl !== this.failedOverrideUrl ? override : null
+    },
+    overridePosition() { return coverObjectPosition(this.visibleOverride) },
     coverImageAttributes() {
       return {
         src: this.source,
         alt: this.alt,
         loading: 'lazy',
         draggable: 'false',
+        style: { objectPosition: coverObjectPosition(this.persistedOverride) },
       }
     },
     activePreview() {
-      return this.autoPreviewEnabled && !this.manualCover &&
+      return !this.visibleOverride && this.autoPreviewEnabled && !this.manualCover &&
         (!this.thumbnailOnly || this.previewState?.kind === 'thumbnail') ? this.previewState : null
     },
     coverImageIdentity() {
+      if (this.visibleOverride) return this.visibleOverride.coverUrl
       if (this.activePreview) {
         return JSON.stringify([
           'preview',
@@ -519,24 +547,26 @@ export default {
         this.resourceType,
         this.previewRevision,
         this.manualCover,
+        Boolean(this.visibleOverride),
         this.autoPreviewEnabled,
         binding,
       ])
     },
     coverRatioCacheKey() {
       if (!this.coverIdentity) return ''
+      if (this.visibleOverride) return JSON.stringify([this.coverIdentity, this.visibleOverride.coverUrl])
       return this.coverRatioRevision
         ? JSON.stringify([this.coverIdentity, this.coverRatioRevision])
         : JSON.stringify([this.coverIdentity, this.coverKey, this.previewRevision])
     },
     gifHoverEligible() {
-      return this.animateGifOnHover && this.autoPreviewEnabled && !this.manualCover
+      return !this.visibleOverride && this.animateGifOnHover && this.autoPreviewEnabled && !this.manualCover
         && Boolean(this.coverIdentity && this.animatedGifResourceId.trim()) && isPreviewablePath(this.resourcePath)
         && /^single-?image$/i.test(this.resourceType.trim()) && /\.gif$/i.test(this.resourcePath.trim())
     },
     previewEligible() {
       const bridge = typeof window !== 'undefined' ? window.electronAPI : null
-      return this.autoPreviewEnabled
+      return !this.visibleOverride && this.autoPreviewEnabled
         && !this.manualCover
         && isPreviewablePath(this.resourcePath)
         && (typeof bridge?.getResourcePreview === 'function'
@@ -550,7 +580,8 @@ export default {
     coverRatioCacheKey() {
       this.releaseGifHover()
       this.emittedCoverRatio = null
-      this.emitCoverRatio(coverRatios.get(this.coverRatioCacheKey))
+      if (this.visibleOverride) this.emitCoverRatio(this.visibleOverride.aspectRatio)
+      else this.emitCoverRatio(coverRatios.get(this.coverRatioCacheKey))
     },
     coverImageIdentity: {
       handler() {
@@ -566,6 +597,15 @@ export default {
     },
   },
   methods: {
+    handleOverrideLoad(event) {
+      if (event.currentTarget?.getAttribute('src') === this.visibleOverride?.coverUrl) {
+        this.loadedCoverIdentity = this.coverImageIdentity
+      }
+    },
+    handleOverrideError(event) {
+      const url = event.currentTarget?.getAttribute('src')
+      if (url && url === this.visibleOverride?.coverUrl) this.failedOverrideUrl = url
+    },
     emitCoverRatio(value) {
       const key = this.coverRatioCacheKey
       if (this.previewDisposed || !key || !Number.isFinite(value) || value <= 0) return

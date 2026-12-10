@@ -210,7 +210,7 @@ function createMainWiringHarness(
       shell: {},
       screen: {},
       nativeImage: {},
-      protocol: { registerBufferProtocol: vi.fn() },
+      protocol: { registerBufferProtocol: vi.fn(), handle: vi.fn() },
     },
     'electron-updater': { autoUpdater: {} },
     'path': path,

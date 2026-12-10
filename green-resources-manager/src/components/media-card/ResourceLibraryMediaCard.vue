@@ -38,6 +38,7 @@
       :alt="card.coverAlt"
       :resource-path="card.resourcePath"
       :resource-type="card.resourceType"
+      :resource-id="card.resourceId"
       :storage-binding="card.storageBinding"
       :preview-revision="card.previewRevision"
       :manual-cover="card.manualCover"

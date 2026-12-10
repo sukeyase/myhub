@@ -187,6 +187,9 @@ import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
 import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
 import { applyMediaCoverUpdate } from '../utils/applyMediaCoverUpdate'
+import { canOpenCoverStudio, resourceCoverTarget } from '../composables/useCoverOverride'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup, canViewMediaGroupsForResourcePage, isAnimatedGifResource } from '../utils/mediaResourceIdentity'
 import { mediaCardTypeForResource, resolveChildInstances } from '../utils/resourceTypeRegistry'
 
@@ -440,6 +443,8 @@ const resourceViewComponents = {
     // Phase 19 Round 2: 推荐区
     RecommendationSection,
   }
+const coverMenuPreviews = new WeakMap<object, string>()
+
 const resourceViewMethods = {
     handleContextMenu(this: ResourceViewMethodThis, event: MouseEvent, item: any) {
       const baseView = this.$refs.baseView as any
@@ -493,6 +498,18 @@ const resourceViewMethods = {
           icon: isResourceFavorited(item) ? 'star-filled' : 'star-outline',
           label: i18n.global.t(isResourceFavorited(item) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff') as string,
         })
+      }
+
+      if (canOpenCoverStudio() && resourceCoverTarget(rawType, BaseResources.extractPrimitiveValue(item.id))) {
+        const detail = dynamicItems.findIndex(entry => entry.key === 'detail')
+        const coverAction = { key: 'change-cover', icon: 'manga', label: '更换封面' }
+        const trigger = event.currentTarget instanceof Element ? event.currentTarget : event.target
+        const foreground = trigger instanceof Element
+          ? trigger.closest('[data-myhub-media-card]')?.querySelector<HTMLImageElement>('.media-image > img')
+          : undefined
+        const defaultSrc = foreground?.currentSrc
+        if (defaultSrc) coverMenuPreviews.set(coverAction, defaultSrc)
+        dynamicItems.splice(detail + 1, 0, coverAction)
       }
 
       const prepareOpenWithMenu = (this as any).prepareResourceOpenWithContextMenuItems
@@ -3327,6 +3344,17 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       const selectedResource = payload?.selectedItem
       if (menuItem && selectedResource) {
         const key = menuItem.key
+        if (key === 'change-cover') {
+          const target = resourceCoverTarget(
+            BaseResources.extractPrimitiveValue(selectedResource.resourceType),
+            BaseResources.extractPrimitiveValue(selectedResource.id),
+          )
+          if (target && canOpenCoverStudio() && isResourceLibraryPayloadCurrent(selectedResource)) {
+            const defaultSrc = coverMenuPreviews.get(toRaw(menuItem))
+            openUnifiedCoverStudio(target, { defaultSrc })
+          }
+          return
+        }
         if (key === 'dossier') {
           if (isResourceLibraryPayloadCurrent(selectedResource)) {
             openDossierEntity(selectedResource.resourceType?.value ?? selectedResource.resourceType, selectedResource.id?.value ?? selectedResource.id)
@@ -3376,7 +3404,12 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           return
         }
         if (key === 'edit-cover') {
-          openEditFolderDialog(selectedResource)
+          if (isDisguiseModeEnabled()) return
+          if (canOpenCoverStudio() && selectedResource.id) {
+            openUnifiedCoverStudio({ targetKind: 'folder', targetType: '', targetId: String(selectedResource.id) })
+          } else {
+            openEditFolderDialog(selectedResource)
+          }
           return
         }
         if (key === 'createSubfolder') {

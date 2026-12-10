@@ -1,4 +1,9 @@
 import GlobalShortcutHost from '../components/app-shell/GlobalShortcutHost.vue'
+import DossierCard from '../components/dossier/DossierCard.vue'
+import MediaCardEditorialFooter from '../components/media-card/MediaCardEditorialFooter.vue'
+import { unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
+import { studioText } from '../components/dossier/dossierStudio'
+import type { CoverStudioTarget } from '../types/coverStudio'
 import DossierCenterView from '../pages/DossierCenterView.vue'
 import DossierDetailView from '../pages/DossierDetailView.vue'
 import ResourceMasonryFeed from '../components/library-shell/ResourceMasonryFeed.vue'
@@ -71,6 +76,26 @@ describe('Dossier Studio and masonry credits', () => {
       }))
       expect(router.currentRoute.value.fullPath).toBe('/dossiers/new')
     } finally { wrapper.unmount() }
+  })
+
+  it('creates a valid dossier before opening either custom artwork editor', async () => {
+    const { wrapper, router, create } = await fixture()
+    Object.assign(window.electronAPI, { coverStudioGetOverride: vi.fn() })
+    try {
+      openDossierEntity('manga', 'r1')
+      await flushPromises()
+      const button = (label: string) => wrapper.findAll('button').find(node => node.text() === label)!
+      expect(unifiedCoverStudioRequest.value).toBeNull()
+      await button(studioText('saveAndChangeAvatar')).trigger('click')
+      await flushPromises()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(unifiedCoverStudioRequest.value?.target).toEqual({ targetKind: 'dossier_avatar', targetType: '', targetId: 'new' })
+      await button(studioText('changeBanner')).trigger('click')
+      expect(unifiedCoverStudioRequest.value?.target).toEqual({ targetKind: 'dossier_banner', targetType: '', targetId: 'new' })
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers')
+    } finally { wrapper.unmount() }
+    expect(unifiedCoverStudioRequest.value).toBeNull()
   })
 
   it('searches existing dossiers and keeps the studio open when attaching fails', async () => {
@@ -293,4 +318,105 @@ describe('Dossier routes and views', () => {
       expect(navigateTarget).toHaveBeenCalledWith({ kind: 'dossier', dossierId: 'alice' })
     } finally { wrapper.unmount() }
   })
+})
+
+it('updates portrait crops in both dossier and repeated credit cards and hides artwork in disguise', async () => {
+  let notify: ((target: CoverStudioTarget) => void) | undefined
+  let stamp = 1
+  const findByFacet = vi.fn().mockResolvedValue({ success: true, item: dossier })
+  vi.stubGlobal('electronAPI', {
+    dossiers: { findByFacet },
+    coverStudioGetOverride: vi.fn(),
+    coverStudioGetOverridesBatch: vi.fn(async (targets: CoverStudioTarget[]) => ({
+      ok: true,
+      entries: targets.map(target => ({ ...target, coverUrl: 'cover-test://portrait?v=' + stamp, focalX: stamp * 20, focalY: 30 })),
+    })),
+    onCoverOverrideChanged: (listener: typeof notify) => { notify = listener; return () => { notify = undefined } },
+  })
+  const global = { plugins: [i18n], stubs: { DossierRouteLink: { template: '<a><slot /></a>' } } }
+  const card = mount(DossierCard, { props: { dossier }, global })
+  const creditProps = { title: 'Clip', credit: { field: 'actors', name: 'Alice' } }
+  const credit = mount(MediaCardEditorialFooter, { props: creditProps, global })
+  const second = mount(MediaCardEditorialFooter, { props: creditProps, global })
+  try {
+    await flushPromises()
+    expect(findByFacet).toHaveBeenCalledExactlyOnceWith('character', 'alice')
+    expect(card.get('img').attributes('src')).toBe('cover-test://portrait?v=1')
+    expect(credit.get('img').attributes('src')).toBe('cover-test://portrait?v=1')
+    stamp = 2
+    notify?.({ targetKind: 'dossier_avatar', targetType: '', targetId: dossier.id })
+    await flushPromises()
+    expect(second.get('img').attributes('src')).toBe('cover-test://portrait?v=2')
+    expect(credit.get('img').attributes('style')).toContain('40% 30%')
+    expect(card.get('img').attributes('style')).toContain('40% 30%')
+    localStorage.setItem('butter-manager-settings', JSON.stringify({ disguiseMode: true }))
+    window.dispatchEvent(new Event('disguise-mode-changed'))
+    await flushPromises()
+    expect(card.find('img').exists()).toBe(false)
+    expect(credit.find('img').exists()).toBe(false)
+  } finally {
+    card.unmount()
+    credit.unmount()
+    second.unmount()
+  }
+})
+
+it('opens the detail banner and closes its cover studio request when the dossier route changes', async () => {
+  const { router, global } = viewsFixture()
+  Object.assign(window.electronAPI, { coverStudioGetOverride: vi.fn() })
+  await router.push({ name: 'dossier-detail', params: { dossierId: dossier.id } })
+  const wrapper = mount(RouterView, { global })
+  try {
+    await flushPromises()
+    const bannerButton = wrapper.findAll('button').find(button => button.text() === studioText('changeBanner'))!
+    await bannerButton.trigger('click')
+    expect(unifiedCoverStudioRequest.value?.target).toEqual({ targetKind: 'dossier_banner', targetType: '', targetId: dossier.id })
+    await router.push({ name: 'dossier-detail', params: { dossierId: related.id } })
+    await flushPromises()
+    expect(unifiedCoverStudioRequest.value).toBeNull()
+  } finally { wrapper.unmount() }
+})
+
+it('refreshes already-mounted unresolved credits when creating their dossier', async () => {
+  const { wrapper, findByFacet, create } = await fixture()
+  findByFacet.mockResolvedValue({ success: true, item: null })
+  create.mockImplementationOnce(async () => {
+    findByFacet.mockResolvedValue({ success: true, item: dossier })
+    return { success: true, item: dossier }
+  })
+  let override: { coverUrl: string; focalX: number; focalY: number } | null = null
+  let notify: ((target: CoverStudioTarget) => void) | undefined
+  Object.assign(window.electronAPI, {
+    coverStudioGetOverride: vi.fn(),
+    coverStudioGetOverridesBatch: vi.fn(async (targets: CoverStudioTarget[]) => ({
+      ok: true, entries: targets.map(() => override),
+    })),
+    onCoverOverrideChanged: (listener: typeof notify) => { notify = listener; return () => { notify = undefined } },
+  })
+  const mountCredit = () => mount(MediaCardEditorialFooter, {
+    props: { title: 'Clip', credit: { name: 'Alice', field: 'actors' } },
+    global: { plugins: [i18n], stubs: { teleport: true } },
+  })
+  const first = mountCredit()
+  const second = mountCredit()
+  try {
+    await flushPromises()
+    expect(findByFacet).toHaveBeenCalledTimes(1)
+    expect(first.find('img').exists()).toBe(false)
+    openDossierEntity('manga', 'r1')
+    await flushPromises()
+    await wrapper.get('.dossier-studio__submit').trigger('click')
+    await flushPromises()
+    expect(findByFacet).toHaveBeenCalledTimes(2)
+    override = { coverUrl: 'cover-test://new-portrait?v=1', focalX: 25, focalY: 36 }
+    notify?.({ targetKind: 'dossier_avatar', targetType: '', targetId: dossier.id })
+    await flushPromises()
+    expect(first.get('img').attributes('src')).toBe(override.coverUrl)
+    expect(second.get('img').attributes('src')).toBe(override.coverUrl)
+    expect(findByFacet).toHaveBeenCalledTimes(2)
+  } finally {
+    wrapper.unmount()
+    first.unmount()
+    second.unmount()
+  }
 })

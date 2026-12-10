@@ -1,7 +1,7 @@
 <template>
   <DossierRouteLink class="dossier-card" :to="{ name: 'dossier-detail', params: { dossierId: dossier.id } }">
     <div class="portrait">
-      <img v-if="url" :src="url" :style="{ objectPosition: dossier.avatarSource?.cropPosition }" alt="" loading="lazy">
+      <img v-if="url" :src="url" :style="{ objectPosition: position }" alt="" loading="lazy">
       <AppIcon v-else name="archive" size="32" decorative />
       <span class="badge">
         <AppIcon v-if="dossier.pinned" name="star-filled" size="14" />
@@ -22,12 +22,13 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DossierRouteLink from './DossierRouteLink.vue'
 import AppIcon from '../common/AppIcon.vue'
-import { useResolvedCoverSource } from '../../composables/useResolvedCoverSource'
+import { useDossierArtwork } from './useDossierArtwork'
 import type { Dossier } from '../../types/dossiers'
 
 const props = defineProps<{ dossier: Dossier }>()
 const { t } = useI18n()
-const { url } = useResolvedCoverSource(() => props.dossier.avatarResource?.coverPath, { ownerKey: () => props.dossier.id })
+const { url, position } = useDossierArtwork('dossier_avatar', () => props.dossier.id,
+  () => props.dossier.avatarResource?.coverPath, () => props.dossier.avatarSource?.cropPosition)
 const countLabel = computed(() => {
   const counts = props.dossier.counts ?? {}
   const images = (counts.manga ?? 0) + (counts.singleImage ?? 0)

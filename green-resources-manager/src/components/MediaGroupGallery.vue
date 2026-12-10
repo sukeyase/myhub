@@ -36,6 +36,7 @@
               :alt="memberName(member)"
               :resource-path="previewPath(member)"
               :resource-type="resourceType(member)"
+              :resource-id="member.resource?.id"
               :storage-binding="storageBinding(member)"
               :manual-cover="Boolean(coverCandidate(member))"
               :auto-preview-enabled="!disguiseMode && Boolean(previewPath(member))"
@@ -73,6 +74,12 @@
           </span>
         </button>
         <div class="mg-gallery__overlays">
+          <button
+            v-if="groupId && !disguiseMode && canOpenCoverStudio() && isCoverMember(member)"
+            type="button" class="mg-gallery__cover-action" title="设为本包封面"
+            aria-label="设为本包封面" :disabled="settingGroupCover" @click="setGroupCover(member)"
+          ><AppIcon name="manga" decorative size="14" /></button>
+          <span v-if="coverFeedback?.memberId === member.memberId" class="mg-gallery__cover-feedback" role="status">{{ coverFeedback.text }}</span>
           <template v-if="member.kind === 'gif' && !disguiseMode">
             <span class="mg-gallery__gif-badge" aria-hidden="true">GIF</span>
             <button
@@ -125,14 +132,18 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppIcon from './common/AppIcon.vue'
+import type { CoverStudioAPI } from '../types/coverStudio'
 import i18n from '../locales'
 import MediaCardCover from './media-card/MediaCardCover.vue'
 import { localCoverUrl } from '../utils/localCoverUrl'
+import { canOpenCoverStudio } from '../composables/useCoverOverride'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import coverManager from '../utils/CoverManager.ts'
 import type { MediaGroupGalleryReadMember } from '../types/MediaGroup'
 
 const props = defineProps<{
+  groupId?: string
   members: MediaGroupGalleryReadMember[]
   total: number
   loading: boolean
@@ -161,6 +172,35 @@ const contain = ref(false)
 const albumCloseButton = ref<HTMLButtonElement | null>(null)
 let albumTrigger: HTMLButtonElement | null = null
 const disguiseMode = ref(isDisguiseModeEnabled())
+const settingGroupCover = ref(false)
+const coverFeedback = ref<{ memberId: string; text: string } | null>(null)
+function isCoverMember(member: MediaGroupGalleryReadMember): boolean {
+  return Boolean(member.resource?.id && canOpenMember(member) && (member.kind === 'still' || member.kind === 'album'))
+}
+async function setGroupCover(member: MediaGroupGalleryReadMember): Promise<void> {
+  const groupId = props.groupId
+  const resource = member.resource
+  if (!groupId || !resource || !isCoverMember(member) || isDisguiseModeEnabled() || settingGroupCover.value) return
+  settingGroupCover.value = true
+  coverFeedback.value = null
+  let ok = false
+  try {
+    const api = window.electronAPI as Partial<CoverStudioAPI> | undefined
+    const result = await api?.coverStudioSaveFromMember?.(
+      { targetKind: 'media_group', targetType: '', targetId: groupId },
+      { resourceType: resource.resourceType, resourceId: resource.id },
+      { focalX: 50, focalY: 18 },
+    )
+    ok = result?.ok === true
+  } catch {
+    ok = false
+  } finally {
+    settingGroupCover.value = false
+    if (props.groupId === groupId && !isDisguiseModeEnabled()) {
+      coverFeedback.value = { memberId: member.memberId, text: ok ? '已设为本包封面' : '无法设置封面' }
+    }
+  }
+}
 const coverSources = ref<Record<string, string>>({})
 let coverGeneration = 0
 const filters = [
@@ -337,10 +377,10 @@ onBeforeUnmount(() => {
 .mg-gallery__type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg-gallery__availability { flex: none; border-radius: 999px; padding-inline: 5px; font-size: 11px; color: color-mix(in srgb, var(--status-error, #b91c1c) 70%, var(--text-primary)); background: color-mix(in srgb, var(--status-error, #b91c1c) 12%, var(--bg-card)); }
 .mg-gallery__overlays { position: absolute; inset: 0 0 auto; z-index: 2; pointer-events: none; }
-.mg-gallery__gif-badge, .mg-gallery__gif-toggle, .mg-gallery__album-toggle { position: absolute; display: inline-flex; align-items: center; justify-content: center; background: rgba(20, 20, 22, .62); color: white; }
+.mg-gallery__gif-badge, :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle, .mg-gallery__cover-action) { position: absolute; display: inline-flex; align-items: center; justify-content: center; background: rgba(20, 20, 22, .62); color: white; }
 .mg-gallery__gif-badge, .mg-gallery__gif-toggle { backdrop-filter: blur(6px); }
 .mg-gallery__gif-badge { inset: 8px auto auto 8px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-.mg-gallery__gif-toggle, .mg-gallery__album-toggle { pointer-events: auto; border: 0; cursor: pointer; }
+:is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle, .mg-gallery__cover-action) { pointer-events: auto; border: 0; cursor: pointer; }
 .mg-gallery__gif-toggle { inset: 8px 8px auto auto; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
 .mg-gallery__play-icon { width: 0; height: 0; border-block: 5px solid transparent; border-inline-start: 8px solid currentColor; }
 .mg-gallery__pause-icon { width: 8px; height: 10px; border-inline: 2px solid currentColor; }
@@ -370,7 +410,10 @@ onBeforeUnmount(() => {
 .mg-gallery__error { margin: 0; color: var(--status-error, #b91c1c); }
 @media (pointer: coarse) {
   .mg-gallery__filters button, .mg-gallery__album-close { min-height: 44px; }
-  .mg-gallery__gif-toggle::after, .mg-gallery__album-toggle::after { position: absolute; inset: 50% 0 auto; min-width: 44px; height: 44px; translate: 0 -50%; inset-inline-start: auto; content: ""; }
+  :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle, .mg-gallery__cover-action)::after { position: absolute; inset: 50% 0 auto; min-width: 44px; height: 44px; translate: 0 -50%; inset-inline-start: auto; content: ""; }
 }
 @media (max-width: 560px) { .mg-gallery__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.mg-gallery__cover-action { inset: 8px 8px auto auto; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+.mg-gallery__cover-feedback { position: absolute; inset: 36px 8px auto auto; padding: 4px 6px; border-radius: 4px; color: white; background: rgb(0 0 0 / 75%); font-size: 0.72rem; }
 </style>

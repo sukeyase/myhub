@@ -14,14 +14,15 @@
       >
         <span class="media-editorial-avatar" :data-tone="avatar.tone" aria-hidden="true">
           <img
-            v-if="credit.avatar && failedAvatar !== credit.avatar"
-            :key="credit.avatar"
-            :src="credit.avatar"
+            v-if="avatarUrl"
+            :key="avatarUrl"
+            :src="avatarUrl"
+            :style="{ objectPosition: position }"
             alt=""
             loading="lazy"
             decoding="async"
             draggable="false"
-            @error="failedAvatar = $event.currentTarget.getAttribute('src')"
+            @error="markAvatarFailed"
           >
           <template v-else>{{ avatar.initial }}</template>
         </span>
@@ -63,6 +64,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
+import { useEditorialDossierAvatar } from './useEditorialDossierAvatar'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -82,7 +84,19 @@ function activateCredit(event) {
   emit('creator-click', { field, name })
 }
 
-const failedAvatar = ref('')
+const { url: dossierAvatar, position, disguised } = useEditorialDossierAvatar(() => props.credit)
+const failedDossierAvatar = ref('')
+const failedEmbeddedAvatar = ref('')
+function markAvatarFailed(event) {
+  const source = event.currentTarget.getAttribute('src')
+  if (source === dossierAvatar.value) failedDossierAvatar.value = source
+  if (source === props.credit.avatar) failedEmbeddedAvatar.value = source
+}
+const avatarUrl = computed(() => {
+  if (disguised.value) return ''
+  if (dossierAvatar.value && dossierAvatar.value !== failedDossierAvatar.value) return dossierAvatar.value
+  return props.credit.avatar !== failedEmbeddedAvatar.value ? props.credit.avatar : ''
+})
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
 const avatar = computed(() => {
   const name = props.credit.name

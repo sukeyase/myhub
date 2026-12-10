@@ -7,6 +7,15 @@
   "defaultApis": {
     "nativeFilePath": ["getPathForFile", "webUtils.getPathForFile", 1],
     "invokes": [
+      ["coverStudioGetOverride", "coverStudio:getOverride", 1],
+      ["coverStudioGetOverridesBatch", "coverStudio:getOverridesBatch", 1],
+      ["coverStudioSaveFromFile", "coverStudio:saveFromFile", 2],
+      ["coverStudioSaveFromBytes", "coverStudio:saveFromBytes", 4],
+      ["coverStudioSaveFromMember", "coverStudio:saveFromMember", 3],
+      ["coverStudioUpdateFocal", "coverStudio:updateFocal", 2],
+      ["coverStudioResetToDefault", "coverStudio:resetToDefault", 1],
+      ["coverStudioPickFile", "coverStudio:pickFile", 1],
+      ["coverStudioListSources", "coverStudio:listSources", 1],
       ["saveMangaReading", "manga:save-reading", 1],
       ["listMediaBookmarks", "media:bookmarks:list", 1],
       ["addMediaBookmark", "media:bookmarks:add", 1],
@@ -324,7 +333,8 @@
       ["onFoldersChanged", "folders-changed", 1, "payload", "remove-listener"],
       ["onResourceFavoriteChanged", "resource-favorite-changed", 1, "payload", "remove-listener"],
       ["onCategoriesChanged", "categories-changed", 1, "payload", "remove-listener"],
-      ["onMediaGroupsChanged", "media-groups-changed", 1, "payload", "remove-listener"]
+      ["onMediaGroupsChanged", "media-groups-changed", 1, "payload", "remove-listener"],
+      ["onCoverOverrideChanged", "cover-override-changed", 1, "payload", "remove-listener"]
     ],
     "removers": [
       ["removeGlobalScreenshotListener", "global-screenshot-trigger", 0, "fixed"],

@@ -15,6 +15,7 @@ const {
   detectImageFormat,
   validateImageLayer2,
 } = require('../utils/folder-cover-cache')
+const { readCoverOverride, readCoverAsset } = require('../database/cover-override-repository')
 const { resolveLocalResourcePath } = require('../services/local-resource-path')
 
 const MAX_THUMBNAIL_EDGE = 320
@@ -286,7 +287,45 @@ function createLanCoverReader({
     return preview
   }
 
-  return async function readLanCover({ id, type, databasePath }) {
+  function withCurrentGroupOverride(reference, read) {
+    const { id, pageId, databasePath, groupVersion, coverVersion, coverFileName } = reference
+    if (!databaseIsCurrent(databasePath)) return null
+    let database
+    try {
+      database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
+      // Categories depend on catalog projection, which itself imports the cover helpers.
+      const { readLanCategory } = require('./lan-categories')
+      if (readDisguiseMode(database) !== false || !readLanCategory(database, pageId) ||
+          !database.prepare('SELECT 1 FROM media_groups WHERE id = ? AND pageId = ? AND version = ?')
+            .get(id, pageId, groupVersion)) return null
+      const override = readCoverOverride(database, { targetKind: 'media_group', targetType: '', targetId: id })
+      if (!override?.coverFileName || override.coverFileName !== coverFileName ||
+          override.updatedAtMs !== coverVersion || !databaseIsCurrent(databasePath)) return null
+      return read(database, override.coverFileName)
+    } catch {
+      return null
+    } finally {
+      if (database) database.close()
+    }
+  }
+
+  async function readGroupOverride(reference) {
+    const result = withCurrentGroupOverride(reference, (database, filename) => ({
+      bytes: readCoverAsset(database, filename),
+    }))
+    if (!result) return null
+    let preview = result.bytes && thumbnail({ bytes: result.bytes, extension: '.jpg' })
+    for (const candidate of reference.candidates ?? []) {
+      if (preview) break
+      if (!withCurrentGroupOverride(reference, () => true)) return null
+      preview = await readLanCover(candidate)
+    }
+    return preview && withCurrentGroupOverride(reference, () => true) ? preview : null
+  }
+
+  async function readLanCover(reference) {
+    if (reference.kind === 'group-cover-override') return readGroupOverride(reference)
+    const { id, type, databasePath } = reference
     const currentPath = resolveDatabasePath()
     if (databasePath !== currentPath) return null
     const table = identityToTableName(type)
@@ -320,6 +359,8 @@ function createLanCoverReader({
     }
     return readCachedPreview(record, cacheResourceType, currentPath)
   }
+
+  return readLanCover
 }
 
 module.exports = {

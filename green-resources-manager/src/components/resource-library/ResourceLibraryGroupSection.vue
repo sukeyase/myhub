@@ -57,7 +57,7 @@
           >
             <template #cover>
               <MediaCardCover
-                v-if="groupCover(group)"
+                :override-target="{ targetKind: 'media_group', targetType: '', targetId: group.id }"
                 :default-cover="disguiseMode || (!groupCover(group)?.source && !groupCover(group)?.resourcePath)"
                 :cover-key="groupCover(group)?.key || group.id"
                 :source="disguiseMode ? '' : (groupCover(group)?.source || '')"
@@ -82,7 +82,6 @@
                   <AppIcon v-else :name="memberIconForGroup(group)" decorative size="20" class="rlg-group__cover-icon" />
                 </template>
               </MediaCardCover>
-              <AppIcon v-else :name="memberIconForGroup(group)" decorative size="20" class="rlg-group__cover-icon" />
             </template>
             <template #summary>
               <div class="rlg-group__summary">

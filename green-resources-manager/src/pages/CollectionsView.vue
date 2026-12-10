@@ -46,9 +46,8 @@
         {{ galleryGroups.length === 0 ? $t('collections.noMediaGroups') : $t('collections.noSearchMatches') }}
       </p>
       <div v-if="filteredMediaGroups.length > 0" class="grm-desktop-collections__grid grm-desktop-collections__grid--media-groups">
+        <article v-for="group in filteredMediaGroups" :key="group.id" class="grm-desktop-collections__group-tile">
         <button
-          v-for="group in filteredMediaGroups"
-          :key="group.id"
           type="button"
           class="grm-desktop-collections__card grm-desktop-collections__media-group-card"
           :aria-label="$t('collections.openGroupDetail', { name: group.displayName || group.cover?.name || $t('collections.unavailable') })"
@@ -57,6 +56,7 @@
           <MediaCardCover
             :default-cover="!groupCoverSources[group.id] && !groupPreviewPath(group)"
             :cover-key="group.id"
+            :override-target="{ targetKind: 'media_group', targetType: '', targetId: group.id }"
             :source="groupCoverSources[group.id] || ''"
             :alt="group.displayName || group.cover?.name || $t('collections.unavailable')"
             :resource-path="groupPreviewPath(group)"
@@ -82,6 +82,10 @@
             <span class="grm-desktop-collections__member-total">{{ $t('collections.memberTotal', { count: group.memberCount }) }}</span>
           </div>
         </button>
+        <button v-if="!disguiseMode && canChangeGroupCover()" type="button" class="grm-desktop-collections__cover-action" @click="changeGroupCover(group)">
+          <AppIcon name="manga" decorative size="14" /> 更换封面
+        </button>
+        </article>
       </div>
       <p v-if="galleryLoading && galleryGroups.length > 0" class="grm-desktop-collections__gallery-state" role="status">{{ $t('collections.galleryLoading') }}</p>
       <p v-if="galleryLoadFailed && galleryGroups.length > 0" class="grm-desktop-collections__gallery-state" role="alert">{{ $t('collections.galleryLoadFailed') }}</p>
@@ -308,6 +312,8 @@ import saveManager from '../utils/SaveManager.ts'
 import FormField from '../components/FormField.vue'
 import VideoSelector from './video/VideoSelector.vue'
 import AppIcon from '../components/common/AppIcon.vue'
+import { canOpenCoverStudio } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import MediaCardCover from '../components/media-card/MediaCardCover.vue'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 import coverManager from '../utils/CoverManager.ts'
@@ -538,6 +544,12 @@ export default {
       this.disguiseMode = isDisguiseModeEnabled()
       if (this.disguiseMode) this.groupCoverSources = {}
       else void this.resolveGroupCoverSources(this.galleryGeneration)
+    },
+    canChangeGroupCover: canOpenCoverStudio,
+    changeGroupCover(group) {
+      openUnifiedCoverStudio({ targetKind: 'media_group', targetType: '', targetId: group.id }, {
+        defaultSrc: this.groupCoverSources[group.id] || '', label: group.displayName,
+      })
     },
     async openMediaGroup(summary) {
       const api = window.electronAPI
@@ -1326,5 +1338,15 @@ export default {
   .grm-desktop-collections__icon-action {
     transition: none;
   }
+}
+
+.grm-desktop-collections__group-tile { position: relative; min-width: 0; }
+.grm-desktop-collections__group-tile > .grm-desktop-collections__media-group-card { width: 100%; height: 100%; }
+.grm-desktop-collections__cover-action {
+  position: absolute; inset-inline-end: 8px; inset-block-start: 8px; z-index: 1;
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface, var(--bg-primary)); color: var(--text-primary);
+  font: inherit; font-size: 0.75rem; cursor: pointer;
 }
 </style>

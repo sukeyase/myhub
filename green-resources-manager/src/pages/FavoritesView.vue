@@ -220,6 +220,8 @@ import ResourceLibraryCollection from '../components/resource-library/ResourceLi
 import ResourceViewOptions from '../components/resource-library/ResourceViewOptions.vue'
 import { useResourceViewPreference } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { canOpenCoverStudio, resourceCoverTarget } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { navigateToEditorialFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
@@ -453,6 +455,7 @@ export default defineComponent({
           label: String(t(isResourceFavorited(item.resource) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff')),
         },
       ]
+      if (canOpenCoverStudio()) actions.push({ key: 'change-cover', icon: 'manga', label: '更换封面' })
       if (canOpenDossierStudio()) actions.push(studioMenuAction())
       referenceMenu.open(event, item, actions, () => {
         const currentReference = validFavoriteReference(item)
@@ -474,7 +477,10 @@ export default defineComponent({
       const target = consumed.target
       const reference = validFavoriteReference(target)
       if (!reference) return
-      if (consumed.key === 'dossier') {
+      if (consumed.key === 'change-cover') {
+        const cover = resourceCoverTarget(reference.resourceType, reference.resourceId)
+        if (cover) openUnifiedCoverStudio(cover)
+      } else if (consumed.key === 'dossier') {
         openDossierEntity(reference.resourceType, reference.resourceId)
       } else if (consumed.key === 'openDetail') {
         openResource(target)

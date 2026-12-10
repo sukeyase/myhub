@@ -14,6 +14,7 @@
           <h2>{{ group?.displayName?.trim() || t('common.mediaGroups.openDetail') }}</h2>
           <span v-if="group" class="mgdp-count">{{ t('collections.galleryMemberCount', { count: galleryLoading ? group.members.length : galleryTotal }) }}</span>
         </div>
+        <button v-if="group && canOpenCoverStudio()" type="button" class="mgdp-btn" @click="changeGroupCover">更换封面</button>
         <button v-if="group && canOpenDossierStudio()" type="button" class="mgdp-btn"
           @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
         <button ref="standaloneCloseButton" type="button" class="mgdp-close" @click="close" :aria-label="$t('common.close')">
@@ -23,7 +24,7 @@
       <div v-if="group" class="mgdp-body">
         <div v-if="!group.hasMain" class="mgdp-warning">{{ t('common.mediaGroups.mainMissingHint') }}</div>
         <MediaGroupGallery
-          :members="galleryMembers" :total="galleryTotal" :loading="galleryLoading"
+          :group-id="group.id" :members="galleryMembers" :total="galleryTotal" :loading="galleryLoading"
           :loading-more="galleryLoadingMore" :has-more="galleryHasMore" :error="galleryError"
           :active-gif-member-id="activeGifMemberId" :active-gif-source="activeGifSource" :gif-busy="gifActivationPending"
           :album-pages="expandedAlbumPages" :expanded-album-member-id="expandedAlbumMemberId" hide-header-title
@@ -59,6 +60,12 @@
         @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
       <h3 class="mgdp-context__section-title">{{ t('home.contextGroup') }}</h3>
       <p v-if="!group.hasMain" class="mgdp-context__warning">{{ t('common.mediaGroups.mainMissing') }}</p>
+    </div>
+
+    <div v-if="!disguised" class="mgdp-context__cover">
+      <ResolvedCoverImage :source="contextCoverSource" :owner-key="group.id"
+        :override-target="contextCoverTarget" image-class="mgdp-context__cover-image" />
+      <button v-if="canOpenCoverStudio()" type="button" class="mgdp-btn" @click="changeGroupCover">更换封面</button>
     </div>
 
     <p v-if="contextStatus === 'loading'" class="mgdp-context__state" role="status">
@@ -108,7 +115,7 @@
 
     <MediaGroupGallery
       v-if="visible"
-      :members="galleryMembers" :total="galleryTotal" :loading="galleryLoading"
+      :group-id="!disguised ? group.id : undefined" :members="galleryMembers" :total="galleryTotal" :loading="galleryLoading"
       :loading-more="galleryLoadingMore" :has-more="galleryHasMore" :error="galleryError"
       :active-gif-member-id="activeGifMemberId" :active-gif-source="activeGifSource" :gif-busy="gifActivationPending"
       :album-pages="expandedAlbumPages" :expanded-album-member-id="expandedAlbumMemberId"
@@ -142,6 +149,8 @@
 import { canOpenDossierStudio, openDossierEntity, studioText } from './dossier/dossierStudio'
 import { defineComponent, computed, ref, watch, onBeforeUnmount, nextTick, type PropType } from 'vue'
 import AppIcon from './common/AppIcon.vue'
+import ResolvedCoverImage from './common/ResolvedCoverImage.vue'
+import { useDossierDisguise } from './dossier/useDossierDisguise'
 import ComicViewer from './ComicViewer.vue'
 import MediaGroupGallery from './MediaGroupGallery.vue'
 import i18n from '../locales'
@@ -149,6 +158,8 @@ import { useHomeContextGroup } from '../composables/useHomeContextGroup'
 import type { HomeGroupMemberEntry, HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
 import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
 import { readImageResourceEntries, resolveImageResourceEntry } from '../utils/imageResourceEntries'
+import { canOpenCoverStudio, type CoverTarget } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { localCoverUrl } from '../utils/localCoverUrl'
 import type { MediaGroupData, MediaGroupMemberData, MediaGroupGalleryReadMember } from '../types/MediaGroup'
 
@@ -167,7 +178,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default defineComponent({
   name: 'MediaGroupDetailPanel',
-  components: { AppIcon, ComicViewer, MediaGroupGallery },
+  components: { AppIcon, ComicViewer, MediaGroupGallery, ResolvedCoverImage },
   props: {
     visible: { type: Boolean, default: false },
     group: { type: Object as PropType<MediaGroupData | null>, default: null },
@@ -185,6 +196,16 @@ export default defineComponent({
   setup(props, { emit }) {
     const t = i18n.global.t as (key: string, params?: Record<string, unknown>) => string
     const galleryMembers = ref<MediaGroupGalleryReadMember[]>([])
+    const disguised = useDossierDisguise()
+    const contextCoverTarget = computed<CoverTarget | null>(() => props.group && !disguised.value
+      ? { targetKind: 'media_group', targetType: '', targetId: props.group.id }
+      : null)
+    const contextCoverSource = computed(() => {
+      const members = galleryMembers.value
+      return members.find(member => member.role === 'cover')?.resource?.coverPath
+        || members.find(member => member.role === 'main')?.resource?.coverPath
+        || ''
+    })
     const galleryTotal = ref(0)
     const galleryLoading = ref(false)
     const galleryLoadingMore = ref(false)
@@ -685,6 +706,16 @@ export default defineComponent({
       closeViewer,
       loadMoreGalleryMembers,
       roleGroups,
+      canOpenCoverStudio,
+      disguised,
+      contextCoverTarget,
+      contextCoverSource,
+      changeGroupCover: () => {
+        if (props.group?.id) openUnifiedCoverStudio(
+          { targetKind: 'media_group', targetType: '', targetId: props.group.id },
+          { label: props.group.displayName },
+        )
+      },
       contextStatus,
       contextGroupName,
       contextRoleGroups,
@@ -731,6 +762,16 @@ export default defineComponent({
   gap: var(--spacing-md, 0.75rem);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.mgdp-context__cover { display: grid; gap: var(--spacing-xs); }
+.mgdp-context__cover:empty { display: none; }
+.mgdp-context__cover :deep(.mgdp-context__cover-image) {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 10rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
 }
 .mgdp-context__summary,
 .mgdp-context__role-section {

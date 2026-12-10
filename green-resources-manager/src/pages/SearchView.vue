@@ -256,6 +256,8 @@
 </template>
 
 <script lang="ts">
+import { canOpenCoverStudio, resourceCoverTarget } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { computed, defineComponent, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -491,6 +493,7 @@ export default defineComponent({
       const actions: ResourceReferenceMenuAction[] = []
       if (hit.kind === 'resource') {
         actions.push({ key: 'openDetail', icon: 'eye', label: String(this.$t('search.actions.openDetail')) })
+        if (canOpenCoverStudio()) actions.push({ key: 'change-cover', icon: 'manga', label: '更换封面' })
         if (identity.kind === 'resource' && identity.resourceType !== 'website') {
           actions.push({ key: 'showInFolder', icon: 'folder-open', label: String(this.$t('search.actions.showInFolder')) })
         }
@@ -511,7 +514,10 @@ export default defineComponent({
       const consumed = this.referenceMenu.consume(item)
       if (!consumed) return
       const hit = consumed.target
-      if (consumed.key === 'dossier') {
+      if (consumed.key === 'change-cover' && hit.kind === 'resource') {
+        const target = resourceCoverTarget(hit.resourceType, hit.resourceId)
+        if (target) openUnifiedCoverStudio(target)
+      } else if (consumed.key === 'dossier') {
         if (hit.kind === 'resource') openDossierEntity(hit.resourceType, hit.resourceId)
         else if (hit.kind === 'mediaGroup') openDossierEntity('mediaGroup', hit.groupId)
       } else if (consumed.key === 'openDetail' && hit.kind === 'resource' && validResourceHitReference(hit)) {

@@ -182,7 +182,7 @@ describe('GRV media-group DOM event integration', () => {
   it('GRV-01: single toggleViewMode() enters groups and fetches data via IPC', async () => {
     const { w, spy } = await mountGrv()
     const vm = w.vm as any
-    expect(vm.viewMode).toBe('grid')
+    expect(vm.viewMode).toBe('masonry')
 
     // Call toggleViewMode ONCE — must go into groups mode and call IPC
     vm.toggleViewMode()

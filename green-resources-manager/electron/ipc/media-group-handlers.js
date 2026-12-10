@@ -1076,6 +1076,7 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
 }
 
 module.exports = {
+  broadcastCoverStudioGroupChange: (pageId, groupId) => doBroadcast('members-changed', pageId, groupId, [groupId]),
   registerMediaGroupIpcHandlers, setGetAllWindows, publishSmartImportCommitted,
   __setDbFactory, __resetDbFactory, __setStorageBindingService,
   validateConfirmInputShape, validateConfirmAgainstSession, prepareDraftCompanionResources,

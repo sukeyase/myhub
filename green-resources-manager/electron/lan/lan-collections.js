@@ -22,6 +22,7 @@ const {
   galleryMediaKind, galleryMediaCount, collectGalleryCreatorNames, MEDIA_GROUP_GALLERY_PAGE_IDENTITIES,
 } = require('../database/media-group-repository')
 const { readLanGroupMembersTx, MAX_LAN_GROUP_MEMBERS } = require('../database/media-group-member-reader')
+const { readCoverOverride } = require('../database/cover-override-repository')
 const { readLanCategory } = require('./lan-categories')
 const { visibleCatalogFrom, projectCatalogItem } = require('./lan-catalog')
 const {
@@ -739,7 +740,20 @@ function groupProjection(database, databasePath, group, automaticCoversAllowed) 
     coverReferences.push(coverReference)
     if (coverReferences.length >= 12) break
   }
-  const [coverReference, ...fallbackCoverReferences] = coverReferences
+  const override = automaticCoversAllowed
+    ? readCoverOverride(database, { targetKind: 'media_group', targetType: '', targetId: group.id })
+    : null
+  const [memberCover, ...fallbackCoverReferences] = coverReferences
+  const coverReference = override?.coverFileName && Number.isSafeInteger(override.updatedAtMs)
+    ? {
+        ...collectionReference('group', group.id, group.pageId, databasePath),
+        kind: 'group-cover-override',
+        groupVersion: group.version,
+        coverVersion: override.updatedAtMs,
+        coverFileName: override.coverFileName,
+        candidates: coverReferences,
+      }
+    : memberCover
   return {
     items, mediaCounts, coverReference, fallbackCoverReferences,
     creatorName: collectGalleryCreatorNames(null, group.creatorName)[0] ?? '',

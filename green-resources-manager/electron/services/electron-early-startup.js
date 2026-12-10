@@ -12,13 +12,16 @@ function configureEarlyStartup(app) {
   const isDev = env.GRM_FORCE_PRODUCTION === '1'
     ? false
     : (env.NODE_ENV === 'development' || !app.isPackaged)
-  if (isDev) {
-    const { protocol } = require('electron')
-    protocol.registerSchemesAsPrivileged([{
-      scheme: 'myhub-preview',
-      privileges: { standard: true, secure: true },
-    }])
-  }
+  const { protocol } = require('electron')
+  const schemes = [{
+    scheme: 'custom-cover',
+    privileges: { standard: true, secure: true, stream: true, corsEnabled: true, supportFetchAPI: true },
+  }]
+  if (isDev) schemes.push({
+    scheme: 'myhub-preview',
+    privileges: { standard: true, secure: true },
+  })
+  protocol.registerSchemesAsPrivileged(schemes)
 
   const softwareRequested = [env.ELECTRON_DISABLE_GPU, env.GRM_DISABLE_GPU].includes('1')
   const switches = []

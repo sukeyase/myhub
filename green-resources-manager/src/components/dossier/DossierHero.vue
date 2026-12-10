@@ -1,9 +1,9 @@
 <template>
   <header class="hero">
-    <img v-if="bannerUrl" class="hero__banner" :src="bannerUrl" :style="{ objectPosition: dossier.bannerSource?.cropPosition }" alt="">
+    <img v-if="bannerUrl" class="hero__banner" :src="bannerUrl" :style="{ objectPosition: bannerPosition }" alt="">
     <div class="hero__body">
       <button v-if="avatarUrl" type="button" class="hero__portrait" :aria-label="t('common.dossiers.enlarge')" @click="dialog?.showModal()">
-        <img :src="avatarUrl" :style="{ objectPosition: dossier.avatarSource?.cropPosition }" alt="">
+        <img :src="avatarUrl" :style="{ objectPosition: avatarPosition }" alt="">
       </button>
       <div v-else class="hero__portrait"><AppIcon name="archive" size="48" decorative /></div>
       <div class="hero__content">
@@ -54,14 +54,16 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import AppChip from '../common/AppChip.vue'
 import DossierRelatedLink from './DossierRelatedLink.vue'
-import { useResolvedCoverSource } from '../../composables/useResolvedCoverSource'
+import { useDossierArtwork } from './useDossierArtwork'
 import type { Dossier } from '../../types/dossiers'
 
 const props = defineProps<{ dossier: Dossier }>()
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement>()
-const { url: avatarUrl } = useResolvedCoverSource(() => props.dossier.avatarResource?.coverPath, { ownerKey: () => props.dossier.id })
-const { url: bannerUrl } = useResolvedCoverSource(() => props.dossier.bannerResource?.coverPath, { ownerKey: () => props.dossier.id })
+const { url: avatarUrl, position: avatarPosition } = useDossierArtwork('dossier_avatar', () => props.dossier.id,
+  () => props.dossier.avatarResource?.coverPath, () => props.dossier.avatarSource?.cropPosition)
+const { url: bannerUrl, position: bannerPosition } = useDossierArtwork('dossier_banner', () => props.dossier.id,
+  () => props.dossier.bannerResource?.coverPath, () => props.dossier.bannerSource?.cropPosition)
 watch(avatarUrl, () => dialog.value?.close())
 </script>
 

@@ -9,6 +9,8 @@ import { normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { resolveDisplayTexts } from '../utils/mediaCardPresentation'
+import { canOpenCoverStudio, coverObjectPosition, resourceCoverTarget, useCoverOverride } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { useResolvedCoverSource } from '../composables/useResolvedCoverSource'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
 import type { DetailPanelType } from '../types/detailPanel'
@@ -323,7 +325,15 @@ const resolvedDetailCover = useResolvedCoverSource(
 const detailCoverSource = computed(() => resolvedDetailCover.url.value)
 const hasDetailCover = computed(() => Boolean(detailCoverPath.value.trim()))
 function getThemeCoverPath(): string { return resolveCover(rawType.value, { themeId: themePack.value }) }
-const imageSource = computed(() => detailCoverSource.value || getThemeCoverPath())
+const overrideTarget = computed(() => !disguised.value && (props.visible || props.embedded)
+  ? resourceCoverTarget(rawType.value, fieldValue('id'))
+  : null)
+const coverOverride = useCoverOverride(overrideTarget)
+const imageSource = computed(() => coverOverride.value?.coverUrl || detailCoverSource.value || getThemeCoverPath())
+const showCoverAction = computed(() => Boolean(overrideTarget.value) && canOpenCoverStudio())
+function changeCover(): void {
+  if (overrideTarget.value) openUnifiedCoverStudio(overrideTarget.value, { defaultSrc: detailCoverSource.value })
+}
 const imageKey = computed(() => JSON.stringify([fieldValue('id'), rawType.value, props.type, resolvedDetailCover.revision.value, imageSource.value, themePack.value]))
 function coverError(event: Event): void {
   applyCoverFallback(event.target as HTMLImageElement, { themeCoverPath: getThemeCoverPath() })
@@ -413,8 +423,9 @@ onBeforeUnmount(() => {
       <div class="detail-body">
         <div class="detail-identity">
           <div class="detail-hero">
-            <div class="detail-image" :class="{ 'detail-image--placeholder': !hasDetailCover }">
-              <img :key="imageKey" :src="imageSource" :alt="title" @error="coverError" />
+            <div class="detail-image" :class="{ 'detail-image--placeholder': !hasDetailCover && !coverOverride?.coverUrl, 'detail-image--custom': coverOverride?.coverUrl }">
+              <img :key="imageKey" :src="imageSource" :alt="title" :style="{ objectPosition: coverObjectPosition(coverOverride) }" @error="coverError" />
+              <button v-if="showCoverAction" type="button" class="detail-cover-edit" @click="changeCover"><AppIcon name="manga" decorative size="14" /> 更换封面</button>
             </div>
             <div class="detail-heading">
               <div class="detail-heading-text">
@@ -812,6 +823,15 @@ onBeforeUnmount(() => {
   .detail-favorite,
   .detail-close,
   .detail-actions button { transition: none; }
+}
+
+.detail-image { position: relative; }
+.detail-image--custom img { object-fit: cover; }
+.detail-cover-edit {
+  position: absolute; inset-inline-end: 8px; inset-block-end: 8px;
+  display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px;
+  font: inherit; color: var(--text-primary); background: var(--surface-elevated, var(--bg-primary));
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); cursor: pointer;
 }
 </style>
 

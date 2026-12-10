@@ -109,6 +109,21 @@ const resourcePreviewService = createResourcePreviewService({
   authorizeAnimatedGif: createResourceGifAuthorizer(lanCatalogStorage),
 })
 const resolveDesktopMediaPath = createMediaPathResolver()
+function publishCoverOverrideChange(target, pageId) {
+  const { getTrustedRole } = require('./utils/trusted-webcontents')
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed() || getTrustedRole(window.webContents) !== 'main') continue
+    window.webContents.send('cover-override-changed', target)
+  }
+  if (target.targetKind === 'media_group') mediaGroupHandlers.broadcastCoverStudioGroupChange(pageId, target.targetId)
+}
+const customCovers = require('./services/custom-cover-service').createCustomCoverService({
+  ...lanCatalogStorage,
+  readDisguiseMode: require('./lan/lan-cover').readDisguiseMode,
+  resolveMediaPath: resolveDesktopMediaPath,
+  nativeImage,
+  onChanged: publishCoverOverrideChange,
+})
 const mediaPlayback = createMediaPlaybackService({
   Database: lanCatalogStorage.Database,
   resolveDatabasePath: lanCatalogStorage.resolveDatabasePath,
@@ -430,6 +445,13 @@ if (!gotTheLock) {
       })
     })
 
+    protocol.handle('custom-cover', request => customCovers.protocolResponse(request))
+    require('./ipc/cover-studio-handlers').registerCoverStudioHandlers(ipcMain, {
+      service: customCovers,
+      dialog,
+      windowForSender: sender => BrowserWindow.fromWebContents(sender) || mainWindowModule.getMainWindow(),
+    })
+
     if (isDev) developmentPreviewProtocolRegistered = developmentPreviewProtocol.register(protocol)
 
     // Phase 16: register web-contents-created BEFORE createWindow to catch main window
@@ -647,6 +669,12 @@ if (!gotTheLock) {
     // 注册推荐 IPC 处理器（第18阶段 Round 2 接线）
     recommendationHandlers.registerRecommendationIpcHandlers(ipcMain)
     registerDossierIpcHandlers(ipcMain, {
+      onRemoved: (file, targetId) => {
+        customCovers.collectFromDatabase(file)
+        for (const targetKind of ['dossier_avatar', 'dossier_banner']) {
+          publishCoverOverrideChange({ targetKind, targetType: '', targetId })
+        }
+      },
       resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
     })
     registerFacetIpcHandlers(ipcMain, {

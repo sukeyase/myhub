@@ -329,6 +329,7 @@ function remove(db, id) {
         SELECT json_group_array(value) FROM json_each(relatedDossierIdsJson) WHERE value<>@id
       ) WHERE EXISTS(SELECT 1 FROM json_each(relatedDossierIdsJson) WHERE value=@id)
     `).run({ id })
+    require('./cover-override-repository').deleteDossierCovers(db, id)
     db.prepare('DELETE FROM resource_dossiers WHERE id=?').run(id)
     return good()
   }).immediate()
@@ -401,6 +402,28 @@ const mediaTypes = {
   readingAudio: ['novel','audio','audioFolder'], mediaGroup: ['mediaGroup'],
 }
 
+const resourceOrder = ` ORDER BY CASE role WHEN 'featured' THEN 0 WHEN 'attachment' THEN 2 ELSE 1 END,
+  automatic,sortOrder,json_extract(details,'$.updatedAt') DESC,source,id`
+
+// Cover Studio opens an existing read-only library and must not initialize its index.
+function readCoverSourceReferences(db, id) {
+  if (!nonempty(id, 256) || db.pragma('user_version', { simple: true }) !== 8) return []
+  const hasTable = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")
+  if (!hasTable.get('resource_dossier_links')) return []
+  if (!['resource_facets', 'resource_facet_meta', 'resource_dossier_rules', 'resource_tags'].every(table => hasTable.get(table))) {
+    return db.prepare(`
+      SELECT entityKind,resourceType,resourceId,groupId FROM resource_dossier_links
+      WHERE dossierId=? ORDER BY CASE role WHEN 'featured' THEN 0 ELSE 1 END,sortOrder,resourceId,groupId
+    `).all(id)
+  }
+  registerSearchFold(db)
+  return db.prepare(matchingSql() + `
+    SELECT source,id,${typeOf('combined')} AS resourceType FROM combined` + resourceOrder).all({ ids: json([id]) })
+    .map(row => row.source === 'media_groups'
+      ? { entityKind: 'media_group', groupId: row.id }
+      : { entityKind: 'resource', resourceType: row.resourceType, resourceId: row.id })
+}
+
 function resources(db, id, input = {}) {
   if (!only(input, ['mediaType', 'role', 'offset', 'limit']) || !nonempty(id, 256)) return invalid
   const pagination = page(input, 30)
@@ -416,10 +439,7 @@ function resources(db, id, input = {}) {
       ${typeOf('combined')} IN (SELECT value FROM json_each(@types))
     )`
     const cte = matchingSql()
-    const rows = db.prepare(cte + 'SELECT * ' + condition + `
-      ORDER BY CASE role WHEN 'featured' THEN 0 WHEN 'attachment' THEN 2 ELSE 1 END,
-        automatic,sortOrder,json_extract(details,'$.updatedAt') DESC,source,id LIMIT @limit OFFSET @offset
-    `).all(args)
+    const rows = db.prepare(cte + 'SELECT * ' + condition + resourceOrder + ' LIMIT @limit OFFSET @offset').all(args)
     const items = attachSources(db, rows).map((item, index) => ({
       ...item, role: rows[index].role, automatic: Boolean(rows[index].automatic), sortOrder: rows[index].sortOrder,
     }))
@@ -541,4 +561,4 @@ function draftFromResources(db, input) {
   }).immediate()
 }
 
-module.exports = { ensureDossierSchema, create, update, remove, attach, get, list, resources, findByFacet, suggestFromLibrary, draftFromResources }
+module.exports = { ensureDossierSchema, create, update, remove, attach, get, list, resources, readCoverSourceReferences, findByFacet, suggestFromLibrary, draftFromResources }

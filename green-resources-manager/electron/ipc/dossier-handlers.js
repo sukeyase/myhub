@@ -7,6 +7,7 @@ const failure = error => ({ success: false, error })
 
 function registerDossierIpcHandlers(ipcMain, {
   resolveDatabasePath,
+  onRemoved,
   openDatabase = file => new (require('better-sqlite3'))(file, { fileMustExist: true }),
   repository = require('../database/dossier-repository'),
 }) {
@@ -18,8 +19,9 @@ function registerDossierIpcHandlers(ipcMain, {
     secureHandle(ipcMain, 'dossiers:' + operation, (_event, ...args) => {
       if (args.length < minimum || args.length > maximum) return failure('INVALID_INPUT')
       let db
+      let file
       try {
-        const file = resolveDatabasePath()
+        file = resolveDatabasePath()
         if (!file) return failure('SOURCE_UNAVAILABLE')
         db = openDatabase(file)
       } catch {
@@ -27,7 +29,11 @@ function registerDossierIpcHandlers(ipcMain, {
       }
       try {
         if (readDisguiseMode(db) !== false) return failure('DISGUISE_ACTIVE')
-        return repository[operation](db, ...args)
+        const result = repository[operation](db, ...args)
+        if (operation === 'remove' && result.success) {
+          try { onRemoved?.(file, args[0]) } catch { /* The deletion is committed. */ }
+        }
+        return result
       } catch {
         return failure('DOSSIERS_UNAVAILABLE')
       } finally {

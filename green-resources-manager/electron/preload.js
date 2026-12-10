@@ -2,6 +2,20 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Expose secure APIs to renderer process
 const electronApi = {
+  coverStudioGetOverride: target => ipcRenderer.invoke('coverStudio:getOverride', target),
+  coverStudioGetOverridesBatch: targets => ipcRenderer.invoke('coverStudio:getOverridesBatch', targets),
+  coverStudioSaveFromFile: (target, focal) => ipcRenderer.invoke('coverStudio:saveFromFile', target, focal),
+  coverStudioSaveFromBytes: (target, bytes, mime, focal) => ipcRenderer.invoke('coverStudio:saveFromBytes', target, bytes, mime, focal),
+  coverStudioSaveFromMember: (target, member, focal) => ipcRenderer.invoke('coverStudio:saveFromMember', target, member, focal),
+  coverStudioUpdateFocal: (target, focal) => ipcRenderer.invoke('coverStudio:updateFocal', target, focal),
+  coverStudioResetToDefault: target => ipcRenderer.invoke('coverStudio:resetToDefault', target),
+  coverStudioPickFile: target => ipcRenderer.invoke('coverStudio:pickFile', target),
+  coverStudioListSources: target => ipcRenderer.invoke('coverStudio:listSources', target),
+  onCoverOverrideChanged: callback => {
+    const listener = (_event, target) => callback(target)
+    ipcRenderer.on('cover-override-changed', listener)
+    return () => ipcRenderer.removeListener('cover-override-changed', listener)
+  },
   saveMangaReading: (input) => ipcRenderer.invoke('manga:save-reading', input),
   listMediaBookmarks: (input) => ipcRenderer.invoke('media:bookmarks:list', input),
   addMediaBookmark: (input) => ipcRenderer.invoke('media:bookmarks:add', input),

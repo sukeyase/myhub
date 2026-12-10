@@ -238,6 +238,8 @@ import { isFavoritableResourceType } from '../utils/favoriteStatus'
 import ResourceViewOptions from '../components/resource-library/ResourceViewOptions.vue'
 import { useResourceViewPreference } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { canOpenCoverStudio, resourceCoverTarget } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { hasFacetDiscovery, navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
@@ -597,6 +599,10 @@ export default defineComponent({
       const items: ContextMenuItem[] = [
         { key: 'open', icon: 'eye', label: t('search.actions.open') },
       ]
+      const member = cardMenu.target
+      if (member && canOpenCoverStudio() && resourceCoverTarget(member.identity, member.resourceId)) {
+        items.push({ key: 'change-cover', icon: 'manga', label: '更换封面' })
+      }
       if (canOpenDossierStudio()) items.push(studioMenuAction())
       if (cardMenu.target?.identity !== 'website') {
         items.push({ key: 'showInFolder', icon: 'folder-open', label: t('search.actions.showInFolder') })
@@ -666,6 +672,12 @@ export default defineComponent({
       const target = cardMenu.target
       if (item.key === 'removeFromCategory') {
         void removeFromCategory()
+        return
+      }
+      if (item.key === 'change-cover') {
+        dismissCardMenu(true)
+        const coverTarget = target && resourceCoverTarget(target.identity, target.resourceId)
+        if (coverTarget && canOpenCoverStudio()) openUnifiedCoverStudio(coverTarget)
         return
       }
       hideCardMenu()

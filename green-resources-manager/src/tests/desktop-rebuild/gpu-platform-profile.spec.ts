@@ -43,6 +43,10 @@ function run(
   for (let i = 0; i < repetitions; i++) expect(module.exports.configureEarlyStartup!(app)).toBeUndefined()
   return { switches, probes, disabled, appended, schemeRegistrations, startupOrder }
 }
+const coverScheme = {
+  scheme: 'custom-cover',
+  privileges: { standard: true, secure: true, stream: true, corsEnabled: true, supportFetchAPI: true },
+}
 describe('desktop GPU platform defaults', () => {
   it('uses the exported early-startup service in main and configures only once', () => {
     expect(main).toContain("require('./services/electron-early-startup').configureEarlyStartup(app)")
@@ -58,6 +62,7 @@ describe('desktop GPU platform defaults', () => {
   ])('registers the dev preview scheme before startup switches in development mode', (env, isPackaged) => {
     const result = run('win32', env, 'NVIDIA', 1, isPackaged)
     expect(result.schemeRegistrations).toEqual([[
+      coverScheme,
       { scheme: 'myhub-preview', privileges: { standard: true, secure: true } },
     ]])
     if (isPackaged) expect(result.startupOrder).toEqual(['scheme', 'switch'])
@@ -67,7 +72,7 @@ describe('desktop GPU platform defaults', () => {
       GRM_FORCE_PRODUCTION: '1',
       NODE_ENV: 'development',
     }, 'NVIDIA', 1, false)
-    expect(result.schemeRegistrations).toEqual([])
+    expect(result.schemeRegistrations).toEqual([[coverScheme]])
   })
   it.each(['linux', 'darwin'])('leaves backend selection native on %s', platform => {
     const result = run(platform)

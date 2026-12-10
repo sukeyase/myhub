@@ -101,6 +101,11 @@ function stableReferenceId(session, kind, reference) {
     if (!['folder', 'group'].includes(reference.kind) ||
         typeof reference.pageId !== 'string' || !validateCategoryId(reference.pageId)) return null
     tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id])
+  } else if (kind === 'cover' && reference.kind === 'group-cover-override') {
+    if (!validateCategoryId(reference.pageId) || !Number.isSafeInteger(reference.groupVersion) ||
+        !Number.isSafeInteger(reference.coverVersion)) return null
+    tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id,
+      reference.groupVersion, reference.coverVersion, reference.coverFileName])
   } else if (kind === 'cover' && ['folder-cover', 'group-cover'].includes(reference.kind)) {
     if (typeof reference.pageId !== 'string' || !validateCategoryId(reference.pageId)) return null
     tuple = JSON.stringify([kind, reference.databasePath, reference.pageId, reference.kind, reference.id])
@@ -386,7 +391,7 @@ function createLanMobileHost({
   }
 
   function publishCollectionCover(session, source, reference) {
-    if (reference.kind !== 'group' || !source.coverReference ||
+    if (reference.kind !== 'group' || !source.coverReference || source.coverReference.kind === 'group-cover-override' ||
         !Array.isArray(source.fallbackCoverReferences) || !source.fallbackCoverReferences.length) {
       return publishCoverReference(session, source.coverReference)
     }

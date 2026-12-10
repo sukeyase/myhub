@@ -16,7 +16,7 @@
             :data-entry-key="entry.key" @click="handleResourceClick(entry)"
             @contextmenu.prevent.stop="showReferenceMenu($event, entry)">
             <span class="resource-thumbnail">
-              <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" image-class="resource-thumbnail__image">
+              <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" :override-target="{ targetKind: 'resource', targetType: entry.canonicalType, targetId: entry.resourceId }" image-class="resource-thumbnail__image">
                 <template #fallback><AppIcon :name="entry.iconKey" decorative size="24" /></template>
               </ResolvedCoverImage>
             </span>

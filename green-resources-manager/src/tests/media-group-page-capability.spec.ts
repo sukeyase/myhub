@@ -44,7 +44,7 @@ const PublicBaseView = defineComponent({
     return () => h('div', [h(Toolbar, {
       items: props.toolbarConfig.items, pageType: props.toolbarConfig.pageType,
       sortOptions: [], onButtonClick: (item: unknown) => emit('button-click', item),
-    }), slots.default?.()])
+    }), slots['toolbar-secondary']?.(), slots.default?.()])
   },
 })
 const Shell = defineComponent({ template: '<div><slot name="header" /><slot name="main" /><slot name="right" /></div>' })
@@ -181,10 +181,10 @@ describe('manual media-group page capability', () => {
     expect(api.mediaGroupListUngrouped).not.toHaveBeenCalled()
     expect(api.onMediaGroupsChanged).not.toHaveBeenCalled()
     const reads = api.sqliteGetPageData.mock.calls.length
-    await toolbarButton(wrapper, '列表')!.trigger('click')
-    expect(toolbarButton(wrapper, '网格')).toBeDefined()
-    await toolbarButton(wrapper, '网格')!.trigger('click')
-    expect(toolbarButton(wrapper, '列表')).toBeDefined()
+    await wrapper.get('[data-testid="resource-view-list"]').trigger('click')
+    expect(wrapper.get('[data-testid="resource-view-list"]').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="resource-view-grid"]').trigger('click')
+    expect(wrapper.get('[data-testid="resource-view-grid"]').attributes('aria-pressed')).toBe('true')
     expect(api.sqliteGetPageData).toHaveBeenCalledTimes(reads)
   })
 
@@ -197,7 +197,7 @@ describe('manual media-group page capability', () => {
     expect(wrapper.find('[data-testid="rlg-empty"]').exists()).toBe(true)
     await toolbarButton(wrapper, '创建媒体组')!.trigger('click')
     expect(wrapper.find('[data-testid="group-create-dialog"]').exists()).toBe(true)
-    await toolbarButton(wrapper, '网格')!.trigger('click')
+    await wrapper.get('[data-testid="resource-view-grid"]').trigger('click')
     expect(wrapper.find('[data-testid="resource-library-group-section"]').exists()).toBe(false)
     await toolbarButton(wrapper, '媒体组')!.trigger('click')
     expect(api.onMediaGroupsChanged).toHaveBeenCalledTimes(1)

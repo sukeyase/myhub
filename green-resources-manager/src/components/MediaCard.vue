@@ -54,6 +54,7 @@
       :alt="itemName"
       :resource-path="resourcePath"
       :resource-type="resourcePreviewResourceType"
+      :resource-id="coverOverrideResourceId"
       :storage-binding="resourcePreviewStorageBinding"
       :preview-revision="resourcePreviewRevision"
       :manual-cover="resourcePreviewManualCover"
@@ -487,6 +488,7 @@ export default {
       if (this.type === 'audio') return 1
       return 1.33
     },
+    coverOverrideResourceId() { return this.disguiseModeState ? '' : getFieldValue(this.item.id) },
     editorialCardModel() {
       if (!this.masonry) return null
       const concealed = this.disguiseModeState
@@ -534,6 +536,7 @@ export default {
         coverAlt: this.itemName,
         resourcePath: this.resourcePath,
         resourceType: this.resourcePreviewResourceType,
+        resourceId: this.coverOverrideResourceId,
         storageBinding: this.resourcePreviewStorageBinding,
         previewRevision: this.resourcePreviewRevision,
         manualCover: this.resourcePreviewManualCover,
@@ -571,6 +574,7 @@ export default {
         coverAlt: this.itemName,
         resourcePath: this.resourcePath,
         resourceType: this.resourcePreviewResourceType,
+        resourceId: this.coverOverrideResourceId,
         storageBinding: this.resourcePreviewStorageBinding,
         previewRevision: this.resourcePreviewRevision,
         manualCover: this.resourcePreviewManualCover,

@@ -22,7 +22,6 @@ const mockApi: Record<string, any> = {
   mediaGroupConfirmCandidates: vi.fn().mockResolvedValue({ ok: true, data: { groupIds: ['mg_confirmed'] } }),
   onMediaGroupsChanged: vi.fn(() => vi.fn()),
 }
-;(globalThis as any).window = { electronAPI: mockApi }
 
 let disposeCallbacks: Array<() => void> = []
 function mockApiReset() {
@@ -31,11 +30,12 @@ function mockApiReset() {
     if (k === 'mediaGroupList' || k === 'mediaGroupListUngrouped') mockApi[k].mockResolvedValue({ ok: true, data: [] })
     if (k === 'mediaGroupCreate') mockApi[k].mockResolvedValue({ ok: true, data: { groupId: 'mg_test' } })
   }
-  ;(globalThis as any).window = { electronAPI: mockApi }
+  vi.stubGlobal('electronAPI', mockApi)
   disposeCallbacks = []
 }
 
 beforeEach(() => { mockApiReset() })
+afterEach(() => { vi.unstubAllGlobals() })
 
 // ============================================================================
 describe('CandidateGroupPanel — Vue mount', () => {

@@ -6,11 +6,19 @@ import type { FacetResourceItem } from '../../types/facets'
 import { canOpenDossierStudio, dossierStudioRequest, studioAttributeTemplate, studioText as t, type DossierStudioRequest } from './dossierStudio'
 import { useResolvedCoverSource } from '../../composables/useResolvedCoverSource'
 import i18n from '../../locales'
+import { emitRendererEvent } from '../../services/rendererEventBus'
+import { dossierCoverTarget, useDossierArtwork } from './useDossierArtwork'
+import { canOpenCoverStudio } from '../../composables/useCoverOverride'
+import { openUnifiedCoverStudio, unifiedCoverStudioRequest } from '../../composables/useUnifiedCoverStudio'
 
 const props = defineProps<{ request: DossierStudioRequest }>()
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 const mode = ref(props.request.mode ?? 'create')
-const editing = computed(() => Boolean(props.request.dossier && props.request.mode !== 'attach'))
+const createdId = ref('')
+const editing = computed(() => Boolean(createdId.value || (props.request.dossier && props.request.mode !== 'attach')))
+const artworkId = computed(() => editing.value ? createdId.value || props.request.dossier?.id : undefined)
+const artworkAvailable = canOpenCoverStudio()
+let ownedCoverRequest: typeof unifiedCoverStudioRequest.value = null
 const entities = computed(() => [...(props.request.entities ?? [])])
 const kinds = ['character', 'creator', 'work'] as const
 const form = ref<DossierInput>({ title: '', kind: 'character', attributes: studioAttributeTemplate('character') })
@@ -36,7 +44,7 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    if (!saving.value) emit('close')
+    if (!saving.value) close()
   }
   if (event.key !== 'Tab') return
   const items = Array.from(layer.value?.querySelectorAll<HTMLElement>(focusable) ?? [])
@@ -54,6 +62,10 @@ function keydown(event: KeyboardEvent) {
 }
 const matches = ref<Dossier[]>([])
 const target = ref(props.request.dossier?.id ?? '')
+function close() {
+  if (createdId.value) emit('saved', createdId.value)
+  else emit('close')
+}
 const draftLoading = ref(false)
 const listLoading = ref(false)
 const saving = ref(false)
@@ -140,6 +152,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   mounted = false
+  if (ownedCoverRequest && unifiedCoverStudioRequest.value === ownedCoverRequest) unifiedCoverStudioRequest.value = null
   if (returnFocus?.isConnected) returnFocus.focus()
 })
 
@@ -210,8 +223,24 @@ const StudioThumbnail = defineComponent({
     }
   },
 })
-const avatarUrl = useResolvedCoverSource(() => coverPath('avatarSource')).url
-const bannerUrl = useResolvedCoverSource(() => coverPath('bannerSource')).url
+const portrait = useDossierArtwork('dossier_avatar', artworkId, () => coverPath('avatarSource'), () => form.value.avatarSource?.cropPosition)
+const banner = useDossierArtwork('dossier_banner', artworkId, () => coverPath('bannerSource'), () => form.value.bannerSource?.cropPosition)
+const { url: avatarUrl, position: avatarPosition } = portrait
+const { url: bannerUrl, position: bannerPosition } = banner
+function openArtwork(slot: ArtworkSlot, id: string) {
+  if (!isCurrent() || !canOpenCoverStudio()) return
+  const isPortrait = slot === 'avatarSource'
+  openUnifiedCoverStudio(dossierCoverTarget(isPortrait ? 'dossier_avatar' : 'dossier_banner', id), {
+    label: t(isPortrait ? 'changeAvatar' : 'changeBanner'),
+    defaultSrc: (isPortrait ? portrait : banner).defaultUrl.value ?? undefined,
+  })
+  ownedCoverRequest = unifiedCoverStudioRequest.value
+}
+function changeArtwork(slot: ArtworkSlot) {
+  if (!canOpenCoverStudio()) return
+  if (artworkId.value) openArtwork(slot, artworkId.value)
+  else void save(slot)
+}
 function selectedRules(): DossierInput['rules'] {
   if (!rulesEnabled.value) return []
   const rules = (form.value.rules ?? []).filter(rule => rule.ruleKind === 'facet'
@@ -222,7 +251,7 @@ function selectedRules(): DossierInput['rules'] {
 const canSave = computed(() => !saving.value && (mode.value === 'attach'
   ? !listLoading.value && Boolean(target.value && entities.value.length)
   : !draftLoading.value && !draftError.value && Boolean(form.value.title.trim())))
-async function save() {
+async function save(openSlot?: ArtworkSlot) {
   const api = window.electronAPI?.dossiers
   if (!api || !canSave.value || !canOpenDossierStudio()) return
   const links = entities.value.map(entity => ({ ...entity, role: role.value }))
@@ -243,13 +272,17 @@ async function save() {
       rules: selectedRules(),
       attributes: form.value.attributes?.filter(row => row.label.trim() && row.value.trim()),
     }
-    const existing = props.request.dossier
-    const result = editing.value && existing
-      ? await api.update(existing.id, input)
+    const existingId = artworkId.value
+    const result = existingId
+      ? await api.update(existingId, input)
       : await api.create({ ...input, entities: links })
+    if (result.success && !existingId) emitRendererEvent('dossier-created', undefined)
     if (!isCurrent()) return
-    if (result.success) emit('saved', result.item.id)
-    else failure.value = true
+    if (!result.success) failure.value = true
+    else if (openSlot) {
+      createdId.value = result.item.id
+      openArtwork(openSlot, result.item.id)
+    } else emit('saved', result.item.id)
   } catch {
     if (isCurrent()) failure.value = true
   } finally {
@@ -262,7 +295,7 @@ async function save() {
   <Teleport to="body">
   <div ref="layer" class="dossier-studio-layer" @keydown="keydown">
   <AppModal :model-value="true" :title="t(editing ? 'edit' : 'studio')" max-width="58rem"
-    :close-label="i18n.global.t('common.close')" :close-disabled="saving" @update:model-value="emit('close')">
+    :close-label="i18n.global.t('common.close')" :close-disabled="saving" @update:model-value="close">
     <div role="dialog" aria-modal="true" :aria-label="t('studio')" class="dossier-studio">
       <div v-if="!editing && entities.length" class="dossier-studio__modes">
         <button v-for="option in (['create', 'attach'] as const)" :key="option" type="button"
@@ -290,16 +323,19 @@ async function save() {
       <div v-else-if="!draftError" class="dossier-studio__layout">
         <section class="dossier-studio__art">
           <div class="dossier-studio__preview">
-            <img v-if="bannerUrl" :src="bannerUrl" alt="" :style="{ objectPosition: form.bannerSource?.cropPosition }" />
+            <img v-if="bannerUrl" :src="bannerUrl" alt="" :style="{ objectPosition: bannerPosition }" />
             <div class="dossier-studio__portrait">
-              <img v-if="avatarUrl" :src="avatarUrl" alt="" :style="{ objectPosition: form.avatarSource?.cropPosition }" />
+              <img v-if="avatarUrl" :src="avatarUrl" alt="" :style="{ objectPosition: avatarPosition }" />
               <span v-else>{{ form.title.trim().slice(0, 1) }}</span>
             </div>
             <strong>{{ form.title || t(form.kind) }}</strong>
             <small v-if="form.subtitle">{{ form.subtitle }}</small>
           </div>
-          <fieldset v-for="slot in slots" v-show="candidates.length || form[slot]" :key="slot" :disabled="saving">
+          <fieldset v-for="slot in slots" v-show="artworkAvailable || candidates.length || form[slot]" :key="slot" :disabled="saving">
             <legend>{{ t(slot === 'avatarSource' ? 'avatar' : 'banner') }}</legend>
+            <button v-if="artworkAvailable" type="button" :disabled="!artworkId && !canSave" @click="changeArtwork(slot)">
+              {{ t(slot === 'avatarSource' ? (artworkId ? 'changeAvatar' : 'saveAndChangeAvatar') : (artworkId ? 'changeBanner' : 'saveAndChangeBanner')) }}
+            </button>
             <div class="dossier-studio__options">
               <button v-for="item in candidates" :key="item.resourceType + ':' + item.resourceId" type="button"
                 :aria-pressed="sameArtwork(form[slot], item)" @click="choose(slot, item)">
@@ -311,7 +347,7 @@ async function save() {
             <label v-if="form[slot]">{{ t('focusY') }}<input type="range" :value="focus(slot, 1)" @input="adjust(slot, 1, $event)" /></label>
           </fieldset>
         </section>
-        <form id="dossier-studio-form" class="dossier-studio__fields" @submit.prevent="save">
+        <form id="dossier-studio-form" class="dossier-studio__fields" @submit.prevent="save()">
           <fieldset :disabled="saving">
             <label>{{ t('type') }}<select :value="form.kind" @change="changeKind"><option v-for="kind in kinds" :key="kind" :value="kind">{{ t(kind) }}</option></select></label>
             <label>{{ t('title') }}<input v-model="form.title" required /></label>
@@ -348,7 +384,7 @@ async function save() {
       </div>
     </div>
     <template #footer>
-      <button class="dossier-studio__submit" type="button" :disabled="!canSave" @click="save">{{ t(mode === 'attach' ? 'attach' : 'save') }}</button>
+      <button class="dossier-studio__submit" type="button" :disabled="!canSave" @click="save()">{{ t(mode === 'attach' ? 'attach' : 'save') }}</button>
     </template>
   </AppModal>
   </div>

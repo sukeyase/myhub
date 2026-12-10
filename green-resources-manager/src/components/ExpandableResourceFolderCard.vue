@@ -16,8 +16,8 @@
   >
     <div class="folder-card-icon">
       <img
-        v-if="coverUrl"
-        :src="coverUrl"
+        v-if="folderCoverOverride?.coverUrl || coverUrl"
+        :src="folderCoverOverride?.coverUrl || coverUrl" :style="{ objectPosition: coverObjectPosition(folderCoverOverride) }"
         :alt="resourceLibraryPresentation ? folder.name : 'folder cover'"
         class="folder-card-cover"
         :data-cover-key="folderCoverWatchKey"
@@ -49,6 +49,7 @@
 </template>
 
 <script>
+import { coverObjectPosition, useCoverOverride } from '../composables/useCoverOverride'
 import { getFolderCoverUrl } from '../utils/CoverManager.ts'
 
 const TYPE_ICON_MAP = {
@@ -91,6 +92,12 @@ function stringifyCoverPart(value) {
 
 export default {
   name: 'ExpandableResourceFolderCard',
+  setup(props) {
+    const folderCoverOverride = useCoverOverride(() => props.folder?.id
+      ? { targetKind: 'folder', targetType: '', targetId: String(props.folder.id) }
+      : null)
+    return { folderCoverOverride, coverObjectPosition }
+  },
   props: {
     folder: { type: Object, required: true },
     childCount: { type: Number, default: 0 },

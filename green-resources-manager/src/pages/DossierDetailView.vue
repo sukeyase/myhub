@@ -10,6 +10,8 @@
     <template v-else>
       <DossierHero :key="dossier.id" :dossier="dossier">
         <template #actions>
+          <button v-if="coverStudioAvailable" type="button" class="btn" :disabled="busy || showPicker || confirmDelete" @click="changeArtwork('dossier_avatar')">{{ studioText('changeAvatar') }}</button>
+          <button v-if="coverStudioAvailable" type="button" class="btn" :disabled="busy || showPicker || confirmDelete" @click="changeArtwork('dossier_banner')">{{ studioText('changeBanner') }}</button>
           <button type="button" class="btn" :disabled="busy || showPicker || confirmDelete" @click="edit">{{ t('common.dossiers.edit') }}</button>
           <button type="button" class="btn" :disabled="busy || confirmDelete" :aria-expanded="showPicker" @click="showPicker = !showPicker">
             {{ t('common.dossiers.addResources') }}
@@ -64,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type Router } from 'vue-router'
 import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
@@ -80,7 +82,11 @@ import DossierImageSequence from '../components/dossier/DossierImageSequence.vue
 import DossierHero from '../components/dossier/DossierHero.vue'
 import DossierResourcePicker from '../components/dossier/DossierResourcePicker.vue'
 import { useDossierDisguise } from '../components/dossier/useDossierDisguise'
-import { openDossierStudio } from '../components/dossier/dossierStudio'
+import { openDossierStudio, studioText } from '../components/dossier/dossierStudio'
+import { dossierCoverTarget, type DossierCoverKind } from '../components/dossier/useDossierArtwork'
+import { canOpenCoverStudio } from '../composables/useCoverOverride'
+import { useResolvedCoverSource } from '../composables/useResolvedCoverSource'
+import { openUnifiedCoverStudio, unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
 import { navigateToEditorialFacet } from '../utils/facetRoute'
 import { openFacetResource } from '../utils/facetResourceActions'
 import { mediaCardTypeForResource } from '../utils/resourceTypeRegistry'
@@ -98,6 +104,25 @@ const router: Router = {
 }
 const disguised = useDossierDisguise()
 const dossier = ref<Dossier | null>(null)
+const coverStudioAvailable = computed(() => !disguised.value && canOpenCoverStudio())
+const { url: defaultPortrait } = useResolvedCoverSource(() => dossier.value?.avatarResource?.coverPath)
+const { url: defaultBanner } = useResolvedCoverSource(() => dossier.value?.bannerResource?.coverPath)
+let ownedCoverRequest: typeof unifiedCoverStudioRequest.value = null
+function closeArtwork() {
+  if (ownedCoverRequest && unifiedCoverStudioRequest.value === ownedCoverRequest) unifiedCoverStudioRequest.value = null
+  ownedCoverRequest = null
+}
+function changeArtwork(kind: DossierCoverKind) {
+  const item = dossier.value
+  if (!coverStudioAvailable.value || !canOpenCoverStudio() || !item || item.id !== props.dossierId) return
+  const portrait = kind === 'dossier_avatar'
+  openUnifiedCoverStudio(dossierCoverTarget(kind, item.id), {
+    label: studioText(portrait ? 'changeAvatar' : 'changeBanner'),
+    defaultSrc: (portrait ? defaultPortrait.value : defaultBanner.value) ?? undefined,
+  })
+  ownedCoverRequest = unifiedCoverStudioRequest.value
+}
+onBeforeUnmount(closeArtwork)
 const loading = ref(false)
 const group = ref<MediaGroupData | null>(null)
 let groupRequest = 0
@@ -123,6 +148,7 @@ const allCount = computed(() => Object.values(dossier.value?.counts ?? {}).reduc
 const itemKey = (item: DossierResourceItem) => JSON.stringify([item.entityKind, item.resourceType, item.resourceId])
 
 watch([() => props.dossierId, disguised], () => {
+  closeArtwork()
   groupRequest++
   group.value = null
   mediaType.value = 'all'

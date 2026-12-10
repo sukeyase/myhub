@@ -22,6 +22,7 @@ export interface RendererEventPayloadMap {
   'global-play-audio': GlobalAudioPlaybackRequest
   'global-add-to-playlist': PlaylistAudio
   'grm:user-profile-saved': void
+  'dossier-created': void
 }
 
 export interface GlobalAudioPlaybackRequest {

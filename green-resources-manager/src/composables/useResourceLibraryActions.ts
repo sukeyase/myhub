@@ -58,6 +58,7 @@ const RESOURCE_MENU_KEYS = new Set([
   'extract',
   'extract-here',
   'edit',
+  'change-cover',
   'remove',
   'delete',
   'resource-trash',

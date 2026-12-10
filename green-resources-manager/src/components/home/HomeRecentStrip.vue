@@ -34,7 +34,7 @@
         @click="handleSelect(entry)"
       >
         <span class="home-recent-strip__cover">
-          <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" image-class="home-recent-strip__cover-img">
+          <ResolvedCoverImage :source="entry.cover" :owner-key="entry.key" :override-target="{ targetKind: 'resource', targetType: entry.canonicalType, targetId: entry.resourceId }" image-class="home-recent-strip__cover-img">
             <template #fallback>
               <AppIcon :name="entry.iconKey" decorative size="22" class="home-recent-strip__cover-fallback" />
             </template>

@@ -30,8 +30,8 @@ describe('main renderer Content Security Policy', () => {
     expect(policy['script-src-attr']).toEqual(["'none'"])
     expect(policy['form-action']).toEqual(["'self'"])
 
-    expect(policy['img-src']).toEqual(expect.arrayContaining(['file:', 'data:', 'blob:', 'archive:', 'http:', 'https:']))
-    expect(policy['media-src']).toEqual(expect.arrayContaining(['file:', 'data:', 'blob:', 'http:', 'https:']))
+    expect(policy['img-src']).toEqual(expect.arrayContaining(['file:', 'data:', 'blob:', 'archive:', 'custom-cover:', 'http:', 'https:']))
+    expect(policy['media-src']).toEqual(expect.arrayContaining(['file:', 'data:', 'blob:', 'custom-cover:', 'http:', 'https:']))
     expect(policy['font-src']).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:']))
     expect(policy['worker-src']).toEqual(expect.arrayContaining(["'self'", 'blob:', 'file:']))
     expect(policy['frame-src']).toEqual(expect.arrayContaining(["'self'", 'blob:', 'file:']))
