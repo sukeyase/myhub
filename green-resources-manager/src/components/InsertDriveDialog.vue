@@ -80,6 +80,20 @@ export default {
       this.visible = true
     },
 
+    dismissOperation(operationId) {
+      if (operationId !== this.operationId) return
+      this.stopPolling()
+      this.visible = false
+      this.operationId = null
+      this.resourceName = ''
+      this.resourceId = null
+      this.resourceType = null
+      this.binding = null
+      this.expectedOldBinding = null
+      this.volumeHint = null
+      this.checking = false
+    },
+
     startPolling() {
       this.stopPolling()
       this.checkOnce()

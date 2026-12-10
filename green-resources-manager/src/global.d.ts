@@ -89,6 +89,7 @@ import type {
   FacetListResult, FacetMaskedResourceItem, FacetMutationResult, FacetPinInput, FacetReclassifyInput, FacetResourceItem,
   FacetResourceQuery, FacetSummaryInput, FacetSummaryItem,
 } from './types/facets'
+import type { DossierApi } from './types/dossiers'
 import type {
   ResourceActivity,
   ActivityAddInput,
@@ -753,6 +754,7 @@ declare global {
 
       // 本地 Tag 相似推荐（第18阶段 Round 2）
       recommendQuery: (input: RecommendationQueryInput) => Promise<RecommendationResult>
+      dossiers?: DossierApi
       facetsListSummary?: (input?: FacetSummaryInput) => Promise<FacetListResult<FacetSummaryItem>>
       facetsQueryResources?: (input?: FacetResourceQuery) => Promise<FacetListResult<FacetResourceItem | FacetMaskedResourceItem>>
       facetsReclassify?: (input: FacetReclassifyInput) => Promise<FacetMutationResult>

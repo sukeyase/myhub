@@ -41,6 +41,7 @@ const mediaGroupHandlers = require('./ipc/media-group-handlers')
 const searchHandlers = require('./ipc/search-handlers')
 const recommendationHandlers = require('./ipc/recommendation-handlers')
 const { registerFacetIpcHandlers } = require('./ipc/facet-handlers')
+const { registerDossierIpcHandlers } = require('./ipc/dossier-handlers')
 const categoryLegacyImport = require('./database/category-legacy-import')
 const { configureSenderValidation } = require('./utils/validate-sender-frame')
 const { secureHandle } = require('./utils/ipc-gate')
@@ -626,6 +627,9 @@ if (!gotTheLock) {
 
     // 注册推荐 IPC 处理器（第18阶段 Round 2 接线）
     recommendationHandlers.registerRecommendationIpcHandlers(ipcMain)
+    registerDossierIpcHandlers(ipcMain, {
+      resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
+    })
     registerFacetIpcHandlers(ipcMain, {
       resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
     })

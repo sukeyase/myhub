@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceStartRouteNavigation } from '../../../composables/useWorkspaceStartNavigation'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import AppPageHeader from '../../common/AppPageHeader.vue'
@@ -6,6 +7,7 @@ import AppSearchField from '../../common/AppSearchField.vue'
 import AppStateBlock from '../../common/AppStateBlock.vue'
 import i18n from '../../../locales'
 import { isDisguiseModeEnabled } from '../../../utils/disguiseMode'
+import { canOpenDossierStudio, openDossierStudio, studioText } from '../../dossier/dossierStudio'
 import FacetDiscoveryBoard from './FacetDiscoveryBoard.vue'
 import FacetResultGallery from './FacetResultGallery.vue'
 import type { FacetMaskedResourceItem, FacetRef, FacetResourceItem, FacetResourceType, FacetSummaryItem } from '../../../types/facets'
@@ -13,6 +15,7 @@ import { dimensionByKind, kindByDimension, type DiscoveryDimension } from './fac
 
 const props = defineProps<{ dimension: DiscoveryDimension }>()
 const router = useRouter()
+const navigation = useWorkspaceStartRouteNavigation(router)
 const route = useRoute()
 const api = window.electronAPI
 const t = (key: string) => i18n.global.t('categories.discovery.' + key)
@@ -39,11 +42,44 @@ const canonical = computed<Criterion | null>(() =>
   typeof route.query.canonical === 'string' && route.query.canonical
     ? { dimension: kind.value, canonical: route.query.canonical }
     : null)
+const dossierBusy = ref(false)
+const dossierError = ref(false)
 const extraInclude = computed(() => readCriteria(route.query.include))
 const exclude = computed(() => readCriteria(route.query.exclude))
 const include = computed(() => canonical.value
   ? [canonical.value, ...extraInclude.value.filter(item => encode(item) !== encode(canonical.value!))]
   : extraInclude.value)
+const dossierCriteria = computed(() => include.value.filter(
+  (item): item is Criterion & { dimension: 'character' | 'creator' | 'series' } => item.dimension !== 'tag',
+))
+watch(() => route.fullPath, () => { dossierError.value = false })
+async function showFacetDossier(item: typeof dossierCriteria.value[number]) {
+  const dossiers = api?.dossiers
+  if (!dossiers || dossierBusy.value || !canOpenDossierStudio()) return
+  const origin = router.currentRoute.value
+  const capture = navigation.capture()
+  const isCurrent = () => router.currentRoute.value === origin
+    && navigation.isCurrent(capture) && canOpenDossierStudio()
+  dossierBusy.value = true
+  dossierError.value = false
+  try {
+    const result = await dossiers.findByFacet(item.dimension, item.canonical)
+    if (!isCurrent()) return
+    if (!result.success) {
+      dossierError.value = true
+      return
+    }
+    if (result.item) {
+      await navigation.push({ name: 'dossier-detail', params: { dossierId: result.item.id } }, capture)
+      return
+    }
+    openDossierStudio({ facet: { ...item, label: labels.get(encode(item)) ?? item.canonical } })
+  } catch {
+    if (isCurrent()) dossierError.value = true
+  } finally {
+    dossierBusy.value = false
+  }
+}
 const hasResults = computed(() => include.value.length > 0 || exclude.value.length > 0)
 const board = ref<Summary[]>([])
 const boardTotal = ref(0)
@@ -87,14 +123,14 @@ function readCriteria(value: unknown): Criterion[] {
 
 function patchQuery(query: LocationQueryRaw, replace = false) {
   const location = { name: 'category-center', query: { ...route.query, ...query } }
-  return replace ? router.replace(location) : router.push(location)
+  return replace ? navigation.replace(location) : navigation.push(location)
 }
 
 function clearFilters() {
   searchDraft.value = ''
   facetSearch.value = ''
   closeSuggestions()
-  void router.push({ name: 'category-center', query: { dimension: kind.value } })
+  void navigation.push({ name: 'category-center', query: { dimension: kind.value } })
 }
 
 function openFacet(item: Criterion & { display?: string }) {
@@ -314,6 +350,7 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
         </label>
       </div>
 
+      <p v-if="dossierError" role="alert">{{ studioText('failure') }}</p>
       <ul v-if="hasResults" class="facet-active" data-testid="facet-active-filters">
         <li>
           <button type="button" @click="clearFilters">{{ t('clearFilters') }}</button>
@@ -321,6 +358,11 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
         <li v-for="item in include" :key="'include-' + encode(item)">
           <button type="button" :aria-label="t('remove') + ' ' + t('include') + ' ' + (labels.get(encode(item)) ?? item.canonical)" @click="setCriteria(item, 'removeInclude')">
             {{ t('include') }} · {{ t(dimensionByKind[item.dimension]) }} · {{ labels.get(encode(item)) ?? item.canonical }} <span aria-hidden="true">×</span>
+          </button>
+        </li>
+        <li v-for="item in dossierCriteria" v-show="canOpenDossierStudio()" :key="'dossier-' + encode(item)">
+          <button type="button" :disabled="dossierBusy" @click="showFacetDossier(item)">
+            {{ studioText('facet') }} · {{ labels.get(encode(item)) ?? item.canonical }}
           </button>
         </li>
         <li v-for="item in exclude" :key="'exclude-' + encode(item)">

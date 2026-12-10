@@ -241,6 +241,7 @@
                 :data-resource-id="item.resourceId"
                 :data-resource-type="item.resourceType"
                 @click="selectItem(item)"
+                @contextmenu="showDossierMenu($event, item)"
                 @tag-click="toggleTagFilter"
               />
             </template>
@@ -311,6 +312,8 @@
         />
       </template>
     </AdaptiveWorkspaceShell>
+    <FunContextMenu :visible="dossierMenuVisible" :position="dossierMenuPosition" :menu-items="dossierMenuItems"
+      @item-click="consumeDossierMenu" />
   </div>
 </template>
 
@@ -331,6 +334,9 @@ import { useWorkspaceStartRouteNavigation } from '../../composables/useWorkspace
 import AdaptiveWorkspaceShell from '../ui-shell/AdaptiveWorkspaceShell.vue'
 import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
 import MediaCard from '../MediaCard.vue'
+import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
+import { useResourceReferenceMenu, type ResourceReferenceMenuItem } from '../../composables/useResourceReferenceMenu'
+import { canOpenDossierStudio, dossierEntity, openDossierStudio, studioMenuAction } from '../dossier/dossierStudio'
 import AppSearchField from '../common/AppSearchField.vue'
 import ResourceLibraryAggregateDetailProjection from './ResourceLibraryAggregateDetailProjection.vue'
 import { pageConfigLoader } from '../../configs/pages/PageConfigLoader'
@@ -479,6 +485,20 @@ watch(controller.items, (items) => {
 watch(controller.page, (nextPage, previousPage) => {
   if (nextPage !== previousPage) selectedKey.value = null
 }, { flush: 'sync' })
+
+const dossierMenu = useResourceReferenceMenu<ResourceLibraryAggregateItem>()
+const { visible: dossierMenuVisible, position: dossierMenuPosition, menuItems: dossierMenuItems } = dossierMenu
+function showDossierMenu(event: MouseEvent, item: ResourceLibraryAggregateItem) {
+  if (!canOpenDossierStudio() || !dossierEntity(item.resourceType, item.resourceId)) return
+  event.preventDefault()
+  dossierMenu.open(event, item, [studioMenuAction()], () => controller.paginatedItems.value.includes(item))
+}
+function consumeDossierMenu(action: ResourceReferenceMenuItem) {
+  const consumed = dossierMenu.consume(action)
+  if (!consumed) return
+  const entity = dossierEntity(consumed.target.resourceType, consumed.target.resourceId)
+  if (entity) openDossierStudio({ entities: [entity] })
+}
 
 function selectItem(item: ResourceLibraryAggregateItem): void {
   selectedKey.value = itemKey(item)
@@ -636,7 +656,7 @@ const pageSizeOptions = [12, 24, 48]
 const sortSelection = computed(() => `${controller.sort.value.key}:${controller.sort.value.order}`)
 
 function handleDetailTagClick(tag: string) {
-  if (!navigateToFacet(router, 'tag', tag)) toggleTagFilter(tag)
+  if (!navigateToFacet(router, 'tag', tag, workspaceStartRouteNavigation)) toggleTagFilter(tag)
 }
 
 function toggleTagFilter(rawTag: string): void {

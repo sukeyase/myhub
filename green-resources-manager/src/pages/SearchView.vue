@@ -256,6 +256,7 @@
 </template>
 
 <script lang="ts">
+import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { computed, defineComponent, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { parseSearchQuery, buildSearchLocation, emptyConditions } from '../utils/searchQueryRoute'
@@ -498,6 +499,7 @@ export default defineComponent({
       } else {
         actions.push({ key: 'openGroup', icon: 'video', label: String(this.$t('search.actions.openDetail')) })
       }
+      if (canOpenDossierStudio() && hit.kind !== 'folder') actions.push(studioMenuAction())
       this.referenceMenu.open(event, hit, actions, () =>
         this.search.state.hits === hitsAtOpen &&
         JSON.stringify(this.search.conditions) === queryAtOpen &&
@@ -509,7 +511,10 @@ export default defineComponent({
       const consumed = this.referenceMenu.consume(item)
       if (!consumed) return
       const hit = consumed.target
-      if (consumed.key === 'openDetail' && hit.kind === 'resource' && validResourceHitReference(hit)) {
+      if (consumed.key === 'dossier') {
+        if (hit.kind === 'resource') openDossierEntity(hit.resourceType, hit.resourceId)
+        else if (hit.kind === 'mediaGroup') openDossierEntity('mediaGroup', hit.groupId)
+      } else if (consumed.key === 'openDetail' && hit.kind === 'resource' && validResourceHitReference(hit)) {
         this.openResource(hit)
       } else if (consumed.key === 'showInFolder' && hit.kind === 'resource' && hit.resourceType !== 'website') {
         void this.showInFolder(hit)

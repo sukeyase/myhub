@@ -212,6 +212,7 @@
           :registry-categories="registryCategories"
           :navigate-to="navigateToBatchImportTarget"
         />
+        <DossierStudioHost v-if="!isLoading" :capture-navigation="captureDossierNavigation" />
         <GlobalShortcutHost
           :enabled="!isLoading && !isFolderWindow"
           :pages="pages"
@@ -234,6 +235,7 @@ import AppIcon from './components/common/AppIcon.vue'
 import AppSidebar from './components/app-shell/AppSidebar.vue'
 import GlobalDialogHost from './components/app-shell/GlobalDialogHost.vue'
 import GlobalBatchImportHost from './components/app-shell/GlobalBatchImportHost.vue'
+import DossierStudioHost from './components/dossier/DossierStudioHost.vue'
 import GlobalShortcutHost from './components/app-shell/GlobalShortcutHost.vue'
 import AppBootOverlay from './components/app-shell/AppBootOverlay.vue'
 import DesktopFrame from './components/desktop-rebuild/DesktopFrame.vue'
@@ -329,6 +331,7 @@ export default {
     GlobalDialogHost,
     GlobalBatchImportHost,
     GlobalShortcutHost,
+    DossierStudioHost,
     AppBootOverlay,
     DesktopFrame,
     WorkspaceStartPage,
@@ -582,6 +585,8 @@ export default {
         name === 'search' ||
         name === 'favorites' ||
         name === 'category-center' ||
+        name === 'dossiers' ||
+        name === 'dossier-detail' ||
         name === 'recent' ||
         name === 'database' ||
         name === 'resource-view' ||
@@ -862,6 +867,7 @@ export default {
         { id: 'favorites', label: t('views.favorites.name'), icon: resolveIconKey(vc.favorites?.icon || ''), isActive: route.name === 'favorites' },
         { id: 'collections', label: t('views.collections.name'), icon: resolveIconKey(vc.collections?.icon || 'archive'), isActive: route.name === 'collections' },
         { id: 'category-center', label: t('views.category-center.name'), icon: resolveIconKey(vc['category-center']?.icon || ''), isActive: route.name === 'category-center' },
+        { id: 'dossiers', label: t('common.dossiers.title'), icon: 'archive', isActive: route.name === 'dossiers' || route.name === 'dossier-detail' },
         { id: 'resource-view', label: t('views.resource-view.name'), icon: resolveIconKey(vc['resource-view']?.icon || ''), isActive: route.name === 'resource-view' },
         { id: 'recent', label: t('views.recent.name'), icon: resolveIconKey(vc.recent?.icon || ''), isActive: route.name === 'recent' },
         { id: 'database', label: t('views.database.name'), icon: resolveIconKey(vc.database?.icon || ''), isActive: route.name === 'database' }
@@ -1326,8 +1332,36 @@ export default {
         || !navigation.routeReady.value
       ) throw new Error('NAVIGATION_FAILED')
     },
+    captureDossierNavigation(): (dossierId: string) => Promise<void> {
+      const navigation = this.workspaceStartNavigationOwner
+      const tabId = navigation?.activeStartTabId.value
+      const child = tabId && this.isConfirmedWorkspaceStartTab(tabId)
+        ? navigation?.captureChildRoute(tabId)
+        : null
+      const desktopProjection = this.workspaceStartPageProjection
+      const desktopTabId = desktopProjection.activeTabId
+      const desktopRoute = this.$route.fullPath
+      const tabOperation = this.tabProjection.opId
+      return async dossierId => {
+        const location = { name: 'dossier-detail', params: { dossierId } }
+        if (tabId) {
+          if (child && this.isConfirmedWorkspaceStartTab(tabId)) {
+            await navigation?.navigateChildRoute(tabId, child, location, 'push')
+          }
+          return
+        }
+        if (desktopProjection.activeSurfaceStatus === 'pending'
+          || this.workspaceStartNavigationOwner?.activeStartTabId.value
+          || this.workspaceStartPageProjection.activeSurfaceStatus === 'pending'
+          || this.workspaceStartPageProjection.activeTabId !== desktopTabId
+          || this.tabProjection.opId !== tabOperation
+          || this.$route.fullPath !== desktopRoute) return
+        await this.$router.push(location)
+      }
+    },
     async navigateShortcutTarget(target: {
-      kind: 'page' | 'category' | 'search' | 'recent'
+      kind: 'page' | 'category' | 'search' | 'recent' | 'dossier'
+      dossierId?: string
       pageId?: string
       categoryId?: string
       keyword?: string
@@ -1337,6 +1371,11 @@ export default {
       const navigation = this.workspaceStartNavigationOwner
       const tabId = navigation?.activeStartTabId.value ?? null
       const routeForTarget = () => {
+        if (target.kind === 'dossier') {
+          return target.dossierId
+            ? { name: 'dossier-detail', params: { dossierId: target.dossierId } }
+            : { name: 'dossiers' }
+        }
         if (target.kind === 'page' && target.pageId) return { name: target.pageId }
         if (target.kind === 'category' && target.categoryId) {
           return { name: 'category-detail', params: { categoryId: target.categoryId } }
@@ -1360,6 +1399,15 @@ export default {
 
         const location = routeForTarget()
         if (!location) return
+
+        if (target.kind === 'dossier') {
+          let capture = navigation.captureChildRoute(tabId)
+          if (!capture && await navigation.openLibrary(tabId)) {
+            capture = navigation.captureChildRoute(tabId)
+          }
+          if (capture) await navigation.navigateChildRoute(tabId, capture, location, 'push')
+          return
+        }
 
         if (target.kind === 'page' || target.kind === 'category') {
           const categoryId = target.kind === 'page' ? target.pageId : target.categoryId
@@ -1394,8 +1442,8 @@ export default {
       }
 
       const projection = this.workspaceStartPageProjection
-      const pendingStartTab = projection.tabs.find(tab => tab.id === projection.pendingTabId && tab.kind === 'start-page')
-      if (projection.activeSurfaceStatus === 'pending' && pendingStartTab) return
+      const pendingStartTab = projection.tabs.find(tab => tab.id === this.tabProjection.pendingTabId && tab.kind === 'start-page')
+      if (projection.activeSurfaceStatus === 'pending' && (pendingStartTab || target.kind === 'dossier')) return
 
       if (target.kind === 'page' && target.pageId) {
         await Promise.resolve(this.navigateTo(target.pageId))

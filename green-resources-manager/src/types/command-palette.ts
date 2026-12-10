@@ -1,4 +1,4 @@
-export type CommandPaletteEntryKind = 'page' | 'category' | 'recent' | 'resource'
+export type CommandPaletteEntryKind = 'page' | 'category' | 'recent' | 'resource' | 'dossier'
 
 export interface CommandPaletteEntry {
   kind: CommandPaletteEntryKind

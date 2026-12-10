@@ -1,0 +1,382 @@
+<script setup lang="ts">
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppModal from '../common/AppModal.vue'
+import type { Dossier, DossierArtworkSource, DossierInput, DossierRole } from '../../types/dossiers'
+import type { FacetResourceItem } from '../../types/facets'
+import { canOpenDossierStudio, dossierStudioRequest, studioAttributeTemplate, studioText as t, type DossierStudioRequest } from './dossierStudio'
+import { useResolvedCoverSource } from '../../composables/useResolvedCoverSource'
+import i18n from '../../locales'
+
+const props = defineProps<{ request: DossierStudioRequest }>()
+const emit = defineEmits<{ close: []; saved: [id: string] }>()
+const mode = ref(props.request.mode ?? 'create')
+const editing = computed(() => Boolean(props.request.dossier && props.request.mode !== 'attach'))
+const entities = computed(() => [...(props.request.entities ?? [])])
+const kinds = ['character', 'creator', 'work'] as const
+const form = ref<DossierInput>({ title: '', kind: 'character', attributes: studioAttributeTemplate('character') })
+const initialRequest = props.request
+const hosted = dossierStudioRequest.value === initialRequest
+let mounted = true
+const isCurrent = () => mounted && canOpenDossierStudio()
+  && (!hosted || dossierStudioRequest.value === initialRequest)
+const aliases = ref('')
+const tags = ref('')
+const rulesEnabled = ref(true)
+const keyword = ref('')
+const candidates = ref<FacetResourceItem[]>([])
+const query = ref('')
+const limit = 30
+const total = ref(0)
+const offset = ref(0)
+const role = ref<DossierRole>('member')
+const layer = ref<HTMLElement>()
+let returnFocus: HTMLElement | null = null
+const focusable = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'
+function keydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!saving.value) emit('close')
+  }
+  if (event.key !== 'Tab') return
+  const items = Array.from(layer.value?.querySelectorAll<HTMLElement>(focusable) ?? [])
+    .filter(item => item.getClientRects().length)
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first || !last) return
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+const matches = ref<Dossier[]>([])
+const target = ref(props.request.dossier?.id ?? '')
+const draftLoading = ref(false)
+const listLoading = ref(false)
+const saving = ref(false)
+const draftError = ref(false)
+const failure = ref(false)
+const slots = ['avatarSource', 'bannerSource'] as const
+type ArtworkSlot = typeof slots[number]
+
+function applyInput(input: DossierInput) {
+  const attributes = input.attributes?.map(row => ({ ...row })) ?? []
+  form.value = { ...input, attributes: attributes.length || editing.value ? attributes : studioAttributeTemplate(input.kind) }
+  aliases.value = input.aliases?.join(', ') ?? ''
+  tags.value = input.tags?.join(', ') ?? ''
+  keyword.value = input.rules?.find(rule => rule.ruleKind === 'keyword')?.keyword ?? ''
+}
+function combineCandidates(items: FacetResourceItem[]) {
+  return Array.from(new Map(items.map(item => [item.resourceType + ':' + item.resourceId, item])).values())
+}
+function changeKind(event: Event) {
+  const kind = (event.target as HTMLSelectElement).value as DossierInput['kind']
+  const previous = studioAttributeTemplate(form.value.kind)
+  const attributes = form.value.attributes ?? []
+  form.value.kind = kind
+  if (editing.value) return
+  const retained = attributes.filter(row => row.value.trim() || !previous.some(slot => slot.label === row.label))
+  form.value.attributes = [...retained, ...studioAttributeTemplate(kind).filter(slot => !retained.some(row => row.label === slot.label))]
+}
+async function loadDraft() {
+  draftError.value = false
+  const api = window.electronAPI?.dossiers
+  if (!api || !canOpenDossierStudio()) return
+  const dossier = props.request.dossier
+  const facet = props.request.facet
+  if (editing.value && dossier) {
+    const { kind, title, subtitle, avatarSource, bannerSource, aliases, tags, attributes, bioText, rules, rating, pinned, relatedDossierIds } = dossier
+    applyInput({ kind, title, subtitle, avatarSource, bannerSource, aliases, tags, attributes, bioText, rules, rating, pinned, relatedDossierIds })
+    const explicit = [dossier.avatarResource, dossier.bannerResource].filter((item): item is FacetResourceItem => Boolean(item))
+    candidates.value = combineCandidates(explicit)
+    if (!api.resources) return
+    draftLoading.value = true
+    try {
+      const response = await api.resources(dossier.id, { limit: 40 })
+      if (!isCurrent()) return
+      if (!response.success) {
+        draftError.value = true
+        return
+      }
+      candidates.value = combineCandidates([...explicit, ...response.items.filter(item => item.coverPath && item.entityKind !== 'folder')])
+    } catch {
+      if (isCurrent()) draftError.value = true
+    } finally {
+      if (isCurrent()) draftLoading.value = false
+    }
+    return
+  }
+  if (facet) {
+    applyInput({
+      kind: facet.dimension === 'series' ? 'work' : facet.dimension,
+      title: facet.label,
+      rules: [{ ruleKind: 'facet', dimension: facet.dimension, canonical: facet.canonical }],
+    })
+  }
+  if (!entities.value.length) return
+  draftLoading.value = true
+  try {
+    const response = await api.draftFromResources(entities.value)
+    if (!isCurrent()) return
+    if (!response.success) {
+      draftError.value = true
+      return
+    }
+    applyInput(response.draft.input)
+    candidates.value = response.draft.candidates
+  } catch {
+    if (isCurrent()) draftError.value = true
+  } finally {
+    if (isCurrent()) draftLoading.value = false
+  }
+}
+onMounted(() => {
+  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  layer.value?.querySelector<HTMLElement>(focusable)?.focus()
+  void loadDraft()
+})
+onBeforeUnmount(() => {
+  mounted = false
+  if (returnFocus?.isConnected) returnFocus.focus()
+})
+
+watch([query, mode], () => { offset.value = 0; matches.value = []; total.value = 0; target.value = '' }, { flush: 'sync' })
+watch([query, mode, offset], async ([value, active, start], _, cleanup) => {
+  const api = window.electronAPI?.dossiers
+  if (!api || !canOpenDossierStudio()) return
+  let current = true
+  cleanup(() => { current = false })
+  listLoading.value = true
+  failure.value = false
+  try {
+    const response = await api.list({ query: value.trim(), offset: start, limit })
+    if (!current || !isCurrent()) return
+    if (!response.success) {
+      failure.value = true
+      return
+    }
+    matches.value = start ? [...matches.value, ...response.items] : response.items
+    total.value = response.total
+    if (!target.value && active === 'attach') {
+      target.value = matches.value.find(item => item.id === props.request.dossier?.id)?.id ?? ''
+    }
+  } catch {
+    if (current && isCurrent()) failure.value = true
+  } finally {
+    if (current && isCurrent()) listLoading.value = false
+  }
+}, { immediate: true })
+
+const split = (value: string) => value.split(/[,，、\n]+/u).map(part => part.trim()).filter(Boolean)
+function choose(slot: ArtworkSlot, item: FacetResourceItem) {
+  form.value[slot] = { resourceType: item.resourceType, resourceId: item.resourceId, cropPosition: '50% 50%' }
+}
+function sameArtwork(source: DossierArtworkSource | null | undefined, item: FacetResourceItem) {
+  return source?.resourceId === item.resourceId && source.resourceType === item.resourceType
+}
+function focus(slot: ArtworkSlot, axis: number) {
+  return parseFloat(form.value[slot]?.cropPosition?.split(' ')[axis] ?? '50')
+}
+function adjust(slot: ArtworkSlot, axis: number, event: Event) {
+  const source = form.value[slot]
+  if (!source) return
+  const value = (event.target as HTMLInputElement).value
+  const position = [focus(slot, 0), focus(slot, 1)].map((current, index) => index === axis ? value : current)
+  form.value[slot] = { ...source, cropPosition: position.map(part => part + '%').join(' ') }
+}
+function coverPath(slot: ArtworkSlot) {
+  return candidates.value.find(item => sameArtwork(form.value[slot], item))?.coverPath
+}
+const StudioThumbnail = defineComponent({
+  props: { source: { type: String, required: true } },
+  setup(props) {
+    const { url, revision } = useResolvedCoverSource(() => props.source)
+    const brokenRevision = ref(-1)
+    return () => {
+      const currentRevision = revision.value
+      if (!url.value || brokenRevision.value === currentRevision) return null
+      return h('img', {
+        key: currentRevision,
+        class: 'dossier-studio__thumbnail',
+        src: url.value,
+        alt: '',
+        loading: 'lazy',
+        draggable: false,
+        onError: () => { brokenRevision.value = currentRevision },
+      })
+    }
+  },
+})
+const avatarUrl = useResolvedCoverSource(() => coverPath('avatarSource')).url
+const bannerUrl = useResolvedCoverSource(() => coverPath('bannerSource')).url
+function selectedRules(): DossierInput['rules'] {
+  if (!rulesEnabled.value) return []
+  const rules = (form.value.rules ?? []).filter(rule => rule.ruleKind === 'facet'
+    || (rule.ruleKind === 'keyword' && rule.keyword !== form.value.rules?.find(first => first.ruleKind === 'keyword')?.keyword))
+  if (keyword.value.trim()) return [...rules, { ruleKind: 'keyword', keyword: keyword.value.trim() }]
+  return rules
+}
+const canSave = computed(() => !saving.value && (mode.value === 'attach'
+  ? !listLoading.value && Boolean(target.value && entities.value.length)
+  : !draftLoading.value && !draftError.value && Boolean(form.value.title.trim())))
+async function save() {
+  const api = window.electronAPI?.dossiers
+  if (!api || !canSave.value || !canOpenDossierStudio()) return
+  const links = entities.value.map(entity => ({ ...entity, role: role.value }))
+  saving.value = true
+  failure.value = false
+  try {
+    if (mode.value === 'attach') {
+      const id = target.value
+      const result = await api.attach(id, links)
+      if (!isCurrent()) return
+      if (result.success) emit('saved', id)
+      else failure.value = true
+      return
+    }
+    const input = {
+      ...form.value, title: form.value.title.trim(),
+      aliases: split(aliases.value), tags: split(tags.value),
+      rules: selectedRules(),
+      attributes: form.value.attributes?.filter(row => row.label.trim() && row.value.trim()),
+    }
+    const existing = props.request.dossier
+    const result = editing.value && existing
+      ? await api.update(existing.id, input)
+      : await api.create({ ...input, entities: links })
+    if (!isCurrent()) return
+    if (result.success) emit('saved', result.item.id)
+    else failure.value = true
+  } catch {
+    if (isCurrent()) failure.value = true
+  } finally {
+    if (isCurrent()) saving.value = false
+  }
+}
+</script>
+
+<template>
+  <Teleport to="body">
+  <div ref="layer" class="dossier-studio-layer" @keydown="keydown">
+  <AppModal :model-value="true" :title="t(editing ? 'edit' : 'studio')" max-width="58rem"
+    :close-label="i18n.global.t('common.close')" :close-disabled="saving" @update:model-value="emit('close')">
+    <div role="dialog" aria-modal="true" :aria-label="t('studio')" class="dossier-studio">
+      <div v-if="!editing && entities.length" class="dossier-studio__modes">
+        <button v-for="option in (['create', 'attach'] as const)" :key="option" type="button"
+          :aria-pressed="mode === option" :disabled="saving" @click="mode = option; failure = false">{{ t(option) }}</button>
+      </div>
+      <label v-if="entities.length">{{ t('role') }}
+        <select v-model="role" :disabled="saving">
+          <option v-for="option in (['member', 'featured', 'attachment'] as const)" :key="option" :value="option">{{ t(option) }}</option>
+        </select>
+      </label>
+      <p v-if="failure || (draftError && mode === 'create')" role="alert">{{ t('failure') }}
+        <button v-if="draftError && mode === 'create'" type="button" @click="loadDraft">{{ i18n.global.t('categories.discovery.retry') }}</button>
+      </p>
+      <div v-if="mode === 'attach'" class="dossier-studio__fields">
+        <label>{{ t('search') }}<input v-model="query" type="search" :disabled="saving" /></label>
+        <p v-if="listLoading" role="status">{{ t('loading') }}</p>
+        <p v-else-if="!matches.length && !failure">{{ t('empty') }}</p>
+        <label v-for="dossier in matches" :key="dossier.id" class="dossier-studio__choice">
+          <input v-model="target" type="radio" name="dossier-target" :value="dossier.id" :disabled="saving" />
+          <span>{{ dossier.title }} <small v-if="dossier.subtitle">{{ dossier.subtitle }}</small></span>
+        </label>
+        <button v-if="matches.length < total" type="button" :disabled="listLoading || saving" @click="offset += limit">{{ t('more') }}</button>
+      </div>
+      <p v-else-if="draftLoading" role="status">{{ t('loading') }}</p>
+      <div v-else-if="!draftError" class="dossier-studio__layout">
+        <section class="dossier-studio__art">
+          <div class="dossier-studio__preview">
+            <img v-if="bannerUrl" :src="bannerUrl" alt="" :style="{ objectPosition: form.bannerSource?.cropPosition }" />
+            <div class="dossier-studio__portrait">
+              <img v-if="avatarUrl" :src="avatarUrl" alt="" :style="{ objectPosition: form.avatarSource?.cropPosition }" />
+              <span v-else>{{ form.title.trim().slice(0, 1) }}</span>
+            </div>
+            <strong>{{ form.title || t(form.kind) }}</strong>
+            <small v-if="form.subtitle">{{ form.subtitle }}</small>
+          </div>
+          <fieldset v-for="slot in slots" v-show="candidates.length || form[slot]" :key="slot" :disabled="saving">
+            <legend>{{ t(slot === 'avatarSource' ? 'avatar' : 'banner') }}</legend>
+            <div class="dossier-studio__options">
+              <button v-for="item in candidates" :key="item.resourceType + ':' + item.resourceId" type="button"
+                :aria-pressed="sameArtwork(form[slot], item)" @click="choose(slot, item)">
+                <StudioThumbnail v-if="item.coverPath" :source="item.coverPath" />
+                <span>{{ item.name }}</span>
+              </button>
+            </div>
+            <label v-if="form[slot]">{{ t('focusX') }}<input type="range" :value="focus(slot, 0)" @input="adjust(slot, 0, $event)" /></label>
+            <label v-if="form[slot]">{{ t('focusY') }}<input type="range" :value="focus(slot, 1)" @input="adjust(slot, 1, $event)" /></label>
+          </fieldset>
+        </section>
+        <form id="dossier-studio-form" class="dossier-studio__fields" @submit.prevent="save">
+          <fieldset :disabled="saving">
+            <label>{{ t('type') }}<select :value="form.kind" @change="changeKind"><option v-for="kind in kinds" :key="kind" :value="kind">{{ t(kind) }}</option></select></label>
+            <label>{{ t('title') }}<input v-model="form.title" required /></label>
+            <label>{{ t('subtitle') }}<input v-model="form.subtitle" /></label>
+            <label>{{ t('aliases') }}<textarea v-model="aliases" rows="2" /></label>
+            <label>{{ t('tags') }}<textarea v-model="tags" rows="2" /></label>
+            <label>{{ t('bio') }}<textarea v-model="form.bioText" rows="4" /></label>
+            <fieldset>
+              <legend>{{ t('attributes') }}</legend>
+              <div v-for="(row, index) in form.attributes" :key="index" class="dossier-studio__attribute">
+                <input v-model="row.label" :aria-label="t('label')" :placeholder="t('label')" />
+                <input v-model="row.value" :aria-label="t('value')" :placeholder="t('value')" />
+                <button type="button" @click="form.attributes?.splice(index, 1)">{{ t('remove') }}</button>
+              </div>
+              <button type="button" @click="form.attributes?.push({ label: '', value: '' })">{{ t('add') }}</button>
+            </fieldset>
+            <label>{{ t('rating') }}<input v-model.number="form.rating" type="number" min="0" max="5" step="1" /></label>
+            <fieldset>
+              <legend>{{ t('related') }}</legend>
+              <label>{{ t('search') }}<input v-model="query" type="search" /></label>
+              <label v-for="dossier in matches.filter(item => item.id !== request.dossier?.id)" :key="dossier.id" class="dossier-studio__choice">
+                <input type="checkbox" :checked="form.relatedDossierIds?.includes(dossier.id)"
+                  @change="form.relatedDossierIds = ($event.target as HTMLInputElement).checked
+                    ? [...(form.relatedDossierIds ?? []), dossier.id]
+                    : form.relatedDossierIds?.filter(id => id !== dossier.id)" />
+                {{ dossier.title }}
+              </label>
+              <button v-if="matches.length < total" type="button" :disabled="listLoading" @click="offset += limit">{{ t('more') }}</button>
+            </fieldset>
+            <label class="dossier-studio__choice"><input v-model="rulesEnabled" type="checkbox" />{{ t('auto') }}</label>
+            <label v-if="rulesEnabled">{{ t('keyword') }}<input v-model="keyword" maxlength="200" /></label>
+          </fieldset>
+        </form>
+      </div>
+    </div>
+    <template #footer>
+      <button class="dossier-studio__submit" type="button" :disabled="!canSave" @click="save">{{ t(mode === 'attach' ? 'attach' : 'save') }}</button>
+    </template>
+  </AppModal>
+  </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.dossier-studio-layer :deep(.fun-modal__overlay) { z-index: 3200; }
+.dossier-studio { display: grid; gap: 14px; }
+.dossier-studio__layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px; }
+.dossier-studio__options button { display: flex; gap: 6px; align-items: center; }
+.dossier-studio__thumbnail { width: 30px; height: 38px; flex: none; object-fit: cover; }
+.dossier-studio__modes, .dossier-studio__options { display: flex; flex-wrap: wrap; gap: 6px; }
+.dossier-studio__preview { position: relative; isolation: isolate; display: grid; justify-items: center; gap: 8px; padding: 16px; border-radius: var(--radius-lg); background: var(--color-primary-soft); text-align: center; overflow: hidden; }
+.dossier-studio__preview > img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
+.dossier-studio__preview::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent, var(--bg-popover) 90%); }
+.dossier-studio__portrait { width: min(70%, 160px); aspect-ratio: 3 / 4; display: grid; place-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-popover); color: var(--color-primary); font-size: var(--font-size-2xl); }
+.dossier-studio__portrait img { width: 100%; height: 100%; object-fit: cover; }
+.dossier-studio fieldset { min-width: 0; border: 0; padding: 0; margin: 8px 0; }
+.dossier-studio__fields, .dossier-studio__fields > fieldset { display: grid; gap: 10px; }
+.dossier-studio label { display: grid; gap: 4px; }
+.dossier-studio .dossier-studio__choice { display: flex; align-items: center; gap: 8px; }
+.dossier-studio__choice > input[type="radio"] { flex-shrink: 0; }
+.dossier-studio__choice > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.dossier-studio__attribute { display: grid; grid-template-columns: 1fr 1fr auto; gap: 5px; margin-bottom: 5px; }
+.dossier-studio :is(input, textarea, select, button), .dossier-studio__submit { min-width: 0; color: inherit; background: var(--bg-popover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; }
+.dossier-studio [aria-pressed="true"], .dossier-studio__submit:not(:disabled) { background: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
+.dossier-studio__submit { margin-inline-start: auto; }
+.dossier-studio :is(input, select, textarea, button):focus-visible, .dossier-studio__submit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (max-width: 640px) { .dossier-studio__layout { grid-template-columns: 1fr; } }
+</style>

@@ -166,6 +166,19 @@ const fixedRoutes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/dossiers',
+    name: 'dossiers',
+    component: () => import('../pages/DossierCenterView.vue'),
+    meta: { title: '档案馆', icon: 'archive', requiresFilter: false }
+  },
+  {
+    path: '/dossiers/:dossierId',
+    name: 'dossier-detail',
+    component: () => import('../pages/DossierDetailView.vue'),
+    props: true,
+    meta: { title: '档案馆', skipLastView: true, requiresFilter: false }
+  },
+  {
     path: '/category/:categoryId',
     name: 'category-detail',
     component: () => import('../pages/CategoryResourceView.vue'),

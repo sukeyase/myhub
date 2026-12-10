@@ -40,6 +40,7 @@ function getResourceKey(resource: any): string {
 
 export interface GuardOptions {
   allowDialog?: boolean
+  signal?: AbortSignal
 }
 
 export type ResourceAction = (resolvedPath: string) => Promise<void>
@@ -78,6 +79,11 @@ export async function executeGuardedResourceAction(
   options?: GuardOptions
 ): Promise<void> {
   const allowDialog = options?.allowDialog !== false
+  const signal = options?.signal
+  const checkActive = () => {
+    if (signal?.aborted) throw new GuardError('CANCELLED', '操作已取消')
+  }
+  checkActive()
 
   // Website 资源跳过守卫
   if (isWebsiteResource(resource, resourceType)) {
@@ -95,6 +101,8 @@ export async function executeGuardedResourceAction(
   const resolution = binding
     ? await resolveResourceAvailability(binding, originalPath, false, true)
     : await resolveResourceAvailability(binding, originalPath, false)
+
+  checkActive()
 
   // resolve 失败
   if (isResolveFailure(resolution)) {
@@ -131,10 +139,12 @@ export async function executeGuardedResourceAction(
 
     const reqResult = coordinator.requestDialog(opId, resourceKey, currentBinding,
       async (bindingOverride?: StorageBinding) => {
+        checkActive()
         const b = bindingOverride || currentBinding
         const res = b
           ? await resolveResourceAvailability(b, originalPath, false, true)
           : await resolveResourceAvailability(b, originalPath, false)
+        checkActive()
         if (isResolveFailure(res)) {
           throw new GuardError(res.error.code || 'RESOLVE_FAILED', res.error.message || '解析失败')
         }
@@ -144,29 +154,45 @@ export async function executeGuardedResourceAction(
         await executeWithResolvedPath(res.resolvedPath)
       })
 
-    // 只在 NEW 时显示对话框
+    let dismissDialog: (() => void) | undefined
+    const cancelOwnedDialog = () => {
+      coordinator.cancel(opId)
+      dismissDialog?.()
+    }
     if (reqResult.disposition === 'NEW') {
-      const { getInsertDriveDialog } = await import('./dialogRegistry')
-      const dialog = getInsertDriveDialog()
-      if (!dialog) {
-        coordinator.cancel(opId)
-        throw new GuardError('DIALOG_UNAVAILABLE', '对话框不可用')
-      }
-      const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name) || ''
-      const rid = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id) || ''
-      const rtype = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || resourceType
-      const ek = currentBinding?.entryKind || 'file'
-      dialog.show({
-        operationId: opId,
-        resourceName,
-        binding: currentBinding,
-        resourceId: rid,
-        resourceType: rtype,
-        entryKind: ek,
-      })
+      signal?.addEventListener('abort', cancelOwnedDialog, { once: true })
     }
 
-    const result = await reqResult.promise
+    let result
+    try {
+      // 只在 NEW 时显示对话框
+      if (reqResult.disposition === 'NEW') {
+        const { getInsertDriveDialog } = await import('./dialogRegistry')
+        checkActive()
+        const dialog = getInsertDriveDialog()
+        if (!dialog) {
+          coordinator.cancel(opId)
+          throw new GuardError('DIALOG_UNAVAILABLE', '对话框不可用')
+        }
+        const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name) || ''
+        const rid = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id) || ''
+        const rtype = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || resourceType
+        const ek = currentBinding?.entryKind || 'file'
+        dismissDialog = () => dialog.dismissOperation?.(opId)
+        dialog.show({
+          operationId: opId,
+          resourceName,
+          binding: currentBinding,
+          resourceId: rid,
+          resourceType: rtype,
+          entryKind: ek,
+        })
+      }
+      result = await reqResult.promise
+      checkActive()
+    } finally {
+      signal?.removeEventListener('abort', cancelOwnedDialog)
+    }
 
     if (result.status === 'RETRY_OK' || result.status === 'REBIND_OK') {
       return

@@ -582,11 +582,13 @@ describe('all-resource instance context menu business owners', () => {
     await mounted.wrapper.vm.handleEditConfirm({
       id: 'form-video-folder-preserve',
       folderVideos: episodesAfterPatch,
+      videoCount: episodesAfterPatch.length,
     })
 
     expect(mounted.api.sqliteSaveResource).toHaveBeenLastCalledWith('animation', expect.objectContaining({
       id: 'form-video-folder-preserve',
       folderVideos: episodesAfterPatch,
+      videoCount: episodesAfterPatch.length,
     }))
     expect(patchTarget.folderVideos?.map(({ name, path, size, thumbnail }) => ({ name, path, size, thumbnail })))
       .toEqual(episodesAfterPatch)
@@ -600,6 +602,7 @@ describe('all-resource instance context menu business owners', () => {
     await mounted.wrapper.vm.handleEditConfirm({
       id: 'form-video-folder-preserve',
       folderVideos: [],
+      videoCount: undefined,
     })
     const clearedPayload = mounted.api.sqliteSaveResource.mock.calls[mounted.api.sqliteSaveResource.mock.calls.length - 1][1]
     expect(mounted.api.sqliteSaveResource).toHaveBeenLastCalledWith('animation', expect.any(Object))
@@ -694,6 +697,11 @@ describe('all-resource instance context menu business owners', () => {
 
   it('opens the real card menu from its caption without selecting or launching the resource', async () => {
     const mounted = await mountGrv({ type: 'Game' })
+    const key = 'myhub.resource-view-mode.games'
+    const previousMode = localStorage.getItem(key)
+    mounted.wrapper.vm.setCollectionViewMode('grid')
+    if (previousMode === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, previousMode)
     const resource = makeResource('Game', 'caption-menu', { isFavorite: true })
     mounted.wrapper.vm.items.push(resource)
     await flushPromises()
@@ -771,6 +779,11 @@ describe('all-resource instance context menu business owners', () => {
 
   it('opens the existing batch-only menu from the focused card button without changing selection', async () => {
     const mounted = await mountGrv({ type: 'Game' })
+    const key = 'myhub.resource-view-mode.games'
+    const previousMode = localStorage.getItem(key)
+    mounted.wrapper.vm.setCollectionViewMode('grid')
+    if (previousMode === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, previousMode)
     const resource = makeResource('Game', 'caption-batch')
     mounted.wrapper.vm.items.push(resource)
     mounted.wrapper.vm.toggleMultiSelectMode()

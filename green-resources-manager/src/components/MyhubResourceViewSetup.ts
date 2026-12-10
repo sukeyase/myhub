@@ -1,6 +1,7 @@
 import ResourceViewOptions from './resource-library/ResourceViewOptions.vue'
 import { defaultResourceViewMode, useResourceViewPreference, type ResourceViewMode } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { canOpenDossierStudio, dossierEntity, openDossierEntity, openDossierStudio, studioMenuAction, studioText } from './dossier/dossierStudio'
 import { navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from './media-card/editorialCredit'
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
@@ -452,6 +453,7 @@ const resourceViewMethods = {
           { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
           { key: 'batchDelete', icon: 'trash', label: i18n.global.t('common.resourceTrash.batchRemoveRecords') as string },
         ]
+        if (canOpenDossierStudio()) batchItems.push({ ...studioMenuAction(), key: 'batchDossier' })
         baseView.showContextMenuHandler(event, item, batchItems)
         return
       }
@@ -523,6 +525,7 @@ const resourceViewMethods = {
       if (typeof prepareTrashItems === 'function') {
         dynamicItems = prepareTrashItems(item, dynamicItems)
       }
+      if (canOpenDossierStudio() && dossierEntity(rawType, item.id?.value ?? item.id)) dynamicItems.push(studioMenuAction())
       baseView.showContextMenuHandler(event, item, dynamicItems)
     },
 
@@ -729,10 +732,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const viewMode = ref<ResourceViewMode | 'groups'>('grid')
     const creatorFilter = ref<EditorialCreatorSelection | null>(null)
     function handleCreatorClick(selection: EditorialCreatorSelection) {
-      if (!navigateToEditorialFacet(router, selection)) creatorFilter.value = selection
+      if (!navigateToEditorialFacet(router, selection, workspaceStartRouteNavigation)) creatorFilter.value = selection
     }
     function handleDetailTagClick(tag: string) {
-      if (!navigateToFacet(router, 'tag', tag)) handleTagClick(tag)
+      if (!navigateToFacet(router, 'tag', tag, workspaceStartRouteNavigation)) handleTagClick(tag)
     }
     const cardFavorite = useResourceCardFavorite()
     const collapseRepeatedStills = ref(false)
@@ -874,6 +877,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       const items: ResourceGroupContextMenuItem[] = [
         { l: t('common.mediaGroups.openDetail'), a: 'openDetail' },
       ]
+      if (canOpenDossierStudio()) items.push({ l: studioText('group'), a: 'dossier' })
       if (selectedGroup.value?.pageId !== currentPageId.value || !canUseMediaGroups.value) return items
       items.push(
         { l: t('common.mediaGroups.play'), a: 'play' },
@@ -983,6 +987,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       const currentGroup = selectedGroup.value
       closeGroupContextMenu()
       if (!currentGroup && !(action === 'play' && menuGroup)) return
+      if (action === 'dossier') {
+        if (menuGroup?.group === currentGroup) openDossierEntity('mediaGroup', menuGroup?.groupId)
+        return
+      }
       if (action !== 'openDetail' && currentGroup && !canEditSelectedMediaGroup.value) return
       switch (action) {
         case 'openDetail': if (currentGroup) openGroupDetail(currentGroup, true); break
@@ -3263,12 +3271,27 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       handleCategoryApplied,
     } = bulkActions
 
+    function openBatchDossier() {
+      const entities = bulkActions.collectSelectedInstances().instances.flatMap(item => {
+        const entity = dossierEntity(item.resourceType?.value ?? item.resourceType, item.id?.value ?? item.id)
+        return entity ? [entity] : []
+      })
+      if (entities.length) openDossierStudio({ entities })
+    }
+
     // 包装 context menu click handler，先处理文件夹操作
     const handleContextMenuClickWrapper = (payload: any) => {
       const menuItem = payload?.item
       const selectedResource = payload?.selectedItem
       if (menuItem && selectedResource) {
         const key = menuItem.key
+        if (key === 'dossier') {
+          if (isResourceLibraryPayloadCurrent(selectedResource)) {
+            openDossierEntity(selectedResource.resourceType?.value ?? selectedResource.resourceType, selectedResource.id?.value ?? selectedResource.id)
+          }
+          return
+        }
+        if (key === 'batchDossier') return openBatchDossier()
         if (key === 'open-with') {
           const snapshot = consumeResourceOpenWithMenuSnapshot(menuItem)
           if (!snapshot || !sameResourceObjectReference(selectedResource, snapshot.resource) ||
@@ -7420,6 +7443,9 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       handleSortChanged: resourcePage.handleSortChanged,
       handleSearchQueryChanged: resourcePage.handleSearchQueryChanged,
       handleSortByChanged: resourcePage.handleSortByChanged,
+      canOpenDossierStudio,
+      studioText,
+      openBatchDossier,
       handleContextMenuClick: handleContextMenuClickWrapper,
       prepareResourceTrashContextMenuItems,
       prepareResourceOpenWithContextMenuItems,

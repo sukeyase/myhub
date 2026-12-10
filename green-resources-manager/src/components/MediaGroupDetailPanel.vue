@@ -14,6 +14,8 @@
           <h2>{{ group?.displayName?.trim() || t('common.mediaGroups.openDetail') }}</h2>
           <span v-if="group" class="mgdp-count">{{ t('collections.galleryMemberCount', { count: galleryLoading ? group.members.length : galleryTotal }) }}</span>
         </div>
+        <button v-if="group && canOpenDossierStudio()" type="button" class="mgdp-btn"
+          @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
         <button ref="standaloneCloseButton" type="button" class="mgdp-close" @click="close" :aria-label="$t('common.close')">
           <AppIcon name="close" decorative size="16" />
         </button>
@@ -53,6 +55,8 @@
     :aria-label="contextGroupName || t('home.contextGroup')"
   >
     <div class="mgdp-context__summary">
+      <button v-if="canOpenDossierStudio()" type="button" class="mgdp-btn"
+        @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
       <h3 class="mgdp-context__section-title">{{ t('home.contextGroup') }}</h3>
       <p v-if="!group.hasMain" class="mgdp-context__warning">{{ t('common.mediaGroups.mainMissing') }}</p>
     </div>
@@ -135,6 +139,7 @@
 </template>
 
 <script lang="ts">
+import { canOpenDossierStudio, openDossierEntity, studioText } from './dossier/dossierStudio'
 import { defineComponent, computed, ref, watch, onBeforeUnmount, nextTick, type PropType } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import ComicViewer from './ComicViewer.vue'
@@ -651,6 +656,9 @@ export default defineComponent({
 
     return {
       t,
+      canOpenDossierStudio,
+      openDossierEntity,
+      studioText,
       galleryMembers,
       galleryTotal,
       galleryLoading,

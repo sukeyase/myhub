@@ -220,6 +220,7 @@ import ResourceLibraryCollection from '../components/resource-library/ResourceLi
 import ResourceViewOptions from '../components/resource-library/ResourceViewOptions.vue'
 import { useResourceViewPreference } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { navigateToEditorialFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
 import AppIcon from '../components/common/AppIcon.vue'
@@ -290,7 +291,7 @@ export default defineComponent({
     const coverFit = ref<'cover' | 'contain'>('cover')
     const creatorFilter = ref<EditorialCreatorSelection | null>(null)
     function handleCreatorClick(selection: EditorialCreatorSelection) {
-      if (!navigateToEditorialFacet(router, selection)) creatorFilter.value = selection
+      if (!navigateToEditorialFacet(router, selection, workspaceStartRouteNavigation)) creatorFilter.value = selection
     }
     const cardFavorite = useResourceCardFavorite()
     const coverIdentity = (item: HydratedFavorite) => JSON.stringify(['favorites', item.reference.pageId, item.canonicalType, item.reference.resourceId])
@@ -452,6 +453,7 @@ export default defineComponent({
           label: String(t(isResourceFavorited(item.resource) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff')),
         },
       ]
+      if (canOpenDossierStudio()) actions.push(studioMenuAction())
       referenceMenu.open(event, item, actions, () => {
         const currentReference = validFavoriteReference(item)
         return currentPage.value === pageAtOpen &&
@@ -470,8 +472,11 @@ export default defineComponent({
       const consumed = referenceMenu.consume(item)
       if (!consumed) return
       const target = consumed.target
-      if (!validFavoriteReference(target)) return
-      if (consumed.key === 'openDetail') {
+      const reference = validFavoriteReference(target)
+      if (!reference) return
+      if (consumed.key === 'dossier') {
+        openDossierEntity(reference.resourceType, reference.resourceId)
+      } else if (consumed.key === 'openDetail') {
         openResource(target)
       } else if (consumed.key === 'toggleFavorite') {
         try {

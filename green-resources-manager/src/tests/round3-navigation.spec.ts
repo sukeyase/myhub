@@ -512,6 +512,8 @@ describe('GenericResourceView integration', () => {
     })
     ;(window as any).electronAPI = {
       readJsonFile,
+      onMediaGroupsChanged: vi.fn().mockReturnValue(() => {}),
+      mediaGroupList: vi.fn().mockResolvedValue({ ok: true, data: [] }),
       writeJsonFile: vi.fn(async () => ({ success: true })),
       folderList: opts.folderListImpl ?? vi.fn(async () => ({ ok: true, data: [{ id: 'existing-1', pageId, resourceType: 'game', name: 'Existing', parentFolderId: null, createdAt: '', updatedAt: '', tags: [] }] })),
       folderChildren: opts.folderChildrenImpl ?? vi.fn(async () => ({ ok: true, data: [] })),

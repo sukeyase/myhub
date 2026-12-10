@@ -16,6 +16,7 @@
     :categories="categoryEntries"
     :recent="recentEntries"
     :resources="globalSearchEntries"
+    :dossiers="dossierEntries"
     :loading-recent="recentLoading && !disguiseMode"
     :search-failed="false"
     :return-focus="paletteReturnFocus"
@@ -42,7 +43,8 @@ import type { PageConfig } from '../../types/page'
 import type { CategoryRecord } from '../../types/category'
 
 export interface ShortcutNavigationTarget {
-  kind: 'page' | 'category' | 'search' | 'recent'
+  kind: 'page' | 'category' | 'search' | 'recent' | 'dossier'
+  dossierId?: string
   pageId?: string
   categoryId?: string
   keyword?: string
@@ -143,6 +145,45 @@ const globalSearchEntries = computed<CommandPaletteEntry[]>(() => {
   }]
 })
 
+const dossierResults = ref<CommandPaletteEntry[]>([])
+const dossierEntries = computed<CommandPaletteEntry[]>(() => {
+  const title = t('common.dossiers.command')
+  const center: CommandPaletteEntry = { kind: 'dossier', key: 'center', title, icon: 'archive', payload: null }
+  return [
+    ...(matchesQuery(paletteQuery.value, title, t('common.dossiers.title')) ? [center] : []),
+    ...dossierResults.value,
+  ]
+})
+
+watch([paletteVisible, paletteQuery, disguiseMode], ([visible, rawQuery, disguised], _, cleanup) => {
+  dossierResults.value = []
+  const query = rawQuery.trim()
+  if (!visible || disguised || !query || query.length > 128) return
+  let current = true
+  const timer = window.setTimeout(() => { void search() }, 120)
+  cleanup(() => {
+    current = false
+    window.clearTimeout(timer)
+  })
+
+  async function search() {
+    try {
+      const result = await window.electronAPI?.dossiers?.list({ query, limit: 20 })
+      if (!current || !result?.success) return
+      dossierResults.value = result.items.map(item => ({
+        kind: 'dossier',
+        key: item.id,
+        title: item.title,
+        subtitle: item.aliases.join(' · ') || item.subtitle,
+        icon: 'archive',
+        payload: item.id,
+      }))
+    } catch {
+      // Other command groups remain available.
+    }
+  }
+}, { flush: 'sync' })
+
 const recentLoading = computed(() => recent.loading.value)
 
 function openPalette(): void {
@@ -227,12 +268,16 @@ function openQuickLookCurrent(mode: 'internal' | 'system'): void {
 
 async function selectPaletteEntry(entry: CommandPaletteEntry): Promise<void> {
   if (!paletteVisible.value) return
+  const permittedDossier = entry.kind === 'dossier' && dossierEntries.value.includes(entry)
   const epoch = ++paletteNavigationEpoch
   paletteVisible.value = false
   await nextTick()
   if (epoch !== paletteNavigationEpoch || paletteVisible.value) return
 
-  if (entry.kind === 'page') {
+  if (entry.kind === 'dossier') {
+    if (!permittedDossier || (entry.payload && disguiseMode.value)) return
+    await props.navigateTarget({ kind: 'dossier', dossierId: typeof entry.payload === 'string' ? entry.payload : undefined })
+  } else if (entry.kind === 'page') {
     const pageId = (entry.payload as { pageId?: unknown } | null)?.pageId
     if (typeof pageId !== 'string' || !visiblePages.value.some(page => page.id === pageId)) return
     await props.navigateTarget({ kind: 'page', pageId })

@@ -744,11 +744,12 @@ function analyzePreloadSemantics(source, manifest) {
     return { ok: false, errors: ['SOURCE_TYPE: preload source must be text'], keys: [], expectedKeys: [], noEagerInvoke: false }
   }
   const expected = normalizeManifest(manifest, errors)
+  const topLevel = keys => [...new Set(keys.map(key => key.split('.')[0]))]
   const file = ts.createSourceFile('electron/preload.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
   if (file.parseDiagnostics.length > 0) {
     fail(errors, 'SOURCE_PARSE', 'TypeScript AST parser found syntax diagnostics')
     return {
-      ok: false, errors, keys: [], expectedKeys: expected ? expected.keys : [], noEagerInvoke: false,
+      ok: false, errors, keys: [], expectedKeys: expected ? topLevel(expected.keys) : [], noEagerInvoke: false,
     }
   }
 
@@ -757,7 +758,7 @@ function analyzePreloadSemantics(source, manifest) {
     fail(errors, 'TOP_LEVEL_COUNT', 'preload must contain exactly the six approved top-level statements')
   }
   if (statements.length < 6) {
-    return { ok: false, errors, keys: [], expectedKeys: expected ? expected.keys : [], noEagerInvoke: false }
+    return { ok: false, errors, keys: [], expectedKeys: expected ? topLevel(expected.keys) : [], noEagerInvoke: false }
   }
 
   parseElectronRequire(statements[0], errors, expected?.entries.has(NATIVE_FILE_PATH_ROW[0]))
@@ -771,33 +772,39 @@ function analyzePreloadSemantics(source, manifest) {
     ? objectDeclaration.initializer
     : null
   const actualKeys = []
-  const actualCounts = new Map()
-  if (object) {
-    for (const member of object.properties) {
+  const actualMembers = new Map()
+  function collectMembers(literal, prefix = '') {
+    const names = new Set()
+    for (const member of literal.properties) {
       if (!ts.isPropertyAssignment(member) || ts.isComputedPropertyName(member.name)) {
         fail(errors, 'API_PROPERTY_SHAPE', 'API object contains a spread, computed, or non-assignment property')
         continue
       }
-      const key = staticPropertyName(member.name)
-      if (key === null) {
-        fail(errors, 'API_PROPERTY_NAME', 'API property name must be static')
+      const name = staticPropertyName(member.name)
+      if (name === null || name.includes('.')) {
+        fail(errors, 'API_PROPERTY_NAME', 'API property name must be static and unqualified')
+        continue
+      }
+      const key = prefix + name
+      if (names.has(name)) fail(errors, 'API_DUPLICATE', 'API object repeats ' + key)
+      names.add(name)
+      if (!prefix && name === 'dossiers' && ts.isObjectLiteralExpression(member.initializer)) {
+        collectMembers(member.initializer, 'dossiers.')
         continue
       }
       actualKeys.push(key)
-      actualCounts.set(key, (actualCounts.get(key) || 0) + 1)
-      if (actualCounts.get(key) > 1) fail(errors, 'API_DUPLICATE', 'API object repeats ' + key)
+      if (!actualMembers.has(key)) actualMembers.set(key, [])
+      actualMembers.get(key).push(member)
     }
   }
+  if (object) collectMembers(object)
 
   if (expected && object) {
     for (const key of actualKeys) {
       if (!expected.entries.has(key)) fail(errors, 'API_EXTRA', 'API object exposes unapproved key ' + key)
     }
     for (const key of expected.keys) {
-      const members = object.properties.filter(member =>
-        ts.isPropertyAssignment(member) && !ts.isComputedPropertyName(member.name) &&
-        staticPropertyName(member.name) === key
-      )
+      const members = actualMembers.get(key) || []
       if (members.length === 0) {
         fail(errors, 'API_MISSING', 'API object is missing ' + key)
         continue
@@ -846,8 +853,8 @@ function analyzePreloadSemantics(source, manifest) {
   return {
     ok: errors.length === 0,
     errors,
-    keys: actualKeys,
-    expectedKeys: expected ? expected.keys : [],
+    keys: topLevel(actualKeys),
+    expectedKeys: expected ? topLevel(expected.keys) : [],
     noEagerInvoke: errors.length === 0,
   }
 }

@@ -1146,7 +1146,7 @@ export default {
     handleHomeContextTagClick(tag: string) {
       const value = typeof tag === 'string' ? tag.trim() : ''
       if (!value) return
-      if (navigateToFacet(this.$router, 'tag', value)) return
+      if (navigateToFacet(this.$router, 'tag', value, this.workspaceStartRouteNavigation)) return
       const location = buildTagSearchLocation([value])
       this.$router.push(location).catch((err: unknown) => {
         if (err instanceof Error && err.name !== 'NavigationDuplicated') {

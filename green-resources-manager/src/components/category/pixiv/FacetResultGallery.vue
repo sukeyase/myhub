@@ -49,7 +49,7 @@
           @contextmenu.capture="showMenu($event, item)"
           @masonry-menu="showMenu($event, item)"
           @favorite-toggle="toggleFavorite(item)"
-          @creator-click="navigateToEditorialFacet(router, $event)"
+          @creator-click="navigateToEditorialFacet(router, $event, navigation)"
         />
       </template>
     </ResourceMasonryFeed>
@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import { useWorkspaceStartRouteNavigation } from '../../../composables/useWorkspaceStartNavigation'
 import { computed, reactive, ref, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -79,6 +80,7 @@ import { useQuickLookContext } from '../../../composables/useQuickLookContext'
 import { hasBlockingShortcutOverlay, isNestedQuickLookInteractiveTarget } from '../../../utils/quickLookShortcutGuards'
 import { isFavoritableResourceType } from '../../../utils/favoriteStatus'
 import { mediaCardTypeForResource } from '../../../utils/resourceTypeRegistry'
+import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../../dossier/dossierStudio'
 import { navigateToEditorialFacet } from '../../../utils/facetRoute'
 import { facetResourceReference, openFacetResource, type FacetGalleryItem } from '../../../utils/facetResourceActions'
 import notify from '../../../utils/NotificationService'
@@ -105,6 +107,7 @@ const resourceTypes: FacetResourceType[] = ['manga', 'singleImage', 'video', 'ga
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const navigation = useWorkspaceStartRouteNavigation(router)
 const selectedKey = ref('')
 const favorite = useResourceCardFavorite()
 const quickLook = useQuickLookContext()
@@ -180,13 +183,15 @@ function showMenu(event: MouseEvent, item: FacetResourceItem) {
       label: t(item.isFavorite ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff'),
     })
   }
+  if (canOpenDossierStudio()) actions.push(studioMenuAction())
   menu.open(event, item, actions, () => isCurrent(item))
 }
 
 function consumeMenu(item: ResourceReferenceMenuItem) {
   const action = menu.consume(item)
   if (!action) return
-  if (action.key === 'favorite') toggleFavorite(action.target)
+  if (action.key === 'dossier') openDossierEntity(action.target.resourceType, action.target.resourceId)
+  else if (action.key === 'favorite') toggleFavorite(action.target)
   else if (action.key === 'open' || action.key === 'detail' || action.key === 'system') void openItem(action.target, action.key)
 }
 </script>

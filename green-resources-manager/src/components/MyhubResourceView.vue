@@ -116,6 +116,8 @@
       @toggle-multi-select="toggleMultiSelectMode">
 
     <template #toolbar-secondary>
+      <button v-if="isMultiSelectMode && selectedItems.size && canOpenDossierStudio()" type="button"
+        class="grv-cover-fit__option" @click="openBatchDossier">{{ studioText('entry') }}</button>
       <ResourceViewOptions :model-value="viewMode === 'groups' ? null : collectionViewMode" @update:model-value="setCollectionViewMode" />
       <button v-if="creatorFilter" type="button" class="grv-cover-fit__option" @click="creatorFilter = null">
         {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}

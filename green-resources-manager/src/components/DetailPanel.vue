@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { canOpenDossierStudio, dossierEntity, openDossierEntity, studioText } from './dossier/dossierStudio'
 import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
@@ -358,7 +359,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <slot name="availability" />
-          <div v-if="primaryActions.length" class="detail-actions">
+          <div v-if="primaryActions.length || (canOpenDossierStudio() && dossierEntity(fieldValue('resourceType') ?? type, fieldValue('id')))" class="detail-actions">
+            <button v-if="canOpenDossierStudio() && dossierEntity(fieldValue('resourceType') ?? type, fieldValue('id'))" type="button"
+              @click="openDossierEntity(fieldValue('resourceType') ?? type, fieldValue('id'))">{{ studioText('entry') }}</button>
             <button
               v-for="action in primaryActions"
               :key="action.key"

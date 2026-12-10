@@ -13,6 +13,7 @@ interface Props {
   categories: CommandPaletteEntry[]
   recent: CommandPaletteEntry[]
   resources: CommandPaletteEntry[]
+  dossiers?: CommandPaletteEntry[]
   loadingRecent: boolean
   searchFailed: boolean
   returnFocus?: HTMLElement | null
@@ -37,6 +38,7 @@ const isQueryActive = computed(() => props.query.trim().length > 0)
 const groups = computed(() => {
   const result: Array<{ key: string; title: string; entries: CommandPaletteEntry[] }> = []
   if (props.pages.length) result.push({ key: 'pages', title: t('app.commandPalette.pages'), entries: props.pages })
+  if (props.dossiers?.length) result.push({ key: 'dossiers', title: t('common.dossiers.title'), entries: props.dossiers })
   if (props.categories.length) result.push({ key: 'categories', title: t('app.commandPalette.categories'), entries: props.categories })
   if (props.recent.length || (props.loadingRecent && !isQueryActive.value)) {
     result.push({ key: 'recent', title: t('app.commandPalette.recent'), entries: props.recent })

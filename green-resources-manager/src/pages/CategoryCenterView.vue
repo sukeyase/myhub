@@ -414,7 +414,7 @@ export default defineComponent({
       : 'collections')
     function selectDimension(tab: FacetDimension) {
       if (tab === dimension.value) return
-      void router.push({ name: 'category-center', query: tab === 'collections' ? { tab } : { dimension: kindByDimension[tab] } })
+      void workspaceStartRouteNavigation.push({ name: 'category-center', query: tab === 'collections' ? { tab } : { dimension: kindByDimension[tab] } })
     }
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string

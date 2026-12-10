@@ -924,6 +924,7 @@ interface ElectronApiMock {
   recommendQuery: () => Promise<{ ok: boolean; data: { hits: unknown[]; total: number; disabled: boolean; warnings: unknown[] } }>
   sqliteGetPageData: (pageId: string) => Promise<{ ok: boolean; data: unknown[] }>
   searchQuery: () => Promise<{ ok: boolean; data: { hits: unknown[]; total: number; nextCursor: null; facets: unknown[]; warnings: unknown[] } }>
+  onMediaGroupsChanged: NonNullable<Window['electronAPI']>['onMediaGroupsChanged']
   mediaGroupList: () => Promise<{ ok: boolean; data: unknown[] }>
   openFileFolder: (filePath: string) => Promise<{ success: boolean }>
   openFolderWindow: () => Promise<{ ok: boolean }>
@@ -1065,6 +1066,7 @@ function installElectronApi(options: Pick<MountAppOptions, 'categoryList' | 'cat
     recommendQuery: vi.fn().mockResolvedValue({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } }),
     sqliteGetPageData: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     searchQuery: vi.fn().mockResolvedValue({ ok: true, data: { hits: [], total: 0, nextCursor: null, facets: [], warnings: [] } }),
+    onMediaGroupsChanged: vi.fn().mockReturnValue(() => {}),
     mediaGroupList: vi.fn().mockResolvedValue({ ok: true, data: [] }),
     openFileFolder: vi.fn().mockResolvedValue({ success: true }),
     openFolderWindow: vi.fn().mockResolvedValue({ ok: true }),
@@ -1089,7 +1091,7 @@ function installElectronApi(options: Pick<MountAppOptions, 'categoryList' | 'cat
 }
 
 const APP_NAV_NAMES = [
-  'home', 'search', 'favorites', 'category-center', 'resource-view', 'resource-library', 'recent',
+  'home', 'search', 'favorites', 'category-center', 'dossiers', 'resource-view', 'resource-library', 'recent',
   'database', 'messages', 'help', 'changelog', 'users', 'settings',
   'games', 'images', 'anime-series', 'audio', 'novels', 'other',
   'single-image', 'software', 'videos', 'websites', 'category-detail',

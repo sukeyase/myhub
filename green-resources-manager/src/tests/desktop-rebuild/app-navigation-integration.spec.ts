@@ -248,6 +248,11 @@ async function mountRealApp(): Promise<IntegrationContext> {
       { path: '/search', name: 'search', component: { template: '<div class="integration-search" />' } },
       { path: '/games', name: 'games', component: { template: '<div class="integration-games" />' } },
     ]
+    routes.push(
+      { path: '/category-center', name: 'category-center', component: { template: '<div class="integration-category-center" />' } },
+      { path: '/dossiers', name: 'dossiers', component: { template: '<div class="integration-dossiers" />' } },
+      { path: '/dossiers/:dossierId', name: 'dossier-detail', component: { template: '<div class="integration-dossier" />' } },
+    )
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push({ name: 'home' })
     await router.isReady()
@@ -561,6 +566,25 @@ describe('DesktopFrame 真实 App 导航集成', () => {
       await close.trigger('click')
       await flushPromises()
       expect(electronApi.tabClose).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('opens the dossier center from management navigation and keeps it active on detail', async () => {
+    await withRealApp(async ({ wrapper, router, vm }) => {
+      vm.isHomeMenuExpanded = false
+      await nextTick()
+      const management = wrapper.get('[data-nav-group="management"]')
+      const dossier = () => management.get('[data-view-id="dossiers"]')
+      expect(dossier().element.parentElement?.previousElementSibling?.querySelector('[data-view-id]')?.getAttribute('data-view-id')).toBe('category-center')
+      await dossier().trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('dossiers'))
+      expect(dossier().attributes('aria-current')).toBe('page')
+      await router.push('/dossiers/example')
+      await nextTick()
+      expect(dossier().attributes('aria-current')).toBe('page')
+      await router.push({ name: 'category-center' })
+      await nextTick()
+      expect(dossier().attributes('aria-current')).toBeUndefined()
     })
   })
 

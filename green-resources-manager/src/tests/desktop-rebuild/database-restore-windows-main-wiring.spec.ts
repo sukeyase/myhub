@@ -226,6 +226,7 @@ function createMainWiringHarness(
     './services/database-restore-outcome': outcomeHandlers,
     './ipc/database-snapshot-handlers': databaseSnapshotHandlers,
     './ipc/facet-handlers': { registerFacetIpcHandlers: vi.fn() },
+    './ipc/dossier-handlers': { registerDossierIpcHandlers: vi.fn() },
     './lan/lan-collections': {
       createLanCollectionsReader: vi.fn(() => ({
         readCollections: vi.fn(), readCollection: vi.fn(), readFolderCover: vi.fn(),

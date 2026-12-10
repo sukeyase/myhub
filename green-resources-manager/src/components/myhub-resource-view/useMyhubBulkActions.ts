@@ -411,6 +411,7 @@ export function useMyhubBulkActions<T extends BaseResources>({
     closeBatchDeleteConfirmDialog,
     handleBatchDeleteConfirm,
     contextMenuItems,
+    collectSelectedInstances,
     categoryPickerVisible,
     categoryPickerMode,
     categoryPickerMembers,

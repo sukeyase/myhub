@@ -1,0 +1,296 @@
+import GlobalShortcutHost from '../components/app-shell/GlobalShortcutHost.vue'
+import DossierCenterView from '../pages/DossierCenterView.vue'
+import DossierDetailView from '../pages/DossierDetailView.vue'
+import ResourceMasonryFeed from '../components/library-shell/ResourceMasonryFeed.vue'
+import DossierImageSequence from '../components/dossier/DossierImageSequence.vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import DossierStudioHost from '../components/dossier/DossierStudioHost.vue'
+import { openDossierStudio, openDossierEntity } from '../components/dossier/dossierStudio'
+import i18n from '../locales'
+import type { Dossier, DossierEntity, DossierResourceItem } from '../types/dossiers'
+import { navigateToEditorialFacet } from '../utils/facetRoute'
+
+const selected: DossierEntity = { entityKind: 'resource', resourceType: 'manga', resourceId: 'r1' }
+const emptyPage = { template: '<main />' }
+
+async function fixture() {
+  const draftFromResources = vi.fn().mockResolvedValue({
+    success: true,
+    draft: {
+      input: {
+        kind: 'character', title: 'Alice', aliases: ['Alicia'],
+        attributes: [{ label: 'Origin', value: 'Notebook' }],
+        rules: [{ ruleKind: 'facet', dimension: 'character', canonical: 'alice' }],
+      },
+      candidates: [],
+    },
+  })
+  const list = vi.fn().mockResolvedValue({ success: true, items: [{ id: 'existing', title: 'Existing' }], total: 1 })
+  const create = vi.fn().mockResolvedValue({ success: true, item: { id: 'new' } })
+  const attach = vi.fn().mockResolvedValue({ success: true })
+  const findByFacet = vi.fn().mockResolvedValue({ success: true, item: { id: 'existing' } })
+  vi.stubGlobal('electronAPI', { dossiers: { draftFromResources, list, create, attach, findByFacet }, facetsListSummary: vi.fn(), facetsQueryResources: vi.fn() })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/dossiers', name: 'dossiers', component: emptyPage },
+      { path: '/dossiers/:dossierId', name: 'dossier-detail', component: emptyPage },
+      { path: '/category-center', name: 'category-center', component: emptyPage },
+    ],
+  })
+  await router.push({ name: 'dossiers' })
+  const wrapper = mount(DossierStudioHost, {
+    global: { plugins: [router, i18n], stubs: { teleport: true } },
+  })
+  return { wrapper, router, draftFromResources, create, attach, list, findByFacet }
+}
+afterEach(() => {
+  localStorage.removeItem('butter-manager-settings')
+  vi.unstubAllGlobals()
+})
+
+describe('Dossier Studio and masonry credits', () => {
+  it('prefills the selected resource draft and commits the dossier and resource together', async () => {
+    const { wrapper, router, draftFromResources, create } = await fixture()
+    try {
+      openDossierEntity('manga', 'r1')
+      await flushPromises()
+      expect(draftFromResources).toHaveBeenCalledWith([selected])
+      expect(wrapper.get('form input[required]').element).toHaveProperty('value', 'Alice')
+      expect(wrapper.get('form textarea').element).toHaveProperty('value', 'Alicia')
+      await wrapper.get('.dossier-studio__submit').trigger('click')
+      await flushPromises()
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Alice',
+        aliases: ['Alicia'],
+        entities: [{ ...selected, role: 'member' }],
+        attributes: [{ label: 'Origin', value: 'Notebook' }],
+        rules: [{ ruleKind: 'facet', dimension: 'character', canonical: 'alice' }],
+      }))
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/new')
+    } finally { wrapper.unmount() }
+  })
+
+  it('searches existing dossiers and keeps the studio open when attaching fails', async () => {
+    const { wrapper, router, attach, list } = await fixture()
+    try {
+      attach.mockResolvedValueOnce({ success: false, error: 'SOURCE_UNAVAILABLE' })
+      expect(openDossierStudio({ entities: [selected], mode: 'attach' })).toBe(true)
+      await flushPromises()
+      await wrapper.get('input[type="search"]').setValue('Alias')
+      await flushPromises()
+      expect(list).toHaveBeenLastCalledWith({ query: 'Alias', offset: 0, limit: 30 })
+      await wrapper.get('input[type="radio"]').setValue()
+      await wrapper.get('.dossier-studio__submit').trigger('click')
+      await flushPromises()
+      expect(attach).toHaveBeenCalledWith('existing', [{ ...selected, role: 'member' }])
+      expect(wrapper.get('[role="alert"]').isVisible()).toBe(true)
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers')
+      await wrapper.get('.dossier-studio__submit').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/existing')
+    } finally { wrapper.unmount() }
+  })
+
+  it('sends the credited name to an existing dossier, with a typed facet fallback and disguise guard', async () => {
+    const { wrapper, router, findByFacet } = await fixture()
+    try {
+      expect(navigateToEditorialFacet(router, { field: 'author', name: 'Ａlice' })).toBe(true)
+      await flushPromises()
+      expect(findByFacet).toHaveBeenCalledWith('creator', 'alice')
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/existing')
+      findByFacet.mockResolvedValueOnce({ success: true, item: null })
+      expect(navigateToEditorialFacet(router, { field: 'actors', name: 'Sora' })).toBe(true)
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ dimension: 'character', canonical: 'sora' })
+      openDossierStudio({ entities: [selected] })
+      await flushPromises()
+      localStorage.setItem('butter-manager-settings', JSON.stringify({ disguiseMode: true }))
+      window.dispatchEvent(new Event('disguise-mode-changed'))
+      await flushPromises()
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(openDossierStudio({ entities: [selected] })).toBe(false)
+      expect(navigateToEditorialFacet(router, { field: 'author', name: 'Alice' })).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+})
+
+const dossier: Dossier = {
+  id: 'alice', kind: 'character', title: 'Alice', subtitle: 'Illustrated edition', aliases: ['Alicia'],
+  avatarSource: null, bannerSource: null, attributes: [{ label: 'Origin', value: 'Notebook' }],
+  bioText: '<b>literal</b>\n\nPrivate note', tags: ['Fantasy'], relatedDossierIds: ['notebook'], rating: 5, pinned: true,
+  createdAt: '', updatedAt: '', rules: [], counts: { video: 1, novel: 1 },
+}
+const related: Dossier = { ...dossier, id: 'notebook', title: 'Notebook', kind: 'work' }
+const item: DossierResourceItem = {
+  id: 'clip', resourceId: 'clip', name: 'Portrait film', entityKind: 'resource', resourceType: 'video',
+  pageId: 'videos', automatic: false, role: 'member', sortOrder: 0,
+}
+const novel: DossierResourceItem = { ...item, id: 'book', resourceId: 'book', name: 'Journal', resourceType: 'novel', pageId: 'novels' }
+
+function viewsFixture() {
+  const list = vi.fn().mockResolvedValue({ success: true, items: [dossier], total: 1 })
+  const get = vi.fn().mockImplementation(async id => ({
+    success: true, item: id === dossier.id ? { ...dossier, relatedDossiers: [related] } : related,
+  }))
+  const resources = vi.fn().mockImplementation(async (_id, { mediaType }) => ({
+    success: true, items: mediaType === 'video' ? [item] : [item, novel], total: mediaType === 'video' ? 1 : 2,
+  }))
+  const suggestFromLibrary = vi.fn().mockResolvedValue({
+    success: true,
+    items: [{ dimension: 'creator', canonical: 'sora', label: 'Sora', kind: 'creator', count: 3 }], total: 1,
+  })
+  const attach = vi.fn().mockResolvedValue({ success: true })
+  const facetsQueryResources = vi.fn().mockResolvedValue({ success: true, items: [item], total: 1 })
+  const resolveResourcePath = vi.fn().mockResolvedValue({ success: true, status: 'AVAILABLE', resolvedPath: 'C:/fixture/portrait.png' })
+  vi.stubGlobal('electronAPI', { dossiers: { list, get, resources, suggestFromLibrary, attach }, facetsQueryResources, resolveResourcePath })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/dossiers', name: 'dossiers', component: DossierCenterView },
+      { path: '/dossiers/:dossierId', name: 'dossier-detail', component: DossierDetailView, props: true },
+      { path: '/videos', name: 'videos', component: emptyPage },
+      { path: '/novels', name: 'novels', component: emptyPage },
+    ],
+  })
+  const global = { plugins: [router, i18n], stubs: { teleport: true, ComicViewer: true, 'fun-tag': true, 'fun-card': { template: '<article><slot /></article>' } } }
+  return { router, global, list, get, resources, suggestFromLibrary, attach, facetsQueryResources }
+}
+
+describe('Dossier routes and views', () => {
+  it('renders dossier cards and suggestions, then returns search/filter inputs to the bridge', async () => {
+    const { router, global, list, suggestFromLibrary } = viewsFixture()
+    await router.push('/dossiers')
+    const wrapper = mount(RouterView, { global })
+    try {
+      await flushPromises()
+      expect(wrapper.get('.dossier-center__grid a').attributes('href')).toBe('/dossiers/alice')
+      expect(wrapper.get('.dossier-center__grid a').text()).toContain('Illustrated edition')
+      expect(wrapper.get('details').text()).toContain('Sora')
+      expect(suggestFromLibrary).toHaveBeenCalledOnce()
+      await wrapper.get('.app-search-field__input').setValue('Alicia')
+      await flushPromises()
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'Alicia' }))
+      await wrapper.get('.dossier-center__grid a').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.params.dossierId).toBe('alice')
+    } finally { wrapper.unmount() }
+  })
+
+  it('renders structured attributes, plain text notes, related routes and the masonry media filters', async () => {
+    const { router, global, resources } = viewsFixture()
+    await router.push('/dossiers/alice')
+    const wrapper = mount(RouterView, { global })
+    try {
+      await flushPromises()
+      expect(wrapper.get('dt').text()).toBe('Origin')
+      expect(wrapper.get('dd').text()).toBe('Notebook')
+      expect(wrapper.get('.hero__bio p').text()).toContain('<b>literal</b>')
+      expect(wrapper.get('[data-testid="dossier-media-all"]').text()).toContain('2')
+      expect(wrapper.getComponent(ResourceMasonryFeed).findAll('[tabindex="0"][role="group"]')).toHaveLength(2)
+      const relatedLink = wrapper.get('.dossier-related')
+      expect(relatedLink.attributes('href')).toBe('/dossiers/notebook')
+      await relatedLink.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/notebook')
+      await wrapper.get('[data-testid="dossier-media-video"]').trigger('click')
+      await flushPromises()
+      expect(resources).toHaveBeenLastCalledWith('notebook', expect.objectContaining({ mediaType: 'video' }))
+      expect(wrapper.getComponent(ResourceMasonryFeed).findAll('[tabindex="0"][role="group"]')).toHaveLength(1)
+      const card = wrapper.get('[aria-label="Portrait film"][tabindex="0"]')
+      await card.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('videos')
+      expect(router.currentRoute.value.query).toEqual({ resourceId: 'clip', resourceType: 'video', pageId: 'videos', action: 'open' })
+    } finally { wrapper.unmount() }
+  })
+
+  it('attaches a selected library resource with the selected role', async () => {
+    const { router, global, attach, facetsQueryResources } = viewsFixture()
+    await router.push('/dossiers/alice')
+    const wrapper = mount(RouterView, { global })
+    try {
+      await flushPromises()
+      await wrapper.get('button[aria-expanded="false"]').trigger('click')
+      await flushPromises()
+      expect(facetsQueryResources).toHaveBeenCalledWith({ keyword: '', offset: 0, limit: 20 })
+      const picker = wrapper.get('.dossier-picker')
+      await picker.get('input[type="checkbox"]').setValue(true)
+      await picker.get('select').setValue('attachment')
+      await picker.get('.btn-primary').trigger('click')
+      await flushPromises()
+      expect(attach).toHaveBeenCalledWith('alice', [
+        { entityKind: 'resource', resourceType: 'video', resourceId: 'clip', role: 'attachment' },
+      ])
+      expect(wrapper.find('.dossier-picker').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('opens a single image in the current dossier and closes it when disguise starts', async () => {
+    const { router, global, resources } = viewsFixture()
+    const image: DossierResourceItem = { ...item, resourceType: 'singleImage', name: 'Gallery image', resourcePath: 'C:/fixture/portrait.png' }
+    resources.mockResolvedValue({ success: true, items: [item, image], total: 2 })
+    await router.push('/dossiers/alice')
+    const wrapper = mount(RouterView, { global })
+    try {
+      await flushPromises()
+      await wrapper.get('[aria-label="Gallery image"][tabindex="0"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.findComponent(DossierImageSequence).exists()).toBe(true)
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/alice')
+      localStorage.setItem('butter-manager-settings', JSON.stringify({ disguiseMode: true }))
+      window.dispatchEvent(new Event('disguise-mode-changed'))
+      await flushPromises()
+      expect(wrapper.findComponent(DossierImageSequence).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Private note')
+    } finally { wrapper.unmount() }
+  })
+
+  it('opens creation suggestions in the shared Studio and masks the dossier surfaces live', async () => {
+    const { router, global } = viewsFixture()
+    await router.push('/dossiers')
+    const center = mount(RouterView, { global })
+    const studio = mount(DossierStudioHost, { global })
+    try {
+      await flushPromises()
+      await center.get('details button').trigger('click')
+      await flushPromises()
+      expect(studio.get('input[required]').element).toHaveProperty('value', 'Sora')
+      localStorage.setItem('butter-manager-settings', JSON.stringify({ disguiseMode: true }))
+      window.dispatchEvent(new Event('disguise-mode-changed'))
+      await flushPromises()
+      expect(center.find('.dossier-center__grid').exists()).toBe(false)
+      expect(center.find('details').exists()).toBe(false)
+      expect(studio.find('form').exists()).toBe(false)
+    } finally {
+      studio.unmount()
+      center.unmount()
+    }
+  })
+
+  it('opens Ctrl+K, searches aliases and emits the selected dossier detail target', async () => {
+    const { router, global, list } = viewsFixture()
+    await router.push('/dossiers')
+    const navigateTarget = vi.fn()
+    const wrapper = mount(GlobalShortcutHost, {
+      global, attachTo: document.body, props: { enabled: true, pages: [], registryCategories: null, navigateTarget },
+    })
+    try {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(wrapper.find('[id="global-command-option-dossier%3A%3Acenter"]').exists()).toBe(true)
+      await wrapper.get('#global-command-palette-search').setValue('Alicia')
+      await flushPromises()
+      await vi.waitFor(() => expect(list).toHaveBeenCalledWith({ query: 'Alicia', limit: 20 }))
+      await flushPromises()
+      const option = wrapper.get('[id="global-command-option-dossier%3A%3Aalice"]')
+      expect(option.text()).toContain('Alice')
+      expect(option.text()).toContain('Alicia')
+      await option.trigger('click')
+      await flushPromises()
+      expect(navigateTarget).toHaveBeenCalledWith({ kind: 'dossier', dossierId: 'alice' })
+    } finally { wrapper.unmount() }
+  })
+})

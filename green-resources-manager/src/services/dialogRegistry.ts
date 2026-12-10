@@ -6,6 +6,7 @@
 import type { StorageBinding } from '../types/storageBinding'
 
 interface DialogRef {
+  dismissOperation?: (operationId: string) => void
   show: (options: {
     operationId: string
     resourceName: string

@@ -14,7 +14,7 @@
  *
  * 隔离：mock saveManager + electronAPI；纯内存。禁止访问真实 SaveData。
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { resolveIconKey } from '../utils/iconRegistry'
@@ -548,6 +548,10 @@ afterEach(async () => {
     }
   }
   if (hasCleanupError) throw firstCleanupError
+})
+
+beforeAll(async () => {
+  await import('../App.vue')
 })
 
 describe('nav-icon-integration — App.vue 主导航', () => {

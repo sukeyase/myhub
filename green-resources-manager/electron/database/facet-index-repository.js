@@ -585,4 +585,4 @@ function listSummary(db, input = {}, options = {}) {
   return db.transaction(() => listSummaryTx(db, input)).immediate()
 }
 
-module.exports = { ensureFacetSchema, ensure, refresh, rebuild, listSummary, queryResources, reclassify, pin }
+module.exports = { ensureFacetSchema, ensure, refresh, rebuild, listSummary, queryResources, reclassify, pin, facetsCte, attachSources, registerSearchFold, searchKey }

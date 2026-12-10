@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -127,8 +127,8 @@ async function openResourceMenu(wrapper: VueWrapper, resource: BaseResources): P
   return menuItemsOf(wrapper)
 }
 
-function rowWithLabel(selector: string, label: string): HTMLElement | undefined {
-  return Array.from(document.body.querySelectorAll<HTMLElement>(selector))
+function rowWithLabel(wrapper: VueWrapper, selector: string, label: string): HTMLElement | undefined {
+  return wrapper.findAll<HTMLElement>(selector).map(row => row.element)
     .find(row => row.querySelector('.fun-context-label')?.textContent === label)
 }
 
@@ -136,17 +136,17 @@ async function clickMenuKey(wrapper: VueWrapper, key: string): Promise<void> {
   const entries = menuItemsOf(wrapper)
   const group = entries.find(entry => entry.children?.some(child => child.key === key))
   if (group) {
-    const groupRow = rowWithLabel('.fun-context-item', group.label)
+    const groupRow = rowWithLabel(wrapper, '.fun-context-item', group.label)
     if (!groupRow) throw new Error('Rendered submenu group is missing: ' + group.label)
     groupRow.parentElement?.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
     await nextTick()
     const child = group.children?.find(entry => entry.key === key)
-    const childRow = child ? rowWithLabel('.fun-context-submenu .fun-context-item', child.label) : undefined
+    const childRow = child ? rowWithLabel(wrapper, '.fun-context-submenu .fun-context-item', child.label) : undefined
     if (!childRow) throw new Error('Rendered submenu action is missing: ' + key)
     childRow.click()
   } else {
     const entry = flattenItems(entries).find(item => item.key === key)
-    const row = entry ? rowWithLabel('.fun-context-item', entry.label) : undefined
+    const row = entry ? rowWithLabel(wrapper, '.fun-context-item', entry.label) : undefined
     if (!row) throw new Error('Rendered context menu does not contain ' + key)
     row.click()
   }
@@ -262,6 +262,7 @@ async function mountGrv() {
       plugins: [router, i18n],
       components: { 'fun-context-menu': FunContextMenu },
       stubs: {
+        teleport: true,
         AdaptiveWorkspaceShell: { template: '<div><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>' },
         AppPageHeader: simpleStub(),
         LibraryPageFrame: { template: '<div><slot name="categories" /><slot /></div>' },
@@ -310,6 +311,10 @@ async function mountGrv() {
   await nextTick()
   return { wrapper, api }
 }
+
+beforeAll(async () => {
+  await import('../../components/MyhubResourceView.vue')
+})
 
 describe('all-resource archive context-menu flow', () => {
   it('keeps extraction off an ordinary EXE and compresses the resolved file using its disk basename', async () => {
@@ -430,7 +435,7 @@ describe('all-resource archive context-menu flow', () => {
     expect(mounted.api.writeArchivePasswords).not.toHaveBeenCalled()
   })
 
-  it('does not expose extraction for RAR or archive actions for Website URLs', async () => {
+  it('does not expose extraction for RAR', async () => {
     const mounted = await mountGrv()
     const rar = makeResource('Game', 'archive-rar', { resourcePath: 'C:\\QA\\unsupported.rar' })
     mounted.wrapper.vm.items.splice(0, mounted.wrapper.vm.items.length, rar)
@@ -439,18 +444,20 @@ describe('all-resource archive context-menu flow', () => {
     expect(rarKeys).toContain('compress-to')
     expect(rarKeys).not.toContain('extract')
     expect(rarKeys).not.toContain('extract-here')
-    ;(mounted.wrapper.findComponent(BaseView).vm as any).closeContextMenu()
-    await nextTick()
+  })
 
+  it('does not expose archive actions or probe the local filesystem for Website URLs', async () => {
+    const mounted = await mountGrv()
     const website = makeResource('Website', 'archive-website', {
       resourcePath: 'https://example.invalid/archive.zip',
     })
     mounted.wrapper.vm.items.splice(0, mounted.wrapper.vm.items.length, website)
     await nextTick()
-    mounted.api.getFileStats.mockClear()
     const websiteKeys = flattenItems(await openResourceMenu(mounted.wrapper, website)).map(item => item.key)
     expect(websiteKeys).not.toContain('compress-to')
+    expect(websiteKeys).not.toContain('compress-here')
     expect(websiteKeys).not.toContain('extract')
+    expect(websiteKeys).not.toContain('extract-here')
     expect(mounted.api.getFileStats).not.toHaveBeenCalled()
   })
 

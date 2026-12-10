@@ -25,6 +25,7 @@ async function createFixture() {
       { path: '/category-center', name: 'category-center', component: emptyPage },
       { path: '/images', name: 'images', component: emptyPage },
       { path: '/collections', name: 'collections', component: emptyPage },
+      { path: '/dossiers/:dossierId', name: 'dossier-detail', component: emptyPage },
     ],
   })
   await router.push({ name: 'category-center', query: { dimension: 'creator', canonical: 'foo' } })
@@ -105,6 +106,22 @@ describe('facet result gallery', () => {
     } finally {
       gallery.unmount()
     }
+  })
+
+  it('routes the visible credit avatar to its matching dossier', async () => {
+    const { router } = await createFixture()
+    const findByFacet = vi.fn().mockResolvedValue({ success: true, item: { id: 'portrait' } })
+    vi.stubGlobal('electronAPI', { ...window.electronAPI, dossiers: { findByFacet } })
+    const gallery = mount(FacetResultGallery, {
+      props: { items: [first], page: 1, pageSize: 24, total: 1, loading: false, error: false, resourceType: '', sort: 'updated', disguiseMode: false },
+      global: { plugins: [router, i18n], components: { 'fun-card': FunCard, 'fun-tag': FunTag } },
+    })
+    try {
+      await gallery.get('button.media-editorial-credit').trigger('click')
+      await flushPromises()
+      expect(findByFacet).toHaveBeenCalledWith('creator', 'foo')
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/portrait')
+    } finally { gallery.unmount() }
   })
 
   it('navigates to exact typed routes and hands owning groups and folders to their existing entries', async () => {

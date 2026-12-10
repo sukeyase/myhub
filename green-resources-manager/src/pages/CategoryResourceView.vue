@@ -238,6 +238,7 @@ import { isFavoritableResourceType } from '../utils/favoriteStatus'
 import ResourceViewOptions from '../components/resource-library/ResourceViewOptions.vue'
 import { useResourceViewPreference } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
+import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { hasFacetDiscovery, navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
 import AppIcon from '../components/common/AppIcon.vue'
@@ -306,7 +307,7 @@ export default defineComponent({
     const coverFit = ref<'cover' | 'contain'>('cover')
     const creatorFilter = ref<EditorialCreatorSelection | null>(null)
     function handleCreatorClick(selection: EditorialCreatorSelection) {
-      if (!navigateToEditorialFacet(router, selection)) creatorFilter.value = selection
+      if (!navigateToEditorialFacet(router, selection, workspaceStartRouteNavigation)) creatorFilter.value = selection
     }
     const cardFavorite = useResourceCardFavorite()
     const coverIdentity = (item: HydratedCategoryMember) => JSON.stringify(['category', props.categoryId, item.identity, item.resourceId])
@@ -577,7 +578,7 @@ export default defineComponent({
     }
 
     function handleTagClick(tag: string): void {
-      if (navigateToFacet(router, 'tag', tag)) return
+      if (navigateToFacet(router, 'tag', tag, workspaceStartRouteNavigation)) return
       router.push(buildSearchLocation({ categoryIds: [props.categoryId], tags: [tag], tagMode: 'all' })).catch(() => { /* 忽略 */ })
     }
 
@@ -596,6 +597,7 @@ export default defineComponent({
       const items: ContextMenuItem[] = [
         { key: 'open', icon: 'eye', label: t('search.actions.open') },
       ]
+      if (canOpenDossierStudio()) items.push(studioMenuAction())
       if (cardMenu.target?.identity !== 'website') {
         items.push({ key: 'showInFolder', icon: 'folder-open', label: t('search.actions.showInFolder') })
       }
@@ -668,7 +670,8 @@ export default defineComponent({
       }
       hideCardMenu()
       if (!target) return
-      if (item.key === 'open') launchResource(target)
+      if (item.key === 'dossier') openDossierEntity(target.identity, target.resourceId)
+      else if (item.key === 'open') launchResource(target)
       else if (item.key === 'showInFolder') void openMemberFolder(target)
       else if (item.key === 'openSourcePage') openResource(target)
     }
