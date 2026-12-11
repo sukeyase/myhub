@@ -167,9 +167,10 @@ defineExpose({ getInputElement, focus })
   color: var(--text-primary);
 }
 
-.app-search-field:focus-within {
+.app-search-field:focus-within:not(.app-search-field--disabled) {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 0.1875rem var(--color-primary-soft);
+  /* The flat-shadow theme suppresses decorative shadows globally. */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent) !important;
 }
 
 .app-search-field--sm {
@@ -213,7 +214,6 @@ defineExpose({ getInputElement, focus })
   min-height: calc(var(--app-search-field-control-size) - 2px);
   padding: var(--control-padding-block) var(--spacing-xs);
   border: 0;
-  outline: 0;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -228,10 +228,8 @@ defineExpose({ getInputElement, focus })
   opacity: 1;
 }
 
-.app-search-field__input:focus-visible {
-  outline: 0.125rem solid var(--color-primary);
-  outline-offset: -0.125rem;
-  border-radius: var(--radius-sm);
+.app-search-field__input:focus {
+  outline: none;
 }
 
 .app-search-field__input:disabled {
@@ -277,6 +275,17 @@ defineExpose({ getInputElement, focus })
 .app-search-field__clear:focus-visible {
   outline: 0.125rem solid var(--color-primary);
   outline-offset: -0.125rem;
+}
+
+@media (forced-colors: active) {
+  .app-search-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .app-search-field__clear:focus-visible {
+    outline-color: ButtonText;
+  }
 }
 
 .app-search-field__clear:disabled {

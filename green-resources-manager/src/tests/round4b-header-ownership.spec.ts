@@ -564,7 +564,18 @@ const MIGRATED_COMPONENT_BY_NAME: Record<string, string> = {
   'category-detail': '../pages/CategoryResourceView.vue',
 }
 
-async function setupAppShell() {
+function markAppShellFailure(owner: FixtureOwner, error: unknown) {
+  if (owner.status === 'starting') {
+    owner.status = error instanceof FixtureCancelledError ? 'cancelled' : 'setup-failed'
+  }
+  if (!(error instanceof FixtureCancelledError)) owner.failureType = errorType(error)
+  if (owner.createdAt !== undefined && owner.setupElapsedMs === undefined) {
+    owner.setupElapsedMs = Number((performance.now() - owner.createdAt).toFixed(2))
+  }
+  finishFixtureStage(owner, true)
+}
+
+async function prepareAppShell() {
   const owner = createFixtureOwner('App.vue shell with eight migrated pages', appShellSetupCount++ === 0)
   try {
     beginFixtureStage(owner, 'install-electron-api')
@@ -579,6 +590,16 @@ async function setupAppShell() {
     const { default: App } = await import('../App.vue')
     finishFixtureStage(owner)
 
+    return { owner, App }
+  } catch (error) {
+    markAppShellFailure(owner, error)
+    throw error
+  }
+}
+
+async function setupAppShell(prepared?: Awaited<ReturnType<typeof prepareAppShell>>) {
+  const { owner, App } = prepared ?? await prepareAppShell()
+  try {
     beginFixtureStage(owner, 'import:vue-router')
     const { createRouter, createMemoryHistory } = await import('vue-router')
     finishFixtureStage(owner)
@@ -676,14 +697,7 @@ async function setupAppShell() {
     finishFixtureSetup(owner)
     return { w, router }
   } catch (error) {
-    if (owner.status === 'starting') {
-      owner.status = error instanceof FixtureCancelledError ? 'cancelled' : 'setup-failed'
-    }
-    if (!(error instanceof FixtureCancelledError)) owner.failureType = errorType(error)
-    if (owner.createdAt !== undefined && owner.setupElapsedMs === undefined) {
-      owner.setupElapsedMs = Number((performance.now() - owner.createdAt).toFixed(2))
-    }
-    finishFixtureStage(owner, true)
+    markAppShellFailure(owner, error)
     throw error
   }
 }
@@ -731,45 +745,58 @@ afterEach(() => {
 })
 
 describe('Round 4B 页头所有权（App.vue 外壳 × 真实页面）', () => {
-  it('8 个已迁移页面：只有一个可见 AppPageHeader 标题，无全局 content-header，说明只出现一次', async () => {
-    const { w, router } = await setupAppShell()
-    const owner = fixtureOwnerByWrapper.get(w) as FixtureOwner
-    const migrated = [
-      { name: 'home', title: '主页', desc: '欢迎页面' },
-      { name: 'search', title: '全局搜索', desc: '在所有资源中搜索内容' },
-      { name: 'favorites', title: '收藏中心', desc: '跨类型收藏中心' },
-      { name: 'category-center', title: '分类中心', desc: '管理系统分类' },
-      { name: 'recent', title: '最近浏览', desc: '按访问时间显示最近打开的资源' },
-      { name: 'database', title: '本地存档', desc: '展示存档的数据' },
-      { name: 'resource-view', title: '资源视图', desc: '资源视图页面' },
-      { name: 'category-detail', title: '我的合集', desc: '查看该分类下的全部资源' },
-    ]
-    for (const item of migrated) {
-      if (owner.diagnosticEnabled) beginFixtureStage(owner, 'route:' + item.name + ':push')
-      if (item.name === 'category-detail') {
-        await router.push({ name: 'category-detail', params: { categoryId: CUSTOM_ID } })
-      } else {
-        await router.push({ name: item.name })
-      }
-      finishFixtureAwait(owner)
-      if (owner.diagnosticEnabled) beginFixtureStage(owner, 'route:' + item.name + ':flush-1')
-      await flushPromises()
-      finishFixtureAwait(owner)
-      if (owner.diagnosticEnabled) beginFixtureStage(owner, 'route:' + item.name + ':flush-2')
-      await flushPromises()
-      finishFixtureAwait(owner)
+  describe('已迁移页面的标题与说明', () => {
+    let prepared: Awaited<ReturnType<typeof prepareAppShell>>
+    let shell: Awaited<ReturnType<typeof setupAppShell>>
 
-      // 无 App.vue 全局 content-header
-      expect(w.find('.grm-desktop-frame__page-header').exists(), `${item.name} 不应有全局 page header`).toBe(false)
-      // 只有一个可见页面主标题
-      const titles = w.findAll('.app-page-header__title')
-      expect(titles.length, `${item.name} 应有唯一主标题`).toBe(1)
-      // 说明只出现一次（AppPageHeader 渲染的唯一 .app-page-header__desc）
-      const descs = w.findAll('.app-page-header__desc')
-      expect(descs.length, `${item.name} 应只有一份说明`).toBe(1)
-      expect(descs[0].text(), `${item.name} 说明文案`).toContain(item.desc)
-    }
-    w.unmount()
+    beforeEach(async () => {
+      prepared = await prepareAppShell()
+    })
+
+    beforeEach(async () => {
+      shell = await setupAppShell(prepared)
+    })
+
+    it('8 个已迁移页面：只有一个可见 AppPageHeader 标题，无全局 content-header，按页面显示说明', async () => {
+      const { w, router } = shell
+      const owner = fixtureOwnerByWrapper.get(w) as FixtureOwner
+      const migrated = [
+        { name: 'home', title: '主页', desc: '欢迎页面' },
+        { name: 'search', title: '全局搜索', desc: null },
+        { name: 'favorites', title: '收藏中心', desc: '跨类型收藏中心' },
+        { name: 'category-center', title: '分类中心', desc: '管理系统分类' },
+        { name: 'recent', title: '最近浏览', desc: '按访问时间显示最近打开的资源' },
+        { name: 'database', title: '本地存档', desc: '展示存档的数据' },
+        { name: 'resource-view', title: '资源视图', desc: '资源视图页面' },
+        { name: 'category-detail', title: '我的合集', desc: '查看该分类下的全部资源' },
+      ]
+      for (const item of migrated) {
+        if (owner.diagnosticEnabled) beginFixtureStage(owner, 'route:' + item.name + ':push')
+        if (item.name === 'category-detail') {
+          await router.push({ name: 'category-detail', params: { categoryId: CUSTOM_ID } })
+        } else {
+          await router.push({ name: item.name })
+        }
+        finishFixtureAwait(owner)
+        if (owner.diagnosticEnabled) beginFixtureStage(owner, 'route:' + item.name + ':flush-1')
+        await flushPromises()
+        finishFixtureAwait(owner)
+        if (owner.diagnosticEnabled) beginFixtureStage(owner, 'route:' + item.name + ':flush-2')
+        await flushPromises()
+        finishFixtureAwait(owner)
+
+        // 无 App.vue 全局 content-header
+        expect(w.find('.grm-desktop-frame__page-header').exists(), `${item.name} 不应有全局 page header`).toBe(false)
+        // 只有一个可见页面主标题
+        const titles = w.findAll('.app-page-header__title')
+        expect(titles.length, `${item.name} 应有唯一主标题`).toBe(1)
+        // 按页面显示说明（AppPageHeader 渲染的唯一 .app-page-header__desc）
+        const descs = w.findAll('.app-page-header__desc')
+        expect(descs.length, `${item.name} 的说明数量`).toBe(item.desc ? 1 : 0)
+        if (item.desc) expect(descs[0].text(), `${item.name} 说明文案`).toContain(item.desc)
+      }
+      w.unmount()
+    })
   })
 
   it('原操作按钮位于 AppPageHeader actions 插槽，且仍调用原有 handler', async () => {

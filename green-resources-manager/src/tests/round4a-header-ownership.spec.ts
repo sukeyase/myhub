@@ -16,7 +16,7 @@
  *
  * 全部只访问 mock electronAPI / 内存路由，不访问真实 SaveData。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -223,6 +223,13 @@ afterEach(() => {
 })
 
 describe('Round 4A 视觉修复 — 页头所有权（App.vue 外壳）', () => {
+  beforeAll(async () => {
+    // Transform the real view graph before the first mounted case.
+    await import('../App.vue')
+    await import('../pages/HomeView.vue')
+    await import('../pages/SearchView.vue')
+  })
+
   it('主页：只有一个可见页面主标题（AppPageHeader），无全局 content-header，说明文字不重复', async () => {
     const { w } = await setupAppShell()
     // App.vue 不再渲染全局 content-header
@@ -242,7 +249,7 @@ describe('Round 4A 视觉修复 — 页头所有权（App.vue 外壳）', () => 
     w.unmount()
   })
 
-  it('搜索页：只有一个可见页面主标题；修复索引按钮位于 actions 插槽；点击调用原处理链', async () => {
+  it('搜索页：只有一个可见页面主标题；修复索引按钮与搜索框同排；点击调用原处理链', async () => {
     const { w, router } = await setupAppShell()
     await router.push({ name: 'search' })
     await flushPromises()
@@ -253,15 +260,11 @@ describe('Round 4A 视觉修复 — 页头所有权（App.vue 外壳）', () => 
     const titles = w.findAll('.app-page-header__title')
     expect(titles.length).toBe(1)
     expect(titles[0].text()).toBe('全局搜索')
-    const descs = w.findAll('.app-page-header__desc')
-    expect(descs.length).toBe(1)
-    expect(descs[0].text()).toContain('在所有资源中搜索内容')
-    // 说明文字全文只出现一次
-    const html = w.html()
-    expect(html.split('在所有资源中搜索内容').length - 1).toBe(1)
+    expect(w.find('.app-page-header__desc').exists()).toBe(false)
 
-    // 修复索引按钮位于 AppPageHeader 的 actions 区域
-    const actionsBtn = w.find('.app-page-header__actions .search-maintain-btn')
+    const searchRow = w.get('.search-box-container')
+    expect(searchRow.find('input.search-input').exists()).toBe(true)
+    const actionsBtn = searchRow.find('.search-maintain-btn')
     expect(actionsBtn.exists()).toBe(true)
     // 点击 → 原 searchTagReconcile 处理链
     await actionsBtn.trigger('click')

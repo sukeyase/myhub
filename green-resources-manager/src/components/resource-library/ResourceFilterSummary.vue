@@ -2,7 +2,11 @@
   <section
     ref="summaryRoot"
     class="resource-filter-summary"
-    :class="{ 'resource-filter-summary--tag-options': showTagOptions, 'resource-filter-summary--idle': conditions.length === 0 }"
+    :class="{
+      'resource-filter-summary--tag-options': showTagOptions,
+      'resource-filter-summary--idle': conditions.length === 0,
+      'resource-filter-summary--compact': showCompactEmpty,
+    }"
     :data-scope-key="scopeKey"
     :aria-labelledby="summaryTitleId"
   >
@@ -59,8 +63,17 @@
       </div>
     </div>
 
+    <p
+      v-if="showCompactEmpty"
+      class="resource-filter-summary__tag-status resource-filter-summary__tag-empty"
+      role="status"
+      tabindex="-1"
+      data-testid="resource-filter-summary-tags-empty"
+    >
+      {{ t('views.resourceLibraryAggregate.emptyTagFacets') }}
+    </p>
     <section
-      v-if="showTagOptions"
+      v-else-if="showTagOptions"
       class="resource-filter-summary__tag-options"
       :aria-busy="isLoading ? 'true' : undefined"
       :aria-label="t('views.resourceLibraryAggregate.tagsTitle')"
@@ -91,7 +104,7 @@
             v-else-if="!tagOptionsExpanded && tagItems.length === 0"
             class="resource-filter-summary__tag-toggle-status"
           >
-            {{ t('search.facet.noTags') }}
+            {{ t('views.resourceLibraryAggregate.emptyTagFacets') }}
           </span>
           <AppIcon
             class="resource-filter-summary__tag-toggle-icon"
@@ -124,7 +137,7 @@
           role="status"
           data-testid="resource-filter-summary-tags-empty"
         >
-          {{ t('search.facet.noTags') }}
+          {{ t('views.resourceLibraryAggregate.emptyTagFacets') }}
         </p>
         <div
           v-else
@@ -285,6 +298,11 @@ const conditions = computed<SummaryCondition[]>(() => props.filters.flatMap((fil
   ]
 }))
 
+const showCompactEmpty = computed(() => (
+  props.showTagOptions && props.collapsibleTagOptions && !props.isLoading &&
+  tagItems.value.length === 0 && conditions.value.length === 0
+))
+
 function removeLabel(condition: SummaryCondition): string {
   const action = condition.mode === 'include'
     ? t('search.conditionBar.removeTag', { tag: condition.displayName })
@@ -309,7 +327,7 @@ function updateWithFocus(event: MouseEvent, action: () => void): void {
     const remaining = root.querySelectorAll<HTMLButtonElement>('.resource-filter-summary__remove')
     const nextCondition = remaining[Math.min(Math.max(previousIndex, 0), remaining.length - 1)]
     const nextControl = nextCondition ?? root.querySelector<HTMLElement>(
-      '.resource-filter-summary__tag-toggle, .resource-filter-summary__tag-include',
+      '.resource-filter-summary__tag-toggle, .resource-filter-summary__tag-include, .resource-filter-summary__tag-empty',
     ) ?? root.querySelector<HTMLElement>('h2')
     nextControl?.focus()
   })
@@ -375,6 +393,16 @@ function toggleTagOptions(): void {
   border-block-end: 1px solid var(--border-color);
   background: transparent;
   color: var(--text-primary);
+}
+
+.resource-filter-summary.resource-filter-summary--idle.resource-filter-summary--compact {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.resource-filter-summary--compact .resource-filter-summary__conditions {
+  display: none;
 }
 
 .resource-filter-summary__heading {
@@ -527,6 +555,10 @@ function toggleTagOptions(): void {
   color: var(--text-tertiary);
   font-size: var(--font-size-xs);
   line-height: 1.4;
+}
+
+.resource-filter-summary__tag-empty {
+  color: var(--text-secondary);
 }
 
 .resource-filter-summary__tag-candidates {

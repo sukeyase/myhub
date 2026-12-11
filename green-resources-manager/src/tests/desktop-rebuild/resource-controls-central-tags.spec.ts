@@ -472,7 +472,7 @@ describe('desktop rebuild: central resource tags', () => {
 
     await wrapper.setProps({ isLoading: false })
     expect(wrapper.find('.resource-filter-summary__tag-options').attributes('aria-busy')).toBeUndefined()
-    expect(wrapper.find('[data-testid="resource-filter-summary-tags-empty"]').text()).toBe(textFor('search.facet.noTags'))
+    expect(wrapper.find('[data-testid="resource-filter-summary-tags-empty"]').text()).toBe(textFor('views.resourceLibraryAggregate.emptyTagFacets'))
     expect(wrapper.find('.fun-empty-state').exists()).toBe(false)
   })
 

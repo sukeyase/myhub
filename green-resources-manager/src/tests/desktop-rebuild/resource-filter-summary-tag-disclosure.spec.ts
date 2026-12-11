@@ -213,7 +213,7 @@ describe('desktop rebuild: ResourceFilterSummary tag disclosure', () => {
     expect(coarseToggleRule).toMatch(/--tag-toggle-height:\s*44px;/)
   })
 
-  it('keeps loading and empty feedback visible while folded and preserves the original prompts when opened', async () => {
+  it('preserves the loading disclosure and switches to one compact message when loading finishes', async () => {
     const loading = mountSummary([], {
       showTagOptions: true,
       collapsibleTagOptions: true,
@@ -230,20 +230,23 @@ describe('desktop rebuild: ResourceFilterSummary tag disclosure', () => {
     expect(loading.find('[data-testid="resource-filter-summary-tags-loading"]').text())
       .toBe(textFor('search.facet.loading'))
 
-    const empty = mountSummary([tagGroup()], {
-      showTagOptions: true,
-      collapsibleTagOptions: true,
-    }).wrapper
-    const emptyToggle = empty.find('[data-testid="resource-filter-summary-tags-toggle"]')
+    await loading.setProps({ filters: [tagGroup()], isLoading: false })
 
-    expect(emptyToggle.find('.resource-filter-summary__tag-toggle-count').text()).toBe('0')
-    expect(emptyToggle.find('.resource-filter-summary__tag-toggle-status').text())
-      .toBe(textFor('search.facet.noTags'))
-    expect(empty.find('[data-testid="resource-filter-summary-tags-empty"]').exists()).toBe(true)
-    expect(isVisible(empty.find('[data-testid="resource-filter-summary-tags-empty"]').element)).toBe(false)
-    await emptyToggle.trigger('click')
-    expect(empty.find('[data-testid="resource-filter-summary-tags-empty"]').text())
-      .toBe(textFor('search.facet.noTags'))
+    expect(loading.classes()).toContain('resource-filter-summary--compact')
+    expect(loading.find('[data-testid="resource-filter-summary-tags-toggle"]').exists()).toBe(false)
+    expect(loading.find('[data-testid="resource-filter-summary-tag-region"]').exists()).toBe(false)
+    const empty = loading.findAll('[data-testid="resource-filter-summary-tags-empty"]')
+    expect(empty).toHaveLength(1)
+    const emptyMessageKey = 'views.resourceLibraryAggregate.emptyTagFacets'
+    expect(i18n.global.te(emptyMessageKey)).toBe(true)
+    expect(empty[0]!.text()).toBe(textFor(emptyMessageKey))
+    expect(empty[0]!.text()).not.toBe(emptyMessageKey)
+    expect(isVisible(empty[0]!.element)).toBe(true)
+
+    await loading.setProps({ filters: [tagGroup([{ name: 'ready', count: 1 }])] })
+    expect(loading.classes()).not.toContain('resource-filter-summary--compact')
+    expect(loading.find('[data-testid="resource-filter-summary-tags-toggle"]').exists()).toBe(true)
+    expect(loading.find('[data-testid="resource-filter-summary-tags-empty"]').exists()).toBe(false)
   })
 
   it('keeps selected include and exclude conditions removable and clearable while collapsed', async () => {

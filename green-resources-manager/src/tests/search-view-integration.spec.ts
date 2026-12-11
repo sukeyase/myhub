@@ -39,6 +39,7 @@ vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
 }))
 
+import AppIconButton from '../components/common/AppIconButton.vue'
 import SearchView from '../pages/SearchView.vue'
 
 const RESOURCE_CLASS_EXPECTATIONS: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -856,6 +857,11 @@ describe('SearchView 真实集成（SV）', () => {
     }))
     const { w } = await mountSearch({ keyword: 'gallery' })
     expect(w.find('.search-resource-cover--list').exists()).toBe(true)
+    const folderAction = w.get('.result-kind-resource .result-actions .app-icon-button')
+    expect(folderAction.attributes('aria-label')).toBe('显示所在文件夹')
+    expect(folderAction.attributes('title')).toBe('显示所在文件夹')
+    expect(folderAction.classes()).toContain('app-icon-button--ghost')
+    expect(w.getComponent(AppIconButton).props('icon')).toBe('folder')
 
     const gridToggle = w.findAll('.search-results-toolbar [role="radio"]').find(button => button.text().trim() === '网格')!
     await gridToggle.trigger('click')
@@ -865,9 +871,10 @@ describe('SearchView 真实集成（SV）', () => {
 
     const coverSource = readFileSync(resolve(process.cwd(), 'src/components/search/SearchResourceCover.vue'), 'utf8')
     const viewSource = readFileSync(resolve(process.cwd(), 'src/pages/SearchView.vue'), 'utf8')
-    expect(coverSource).toMatch(/\.search-resource-cover--list\s*\{[^}]*width:\s*64px;[^}]*height:\s*48px;/s)
-    expect(coverSource).toMatch(/\.search-resource-cover--gallery\s*\{[^}]*width:\s*100%;[^}]*aspect-ratio:\s*16\s*\/\s*9;/s)
-    expect(coverSource).toContain('object-fit: contain')
+    expect(coverSource).toMatch(/\.search-resource-cover--list\s*\{[^}]*width:\s*80px;[^}]*height:\s*60px;/s)
+    expect(coverSource).toMatch(/\.search-resource-cover--gallery\s*\{[^}]*width:\s*100%;[^}]*aspect-ratio:\s*3\s*\/\s*4;/s)
+    expect(coverSource).toContain('object-fit: cover')
+    expect(viewSource).toMatch(/\.results-list--grid :is\(\.result-details, \.result-tags\)\s*\{\s*display: none;/)
     expect(viewSource).toMatch(/\.results-list--grid\s+\.result-item\s*\{[^}]*padding:\s*0;/s)
     expect(viewSource).toMatch(/\.results-list--grid\s+\.load-more-wrap--grid\s*\{\s*grid-column:\s*1\s*\/\s*-1;/s)
   })

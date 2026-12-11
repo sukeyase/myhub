@@ -109,9 +109,9 @@ const coverIcon = computed(() => resolveIconKey(resourceType.value))
 }
 
 .search-resource-cover--list {
-  flex: 0 0 64px;
-  width: 64px;
-  height: 48px;
+  flex: 0 0 80px;
+  width: 80px;
+  height: 60px;
 }
 
 .search-resource-cover--gallery {
@@ -119,7 +119,7 @@ const coverIcon = computed(() => resolveIconKey(resourceType.value))
   align-self: stretch;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 3 / 4;
   border-radius: 0;
 }
 
@@ -127,9 +127,8 @@ const coverIcon = computed(() => resolveIconKey(resourceType.value))
   position: relative;
   display: block;
   flex: 0 0 auto;
-  width: 64px;
-  height: 48px;
-  min-height: 48px;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   isolation: isolate;
   border-radius: inherit;
@@ -140,7 +139,7 @@ const coverIcon = computed(() => resolveIconKey(resourceType.value))
   width: 100%;
   height: 100%;
   min-height: 0;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 3 / 4;
 }
 
 .search-resource-cover :deep(.media-image > img),
@@ -148,8 +147,8 @@ const coverIcon = computed(() => resolveIconKey(resourceType.value))
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  object-position: center;
+  object-fit: cover;
+  object-position: center 18%;
   background: var(--media-card-cover-surface, var(--bg-tertiary));
 }
 

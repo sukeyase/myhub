@@ -3,7 +3,7 @@
  *
  * 只使用内存对象和可控的封面 Promise；不访问 Electron、SaveData 或真实文件。
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -609,6 +609,11 @@ async function mountRealGrvFolderEntry(
 }
 
 describe('GenericResourceView 文件夹卡片表现接线', () => {
+  beforeAll(async () => {
+    // Transform the real view graph before the first mounted case.
+    await import('../components/MyhubResourceView.vue')
+  })
+
   it('真实挂载 GRV→中央 ResourceLibraryCollection supplemental→window、递归展开和右键入口', async () => {
     const { wrapper, folderTreeChildren, openFolderWindow } = await mountRealGrvFolderEntry()
     const content = wrapper.find('.resource-content')
@@ -622,7 +627,7 @@ describe('GenericResourceView 文件夹卡片表现接线', () => {
     expect(rootCard.exists()).toBe(true)
     expect(rootCard.attributes('role')).toBe('button')
     expect(rootCard.attributes('tabindex')).toBe('0')
-    expect(resource.element.compareDocumentPosition(rootCard.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(rootCard.element.compareDocumentPosition(resource.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await rootCard.trigger('click')
     await flushPromises()

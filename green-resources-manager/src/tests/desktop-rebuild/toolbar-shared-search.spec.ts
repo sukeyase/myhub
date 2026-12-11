@@ -54,7 +54,7 @@ describe('Toolbar shared search field', () => {
 
     expect(toolbar).toMatch(/<AppSearchField\b[^>]*class="grm-desktop-toolbar__search"[^>]*clear-button-class="grm-desktop-toolbar__search-clear"/)
     expect(folderTree).toMatch(/<AppSearchField\b[^>]*class="resource-library-folder-tree__search"[^>]*clear-button-class="resource-library-folder-tree__search-clear"/)
-    expect(field).toMatch(/\.app-search-field:focus-within\s*\{[^}]*box-shadow:/)
+    expect(field).toMatch(/\.app-search-field:focus-within:not\(\.app-search-field--disabled\)\s*\{[^}]*box-shadow:/)
     expect(field).toMatch(/\.app-search-field__clear:focus-visible\s*\{[^}]*outline-offset:\s*-0\.125rem/)
     expect(libraryShell).not.toMatch(/\.grm-desktop-toolbar__search\s*\{[^}]*box-shadow:/)
     expect(toolbar).not.toContain(':deep(button):focus-visible')

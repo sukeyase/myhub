@@ -2,23 +2,7 @@
   <div class="search-view">
     <div class="search-content">
       <div class="search-reading-surface" data-reading-surface="module">
-        <!-- 第21阶段 Round 4A 视觉修复：统一迁移到共享 AppPageHeader，
-             修复索引按钮放入 actions 插槽（保留原有功能/loading/disabled/事件行为） -->
-        <AppPageHeader layout="page"
-          :title="$t('search.title')"
-          :description="$t('search.description')"
-          icon="search"
-        >
-          <template #actions>
-            <AppButton size="sm" variant="soft"
-              class="search-maintain-btn"
-              :disabled="reconciling"
-              @click="repairIndex"
-            >
-              {{ reconciling ? $t('search.busy.repairRunning') : $t('search.busy.repairIndex') }}
-            </AppButton>
-          </template>
-        </AppPageHeader>
+        <AppPageHeader layout="page" :title="$t('search.title')" />
 
         <div class="search-box-container">
           <div class="search-box">
@@ -37,6 +21,13 @@
               ref="searchInput"
             />
           </div>
+          <AppButton size="sm" variant="soft"
+            class="search-maintain-btn"
+            :disabled="reconciling"
+            @click="repairIndex"
+          >
+            {{ reconciling ? $t('search.busy.repairRunning') : $t('search.busy.repairIndex') }}
+          </AppButton>
         </div>
 
         <!-- 渐进条件条（多 Tag 默认 AND / OR / 排除 / 逐项移除） -->
@@ -126,7 +117,7 @@
               >
                 <!-- 资源命中 -->
                 <template v-if="hit.kind === 'resource'">
-                  <div class="result-main" @click="openResource(hit)" role="button" tabindex="0" @keydown.enter="openResource(hit)">
+                  <div class="result-main" @click="openResource(hit)" role="button" tabindex="0" @keydown.enter="openResource(hit)" @keydown.space.prevent="openResource(hit)">
                     <SearchResourceCover
                       :hit="hit"
                       :disguise-mode="disguiseModeState"
@@ -135,22 +126,33 @@
                     <div class="result-content">
                       <div class="result-name"><SearchHighlightedText :text="hit.name || hit.id" :query="conditions.keyword" /></div>
                       <div class="result-meta">
-                        <span>{{ $t('search.kinds.resource') }}</span>
-                        <span>·</span>
-                        <span>{{ pageLabel(hit.pageId) }}</span>
+                        <span class="result-summary">
+                          <span>{{ $t('search.kinds.resource') }}</span>
+                          <span>·</span>
+                          <span>{{ pageLabel(hit.pageId) }}</span>
+                        </span>
                         <span v-if="hit.isFavorite" class="meta-fav"><AppIcon name="star-filled" decorative size="13" /></span>
-                        <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                        <AppChip v-if="hit.availability === 'missing' || hit.availability === 'drive-offline'"
+                          :tone="hit.availability === 'missing' ? 'error' : 'warning'" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
                       </div>
-                      <div v-if="hit.description" class="result-description"><SearchHighlightedText :text="hit.description" :query="conditions.keyword" /></div>
-                      <div v-if="hit.tags.length > 0" class="result-tags">
-                        <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                      <div v-if="hit.description || hit.tags.length" class="result-details">
+                        <div v-if="hit.description" class="result-description"><SearchHighlightedText :text="hit.description" :query="conditions.keyword" /></div>
+                        <div v-if="hit.tags.length > 0" class="result-tags">
+                          <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                        </div>
                       </div>
                     </div>
                   </div>
                   <div class="result-actions">
                     <!-- 打开/播放/阅读/浏览：必须经 openResourceHit → executeActionHandler → executeGuardedResourceAction 守卫链 -->
-                    <button class="btn" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
-                    <button v-if="hit.resourceType !== 'website'" class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
+                    <AppButton size="sm" variant="soft" @click="launchResource(hit)">{{ $t('search.actions.open') }}</AppButton>
+                    <AppIconButton v-if="hit.resourceType !== 'website'"
+                      size="sm"
+                      variant="ghost"
+                      icon="folder"
+                      :label="$t('search.actions.showInFolder')"
+                      @click="showInFolder(hit)"
+                    />
                   </div>
                 </template>
 
@@ -163,24 +165,29 @@
                     <div class="result-content">
                       <div class="result-name"><SearchHighlightedText :text="hit.name || hit.folderId" :query="conditions.keyword" /></div>
                       <div class="result-meta">
-                        <span>{{ $t('search.kinds.folder') }}</span>
-                        <span>·</span>
-                        <span>{{ pageLabel(hit.pageId) }}</span>
-                        <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
-                      </div>
-                      <div v-if="hit.tags.length > 0" class="result-tags">
-                        <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
-                      </div>
-                      <div v-if="hit.description" class="result-description"><SearchHighlightedText :text="hit.description" :query="conditions.keyword" /></div>
-                      <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
-                        <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
-                          {{ Number(idx) > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
+                        <span class="result-summary">
+                          <span>{{ $t('search.kinds.folder') }}</span>
+                          <span>·</span>
+                          <span>{{ pageLabel(hit.pageId) }}</span>
                         </span>
+                        <AppChip v-if="hit.availability === 'missing' || hit.availability === 'drive-offline'"
+                          :tone="hit.availability === 'missing' ? 'error' : 'warning'" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                      </div>
+                      <div v-if="hit.tags.length || hit.description || hit.ancestors?.length" class="result-details">
+                        <div v-if="hit.tags.length > 0" class="result-tags">
+                          <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                        </div>
+                        <div v-if="hit.description" class="result-description"><SearchHighlightedText :text="hit.description" :query="conditions.keyword" /></div>
+                        <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
+                          <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
+                            {{ Number(idx) > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
                   <div class="result-actions">
-                    <button class="btn" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
+                    <AppButton size="sm" variant="soft" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</AppButton>
                   </div>
                 </template>
 
@@ -193,12 +200,15 @@
                     <div class="result-content">
                       <div class="result-name"><SearchHighlightedText :text="hit.displayName.trim() || $t('common.mediaGroups.unnamed')" :query="conditions.keyword" /></div>
                       <div class="result-meta">
-                        <span>{{ $t('search.kinds.mediaGroup') }}</span>
-                        <span>·</span>
-                        <span>{{ pageLabel(hit.pageId) }}</span>
-                        <span>·</span>
-                        <span>{{ $t('search.mediaGroup.memberCount', { count: hit.memberCount }) }}</span>
-                        <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                        <span class="result-summary">
+                          <span>{{ $t('search.kinds.mediaGroup') }}</span>
+                          <span>·</span>
+                          <span>{{ pageLabel(hit.pageId) }}</span>
+                          <span>·</span>
+                          <span>{{ $t('search.mediaGroup.memberCount', { count: hit.memberCount }) }}</span>
+                        </span>
+                        <AppChip v-if="hit.availability === 'missing' || hit.availability === 'drive-offline'"
+                          :tone="hit.availability === 'missing' ? 'error' : 'warning'" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
                       </div>
                       <div v-if="hit.matchedMembers && hit.matchedMembers.length > 0" class="result-tags">
                         <span v-for="m in hit.matchedMembers" :key="m.resourceType + ':' + m.resourceId" class="tag-pill">{{ m.name }}</span>
@@ -206,7 +216,7 @@
                     </div>
                   </div>
                   <div class="result-actions">
-                    <button class="btn" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</button>
+                    <AppButton size="sm" variant="soft" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</AppButton>
                   </div>
                 </template>
               </div>
@@ -284,6 +294,7 @@ import SearchConditionBar from '../components/SearchConditionBar.vue'
 import SearchFacetPanel from '../components/SearchFacetPanel.vue'
 import SearchFilterControls from '../components/search/SearchFilterControls.vue'
 import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
+import AppIconButton from '../components/common/AppIconButton.vue'
 import AppButton from '../components/common/AppButton.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppIcon from '../components/common/AppIcon.vue'
@@ -373,7 +384,7 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppButton, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppButton, AppIconButton, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
   setup() {
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     const search = useGlobalSearch()
@@ -720,16 +731,6 @@ export default defineComponent({
         ? String(this.$t(`categories.types.${resourceType}`))
         : String(this.$t('search.filters.unknownCategory'))
     },
-    /** availability → AppChip 语义色调（Round 4A：硬编码色改为语义令牌） */
-    availTone(status: AvailStatus): 'default' | 'success' | 'warning' | 'error' {
-      const map: Record<string, 'default' | 'success' | 'warning' | 'error'> = {
-        available: 'success',
-        missing: 'error',
-        'drive-offline': 'warning',
-        unknown: 'default',
-      }
-      return map[status] || 'default'
-    },
     hitKey(hit: UnifiedSearchHit): string {
       if (hit.kind === 'resource') return `r:${hit.resourceType}:${hit.resourceId}`
       if (hit.kind === 'folder') return `f:${hit.folderId}`
@@ -779,6 +780,8 @@ export default defineComponent({
 }
 
 .search-reading-surface {
+  max-width: 1440px;
+  container: search-surface / inline-size;
   box-sizing: border-box;
   min-width: 0;
 }
@@ -793,22 +796,25 @@ export default defineComponent({
 
 
 .search-box-container {
-  max-width: 640px;
+  display: flex;
+  align-items: center;
+  gap: var(--page-toolbar-gap);
   margin-block-end: var(--page-toolbar-gap);
 }
 
+.search-maintain-btn {
+  flex-shrink: 0;
+}
+
 .search-box {
-  position: relative;
-  display: flex;
-  align-items: center;
+  flex: 0 1 min(100%, 560px);
+  min-width: 0;
 }
 
 .search-body {
   display: flex;
   gap: var(--spacing-md);
   width: 100%;
-  max-width: 1100px;
-  margin: 0 auto;
   align-items: flex-start;
   min-width: 0;
 }
@@ -823,6 +829,7 @@ export default defineComponent({
 }
 
 .search-results-area {
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
 }
@@ -843,7 +850,7 @@ export default defineComponent({
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 800px) {
+@container search-surface (max-width: 630px) {
   .search-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -864,15 +871,17 @@ export default defineComponent({
 .results-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .result-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-md);
-  padding: var(--spacing-md) var(--spacing-lg);
+  gap: var(--spacing-sm);
+  min-height: 78px;
+  box-sizing: border-box;
+  padding: 8px 12px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 10px;
@@ -886,19 +895,24 @@ export default defineComponent({
 
 .result-main {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--spacing-md);
   flex: 1;
   min-width: 0;
   cursor: pointer;
 }
 
+.result-main:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .result-kind-cover {
   display: grid;
-  flex: 0 0 64px;
+  flex: 0 0 80px;
   place-items: center;
-  width: 64px;
-  height: 48px;
+  width: 80px;
+  height: 60px;
   margin-top: 0;
   border-radius: var(--radius-md, 8px);
   background: var(--bg-tertiary);
@@ -910,7 +924,7 @@ export default defineComponent({
   flex: 0 0 auto;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 3 / 4;
   border-radius: 0;
   background: var(--bg-tertiary);
 }
@@ -934,15 +948,22 @@ export default defineComponent({
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
   color: var(--text-secondary);
-  margin: 3px 0 6px;
-  flex-wrap: wrap;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-/* 收藏星标：语义令牌（Round 4A），非硬编码色 */
+.result-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .meta-fav { color: var(--color-favorite); }
 
 /* availability chip：颜色语义由 AppChip tone 承载，这里只保留紧凑字号 */
 .meta-avail {
+  flex-shrink: 0;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
 }
@@ -954,76 +975,72 @@ export default defineComponent({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-bottom: 6px;
 }
 
 .result-tags {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .tag-pill {
-  padding: 1px 9px;
-  border-radius: 10px;
-  background: var(--color-primary-soft);
-  border: 1px solid var(--color-primary-soft);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--font-size-xs);
-  color: var(--color-primary);
+  color: var(--text-secondary);
 }
 
 .result-ancestors {
-  margin-top: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
   color: var(--text-tertiary);
 }
 
+.result-details {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
 .result-actions {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.result-actions > .btn {
-  background: var(--result-action-bg, var(--action-secondary-bg, var(--bg-card)));
-  color: var(--action-secondary-fg, var(--text-primary));
-  border: 1px solid var(--result-action-border, var(--action-secondary-border, var(--border-color)));
-  box-shadow: none;
-}
+@container (max-width: 360px) {
+  .results-list--list .result-item {
+    flex-wrap: wrap;
+  }
 
-.result-actions > .btn:hover:not(:disabled) {
-  background: var(--action-secondary-hover, var(--bg-hover));
-}
+  .results-list--list .result-main {
+    flex-basis: 100%;
+  }
 
-.results-list--list {
-  --result-action-bg: transparent;
-  --result-action-border: color-mix(in srgb, var(--action-secondary-border, var(--border-color)) 50%, transparent);
-}
-
-.results-list--list .result-item:is(:hover, :focus-within) {
-  --result-action-bg: var(--action-secondary-bg, var(--bg-card));
-  --result-action-border: var(--action-secondary-border, var(--border-color));
-}
-
-.results-list--list .result-actions > .btn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--color-primary));
-  outline-offset: 2px;
+  .results-list--list .result-actions {
+    margin-inline-start: auto;
+  }
 }
 
 .results-list--grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
   align-items: stretch;
 }
 
 .results-list--grid .result-item {
+  position: relative;
   min-width: 0;
   flex-direction: column;
   align-items: stretch;
   padding: 0;
-  overflow: hidden;
+  border-radius: 10px;
 }
 
 .results-list--grid .result-main {
@@ -1032,30 +1049,48 @@ export default defineComponent({
   gap: 0;
 }
 
+.results-list--grid :is(.search-resource-cover, .result-kind-cover--gallery) {
+  border-start-start-radius: 9px;
+  border-start-end-radius: 9px;
+}
+
+.results-list--grid :is(.result-details, .result-tags) {
+  display: none;
+}
+
 .results-list--grid .result-content {
   width: 100%;
-  padding: var(--spacing-md) var(--spacing-lg) 0;
+  padding: 8px 12px;
   box-sizing: border-box;
 }
 
-.results-list--grid .result-actions { padding: 0 var(--spacing-lg) var(--spacing-md); }
-
-.results-list--grid .result-name {
-  display: -webkit-box;
-  overflow: hidden;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 .results-list--grid .result-actions {
-  flex-direction: row;
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  max-inline-size: calc(100% - 16px);
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
 }
 
-.results-list--grid .result-actions > .btn {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
+@media (hover: hover) and (pointer: fine) {
+  .results-list--grid .result-item:not(:hover, :focus-within) .result-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .results-list--grid .result-item:not(:hover, :focus-within) .result-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .results-list--grid .result-actions > button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 }
 
 .load-more-wrap {

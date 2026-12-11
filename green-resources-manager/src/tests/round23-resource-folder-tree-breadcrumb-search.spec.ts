@@ -13,7 +13,7 @@
  * 全部使用 mock / :memory: / 临时目录；不访问真实 SaveData；不创建 pet-data.json。
  * 新代码无类型断言逃逸与 TS 抑制注释。
  */
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { h, ref, nextTick, type Component, type ComponentPublicInstance, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -584,6 +584,10 @@ function isGrv2Vm(value: unknown): value is Grv2Vm {
 
 describe('GenericResourceView 左栏文件夹树/面包屑/树搜索接线（Round 23D 阶段一第三步）', () => {
   let contextMenuSpy: { calls: ContextMenuSpyCall[] }
+  beforeAll(async () => {
+    // Transform the real view graph before the first DOM case resets its modules.
+    await import('../components/MyhubResourceView.vue')
+  })
   beforeEach(() => { contextMenuSpy = { calls: [] }; document.body.innerHTML = '' })
   afterEach(() => { delete window.electronAPI; vi.restoreAllMocks(); document.body.innerHTML = '' })
 

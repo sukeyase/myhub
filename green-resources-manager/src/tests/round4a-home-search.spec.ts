@@ -293,12 +293,12 @@ describe('SearchView Round 4A', () => {
       total: 4,
     }))
     const { w } = await mountSearch({ keyword: 'x' })
-    expect(w.find('.app-chip--success').text()).toContain('可用')
+    expect(w.find('.result-item .app-chip--success').exists()).toBe(false)
     expect(w.find('.app-chip--error').text()).toContain('文件缺失')
     expect(w.find('.app-chip--warning').text()).toContain('磁盘未连接')
-    expect(w.find('.app-chip--default').text()).toContain('状态未知')
+    expect(w.find('.result-item .app-chip--default').exists()).toBe(false)
     // 保留 meta-avail 类 + AppChip 根元素
-    expect(w.find('.meta-avail.app-chip').exists()).toBe(true)
+    expect(w.findAll('.meta-avail.app-chip')).toHaveLength(2)
     w.unmount()
   })
 

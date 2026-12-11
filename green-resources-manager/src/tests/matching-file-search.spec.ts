@@ -68,9 +68,20 @@ describe('matching-file public compatibility search', () => {
       return { isFile: () => name.endsWith('.exe'), isDirectory: () => !name.endsWith('.exe') }
     })
     const module = { exports: {} as { searchMatchingFiles: (root: string, exts: string[]) => Promise<unknown> } }
-    runInNewContext(fs.readFileSync(require.resolve('../../electron/services/import-scanner'), 'utf8'), {
+    const scannerPath = require.resolve('../../electron/services/import-scanner')
+    const requireFromScanner = createRequire(scannerPath)
+    runInNewContext(fs.readFileSync(scannerPath, 'utf8'), {
       module,
-      require: (name: string) => name === 'path' ? posix : { promises: { readdir, realpath, stat } },
+      require: (name: string) => {
+        switch (name) {
+          case 'fs': return { promises: { readdir, realpath, stat } }
+          case 'path': return posix
+          case './import-policy':
+          case './mixed-package-scanner':
+            return requireFromScanner(name)
+          default: throw new Error('Unexpected scanner dependency: ' + name)
+        }
+      },
       process, console, Set,
     })
     expect(await module.exports.searchMatchingFiles('/owned', ['.exe'])).toEqual({ success: true, files: [

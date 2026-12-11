@@ -329,8 +329,8 @@ describe('AppSearchField', () => {
     const input = declarationsFor(compiledCss, `.app-search-field__input${scope}`)
     const clear = declarationsFor(compiledCss, `.app-search-field__clear${scope}`)
     const icon = declarationsFor(compiledCss, `.app-search-field__leading-icon${scope}`)
-    const focus = declarationsFor(compiledCss, `.app-search-field${scope}:focus-within`)
-    const inputFocus = declarationsFor(compiledCss, `.app-search-field__input${scope}:focus-visible`)
+    const focus = declarationsFor(compiledCss, `.app-search-field${scope}:focus-within:not(.app-search-field--disabled)`)
+    const inputFocus = declarationsFor(compiledCss, `.app-search-field__input${scope}:focus`)
     const clearFocus = declarationsFor(compiledCss, `.app-search-field__clear${scope}:focus-visible`)
 
     expect(root).toMatchObject({
@@ -364,7 +364,13 @@ describe('AppSearchField', () => {
       'place-items': 'center',
     })
     expect(focus['border-color']).toBe('var(--color-primary)')
-    expect(inputFocus.outline).toBe('0.125rem solid var(--color-primary)')
+    expect(focus['box-shadow']).toBe('0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent)')
+    expect(inputFocus.outline).toBe('none')
+    const forcedColors = compiledCss.nodes.find(node =>
+      node.type === 'atrule' && node.name === 'media' && node.params === '(forced-colors: active)',
+    )
+    expect(forcedColors?.toString()).toContain('outline: 2px solid Highlight')
+    expect(forcedColors?.toString()).toContain('outline-color: ButtonText')
     expect(clearFocus.outline).toBe('0.125rem solid var(--color-primary)')
   })
 

@@ -575,6 +575,9 @@ describe('GenericResourceView 页面内筛选仍真实工作（真实挂载）',
     return async (filePath: string): Promise<{ success: boolean; data?: unknown; error?: string }> => {
       const { existsSync, readdirSync, readFileSync: rfs } = await import('node:fs')
       const { resolve: rp } = await import('node:path')
+      if (!/^configs\/pages\/[\w.-]+\.json$/.test(filePath)) {
+        return { success: false, error: 'nf:' + filePath }
+      }
       const exact = rp(process.cwd(), filePath)
       if (existsSync(exact)) {
         return { success: true, data: JSON.parse(rfs(exact, 'utf8')) }
@@ -631,6 +634,8 @@ describe('GenericResourceView 页面内筛选仍真实工作（真实挂载）',
         openFolder: vi.fn(async () => ({ success: true })),
         openFileFolder: vi.fn(async () => ({ success: true })),
         mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
+        mediaGroupListUngrouped: vi.fn(async () => ({ ok: true, data: [] })),
+        onMediaGroupsChanged: vi.fn(() => vi.fn()),
         recommendQuery: vi.fn(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
       }))
       if (reportCancelledFixtureStage(apiFixture, fixtureStartedAt)) return null

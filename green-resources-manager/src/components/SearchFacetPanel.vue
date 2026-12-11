@@ -25,20 +25,36 @@
       {{ $t('search.facet.noTags') }}
     </p>
     <div v-else-if="facets.length > 0" class="sfp-list">
-      <div v-for="facet in facets" :key="facet.tagCanonical" class="sfp-item" :data-facet-tag="facet.tagCanonical">
-        <span class="sfp-tag">#{{ facet.tagDisplay }}</span>
+      <div
+        v-for="facet in facets"
+        :key="facet.tagCanonical"
+        class="sfp-item"
+        :data-facet-tag="facet.tagCanonical"
+      >
+        <button
+          class="sfp-btn sfp-btn-include"
+          type="button"
+          :data-facet-count="String(facet.includeCount)"
+          data-facet-action="include"
+          @click="$emit('facet-include', facet)"
+          :title="$t('search.facet.includeHint', { tag: facet.tagDisplay, count: facet.includeCount })"
+          :aria-label="$t('search.facet.includeHint', { tag: facet.tagDisplay, count: facet.includeCount })"
+        >
+          <span class="sfp-tag">#{{ facet.tagDisplay }}</span>
+          <span class="sfp-count">{{ facet.includeCount }}</span>
+        </button>
         <div class="sfp-actions" role="group" :aria-label="$t('search.facet.actionsFor', { tag: facet.tagDisplay })">
           <button
-            class="sfp-btn sfp-btn-include"
+            class="sfp-btn sfp-btn-exclude"
             type="button"
-            :data-facet-count="String(facet.includeCount)"
-            data-facet-action="include"
-            @click="$emit('facet-include', facet)"
-            :title="$t('search.facet.includeHint', { tag: facet.tagDisplay, count: facet.includeCount })"
-            :aria-label="$t('search.facet.includeHint', { tag: facet.tagDisplay, count: facet.includeCount })"
+            :data-facet-count="String(facet.excludeCount)"
+            data-facet-action="exclude"
+            @click="$emit('facet-exclude', facet)"
+            :title="$t('search.facet.excludeHint', { tag: facet.tagDisplay, count: facet.excludeCount })"
+            :aria-label="$t('search.facet.excludeHint', { tag: facet.tagDisplay, count: facet.excludeCount })"
           >
-            <span class="sfp-btn-label">{{ $t('search.facet.includeLabel') }}</span>
-            <span class="sfp-count">{{ facet.includeCount }}</span>
+            <span class="sfp-btn-label" aria-hidden="true">−</span>
+            <span class="sfp-count">{{ facet.excludeCount }}</span>
           </button>
           <button
             class="sfp-btn sfp-btn-any"
@@ -49,20 +65,8 @@
             :title="$t('search.facet.anyHint', { tag: facet.tagDisplay, count: facet.anyCount })"
             :aria-label="$t('search.facet.anyHint', { tag: facet.tagDisplay, count: facet.anyCount })"
           >
-            <span class="sfp-btn-label">{{ $t('search.facet.anyLabel') }}</span>
+            <span class="sfp-btn-label" aria-hidden="true">+</span>
             <span class="sfp-count">{{ facet.anyCount }}</span>
-          </button>
-          <button
-            class="sfp-btn sfp-btn-exclude"
-            type="button"
-            :data-facet-count="String(facet.excludeCount)"
-            data-facet-action="exclude"
-            @click="$emit('facet-exclude', facet)"
-            :title="$t('search.facet.excludeHint', { tag: facet.tagDisplay, count: facet.excludeCount })"
-            :aria-label="$t('search.facet.excludeHint', { tag: facet.tagDisplay, count: facet.excludeCount })"
-          >
-            <span class="sfp-btn-label">{{ $t('search.facet.excludeLabel') }}</span>
-            <span class="sfp-count">{{ facet.excludeCount }}</span>
           </button>
         </div>
       </div>
@@ -132,52 +136,80 @@ export default defineComponent({
 .sfp-retry:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
 .sfp-list { display: grid; gap: 0; }
 .sfp-item {
+  position: relative;
   display: grid;
-  gap: var(--spacing-xs);
+  grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;
-  padding-block: var(--spacing-sm);
   border-bottom: 1px solid var(--border-color);
 }
 .sfp-tag {
   min-width: 0;
-  padding-inline-start: var(--spacing-xs);
-  border-inline-start: 2px solid var(--color-primary);
-  overflow-wrap: anywhere;
+  overflow: hidden;
   color: var(--text-primary);
-  font-size: var(--font-size-md);
   font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sfp-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-xs); }
+.sfp-actions {
+  display: flex;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
 .sfp-btn {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--spacing-xs);
   min-width: 0;
   min-height: 44px;
   padding-inline: var(--spacing-xs);
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-card);
+  background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   font: inherit;
   font-size: var(--font-size-sm);
-  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
-.sfp-btn:hover { border-color: var(--color-primary); background: var(--bg-input-hover); color: var(--text-primary); }
-.sfp-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.sfp-btn-include { justify-content: space-between; text-align: start; }
+.sfp-btn-include .sfp-count {
+  padding: 2px var(--spacing-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+}
+.sfp-actions .sfp-btn { min-width: 44px; }
+.sfp-btn:hover { background: var(--bg-input-hover); color: var(--text-primary); }
+.sfp-btn:focus-visible { outline: 3px solid var(--color-primary); outline-offset: -3px; }
 .sfp-btn-label,
-.sfp-count {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  text-align: center;
+.sfp-count { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+.sfp-btn-label { flex-shrink: 0; line-height: 1.2; }
+.sfp-count { flex-shrink: 0; color: var(--text-secondary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.sfp-btn-exclude:hover { color: var(--color-error); }
+
+@media (hover: hover) and (pointer: fine) {
+  .sfp-item { min-height: 30px; }
+  .sfp-btn { min-height: 0; }
+  .sfp-actions .sfp-btn { min-width: 26px; }
+
+  .sfp-item:not(:is(:hover, :focus-within)) .sfp-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sfp-item:not(:is(:hover, :focus-within)) .sfp-btn-include::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
 }
-.sfp-btn-label { line-height: 1.2; }
-.sfp-count { color: var(--text-secondary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; line-height: 1.2; }
-.sfp-btn-exclude:hover { border-color: var(--color-error); color: var(--color-error); }
+
+@media (any-pointer: coarse) {
+  .sfp-btn { min-height: 44px; }
+  .sfp-actions .sfp-btn { min-width: 44px; }
+  .sfp-item:not(:is(:hover, :focus-within)) .sfp-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sfp-item:not(:is(:hover, :focus-within)) .sfp-btn-include::after { content: none; }
+}
 
 :global([data-theme='b'] .search-facet-panel .sfp-item) { border-bottom-style: dashed; }
 
@@ -195,6 +227,6 @@ export default defineComponent({
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sfp-btn { transition: none; }
+  .sfp-actions { transition: none; }
 }
 </style>

@@ -207,8 +207,8 @@ export default defineComponent({
   gap: var(--spacing-xs);
   width: 100%;
   min-width: 0;
-  max-width: 1100px;
-  margin: 0 auto var(--spacing-md);
+  box-sizing: border-box;
+  margin-block-end: var(--spacing-md);
   padding: var(--spacing-sm) var(--spacing-md);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);

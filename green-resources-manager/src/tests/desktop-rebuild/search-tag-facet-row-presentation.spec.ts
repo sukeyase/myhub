@@ -17,7 +17,7 @@ const LONG_FACET: SearchFacet = {
 
 const REPLACED_FACET: SearchFacet = {
   tagCanonical: 'topic_stable_key',
-  tagDisplay: '当前标签🌿-with-a-long-name',
+  tagDisplay: '当前标签-with-a-long-name',
   includeCount: 700001,
   anyCount: 0,
   excludeCount: 42,
@@ -110,7 +110,7 @@ describe('SearchFacetPanel Tag row presentation', () => {
     await withChineseLocale(async () => {
       const facet: SearchFacet = {
         tagCanonical: 'topic_payload',
-        tagDisplay: '完整 payload🌱',
+        tagDisplay: '完整 payload',
         includeCount: 13,
         anyCount: 21,
         excludeCount: 34,
@@ -125,7 +125,20 @@ describe('SearchFacetPanel Tag row presentation', () => {
         })
         unmountPanel = () => panel.unmount()
 
-        await panel.get('[data-facet-action="include"]').trigger('click')
+        const include = panel.get<HTMLButtonElement>('button[data-facet-action="include"]')
+        const exclude = panel.get<HTMLButtonElement>('button[data-facet-action="exclude"]')
+        const any = panel.get<HTMLButtonElement>('button[data-facet-action="any"]')
+        expect(include.get('.sfp-tag').text()).toBe(`#${facet.tagDisplay}`)
+        expect(exclude.get('.sfp-btn-label').text()).toBe('−')
+        expect(any.get('.sfp-btn-label').text()).toBe('+')
+        for (const [button, count] of [[include, 13], [exclude, 34], [any, 21]] as const) {
+          expect(button.attributes('aria-label')).toContain(facet.tagDisplay)
+          expect(button.attributes('aria-label')).toContain(String(count))
+          expect(button.attributes('type')).toBe('button')
+          button.element.focus()
+          expect(document.activeElement).toBe(button.element)
+        }
+        await include.get('.sfp-tag').trigger('click')
         await panel.get('[data-facet-action="any"]').trigger('click')
         await panel.get('[data-facet-action="exclude"]').trigger('click')
 
@@ -226,47 +239,24 @@ describe('SearchFacetPanel Tag row presentation', () => {
     })
   })
 
-  it('uses centered vertical actions with wrapping counts while leaving layout pixels to runtime review', () => {
+  it('styles compact fine-pointer rows and keeps secondary actions reachable with focus or touch', () => {
     const styles = scopedFacetStyles()
-    const actions = cssRuleBody(styles, /^\.sfp-actions\s*\{/m)
-    const button = cssRuleBody(styles, /^\.sfp-btn\s*\{/m)
-    const label = cssRuleBody(styles, /^\.sfp-btn-label,\s*\.sfp-count\s*\{/m)
-    const tag = cssRuleBody(styles, /^\.sfp-tag\s*\{/m)
-    const list = cssRuleBody(styles, /^\.sfp-list\s*\{/m)
-    const item = cssRuleBody(styles, /^\.sfp-item\s*\{/m)
-    const surfaceRules = [
-      cssRuleBody(styles, /^\.search-facet-panel\s*\{/m),
-      item,
-      button,
-    ].join('\n')
+    const desktop = cssRuleBody(styles, /@media \(hover: hover\) and \(pointer: fine\)\s*\{/)
+    const touch = cssRuleBody(styles, /@media \(any-pointer: coarse\)\s*\{/)
+    const restingActions = /\.sfp-item:not\(:is\(:hover, :focus-within\)\) \.sfp-actions\s*\{/
+    const restingInclude = /\.sfp-item:not\(:is\(:hover, :focus-within\)\) \.sfp-btn-include::after\s*\{/
 
-    expect(actions).toMatch(/grid-template-columns\s*:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/)
-    expect(button).toMatch(/flex-direction\s*:\s*column/)
-    expect(button).toMatch(/align-items\s*:\s*center/)
-    expect(button).toMatch(/justify-content\s*:\s*center/)
-    expect(button).toMatch(/min-width\s*:\s*0/)
-    expect(button).toMatch(/min-height\s*:\s*44px/)
-    expect(button).not.toMatch(/(?:^|;)\s*height\s*:/)
-    expect(label).toMatch(/min-width\s*:\s*0/)
-    expect(label).toMatch(/max-width\s*:\s*100%/)
-    expect(label).toMatch(/overflow-wrap\s*:\s*anywhere/)
-    expect(tag).toMatch(/min-width\s*:\s*0/)
-    expect(tag).toMatch(/overflow-wrap\s*:\s*anywhere/)
-    expect(tag).not.toMatch(/text-overflow\s*:/)
-    expect(tag).not.toMatch(/line-clamp\s*:/)
-
-    const count = cssRuleBody(styles, /^\.sfp-count\s*\{(?=[^}]*font-variant-numeric)/m)
-    expect(count).toMatch(/font-variant-numeric\s*:\s*tabular-nums/)
-    expect(count).not.toMatch(/white-space\s*:\s*nowrap/)
-
+    expect(cssRuleBody(desktop, /\.sfp-item\s*\{/)).toContain('min-height: 30px')
+    expect(cssRuleBody(desktop, restingActions)).toContain('opacity: 0')
+    expect(cssRuleBody(desktop, restingActions)).toContain('pointer-events: none')
+    expect(cssRuleBody(desktop, restingInclude)).toContain('inset: 0')
+    expect(cssRuleBody(touch, /\.sfp-btn\s*\{/)).toContain('min-height: 44px')
+    expect(cssRuleBody(touch, /\.sfp-actions \.sfp-btn\s*\{/)).toContain('min-width: 44px')
+    expect(cssRuleBody(touch, restingActions)).toContain('opacity: 1')
+    expect(cssRuleBody(touch, restingActions)).toContain('pointer-events: auto')
+    expect(cssRuleBody(touch, restingInclude)).toContain('content: none')
+    expect(cssRuleBody(styles, /\.sfp-btn:focus-visible\s*\{/)).toContain('outline: 3px solid var(--color-primary)')
+    expect(cssRuleBody(styles, /\.sfp-btn-include \.sfp-count\s*\{/)).toContain('background: var(--color-primary-soft)')
     expect(styles).not.toMatch(/\boverflow-y\s*:\s*(?:auto|scroll)\b/)
-    expect(list).not.toMatch(/\bmax-height\s*:/)
-    expect(list).not.toMatch(/\boverflow(?:-y)?\s*:\s*(?:auto|scroll)\b/)
-    expect(item).not.toMatch(/\bmax-height\s*:/)
-    expect(item).not.toMatch(/\boverflow(?:-y)?\s*:\s*(?:auto|scroll)\b/)
-    expect(surfaceRules).not.toMatch(/\bbox-shadow\s*:/)
-    expect(styles).toContain(":global([data-theme='b'] .search-facet-panel .sfp-item)")
-    expect(styles).toContain('border-bottom-style: dashed')
-    expect(styles).toContain(":global([data-theme='d'] .search-facet-panel .sfp-title::after)")
   })
 })

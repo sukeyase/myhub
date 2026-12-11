@@ -554,9 +554,16 @@ describe('AppChip typography', () => {
       )
       expectDirectiveExpression(
         chipEntry.node,
+        'if',
+        null,
+        "hit.availability === 'missing' || hit.availability === 'drive-offline'",
+        'Search ' + branch.label + ' exceptional availability',
+      )
+      expectDirectiveExpression(
+        chipEntry.node,
         'bind',
         'tone',
-        'availTone(hit.availability)',
+        "hit.availability === 'missing' ? 'error' : 'warning'",
         'Search ' + branch.label + ' availability tone',
       )
       expect(staticAttributeValue(chipEntry.node, 'class', 'Search ' + branch.label + ' compact class')).toBe(
