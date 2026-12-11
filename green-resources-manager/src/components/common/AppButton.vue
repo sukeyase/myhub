@@ -243,9 +243,13 @@ function handleClick(event: MouseEvent) {
     --button-solid-active: #991b1b;
     --button-solid-ink: #fff;
 
-    &.fun-button--soft:hover:not(:disabled),
-    &.fun-button--soft:active:not(:disabled) {
-      background: color-mix(in srgb, var(--button-tint) 8%, transparent);
+    &.fun-button--soft {
+      background: color-mix(in srgb, var(--button-tint) 3%, transparent);
+
+      &:hover:not(:disabled),
+      &:active:not(:disabled) {
+        background: color-mix(in srgb, var(--button-tint) 4%, transparent);
+      }
     }
   }
 

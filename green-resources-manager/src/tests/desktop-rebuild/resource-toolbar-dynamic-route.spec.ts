@@ -85,7 +85,7 @@ async function openPage(id: string, overrides?: Record<string, unknown>, folderI
         AdaptiveWorkspaceShell: { template: '<div><slot name="main" /></div>' },
         LibraryPageFrame: { template: '<div><slot /></div>' },
         BaseView: false, GameToolbar: false, Toolbar: false, ResourceViewOptions: false, AppSegmentedControl: false,
-        AppSearchField: false,
+        AppSearchField: false, AppButton: false, AppSelect: false,
         'fun-button': { template: '<button><slot /></button>' },
         'fun-empty-state': true, 'fun-pagination': true, 'fun-context-menu': true,
       },
@@ -107,7 +107,11 @@ function assertControls(wrapper: VueWrapper, id: string) {
     expect(toolbar.findAll('button').filter(button => button.text() === item.label)).toHaveLength(1)
   }
   expect(toolbar.findAll('input[type="text"]')).toHaveLength(1)
-  expect(toolbar.findAll('select')).toHaveLength(1)
+  expect(toolbar.findAll('button[role="combobox"]')).toHaveLength(1)
+  expect(toolbar.get('.grm-desktop-toolbar__action--multi-select').classes()).toContain('fun-button--soft')
+  for (const item of config.toolbarConfig.items.filter(item => ['showAddDialog', 'showBatchImportDialog'].includes(item.action ?? ''))) {
+    expect(button(wrapper, item.label!).classes()).toContain('fun-button--solid')
+  }
   expect(toolbar.props('sortOptions')).toEqual(config.sortOptions.map(({ id, label }) => ({ id, label })))
   for (const type of ['multi-select', 'layout', 'sort']) {
     expect(toolbar.props('items').filter((item: { type: string }) => item.type === type)).toHaveLength(1)

@@ -15,6 +15,11 @@
 //   - 仅使用语义令牌；正式 UI 无 Emoji
 // =============================================================================
 
+// AppSelect keeps DOM focus in the overlay while its listbox is under body.
+body:has(.batch-import-overlay [role="dialog"][aria-owns]) > .fun-select__popup {
+  z-index: calc(var(--z-modal, 3000) + 1);
+}
+
 .batch-import-overlay {
   position: fixed;
   top: 0;
@@ -85,7 +90,8 @@
 }
 
 // 关闭按钮：44×44 命中目标，仅图标
-.batch-import__close-btn {
+.batch-import__header .app-icon-button.batch-import__close-btn {
+  --icon-button-size: 44px;
   width: 44px;
   height: 44px;
   flex-shrink: 0;

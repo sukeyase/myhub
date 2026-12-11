@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppButton from '../common/AppButton.vue'
+import AppSelect from '../common/AppSelect.vue'
+import AppSegmentedControl from '../common/AppSegmentedControl.vue'
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import AppModal from '../common/AppModal.vue'
 import type { Dossier, DossierArtworkSource, DossierInput, DossierRole } from '../../types/dossiers'
 import type { FacetResourceItem } from '../../types/facets'
@@ -14,6 +17,10 @@ import { openUnifiedCoverStudio, unifiedCoverStudioRequest } from '../../composa
 const props = defineProps<{ request: DossierStudioRequest }>()
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 const mode = ref(props.request.mode ?? 'create')
+const controlId = 'dossier-studio-select-' + useId()
+const kindId = controlId + '-kind'
+const ratingId = controlId + '-rating'
+const roleId = controlId + '-role'
 const createdId = ref('')
 const editing = computed(() => Boolean(createdId.value || (props.request.dossier && props.request.mode !== 'attach')))
 const artworkId = computed(() => editing.value ? createdId.value || props.request.dossier?.id : undefined)
@@ -21,6 +28,9 @@ const artworkAvailable = canOpenCoverStudio()
 let ownedCoverRequest: typeof unifiedCoverStudioRequest.value = null
 const entities = computed(() => [...(props.request.entities ?? [])])
 const kinds = ['character', 'creator', 'work'] as const
+const roles = ['member', 'featured', 'attachment'] as const
+const modes = ['create', 'attach'] as const
+const ratingOptions = [0, 1, 2, 3, 4, 5].map(value => ({ value, label: String(value) }))
 const form = ref<DossierInput>({ title: '', kind: 'character', attributes: studioAttributeTemplate('character') })
 const initialRequest = props.request
 const hosted = dossierStudioRequest.value === initialRequest
@@ -39,9 +49,9 @@ const offset = ref(0)
 const role = ref<DossierRole>('member')
 const layer = ref<HTMLElement>()
 let returnFocus: HTMLElement | null = null
-const focusable = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'
+const focusable = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), textarea:not(:disabled)'
 function keydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !event.defaultPrevented) {
     event.preventDefault()
     event.stopPropagation()
     if (!saving.value) close()
@@ -84,8 +94,8 @@ function applyInput(input: DossierInput) {
 function combineCandidates(items: FacetResourceItem[]) {
   return Array.from(new Map(items.map(item => [item.resourceType + ':' + item.resourceId, item])).values())
 }
-function changeKind(event: Event) {
-  const kind = (event.target as HTMLSelectElement).value as DossierInput['kind']
+function changeKind(value: string) {
+  const kind = value as DossierInput['kind']
   const previous = studioAttributeTemplate(form.value.kind)
   const attributes = form.value.attributes ?? []
   form.value.kind = kind
@@ -297,14 +307,13 @@ async function save(openSlot?: ArtworkSlot) {
   <AppModal :model-value="true" :title="t(editing ? 'edit' : 'studio')" max-width="58rem"
     :close-label="i18n.global.t('common.close')" :close-disabled="saving" @update:model-value="close">
     <div role="dialog" aria-modal="true" :aria-label="t('studio')" class="dossier-studio">
-      <div v-if="!editing && entities.length" class="dossier-studio__modes">
-        <button v-for="option in (['create', 'attach'] as const)" :key="option" type="button"
-          :aria-pressed="mode === option" :disabled="saving" @click="mode = option; failure = false">{{ t(option) }}</button>
-      </div>
-      <label v-if="entities.length">{{ t('role') }}
-        <select v-model="role" :disabled="saving">
-          <option v-for="option in (['member', 'featured', 'attachment'] as const)" :key="option" :value="option">{{ t(option) }}</option>
-        </select>
+      <AppSegmentedControl v-if="!editing && entities.length" :model-value="mode"
+        :options="modes.map(value => ({ value, label: t(value), disabled: saving }))"
+        :aria-label="t('studio')" pressed @update:model-value="mode = $event; failure = false" />
+      <label v-if="entities.length" :for="roleId">{{ t('role') }}
+        <AppSelect :id="roleId" :model-value="role" :disabled="saving"
+          :options="roles.map(value => ({ value, label: t(value) }))"
+          @update:model-value="role = $event as DossierRole" />
       </label>
       <p v-if="failure || (draftError && mode === 'create')" role="alert">{{ t('failure') }}
         <button v-if="draftError && mode === 'create'" type="button" @click="loadDraft">{{ i18n.global.t('categories.discovery.retry') }}</button>
@@ -349,7 +358,10 @@ async function save(openSlot?: ArtworkSlot) {
         </section>
         <form id="dossier-studio-form" class="dossier-studio__fields" @submit.prevent="save()">
           <fieldset :disabled="saving">
-            <label>{{ t('type') }}<select :value="form.kind" @change="changeKind"><option v-for="kind in kinds" :key="kind" :value="kind">{{ t(kind) }}</option></select></label>
+            <label :for="kindId">{{ t('type') }}
+              <AppSelect :id="kindId" :model-value="form.kind" :disabled="saving"
+                :options="kinds.map(value => ({ value, label: t(value) }))" @update:model-value="changeKind" />
+            </label>
             <label>{{ t('title') }}<input v-model="form.title" required /></label>
             <label>{{ t('subtitle') }}<input v-model="form.subtitle" /></label>
             <label>{{ t('aliases') }}<textarea v-model="aliases" rows="2" /></label>
@@ -362,9 +374,12 @@ async function save(openSlot?: ArtworkSlot) {
                 <input v-model="row.value" :aria-label="t('value')" :placeholder="t('value')" />
                 <button type="button" @click="form.attributes?.splice(index, 1)">{{ t('remove') }}</button>
               </div>
-              <button type="button" @click="form.attributes?.push({ label: '', value: '' })">{{ t('add') }}</button>
+              <AppButton variant="soft" :disabled="saving" @click="form.attributes?.push({ label: '', value: '' })">{{ t('add') }}</AppButton>
             </fieldset>
-            <label>{{ t('rating') }}<input v-model.number="form.rating" type="number" min="0" max="5" step="1" /></label>
+            <label :for="ratingId">{{ t('rating') }}
+              <AppSelect :id="ratingId" :model-value="form.rating ?? 0" :options="ratingOptions"
+                :disabled="saving" @update:model-value="form.rating = Number($event)" />
+            </label>
             <fieldset>
               <legend>{{ t('related') }}</legend>
               <label>{{ t('search') }}<input v-model="query" type="search" /></label>
@@ -384,7 +399,8 @@ async function save(openSlot?: ArtworkSlot) {
       </div>
     </div>
     <template #footer>
-      <button class="dossier-studio__submit" type="button" :disabled="!canSave" @click="save()">{{ t(mode === 'attach' ? 'attach' : 'save') }}</button>
+      <AppButton variant="soft" :disabled="saving" @click="close">{{ i18n.global.t('common.cancel') }}</AppButton>
+      <AppButton class="dossier-studio__submit" type="primary" variant="solid" :disabled="!canSave" @click="save()">{{ t(mode === 'attach' ? 'attach' : 'save') }}</AppButton>
     </template>
   </AppModal>
   </div>
@@ -393,11 +409,13 @@ async function save(openSlot?: ArtworkSlot) {
 
 <style scoped>
 .dossier-studio-layer :deep(.fun-modal__overlay) { z-index: 3200; }
+/* The lists are teleported to body and must sit above this overlay. */
+:global(.fun-select__popup[aria-labelledby^="dossier-studio-select-"]) { z-index: 3201; }
 .dossier-studio { display: grid; gap: 14px; }
 .dossier-studio__layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px; }
 .dossier-studio__options button { display: flex; gap: 6px; align-items: center; }
 .dossier-studio__thumbnail { width: 30px; height: 38px; flex: none; object-fit: cover; }
-.dossier-studio__modes, .dossier-studio__options { display: flex; flex-wrap: wrap; gap: 6px; }
+.dossier-studio__options { display: flex; flex-wrap: wrap; gap: 6px; }
 .dossier-studio__preview { position: relative; isolation: isolate; display: grid; justify-items: center; gap: 8px; padding: 16px; border-radius: var(--radius-lg); background: var(--color-primary-soft); text-align: center; overflow: hidden; }
 .dossier-studio__preview > img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
 .dossier-studio__preview::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent, var(--bg-popover) 90%); }
@@ -410,9 +428,9 @@ async function save(openSlot?: ArtworkSlot) {
 .dossier-studio__choice > input[type="radio"] { flex-shrink: 0; }
 .dossier-studio__choice > span { min-inline-size: 0; overflow-wrap: anywhere; }
 .dossier-studio__attribute { display: grid; grid-template-columns: 1fr 1fr auto; gap: 5px; margin-bottom: 5px; }
-.dossier-studio :is(input, textarea, select, button), .dossier-studio__submit { min-width: 0; color: inherit; background: var(--bg-popover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; }
-.dossier-studio [aria-pressed="true"], .dossier-studio__submit:not(:disabled) { background: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
-.dossier-studio__submit { margin-inline-start: auto; }
-.dossier-studio :is(input, select, textarea, button):focus-visible, .dossier-studio__submit:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+/* Native fields and the remaining bespoke artwork and form buttons. */
+.dossier-studio :is(input, textarea, button:not([class])) { min-width: 0; color: inherit; background: var(--bg-popover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; }
+.dossier-studio__options [aria-pressed="true"] { background: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
+.dossier-studio :is(input, textarea, button:not([class])):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 @media (max-width: 640px) { .dossier-studio__layout { grid-template-columns: 1fr; } }
 </style>

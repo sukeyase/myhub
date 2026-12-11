@@ -7,16 +7,16 @@
       :icon="resolveIconKey(category?.icon || 'folder')"
     >
       <template #actions>
-        <button class="category-btn" @click="goBack">
+        <AppButton type="secondary" size="sm" variant="soft" class="category-btn" @click="goBack">
           <AppIcon name="chevron-left" decorative size="14" /> {{ backLabel }}
-        </button>
-        <button class="category-btn" @click="openInSearch"><AppIcon name="search" decorative size="14" /> {{ t('categories.card.searchIn') }}</button>
-        <button class="category-btn category-btn-primary" @click="openCategoryImport('files')">
+        </AppButton>
+        <AppButton type="secondary" size="sm" variant="soft" @click="openInSearch"><AppIcon name="search" decorative size="14" /> {{ t('categories.card.searchIn') }}</AppButton>
+        <AppButton type="primary" size="sm" variant="solid" class="category-btn-primary" @click="openCategoryImport('files')">
           <AppIcon name="file" decorative size="14" /> {{ t('categories.detail.importResources') }}
-        </button>
-        <button class="category-btn" @click="openCategoryImport('folder')">
+        </AppButton>
+        <AppButton type="primary" size="sm" variant="solid" @click="openCategoryImport('folder')">
           <AppIcon name="folder" decorative size="14" /> {{ t('categories.detail.importFolder') }}
-        </button>
+        </AppButton>
       </template>
     </AppPageHeader>
 
@@ -66,9 +66,9 @@
 
     <div v-if="!loading && !loadError" class="category-resource-toolbar">
       <ResourceViewOptions v-model="viewMode" v-model:cover-fit="coverFit" />
-      <button v-if="creatorFilter" type="button" class="creator-filter" @click="creatorFilter = null">
+      <AppButton v-if="creatorFilter" type="secondary" size="sm" variant="soft" class="creator-filter" @click="creatorFilter = null">
         {{ t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
-      </button>
+      </AppButton>
       <span class="category-resource-toolbar__count">
         {{ t('categories.detail.resourceCount', { count: total }) }}
       </span>
@@ -82,10 +82,10 @@
         type="search"
         @clear="keywordFilter = ''"
       />
-      <label class="category-resource-toolbar__control category-resource-sort">
-        <span>{{ t('common.sort') }}</span>
-        <AppSelect v-model="sortBy" class="category-resource-select" :options="sortOptions" />
-      </label>
+      <div class="category-resource-toolbar__control category-resource-sort">
+        <label :for="sortControlId">{{ t('common.sort') }}</label>
+        <AppSelect :id="sortControlId" v-model="sortBy" class="category-resource-select" size="sm" :options="sortOptions" />
+      </div>
       <label class="category-resource-toolbar__control category-resource-size">
         <span>{{ t('categories.detail.cardSize') }}</span>
         <AppSlider v-model="cardSize" input-id="category-resource-card-size" :min="140" :max="260" :step="20" unit="px" />
@@ -229,7 +229,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, computed, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useId, defineComponent, ref, computed, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import i18n from '../locales'
 import { useRouter } from 'vue-router'
 import MediaCard from '../components/MediaCard.vue'
@@ -243,6 +243,7 @@ import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { hasFacetDiscovery, navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
+import AppButton from '../components/common/AppButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
@@ -287,7 +288,7 @@ const IDENTITY_TO_PAGE: Record<string, string> = {
 
 export default defineComponent({
   name: 'CategoryResourceView',
-  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppIcon, AppPageHeader, AppStateBlock, AppSelect, AppSlider, AppSearchField, DetailPanel, FunContextMenu },
+  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppButton, AppIcon, AppPageHeader, AppStateBlock, AppSelect, AppSlider, AppSearchField, DetailPanel, FunContextMenu },
   props: {
     categoryId: { type: String, required: true },
   },
@@ -304,6 +305,7 @@ export default defineComponent({
     const batchImportCoordinator = useBatchImportCoordinator()
     // 批 6｜categoryGet 已返回的 ancestors（根 → 直接父）；不另造读取 IPC。
     const ancestors = ref<CategoryRecord[]>([])
+    const sortControlId = useId()
     const sortBy = ref<'default' | 'nameAsc' | 'nameDesc' | 'addedDesc'>('default')
     const viewMode = useResourceViewPreference(() => 'category.' + props.categoryId, 'masonry')
     const coverFit = ref<'cover' | 'contain'>('cover')
@@ -907,7 +909,7 @@ export default defineComponent({
     return {
       t,
       viewMode, coverFit, creatorFilter, handleCreatorClick, coverIdentity, canFavoriteCard, cardFavorite, toggleCardFavorite, legacyGridStyle,
-      category, sortBy, sortOptions, currentPage, keywordFilter, cardSize,
+      category, sortBy, sortOptions, sortControlId, currentPage, keywordFilter, cardSize,
       rawItems: members.rawItems,
       total: members.total,
       loading: members.loading,
@@ -946,12 +948,12 @@ export default defineComponent({
 .category-resource-preview { flex: 0 0 min(360px, 34%); min-width: 270px; max-height: 100%; overflow-y: auto; padding: var(--spacing-md, 12px); border: 1px solid var(--surface-border-color, var(--border-color)); border-radius: var(--radius-lg, 12px); background: var(--surface-popover-background, var(--bg-card)); backdrop-filter: var(--surface-sheet-filter, none); -webkit-backdrop-filter: var(--surface-sheet-filter, none); box-shadow: var(--surface-sheet-shadow, var(--shadow-sm)); }
 .category-resource-preview__header { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm, 8px); margin-bottom: var(--spacing-md, 12px); }
 .category-resource-preview__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; }
-.category-resource-sort { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.category-resource-sort { max-inline-size: 100%; }
 .category-resource-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-md, 12px); padding: var(--spacing-md, 12px) 0; }
 .category-resource-toolbar__count { flex: 0 0 auto; color: var(--text-secondary); font-size: var(--font-size-sm, 12px); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .category-resource-toolbar__search { flex: 1 1 240px; min-width: min(240px, 100%); max-width: 420px; }
 .category-resource-toolbar__control { display: flex; align-items: center; gap: var(--spacing-sm, 8px); color: var(--text-secondary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
-.category-resource-toolbar :deep(.fun-select.category-resource-select) { flex: 0 1 180px; min-width: 150px; max-width: 220px; }
+.category-resource-toolbar :deep(.fun-select.category-resource-select) { flex: 0 1 180px; min-width: 0; max-width: 220px; }
 .category-resource-size { min-width: 220px; }
 .category-resource-size :deep(.fun-slider) { min-width: 150px; }
 /* 批 6｜面包屑：弱化路径导航（分类中心 / 祖先…… / 当前），祖先与中心段可点击。 */
@@ -984,14 +986,6 @@ export default defineComponent({
   font-size: 12px;
 }
 .category-resource-notice-error { background: var(--status-error-soft); }
-.creator-filter {
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  padding: 4px 10px;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  cursor: pointer;
-}
 .category-resource-pagination {
   display: flex;
   align-items: center;
@@ -1018,7 +1012,7 @@ export default defineComponent({
 .category-resource-pagination__pages button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .category-resource-pagination__pages button:disabled { opacity: 0.4; cursor: default; }
 .category-resource-pagination__pages .category-resource-loadmore { min-width: 0; min-height: 2.25rem; padding: 5px 12px; }
-.category-btn {
+.category-btn:not(.fun-button) {
   padding: 5px 14px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -1027,7 +1021,6 @@ export default defineComponent({
   cursor: pointer;
 }
 .category-btn:disabled { opacity: 0.5; cursor: default; }
-.category-btn-primary { color: var(--color-primary); border-color: color-mix(in srgb, var(--color-primary) 45%, var(--border-color)); }
 @media (max-width: 900px) {
   .category-resource-workspace.has-preview {
     flex-direction: column;

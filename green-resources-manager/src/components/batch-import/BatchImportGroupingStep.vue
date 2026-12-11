@@ -69,13 +69,18 @@
                 @input="updatePlan(pkg.packageId, 'creatorName', $event)" />
               <small>{{ codePointLength(planFor(pkg.packageId)?.creatorName || '') }}/80</small>
             </label>
-            <label v-if="pkg.albumEligible" class="batch-import-grouping__package-inline">
-              <span>{{ t('common.batchImport.smartPackagesStaticMode') }}</span>
-              <select :value="planFor(pkg.packageId)?.staticMode" :disabled="disabled" @change="updatePlan(pkg.packageId, 'staticMode', $event)">
-                <option value="album">{{ t('common.batchImport.smartPackagesAlbum') }}</option>
-                <option value="singles">{{ t('common.batchImport.smartPackagesSingles') }}</option>
-              </select>
-            </label>
+            <div v-if="pkg.albumEligible" class="batch-import-grouping__package-inline">
+              <label :for="staticModeId + '-' + pkg.packageId">{{ t('common.batchImport.smartPackagesStaticMode') }}</label>
+              <AppSelect
+                class="batch-import-grouping__static-select"
+                :id="staticModeId + '-' + pkg.packageId"
+                :model-value="planFor(pkg.packageId)?.staticMode ?? 'album'"
+                :options="staticModeOptions"
+                :disabled="disabled"
+                size="sm"
+                @update:model-value="updateStaticMode(pkg.packageId, $event)"
+              />
+            </div>
             <label v-if="!streamlined" class="batch-import__group-label">
               <input
                 type="checkbox"
@@ -132,8 +137,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppSelect from '../common/AppSelect.vue'
 import CandidateGroupPanel from '../CandidateGroupPanel.vue'
 import { useBatchImportCoordinator } from '../../composables/useBatchImportCoordinator'
 import type { GroupCandidateData, CandidateMemberData } from '../../types/MediaGroup'
@@ -149,6 +155,11 @@ const emit = defineEmits<{ close: [] }>()
 
 const { t } = useI18n()
 const coordinator = useBatchImportCoordinator()
+const staticModeId = useId()
+const staticModeOptions = computed(() => [
+  { value: 'album', label: t('common.batchImport.smartPackagesAlbum') },
+  { value: 'singles', label: t('common.batchImport.smartPackagesSingles') },
+])
 
 const groups = computed<GroupCandidateData[]>(() => coordinator.state.groupDraft?.groups || [])
 const enabled = computed<boolean>(() => coordinator.state.groupingEnabled)
@@ -187,10 +198,14 @@ function onPackageToggle(packageId: string) {
   coordinator.setMixedPackageSelection(packageId, !planFor(packageId)?.enabled)
 }
 
-function updatePlan(packageId: string, key: 'displayName' | 'title' | 'creatorName' | 'staticMode', event: Event) {
-  const target = event.target as HTMLInputElement | HTMLSelectElement
-  const value = key === 'staticMode' ? (target.value === 'album' ? 'album' : 'singles') : target.value
-  coordinator.updateMixedPackagePlan(packageId, { [key]: value } as any)
+function updatePlan(packageId: string, key: 'displayName' | 'title' | 'creatorName', event: Event) {
+  coordinator.updateMixedPackagePlan(packageId, { [key]: (event.target as HTMLInputElement).value })
+}
+
+function updateStaticMode(packageId: string, staticMode: string) {
+  if (staticMode === 'album' || staticMode === 'singles') {
+    coordinator.updateMixedPackagePlan(packageId, { staticMode })
+  }
 }
 
 function toggleCreatorCategory(packageId: string) {
@@ -363,12 +378,19 @@ watch(() => enabled.value, (v) => { if (v) initSelection(); if (!v) coordinator.
   gap: var(--spacing-xs, 4px);
 }
 
-.batch-import-grouping__package-fields > label:not(.batch-import__group-label):not(.batch-import-grouping__display-name-field) {
+.batch-import-grouping__package-fields > label:not(.batch-import__group-label):not(.batch-import-grouping__display-name-field),
+.batch-import-grouping__package-inline {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm, 8px);
   color: var(--text-secondary);
   font-size: var(--font-size-xs, 12px);
+}
+
+.batch-import-grouping__package-inline :deep(.fun-select.batch-import-grouping__static-select) {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
 }
 
 .batch-import-grouping__package-fields small {
@@ -398,8 +420,7 @@ watch(() => enabled.value, (v) => { if (v) initSelection(); if (!v) coordinator.
 
 .batch-import-grouping__package-error { color: var(--status-danger, #b91c1c) !important; }
 
-.batch-import-grouping__package-fields input:not([type=checkbox]),
-.batch-import-grouping__package-fields select {
+.batch-import-grouping__package-fields input:not([type=checkbox]) {
   flex: 1;
   min-width: 0;
   padding: var(--spacing-xs, 4px) var(--spacing-sm, 8px);

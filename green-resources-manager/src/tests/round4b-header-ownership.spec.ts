@@ -785,19 +785,20 @@ describe('Round 4B 页头所有权（App.vue 外壳 × 真实页面）', () => {
     await router.push({ name: 'category-center' })
     await flushPromises()
     await flushPromises()
-    const createBtn = w.find('.app-page-header__actions .category-btn-primary')
-    expect(createBtn.exists()).toBe(true)
-    await createBtn.trigger('click')
+    const createBtn = w.findAll('.app-page-header__actions button')
+      .find(button => button.text() === '新建分类')
+    expect(createBtn).toBeDefined()
+    await createBtn!.trigger('click')
     await flushPromises()
     expect(w.find('.category-dialog-overlay').exists()).toBe(true)
 
-    // category-resource：返回/搜索按钮位于 actions；排序 select 保留
+    // category-resource：页头提供返回和搜索，资源工具栏提供排序。
     await router.push({ name: 'category-detail', params: { categoryId: CUSTOM_ID } })
     await flushPromises()
     await flushPromises()
     const actions = w.find('.app-page-header__actions')
     expect(actions.exists()).toBe(true)
-    expect(actions.find('.category-resource-select').exists()).toBe(true)
+    expect(w.find('.category-resource-toolbar button.category-resource-select[role="combobox"]').exists()).toBe(true)
     // 返回按钮（categories.detail.back）+ 搜索按钮（categories.card.searchIn）在 actions 内
     expect(actions.text()).toContain('在搜索中查看')
     w.unmount()

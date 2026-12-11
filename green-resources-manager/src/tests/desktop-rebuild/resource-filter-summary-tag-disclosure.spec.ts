@@ -167,6 +167,7 @@ describe('desktop rebuild: ResourceFilterSummary tag disclosure', () => {
 
     expect(toggle.element.tagName).toBe('BUTTON')
     expect(toggle.attributes('type')).toBe('button')
+    expect(toggle.classes()).toEqual(expect.arrayContaining(['fun-button--sm', 'fun-button--soft', 'fun-button--block']))
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(toggle.attributes('aria-controls')).toBe(region.attributes('id'))
     expect(region.attributes('id')).not.toBe('')
@@ -204,11 +205,12 @@ describe('desktop rebuild: ResourceFilterSummary tag disclosure', () => {
 
     const summarySource = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceFilterSummary.vue'), 'utf8')
     const toggleRule = summarySource.match(/\.resource-filter-summary__tag-toggle\s*\{([^}]*)\}/s)?.[1] ?? ''
-    expect(toggleRule).toMatch(/min-height:\s*2rem;/)
-    expect(toggleRule).toMatch(/box-sizing:\s*border-box;/)
-    expect(toggleRule).toMatch(/flex-wrap:\s*wrap;/)
-    const coarseToggleRule = summarySource.match(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.resource-filter-summary \.resource-filter-summary__tag-toggle\s*\{([^}]*)\}/s)?.[1] ?? ''
-    expect(coarseToggleRule).toMatch(/min-height:\s*max\(2\.75rem,\s*44px\);/)
+    expect(toggleRule).toMatch(/min-height:\s*var\(--tag-toggle-height, var\(--button-height\)\);/)
+    expect(toggleRule).toMatch(/white-space:\s*normal;/)
+    const contentRule = summarySource.match(/\.resource-filter-summary__tag-toggle :deep\(\.fun-button__content\)\s*\{([^}]*)\}/s)?.[1] ?? ''
+    expect(contentRule).toMatch(/flex-wrap:\s*wrap;/)
+    const coarseToggleRule = summarySource.match(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.resource-filter-summary__tag-toggle\s*\{([^}]*)\}/s)?.[1] ?? ''
+    expect(coarseToggleRule).toMatch(/--tag-toggle-height:\s*44px;/)
   })
 
   it('keeps loading and empty feedback visible while folded and preserves the original prompts when opened', async () => {

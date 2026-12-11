@@ -108,7 +108,10 @@ describe('Category Center discovery', () => {
     expect(api.facetsListSummary).toHaveBeenLastCalledWith({
       dimension: 'tag', query: 'night', sortBy: 'count', offset: 0, limit: 24,
     })
-    await view.get('.facet-sort select').setValue('name')
+    const sort = view.get('.facet-sort [role="combobox"]')
+    await sort.trigger('click')
+    await sort.trigger('keydown', { key: 'ArrowDown' })
+    await sort.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(api.facetsListSummary).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'night', sortBy: 'name' }))
     await view.get('.facet-pager button:last-child').trigger('click')
@@ -165,7 +168,9 @@ describe('Category Center discovery', () => {
     await view.get('[aria-pressed="true"]').trigger('click')
     await flushPromises()
     expect(api.facetsPin).toHaveBeenCalledWith({ dimension: 'tag', canonical: tag.canonical, pinned: false })
-    await view.get('select[aria-label="Classify as Night Sky"]').setValue('series')
+    const reclassify = view.get('[role="combobox"][aria-label="Classify as Night Sky"]')
+    await reclassify.trigger('keydown', { key: 'End' })
+    await reclassify.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(api.facetsReclassify).toHaveBeenCalledWith({ dimension: 'tag', canonical: tag.canonical, targetDimension: 'series' })
   })

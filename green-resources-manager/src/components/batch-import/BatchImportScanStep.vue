@@ -14,12 +14,12 @@
       <span class="batch-import-scan__error-icon" aria-hidden="true"></span>
       <p class="batch-import-scan__error-message">{{ scanError }}</p>
       <div class="batch-import-scan__error-actions">
-        <fun-button class="batch-import-scan__retry-btn" :disabled="retrying" @click="emit('retry')">
+        <AppButton class="batch-import-scan__retry-btn" variant="solid" type="primary" :disabled="retrying" @click="emit('retry')">
           {{ t('common.workspace.retry') }}
-        </fun-button>
-        <fun-button class="batch-import-scan__close-btn" :disabled="retrying" @click="emit('close')">
+        </AppButton>
+        <AppButton class="batch-import-scan__close-btn" variant="soft" :disabled="retrying" @click="emit('close')">
           {{ t('common.cancel') }}
-        </fun-button>
+        </AppButton>
       </div>
     </div>
 
@@ -41,7 +41,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import FunButton from '../../fun-ui/basic/Button/FunButton.vue'
+import AppButton from '../common/AppButton.vue'
 import { batchImportResourceTypeLabel } from '../../utils/batchImportDisplay'
 
 defineProps<{

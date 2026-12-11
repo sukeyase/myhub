@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import AppButton from '../common/AppButton.vue'
+import AppSelect from '../common/AppSelect.vue'
 import AppIconButton from '../common/AppIconButton.vue'
 import AppSegmentedControl from '../common/AppSegmentedControl.vue'
 import type { UnifiedCoverStudioRequest } from '../../composables/useUnifiedCoverStudio'
@@ -34,6 +36,7 @@ const videoIndex = ref(0)
 const frames = shallowRef<{ percent: number; time: number; blob: Blob; url: string }[]>([])
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/x-ms-bmp'])
 const videos = computed(() => sources.value.filter(source => source.kind === 'video'))
+const videoOptions = computed(() => videos.value.map((source, index) => ({ value: index, label: source.name })))
 const stills = computed(() => sources.value.filter(source => source.kind !== 'video'))
 const showContent = computed(() => target.targetKind !== 'resource' || /album/i.test(target.targetType) || stills.value.length > 0)
 const sourceOptions = computed(() => {
@@ -367,39 +370,38 @@ onBeforeUnmount(() => {
             @update:model-value="chooseTab"
           />
           <template v-if="tab === 'video'">
-            <label v-if="videos.length > 1" class="cover-studio__label">
-              视频来源
-              <select v-model="videoIndex" :disabled="busy">
-                <option v-for="(source, index) in videos" :key="source.resourceId" :value="index">{{ source.name }}</option>
-              </select>
-            </label>
+            <div v-if="videoOptions.length > 1" class="cover-studio__label">
+              <label for="cover-studio-video-source">视频来源</label>
+              <AppSelect id="cover-studio-video-source" :model-value="videoIndex" :options="videoOptions"
+                :disabled="busy" @update:model-value="videoIndex = Number($event)" />
+            </div>
             <div class="cover-studio__grid" aria-label="视频关键帧">
-              <button v-for="frame in frames" :key="frame.percent" type="button" :disabled="busy"
+              <AppButton v-for="frame in frames" :key="frame.percent" class="cover-studio__tile" variant="outline" :disabled="busy"
                 :aria-label="'选择 ' + frame.percent + '% 帧'" :aria-pressed="selectedBlob === frame.blob" @click="selectFrame(frame)">
                 <img :src="frame.url" alt="" />
                 <span>{{ frame.time.toFixed(1) }} 秒</span>
-              </button>
+              </AppButton>
             </div>
             <p v-if="videoError" role="status">{{ videoError }}</p>
             <p v-else-if="loadingFrames" role="status">正在提取视频画面…</p>
             <div v-if="duration" class="cover-studio__seek">
               <label for="cover-studio-seek">精准选帧进度条 <output>{{ seekTime.toFixed(1) }} 秒</output></label>
               <input id="cover-studio-seek" v-model.number="seekTime" type="range" min="0" :max="duration" step="any" :disabled="busy" />
-              <button type="button" :disabled="loadingFrames || busy" @click="captureCurrent">截取当前帧</button>
+              <AppButton variant="soft" :disabled="loadingFrames || busy" @click="captureCurrent">截取当前帧</AppButton>
             </div>
           </template>
           <template v-else-if="tab === 'content'">
             <p v-if="!stills.length" role="status">{{ initializing ? '正在读取内容…' : '当前没有可用的成员图片。' }}</p>
             <div v-else class="cover-studio__grid">
-              <button v-for="source in stills" :key="[source.resourceType, source.resourceId, source.pageIndex].join(':')"
-                type="button" :disabled="busy" :aria-pressed="selectedMember === source" @click="selectMember(source)">
+              <AppButton v-for="source in stills" :key="[source.resourceType, source.resourceId, source.pageIndex].join(':')"
+                class="cover-studio__tile" variant="outline" :disabled="busy" :aria-pressed="selectedMember === source" @click="selectMember(source)">
                 <img :src="source.src" alt="" loading="lazy" />
                 <span>{{ source.name }}<template v-if="source.pageIndex != null"> · 第 {{ source.pageIndex + 1 }} 页</template></span>
-              </button>
+              </AppButton>
             </div>
           </template>
           <div v-else class="cover-studio__drop" @dragover.prevent @drop.prevent="drop">
-            <button type="button" :disabled="busy" @click="pickFile">选择本地图片</button>
+            <AppButton variant="soft" :disabled="busy" @click="pickFile">选择本地图片</AppButton>
             <p>也可将图片拖到此处，或按 Ctrl + V 粘贴。</p>
             <small>JPEG、PNG、WebP、BMP · 最大 12 MiB</small>
           </div>
@@ -417,8 +419,8 @@ onBeforeUnmount(() => {
           </div>
           <div v-else class="cover-studio__stage cover-studio__stage--empty">选择图片后可调整焦点</div>
           <div class="cover-studio__buttons">
-            <button type="button" :disabled="!preview || busy" @click="setFocal(50, 18)">居中偏上</button>
-            <button type="button" :disabled="!preview || busy" @click="setFocal(50, 50)">正中</button>
+            <AppButton type="tertiary" variant="ghost" :disabled="!preview || busy" @click="setFocal(50, 18)">居中偏上</AppButton>
+            <AppButton type="tertiary" variant="ghost" :disabled="!preview || busy" @click="setFocal(50, 50)">正中</AppButton>
             <output id="cover-studio-position">{{ focal.focalX }}% / {{ focal.focalY }}%</output>
           </div>
           <div class="cover-studio__previews" aria-label="场景预览">
@@ -435,13 +437,13 @@ onBeforeUnmount(() => {
       <p v-if="error" class="cover-studio__error" role="alert">{{ error }}</p>
       <footer v-if="confirmReset" class="cover-studio__footer">
         <span role="status">确定移除自定义封面和焦点，恢复自动封面？</span>
-        <button type="button" :disabled="busy" @click="confirmReset = false">保留封面</button>
-        <button type="button" class="cover-studio__danger" :disabled="busy" @click="reset">确认恢复</button>
+        <AppButton variant="soft" :disabled="busy" @click="confirmReset = false">保留封面</AppButton>
+        <AppButton type="danger" variant="solid" :disabled="busy" @click="reset">确认恢复</AppButton>
       </footer>
       <footer v-else class="cover-studio__footer">
-        <button type="button" class="cover-studio__reset" :disabled="!override || busy" @click="confirmReset = true">恢复默认自动封面</button>
-        <button type="button" :disabled="busy" @click="dismiss()">取消</button>
-        <button type="button" class="cover-studio__primary" :disabled="!canSave" @click="save">保存封面</button>
+        <AppButton type="danger" variant="soft" class="cover-studio__reset" :disabled="!override || busy" @click="confirmReset = true">恢复默认自动封面</AppButton>
+        <AppButton variant="soft" :disabled="busy" @click="dismiss()">取消</AppButton>
+        <AppButton type="primary" variant="solid" :disabled="!canSave" @click="save">保存封面</AppButton>
       </footer>
     </dialog>
   </Teleport>

@@ -66,8 +66,11 @@
       :aria-label="t('views.resourceLibraryAggregate.tagsTitle')"
     >
       <h3 v-if="collapsibleTagOptions">
-        <button
-          type="button"
+        <AppButton
+          type="secondary"
+          size="sm"
+          variant="soft"
+          block
           class="resource-filter-summary__tag-toggle"
           data-testid="resource-filter-summary-tags-toggle"
           :aria-expanded="tagOptionsExpanded"
@@ -96,7 +99,7 @@
             decorative
             :size="16"
           />
-        </button>
+        </AppButton>
       </h3>
       <h3 v-else>{{ t('views.resourceLibraryAggregate.tagsTitle') }}</h3>
       <div
@@ -183,6 +186,7 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, ref } from 'vue'
+import AppButton from '../common/AppButton.vue'
 import AppIcon from '../common/AppIcon.vue'
 import i18n from '../../locales'
 import type { ResourceFilterPresentation } from './resourceFilterPresentation'
@@ -466,23 +470,23 @@ function toggleTagOptions(): void {
   gap: var(--spacing-xs);
 }
 
-.resource-filter-summary .resource-filter-summary__tag-toggle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  min-height: 2rem;
-  box-sizing: border-box;
-  gap: var(--spacing-xs) var(--spacing-sm);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
-  cursor: pointer;
-  font: inherit;
+.resource-filter-summary__tag-toggle {
+  height: auto;
+  min-height: var(--tag-toggle-height, var(--button-height));
+  padding-block: var(--spacing-xs);
   text-align: start;
+  white-space: normal;
+}
+
+.resource-filter-summary__tag-toggle :deep(.fun-button__content) {
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+@media (pointer: coarse) {
+  .resource-filter-summary__tag-toggle {
+    --tag-toggle-height: 44px;
+  }
 }
 
 .resource-filter-summary__tag-toggle-label {
@@ -516,17 +520,6 @@ function toggleTagOptions(): void {
 .resource-filter-summary__tag-toggle-icon {
   flex: 0 0 auto;
   margin-inline-start: auto;
-}
-
-.resource-filter-summary .resource-filter-summary__tag-toggle:hover {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-}
-
-@media (pointer: coarse) {
-  .resource-filter-summary .resource-filter-summary__tag-toggle {
-    min-height: max(2.75rem, 44px);
-  }
 }
 
 .resource-filter-summary__tag-status {

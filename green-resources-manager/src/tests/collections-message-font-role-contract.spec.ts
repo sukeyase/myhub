@@ -243,6 +243,9 @@ function expectFontSize(style: CompiledScopedStyle, selector: string, expected: 
   expect(declaration(rule, 'font-size')).toBe(expected)
 }
 
+const collectionButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', 'data-v-collections-app-button')
+const collectionIconButtonStyle = compileScopedSfcStyle('components/common/AppIconButton.vue', 'data-v-collections-icon-button')
+
 const collectionsStyle = compileScopedSfcStyle(
   'pages/CollectionsView.vue',
   'data-v-collections-message-font-role-contract',
@@ -363,18 +366,11 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
         lineHeight: 'var(--line-height-base)',
       })
     }
-    for (const selector of [`${collection}__primary-action`, `${collection}__secondary-action`]) {
-      expectTypography(collectionsStyle, scopedSelector(collectionsStyle, selector), {
-        fontSize: 'var(--font-size-base)',
-        fontWeight: 'var(--font-weight-semibold)',
-        lineHeight: 'var(--line-height-base)',
-      })
-    }
-    expectTypography(collectionsStyle, scopedSelector(collectionsStyle, `${collection}__icon-action`), {
-      fontSize: '14px',
-      fontWeight: '600',
-      lineHeight: '1.3',
-    })
+    const button = unconditionalRule(collectionButtonStyle.root, scopedSelector(collectionButtonStyle, '.fun-button'), 'font-size')
+    expect(declaration(button, '--button-font-size')).toBe('var(--font-size-base, 14px)')
+    expect(declaration(button, 'font-size')).toBe('var(--button-font-size)')
+    expect(declaration(button, 'font-weight')).toBe('var(--control-action-font-weight)')
+    expect(declaration(button, 'line-height')).toBe('var(--control-line-height)')
   })
 
   it('keeps Collections search and desk controls compact without leaving an empty search column', () => {
@@ -396,19 +392,16 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
     expectFontSize(collectionsStyle, creatorChipSelector, 'var(--font-size-sm)')
     expect(resolveTokenValue('var(--font-size-sm)')).toBe('0.75rem')
 
-    for (const action of ['__primary-action', '__secondary-action']) {
-      const selector = scopedSelector(collectionsStyle, `${collection}${action}`)
-      const actionRules = rulesForSelector(collectionsStyle, selector)
-      expect(actionRules.some(rule => {
-        const values: string[] = []
-        rule.walkDecls('min-height', declaration => {
-          values.push(declaration.value.trim())
-        })
-        return values.includes('38px')
-      }), `${selector} has a 38px desk target`).toBe(true)
-      const coarseRule = ruleInMedia(collectionsStyle, '(pointer: coarse)', selector)
-      expect(declaration(coarseRule, 'min-height')).toBe('44px')
-    }
+    const buttonSelector = scopedSelector(collectionButtonStyle, '.fun-button')
+    const button = unconditionalRule(collectionButtonStyle.root, buttonSelector, 'height')
+    expect(declaration(button, '--button-height')).toBe('36px')
+    expect(declaration(button, 'height')).toBe('var(--button-height)')
+    expect(declaration(ruleInMedia(collectionButtonStyle, '(pointer: coarse)', buttonSelector), 'min-height')).toBe('44px')
+    const iconSelector = scopedSelector(collectionIconButtonStyle, '.app-icon-button')
+    const iconButton = unconditionalRule(collectionIconButtonStyle.root, iconSelector, 'block-size')
+    expect(declaration(iconButton, '--icon-button-size')).toBe('36px')
+    expect(declaration(iconButton, 'block-size')).toBe('var(--icon-button-size)')
+    expect(declaration(ruleInMedia(collectionIconButtonStyle, '(pointer: coarse)', iconSelector), '--icon-button-size')).toBe('44px')
     expect(declaration(ruleInMedia(collectionsStyle, '(pointer: coarse)', searchInputSelector), 'min-height')).toBe('44px')
     expect(declaration(ruleInMedia(collectionsStyle, '(pointer: coarse)', creatorChipSelector), 'min-height')).toBe('44px')
   })

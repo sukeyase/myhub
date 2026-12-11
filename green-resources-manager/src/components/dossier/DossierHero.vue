@@ -42,13 +42,14 @@
     <Teleport to="body">
       <dialog ref="dialog" class="hero__viewer" :aria-label="t('common.dossiers.enlarge')" @click.self="dialog?.close()">
         <img v-if="avatarUrl" :src="avatarUrl" :alt="dossier.title">
-        <button type="button" class="btn" @click="dialog?.close()">{{ t('common.close') }}</button>
+        <AppButton variant="soft" @click="dialog?.close()">{{ t('common.close') }}</AppButton>
       </dialog>
     </Teleport>
   </header>
 </template>
 
 <script setup lang="ts">
+import AppButton from '../common/AppButton.vue'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'

@@ -95,8 +95,7 @@ describe('category action hierarchy', () => {
     const option = css(path, '.category-scope :deep(.app-segmented__option)')
     expect(option['font-size']).toBe('var(--font-size-base)')
     expect(option['white-space']).toBe('normal')
-    expect(css(path, '.category-btn-primary').background).toBe('var(--color-primary)')
-    expect(css(path, '.category-btn-primary')['border-radius']).toBe('var(--radius-lg)')
+    expect(source).toMatch(/<AppButton type="primary" variant="solid" icon="plus" @click="openCreateDialog">/)
   })
 
   it.each(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])('%s shares quiet explicit entry / menu hierarchy and 44px minimum action targets', name => {

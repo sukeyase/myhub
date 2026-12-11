@@ -14,9 +14,9 @@
           <h2>{{ group?.displayName?.trim() || t('common.mediaGroups.openDetail') }}</h2>
           <span v-if="group" class="mgdp-count">{{ t('collections.galleryMemberCount', { count: galleryLoading ? group.members.length : galleryTotal }) }}</span>
         </div>
-        <button v-if="group && canOpenCoverStudio()" type="button" class="mgdp-btn" @click="changeGroupCover">更换封面</button>
-        <button v-if="group && canOpenDossierStudio()" type="button" class="mgdp-btn"
-          @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
+        <AppButton v-if="group && canOpenCoverStudio()" variant="soft" size="sm" @click="changeGroupCover">更换封面</AppButton>
+        <AppButton v-if="group && canOpenDossierStudio()" variant="soft" size="sm"
+          @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</AppButton>
         <AppIconButton ref="standaloneCloseButton" class="mgdp-close" icon="close" :label="$t('common.close')" @click="close" />
       </div>
       <div v-if="group" class="mgdp-body">
@@ -54,8 +54,8 @@
     :aria-label="contextGroupName || t('home.contextGroup')"
   >
     <div class="mgdp-context__summary">
-      <button v-if="canOpenDossierStudio()" type="button" class="mgdp-btn"
-        @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</button>
+      <AppButton v-if="canOpenDossierStudio()" variant="soft" size="sm"
+        @click="openDossierEntity('mediaGroup', group.id)">{{ studioText('group') }}</AppButton>
       <h3 class="mgdp-context__section-title">{{ t('home.contextGroup') }}</h3>
       <p v-if="!group.hasMain" class="mgdp-context__warning">{{ t('common.mediaGroups.mainMissing') }}</p>
     </div>
@@ -63,7 +63,7 @@
     <div v-if="!disguised" class="mgdp-context__cover">
       <ResolvedCoverImage :source="contextCoverSource" :owner-key="group.id"
         :override-target="contextCoverTarget" image-class="mgdp-context__cover-image" />
-      <button v-if="canOpenCoverStudio()" type="button" class="mgdp-btn" @click="changeGroupCover">更换封面</button>
+      <AppButton v-if="canOpenCoverStudio()" variant="soft" size="sm" @click="changeGroupCover">更换封面</AppButton>
     </div>
 
     <p v-if="contextStatus === 'loading'" class="mgdp-context__state" role="status">
@@ -146,6 +146,7 @@
 <script lang="ts">
 import { canOpenDossierStudio, openDossierEntity, studioText } from './dossier/dossierStudio'
 import { defineComponent, computed, ref, watch, onBeforeUnmount, nextTick, type PropType } from 'vue'
+import AppButton from './common/AppButton.vue'
 import AppIconButton from './common/AppIconButton.vue'
 import ResolvedCoverImage from './common/ResolvedCoverImage.vue'
 import { useDossierDisguise } from './dossier/useDossierDisguise'
@@ -176,7 +177,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default defineComponent({
   name: 'MediaGroupDetailPanel',
-  components: { AppIconButton, ComicViewer, MediaGroupGallery, ResolvedCoverImage },
+  components: { AppButton, AppIconButton, ComicViewer, MediaGroupGallery, ResolvedCoverImage },
   props: {
     visible: { type: Boolean, default: false },
     group: { type: Object as PropType<MediaGroupData | null>, default: null },
@@ -733,8 +734,9 @@ export default defineComponent({
 <style scoped>
 .mgdp-overlay { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: clamp(12px, 3vw, 32px); background: color-mix(in srgb, var(--overlay-color, #10131a) 48%, transparent); backdrop-filter: blur(8px) saturate(115%); }
 .mgdp-content { box-sizing: border-box; width: min(920px, 92vw); max-width: 100%; max-height: min(92vh, calc(100dvh - 24px)); overflow-y: auto; display: flex; flex-direction: column; border: 1px solid color-mix(in srgb, var(--border-color, rgba(128,128,128,.35)) 78%, transparent); border-radius: var(--radius-xl, 20px); background: color-mix(in srgb, var(--bg-card, #fff) 91%, transparent); color: var(--text-primary); box-shadow: var(--shadow-xl, 0 24px 72px rgba(0,0,0,.32)); backdrop-filter: blur(24px) saturate(140%); }
-.mgdp-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid color-mix(in srgb, var(--border-color) 45%, transparent); }
+.mgdp-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid color-mix(in srgb, var(--border-color) 45%, transparent); }
 .mgdp-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.mgdp-header :deep(.mgdp-close) { margin-inline-start: auto; }
 .mgdp-header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-2xl, 24px); font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; min-width: 0; }
 .mgdp-count { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
 .mgdp-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; }

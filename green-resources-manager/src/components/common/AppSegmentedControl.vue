@@ -103,7 +103,7 @@ function move(event: KeyboardEvent, current: Value) {
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--text-secondary);
+  color: color-mix(in srgb, var(--text-secondary) 68%, var(--text-primary));
   font: inherit;
   font-size: var(--font-size-sm, 12px);
   line-height: 1.2;
@@ -121,6 +121,9 @@ function move(event: KeyboardEvent, current: Value) {
 }
 .app-segmented__option:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .app-segmented__option:disabled { opacity: .5; cursor: not-allowed; }
+.app-segmented__option:disabled:not([data-active='true']) {
+  color: color-mix(in srgb, var(--text-secondary) 84%, var(--text-primary));
+}
 .app-segmented__count { font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
   .app-segmented { --segment-height: 44px; padding-block: 0; }

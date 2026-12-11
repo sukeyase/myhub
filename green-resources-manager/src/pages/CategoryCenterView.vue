@@ -6,9 +6,11 @@
         :options="facetDimensions.map(value => ({
           value,
           label: t('categories.discovery.' + value),
+          icon: dimensionIcons[value],
           testId: 'category-dimension-' + value,
         }))"
         :aria-label="t('views.category-center.name')"
+        size="md"
         current-page
         @update:model-value="selectDimension"
       />
@@ -47,9 +49,9 @@
               :clear-label="t('categories.center.clearSearchAria')"
               @clear="searchQuery = ''"
             />
-            <button type="button" class="category-btn category-btn-primary" @click="openCreateDialog">
-              <AppIcon name="plus" decorative size="16" /> {{ t('categories.center.create') }}
-            </button>
+            <AppButton type="primary" variant="solid" icon="plus" @click="openCreateDialog">
+              {{ t('categories.center.create') }}
+            </AppButton>
           </template>
         </AppPageHeader>
       </template>
@@ -128,7 +130,7 @@
               <div class="category-system-layout-actions">
                 <h3 class="category-section-title">{{ t('categories.center.systemSection') }}</h3>
                 <span>{{ t('categories.center.layoutHint') }}</span>
-                <button type="button" class="category-btn" data-testid="restore-system-layout" @click="restoreSystemLayout">{{ t('categories.center.restoreLayout') }}</button>
+                <AppButton variant="soft" size="sm" data-testid="restore-system-layout" @click="restoreSystemLayout">{{ t('categories.center.restoreLayout') }}</AppButton>
               </div>
               <div class="category-system-gallery" data-testid="category-system-gallery">
                 <div
@@ -351,6 +353,7 @@ import {
   type ContextChildRow,
 } from '../components/category/center/myCategoryTree'
 import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
+import AppButton from '../components/common/AppButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
@@ -387,6 +390,14 @@ const SCOPE_OPTIONS: ReadonlyArray<{ value: CategoryScope; labelKey: string }> =
   { value: 'hidden', labelKey: 'categories.center.scopeHidden' },
 ]
 
+const dimensionIcons = {
+  tags: 'tag',
+  characters: 'user',
+  creators: 'palette',
+  series: 'anime',
+  collections: 'category-center',
+} satisfies Record<FacetDimension, string>
+
 export default defineComponent({
   name: 'CategoryCenterView',
   components: {
@@ -400,6 +411,7 @@ export default defineComponent({
     CategoryContextContent,
     MoveCategoryDialog,
     AppIcon,
+    AppButton,
     AppSegmentedControl,
     AppSearchField,
     AppPageHeader,
@@ -1080,7 +1092,7 @@ export default defineComponent({
 
     return {
       t,
-      discoveryAvailable, dimension, facetDimensions, selectDimension,
+      discoveryAvailable, dimension, facetDimensions, dimensionIcons, selectDimension,
       store,
       // 批 8：父级选择候选来源（对话框只读消费；Ref 顶层返回 → 模板自动解包）
       categories,
@@ -1140,6 +1152,10 @@ export default defineComponent({
   overflow-x: auto;
   padding-inline: var(--spacing-lg);
   border-block-end: 1px solid var(--border-color);
+}
+.category-discovery-nav :deep(.app-segmented__option[data-active='true']) {
+  background: var(--color-primary-soft);
+  color: var(--text-primary);
 }
 .category-toolbar {
   display: flex;
@@ -1294,51 +1310,6 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
-}
-.category-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 2.75rem;
-  gap: var(--spacing-xs);
-  padding-inline: var(--spacing-md);
-  padding-block: 5px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-card) 60%, transparent);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: var(--font-size-base);
-  font-weight: 400;
-  line-height: var(--line-height-base);
-  text-align: center;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.category-btn:hover {
-  border-color: var(--border-color-strong);
-  background: var(--bg-input-hover);
-}
-.category-btn:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-.category-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-.category-btn-primary {
-  padding-inline: 1rem;
-  border-radius: var(--radius-lg);
-  font-weight: var(--font-weight-semibold);
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--text-inverse);
-}
-.category-btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
-  color: var(--text-inverse);
 }
 .category-center :deep(.category-center-workspace) {
   flex: 1 1 auto;

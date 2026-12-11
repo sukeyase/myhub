@@ -1,24 +1,18 @@
 <template>
   <section class="grm-desktop-collections" :aria-label="$t('views.collections.name')">
     <div class="grm-desktop-collections__toolbar">
-      <button
-        type="button"
+      <AppButton
+        type="primary" variant="solid" icon="folder"
         class="grm-desktop-collections__primary-action"
         @click="openSmartPackageImport"
-      >
-        <AppIcon name="folder" decorative size="18" />
-        <span>{{ $t('collections.importPackages') }}</span>
-      </button>
-      <button
+      >{{ $t('collections.importPackages') }}</AppButton>
+      <AppButton
         ref="addCollectionButton"
-        type="button"
+        variant="soft" icon="plus"
         class="grm-desktop-collections__secondary-action"
         :disabled="isSavingCollection || legacyCollectionsLoadState !== 'ready'"
         @click="showAddCollectionDialog($event)"
-      >
-        <AppIcon name="plus" decorative size="18" />
-        <span>{{ $t('collections.addVideoCollection') }}</span>
-      </button>
+      >{{ $t('collections.addVideoCollection') }}</AppButton>
     </div>
 
     <section class="grm-desktop-collections__media-groups" :aria-label="$t('collections.mediaGroups')">
@@ -108,15 +102,15 @@
         </div>
         <h3>{{ $t('collections.noCollections') }}</h3>
         <p>{{ $t('collections.createFirst') }}</p>
-        <button
-          type="button"
+        <AppButton
+          variant="soft"
           class="grm-desktop-collections__secondary-action grm-desktop-collections__empty-action"
           :disabled="isSavingCollection || legacyCollectionsLoadState !== 'ready'"
           @click="showAddCollectionDialog($event)"
         >
           <AppIcon name="plus" decorative size="18" />
           <span>{{ $t('collections.addVideoCollection') }}</span>
-        </button>
+        </AppButton>
       </section>
 
       <div v-else-if="legacyCollectionsLoadState === 'ready' && collections.length > 0" class="grm-desktop-collections__grid grm-desktop-collections__grid--legacy">
@@ -176,15 +170,10 @@
               <p class="grm-desktop-collections__dialog-context">{{ $t('views.collections.name') }}</p>
               <h3 id="collections-dialog-title">{{ $t('collections.addCollection') }}</h3>
             </div>
-            <button
-              type="button"
-              class="grm-desktop-collections__icon-action"
-              :aria-label="$t('common.close')"
-              :disabled="isSavingCollection"
+            <AppIconButton icon="close" :label="$t('common.close')"
+              class="grm-desktop-collections__icon-action" :disabled="isSavingCollection"
               @click="closeAddCollectionDialog"
-            >
-              <AppIcon name="close" decorative size="18" />
-            </button>
+            />
           </header>
 
           <div class="grm-desktop-collections__dialog-body">
@@ -287,18 +276,18 @@
           </div>
 
           <footer class="grm-desktop-collections__dialog-footer">
-            <button
-              type="button"
+            <AppButton
+              variant="soft"
               class="grm-desktop-collections__secondary-action"
               :disabled="isSavingCollection"
               @click="closeAddCollectionDialog"
-            >{{ $t('common.cancel') }}</button>
-            <button
-              type="button"
+            >{{ $t('common.cancel') }}</AppButton>
+            <AppButton
+              variant="solid" type="primary"
               class="grm-desktop-collections__primary-action"
               :disabled="isSavingCollection"
               @click="addCollection"
-            >{{ $t('collections.createCollection') }}</button>
+            >{{ $t('collections.createCollection') }}</AppButton>
           </footer>
         </section>
       </div>
@@ -311,6 +300,8 @@ import VideoManager from '../utils/VideoManager.ts'
 import saveManager from '../utils/SaveManager.ts'
 import FormField from '../components/FormField.vue'
 import VideoSelector from './video/VideoSelector.vue'
+import AppButton from '../components/common/AppButton.vue'
+import AppIconButton from '../components/common/AppIconButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import { canOpenCoverStudio } from '../composables/useCoverOverride'
 import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
@@ -322,7 +313,7 @@ import { emitRendererEvent } from '../services/rendererEventBus'
 
 export default {
   name: 'CollectionsView',
-  components: { FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
+  components: { AppButton, AppIconButton, FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
   computed: {
     visibleCreators() {
       const query = this.mediaGroupSearch.trim().toLocaleLowerCase()
@@ -581,7 +572,7 @@ export default {
       const trigger = event && event.currentTarget
       this.dialogReturnFocus = trigger && typeof trigger.focus === 'function'
         ? trigger
-        : this.$refs.addCollectionButton
+        : this.$refs.addCollectionButton?.$el
       this.resetNewCollection()
       this.showAddDialog = true
       this.$nextTick(() => {
@@ -602,7 +593,7 @@ export default {
       this.dialogReturnFocus = null
       this.$nextTick(() => {
         if (!this.isViewActive || this.showAddDialog || this.dialogFocusToken !== focusToken) return
-        const target = trigger && trigger.isConnected ? trigger : this.$refs.addCollectionButton
+        const target = trigger && trigger.isConnected ? trigger : this.$refs.addCollectionButton?.$el
         if (target && typeof target.focus === 'function') target.focus()
       })
     },
@@ -937,75 +928,6 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.grm-desktop-collections__primary-action,
-.grm-desktop-collections__secondary-action,
-.grm-desktop-collections__icon-action {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 38px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  font: inherit;
-  cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
-}
-
-.grm-desktop-collections__primary-action,
-.grm-desktop-collections__secondary-action {
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
-}
-
-.grm-desktop-collections__icon-action {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.grm-desktop-collections__primary-action {
-  min-height: 38px;
-  padding: 0 18px;
-  background: var(--color-primary-hover);
-  color: var(--action-primary-fg);
-}
-
-.grm-desktop-collections__primary-action:hover {
-  background: var(--color-primary-active);
-}
-
-.grm-desktop-collections__secondary-action,
-.grm-desktop-collections__icon-action {
-  border-color: var(--border-color);
-  background: var(--bg-card);
-  color: var(--text-primary);
-}
-
-.grm-desktop-collections__secondary-action {
-  padding: 0 18px;
-}
-
-.grm-desktop-collections__icon-action {
-  width: 44px;
-  min-width: 44px;
-  padding: 0;
-}
-
-.grm-desktop-collections__secondary-action:hover,
-.grm-desktop-collections__icon-action:hover {
-  border-color: var(--color-primary);
-  background: var(--bg-popover);
-}
-
-.grm-desktop-collections__primary-action:focus-visible,
-.grm-desktop-collections__secondary-action:focus-visible,
-.grm-desktop-collections__icon-action:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-primary) 44%, transparent);
-  outline-offset: 2px;
-}
 
 .grm-desktop-collections__overlay {
   position: fixed;
@@ -1325,20 +1247,11 @@ export default {
 
 @media (pointer: coarse) {
   .grm-desktop-collections__search-row input,
-  .grm-desktop-collections__creator-chips button,
-  .grm-desktop-collections__primary-action,
-  .grm-desktop-collections__secondary-action {
+  .grm-desktop-collections__creator-chips button {
     min-height: 44px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .grm-desktop-collections__primary-action,
-  .grm-desktop-collections__secondary-action,
-  .grm-desktop-collections__icon-action {
-    transition: none;
-  }
-}
 
 .grm-desktop-collections__group-tile { position: relative; min-width: 0; }
 .grm-desktop-collections__group-tile > .grm-desktop-collections__media-group-card { width: 100%; height: 100%; }

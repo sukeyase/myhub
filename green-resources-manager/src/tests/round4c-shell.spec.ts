@@ -45,6 +45,17 @@ class MemorySettingsStore {
   }
 }
 
+function makeMediaGroupSubscription() {
+  type Subscribe = Window['electronAPI']['onMediaGroupsChanged']
+  const listeners = new Set<Parameters<Subscribe>[0]>()
+  return vi.fn<Subscribe>((listener) => {
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+    }
+  })
+}
+
 function installSettingsApi(extra: Record<string, any> = {}) {
   ;(window as any).electronAPI = {
     sqliteSaveSettings: vi.fn().mockResolvedValue({ ok: true }),
@@ -315,6 +326,7 @@ describe('Round 4C 动态资源页共享外壳', () => {
       openFolder: vi.fn(async () => ({ success: true })),
       openFileFolder: vi.fn(async () => ({ success: true })),
       mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
+      onMediaGroupsChanged: makeMediaGroupSubscription(),
       recommendQuery: vi.fn(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
     }
     ;(window as any).electronAPI = gapi
@@ -492,6 +504,7 @@ describe('Round 4C App.vue 页头所有权（设置页 + 动态资源页）', ()
       searchQuery: vi.fn().mockResolvedValue({ ok: true, data: { hits: [], total: 0, nextCursor: null, facets: [], warnings: [] } }),
       searchTagReconcile: vi.fn().mockResolvedValue({ ok: true, data: { indexedRows: 0 } }),
       mediaGroupList: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+      onMediaGroupsChanged: makeMediaGroupSubscription(),
       openFileFolder: vi.fn().mockResolvedValue({ success: true }),
       openFolderWindow: vi.fn().mockResolvedValue({ ok: true }),
       mediaGroupGet: vi.fn().mockResolvedValue({ ok: true, data: null }),

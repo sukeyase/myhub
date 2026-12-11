@@ -332,9 +332,8 @@ describe('scene navigation and control-row material without material-owned geome
       node.type === 'rule' && node.selector.endsWith('.resource-filter-summary__tag-toggle'),
     )!
     expect(props(tagToggle)).toMatchObject({
-      'min-height': '2rem',
-      'flex-wrap': 'wrap',
-      background: 'transparent',
+      'min-height': 'var(--tag-toggle-height, var(--button-height))',
+      'white-space': 'normal',
     })
     const coarseToggleRules: Rule[] = []
     summaryStyle.walkAtRules('media', media => {
@@ -344,7 +343,7 @@ describe('scene navigation and control-row material without material-owned geome
       })
     })
     expect(coarseToggleRules).toHaveLength(1)
-    expect(props(coarseToggleRules[0]!)).toHaveProperty('min-height', 'max(2.75rem, 44px)')
+    expect(props(coarseToggleRules[0]!)).toHaveProperty('--tag-toggle-height', '44px')
     const libraryShell = readFileSync('src/styles/components/library-shell.scss', 'utf8')
     expect(libraryShell).toContain('min-height: 2.75rem')
     expect(libraryShell).toContain('flex-wrap: wrap')

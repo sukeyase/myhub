@@ -10,9 +10,9 @@
         <template #actions>
           <div class="favorites-header-actions">
             <ResourceViewOptions v-model="viewMode" v-model:cover-fit="coverFit" />
-            <button v-if="creatorFilter" type="button" class="creator-filter" @click="creatorFilter = null">
+            <AppButton v-if="creatorFilter" type="secondary" size="sm" variant="soft" class="creator-filter" @click="creatorFilter = null">
               {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
-            </button>
+            </AppButton>
             <AppSearchField
               v-model="nameQuery"
               class="favorites-search-field"
@@ -23,11 +23,14 @@
               :clear-label="$t('search.clearSearch')"
               :show-clear="false"
             />
-            <button
+            <AppButton
               v-if="hasActiveFilters"
+              type="secondary"
+              size="sm"
+              variant="soft"
               class="favorites-clear-btn"
               @click="clearFilters"
-            >{{ $t('common.favorites.clearFilters') }}</button>
+            >{{ $t('common.favorites.clearFilters') }}</AppButton>
           </div>
         </template>
       </AppPageHeader>
@@ -225,6 +228,7 @@ import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import { canOpenDossierStudio, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import { navigateToEditorialFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from '../components/media-card/editorialCredit'
+import AppButton from '../components/common/AppButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
@@ -279,7 +283,7 @@ function validFavoriteReference(item: HydratedFavorite): ResourceReference | nul
 
 export default defineComponent({
   name: 'FavoritesView',
-  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
+  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppButton, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
   setup() {
     const router = useRouter()
     const route = useRoute()
@@ -590,7 +594,6 @@ export default defineComponent({
   max-width: 100%;
 }
 
-.favorites-clear-btn,
 .favorites-retry-inline {
   padding: 4px 12px;
   border: 1px solid var(--border-color);
@@ -600,9 +603,6 @@ export default defineComponent({
   cursor: pointer;
 }
 
-.favorites-clear-btn {
-  min-height: 2.75rem;
-}
 
 .favorites-filters {
   display: flex;
@@ -797,14 +797,6 @@ export default defineComponent({
   line-height: 1.5;
 }
 
-.creator-filter {
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  padding: 4px 10px;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  cursor: pointer;
-}
 
 .favorites-pagination {
   display: flex;

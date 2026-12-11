@@ -185,6 +185,78 @@ describe('unified cover studio', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  it('selects a second video inside the native dialog and gives Escape to the open listbox first', async () => {
+    const decoderLoad = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    api.coverStudioListSources.mockResolvedValue({
+      ok: true,
+      sources: [videoSource, { ...videoSource, resourceId: 'second', name: '第二个视频', src: 'file:///fixture/second.mp4' }],
+    })
+    const showModal = vi.fn(function (this: HTMLDialogElement) { this.open = true })
+    // Mount the real body teleports. jsdom does not implement native modal activation.
+    const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: showModal })
+    const wrapper = mount(UnifiedCoverStudioModal, { props: { request: { target: videoTarget } }, attachTo: document.body })
+    unmount = () => {
+      wrapper.unmount()
+      if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal)
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    }
+    await flushPromises()
+    expect(showModal).toHaveBeenCalled()
+    const dialog = document.querySelector<HTMLDialogElement>('.cover-studio')!
+    const trigger = dialog.querySelector<HTMLButtonElement>('[role="combobox"]')!
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(50, 40, 400, 300))
+    Object.defineProperties(dialog, {
+      clientLeft: { value: 1 },
+      clientTop: { value: 1 },
+      clientWidth: { value: 398 },
+      clientHeight: { value: 298 },
+    })
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(330, 300, 100, 32))
+    const originalHitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => trigger })
+    const release = unmount!
+    unmount = () => {
+      release()
+      if (originalHitTest) Object.defineProperty(document, 'elementFromPoint', originalHitTest)
+      else Reflect.deleteProperty(document, 'elementFromPoint')
+    }
+
+    trigger.click()
+    await flushPromises()
+    let list = dialog.querySelector<HTMLElement>('[role="listbox"]')!
+    expect(list.parentElement).toBe(dialog)
+    expect(trigger.getAttribute('aria-controls')).toBe(list.id)
+    expect(list.style.left).toBe('234px')
+    expect(list.style.width).toBe('156px')
+    expect(list.style.top).toBe('253px')
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(dialog.querySelector('[role="listbox"]')).toBeNull()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(document.activeElement).toBe(trigger)
+
+    trigger.click()
+    await flushPromises()
+    const cancel = new Event('cancel', { cancelable: true })
+    dialog.dispatchEvent(cancel)
+    await flushPromises()
+    expect(cancel.defaultPrevented).toBe(true)
+    expect(dialog.querySelector('[role="listbox"]')).toBeNull()
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    trigger.click()
+    await flushPromises()
+    list = dialog.querySelector<HTMLElement>('[role="listbox"]')!
+    list.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click()
+    await flushPromises()
+    expect(trigger.textContent).toContain('第二个视频')
+    const currentDecoder = decoderLoad.mock.instances[decoderLoad.mock.instances.length - 1] as HTMLMediaElement
+    expect(currentDecoder.getAttribute('src')).toBe('file:///fixture/second.mp4')
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
   it('samples seven frames, captures a precise time and releases its decoder and URLs', async () => {
     let decoder: HTMLMediaElement | undefined
     const seeks: number[] = []

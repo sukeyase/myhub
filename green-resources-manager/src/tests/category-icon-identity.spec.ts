@@ -14,7 +14,7 @@ const keys = ICON_KEYS.filter(isCategoryIcon)
 describe('one trusted category geometry owner', () => {
   it('marks only the ten existing category keys without adding registry keys', () => {
     expect(keys.slice().sort()).toEqual(['anime','audio','game','manga','novel','other','single-image','software','video','website'])
-    expect(ICON_KEYS).toHaveLength(75)
+    expect(ICON_KEYS).toHaveLength(76)
   })
   for (const name of keys) for (const size of [16,20,22,24,32,48]) {
     it(`${name}/${size} preserves identity and exact optical size across renderers`, () => {

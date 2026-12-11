@@ -4,6 +4,9 @@ import { useRouter } from 'vue-router'
 import { openFacetResource } from '../../../utils/facetResourceActions'
 import i18n from '../../../locales'
 import type { FacetRef, FacetResourceItem, FacetSummaryItem } from '../../../types/facets'
+import AppButton from '../../common/AppButton.vue'
+import AppIconButton from '../../common/AppIconButton.vue'
+import AppSelect from '../../common/AppSelect.vue'
 import FacetDiscoveryArtwork from './FacetDiscoveryArtwork.vue'
 import { kindByDimension, type DiscoveryDimension } from './facetDimensions'
 
@@ -34,12 +37,14 @@ const tagShortcuts = computed(() => [
   { label: 'pinned', items: props.items.filter(item => item.pinned).slice(0, 6) },
   { label: 'trending', items: props.items.filter(item => !item.pinned).slice(0, 6) },
 ].filter(group => group.items.length))
-const options = Object.entries(kindByDimension)
+const reclassificationKinds = Object.entries(kindByDimension).filter(([, kind]) => kind !== 'tag')
+const reclassificationOptions = computed(() => [
+  { value: '', label: t('reclassify'), disabled: true },
+  ...reclassificationKinds.map(([label, value]) => ({ value, label: t(label) })),
+])
 
-function reclassify(item: FacetSummaryItem, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const nextKind = options.find(([, kind]) => kind === select.value)?.[1]
-  select.value = ''
+function reclassify(item: FacetSummaryItem, value: string) {
+  const nextKind = reclassificationKinds.find(([, kind]) => kind === value)?.[1]
   if (nextKind) emit('reclassify', item, nextKind)
 }
 
@@ -80,7 +85,7 @@ function openSample(sample: FacetResourceItem) {
                 {{ i18n.global.t(resourceType === 'mediaGroup' ? 'search.kinds.mediaGroup' : 'categories.types.' + resourceType) }} <strong>{{ count }}</strong>
               </li>
             </ul>
-            <button type="button" class="facet-view-all" @click="emit('open', item)">{{ t('viewAll') }}</button>
+            <AppButton variant="ghost" size="sm" class="facet-view-all" @click="emit('open', item)">{{ t('viewAll') }}</AppButton>
           </template>
         </div>
 
@@ -108,21 +113,20 @@ function openSample(sample: FacetResourceItem) {
         </div>
 
         <div class="facet-actions">
-          <button type="button" :aria-label="t('include') + ' ' + item.display" @click="emit('include', item)">
-            <span aria-hidden="true">+</span>
-          </button>
-          <button type="button" :aria-label="t('exclude') + ' ' + item.display" @click="emit('exclude', item)">
-            <span aria-hidden="true">−</span>
-          </button>
-          <button type="button" :disabled="busy" :aria-pressed="item.pinned" @click="emit('pin', item)">
+          <AppIconButton icon="plus" size="sm" variant="soft" :label="t('include') + ' ' + item.display" @click="emit('include', item)" />
+          <AppIconButton icon="minus" size="sm" variant="soft" :label="t('exclude') + ' ' + item.display" @click="emit('exclude', item)" />
+          <AppButton variant="soft" size="sm" :disabled="busy" :aria-pressed="item.pinned" @click="emit('pin', item)">
             {{ t(item.pinned ? 'unpin' : 'pin') }}
-          </button>
-          <select v-if="item.dimension === 'tag'" value="" :aria-label="t('reclassify') + ' ' + item.display" :disabled="busy" @change="reclassify(item, $event)">
-            <option value="" disabled>{{ t('reclassify') }}</option>
-            <option v-for="[label, value] in options.filter(([, value]) => item.dimension !== value)" :key="value" :value="value">
-              {{ t(label) }}
-            </option>
-          </select>
+          </AppButton>
+          <AppSelect
+            v-if="item.dimension === 'tag'"
+            model-value=""
+            :options="reclassificationOptions"
+            :aria-label="t('reclassify') + ' ' + item.display"
+            :disabled="busy"
+            size="sm"
+            @update:model-value="reclassify(item, $event)"
+          />
         </div>
       </article>
     </div>
@@ -223,8 +227,6 @@ function openSample(sample: FacetResourceItem) {
 }
 .facet-board .facet-view-all {
   margin-inline: var(--spacing-sm);
-  min-height: 2.5rem;
-  color: var(--color-primary);
 }
 .facet-samples {
   display: grid;
@@ -243,16 +245,17 @@ function openSample(sample: FacetResourceItem) {
   padding: var(--spacing-sm);
 }
 .facet-actions { margin-block-start: auto; }
-.facet-board :is(button, select) {
+.facet-actions :deep(.fun-select) { inline-size: auto; max-inline-size: 100%; }
+.facet-board button:not(.fun-button, .app-icon-button, .fun-select) {
   font: inherit;
   color: var(--text-primary);
   background: transparent;
   border: 0;
 }
-.facet-board button { cursor: pointer; }
-.facet-board button:hover:not(:disabled) { background: var(--color-primary-soft); }
-.facet-board :is(button, select):focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-.facet-related button, .facet-actions :is(button, select) {
+.facet-board button:not(.fun-button, .app-icon-button, .fun-select) { cursor: pointer; }
+.facet-board button:not(.fun-button, .app-icon-button, .fun-select):hover:not(:disabled) { background: var(--color-primary-soft); }
+.facet-board button:not(.fun-button, .app-icon-button, .fun-select):focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.facet-related button {
   min-block-size: 2rem;
   max-inline-size: 100%;
   padding-inline: var(--spacing-xs);
@@ -260,11 +263,6 @@ function openSample(sample: FacetResourceItem) {
   border-radius: var(--radius-md);
   overflow-wrap: anywhere;
 }
-.facet-actions select, .facet-actions option {
-  background-color: var(--bg-input, var(--bg-card));
-  color: var(--text-primary);
-}
-:global([data-color-scheme="dark"] .facet-actions select) { color-scheme: dark; }
 @media (max-width: 52rem) {
   .facet-board--creators .facet-tile { grid-template-columns: minmax(0, 1fr); }
 }

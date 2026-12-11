@@ -767,7 +767,8 @@ describe('Fix2：批量导入目标选择器 —— 打开焦点与 Tab 循环�
     const focusables = getFocusableElements(content)
     expect(smartButtons).toHaveLength(2)
     expect(sourceButtons).toHaveLength(2)
-    expect(focusables).toEqual([closeBtn, ...smartButtons, ...sourceButtons, ...items])
+    expect(sourceButtons.map(button => button.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    expect(focusables).toEqual([closeBtn, ...smartButtons, sourceButtons[0], ...items])
     expect(focusables).not.toContain(oldFirst)
 
     for (let index = 0; index < focusables.length - 1; index += 1) {
@@ -781,6 +782,14 @@ describe('Fix2：批量导入目标选择器 —— 打开焦点与 Tab 循环�
     focusables[0].focus()
     pressTab(true)
     expect(document.activeElement).toBe(focusables[focusables.length - 1])
+
+    sourceButtons[0].focus()
+    sourceButtons[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await flushPromises()
+    expect(document.activeElement).toBe(sourceButtons[1])
+    expect(sourceButtons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+    pressTab()
+    expect(document.activeElement).toBe(items[0])
 
     await w.find('.batch-import__close-btn').trigger('click')
     await flushPromises()

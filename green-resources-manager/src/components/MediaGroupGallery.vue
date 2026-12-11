@@ -10,14 +10,14 @@
         class="mg-gallery__filters"
         :options="filters.map(filter => ({ value: filter.id, label: t(filter.label) }))"
         :aria-label="t('collections.galleryFilters')"
-        pill pressed
+        size="sm" pill pressed
       />
       <AppSegmentedControl
         class="mg-gallery__filters mg-gallery__fit"
         :model-value="contain ? 'contain' : 'cover'"
         :options="[{ value: 'cover', label: t('collections.galleryFill') }, { value: 'contain', label: t('collections.galleryContain') }]"
         :aria-label="t('collections.galleryFit')"
-        pill pressed
+        size="sm" pill pressed
         @update:model-value="contain = $event === 'contain'"
       />
     </div>
@@ -114,7 +114,7 @@
     <section v-if="expandedAlbum" class="mg-gallery__album-tray" :aria-label="memberName(expandedAlbum)">
       <header class="mg-gallery__album-header">
         <h4>{{ memberName(expandedAlbum) }}</h4>
-        <button ref="albumCloseButton" type="button" class="mg-gallery__album-close" @click="closeAlbum">{{ t('common.close') }}</button>
+        <AppIconButton ref="albumCloseButton" class="mg-gallery__album-close" icon="close" :label="t('common.close')" size="sm" @click="closeAlbum" />
       </header>
       <p v-if="!expandedPages" class="mg-gallery__state" role="status">{{ t('collections.galleryLoading') }}</p>
       <p v-else-if="!expandedPages.length" class="mg-gallery__state">{{ t('collections.unavailable') }}</p>
@@ -173,7 +173,7 @@ const emit = defineEmits<{
 const t = i18n.global.t as (key: string, params?: Record<string, unknown>) => string
 const activeFilter = ref<'all' | 'image' | 'gif' | 'video'>('all')
 const contain = ref(false)
-const albumCloseButton = ref<HTMLButtonElement | null>(null)
+const albumCloseButton = ref<InstanceType<typeof AppIconButton> | null>(null)
 let albumTrigger: HTMLButtonElement | null = null
 const disguiseMode = ref(isDisguiseModeEnabled())
 const settingGroupCover = ref(false)
@@ -235,7 +235,7 @@ function closeAlbum(): void {
   emit('toggle-album', expandedAlbum.value)
 }
 watch(expandedAlbum, (album, previous) => {
-  if (!album && previous && albumTrigger?.isConnected && albumCloseButton.value === document.activeElement) albumTrigger.focus()
+  if (!album && previous && albumTrigger?.isConnected && albumCloseButton.value?.$el === document.activeElement) albumTrigger.focus()
 }, { flush: 'pre' })
 
 function resource(member: MediaGroupGalleryReadMember): Record<string, unknown> {
@@ -329,19 +329,6 @@ onBeforeUnmount(() => {
 .mg-gallery__header > span, .mg-gallery__state { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); }
 .mg-gallery__toolbar { flex-wrap: wrap; }
 .mg-gallery__fit { margin-inline-start: auto; }
-.mg-gallery__album-close {
-  box-sizing: border-box;
-  min-height: 30px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm, 12px);
-  font-weight: 400;
-  white-space: nowrap;
-  cursor: pointer;
-}
 .mg-gallery__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--spacing-sm, .5rem); min-width: 0; }
 .mg-gallery__tile { position: relative; min-width: 0; padding: 0; overflow: hidden; border-radius: 12px; background: var(--bg-card); box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
 .mg-gallery__open { position: relative; display: flex; width: 100%; min-width: 0; flex-direction: column; align-items: stretch; padding: 0; border: 0; background: transparent; color: var(--text-primary); text-align: start; cursor: pointer; }
@@ -389,7 +376,7 @@ onBeforeUnmount(() => {
 .mg-gallery__album-pages button { min-width: 0; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: var(--bg-card); cursor: pointer; }
 .mg-gallery__album-pages img { width: 100%; height: 100%; object-fit: cover; object-position: center 18%; }
 .mg-gallery__load-more { align-self: center; min-height: 42px; padding: .45rem 1rem; border: 1px solid var(--border-color); border-radius: var(--radius-md, .5rem); background: var(--bg-card); color: var(--text-secondary); font-size: var(--font-size-sm, 12px); cursor: pointer; }
-.mg-gallery button:focus-visible { outline: 2px solid var(--color-primary, var(--accent-color, #6e9ef8)); outline-offset: 2px; }
+.mg-gallery button:not(.app-icon-button):focus-visible { outline: 2px solid var(--color-primary, var(--accent-color, #6e9ef8)); outline-offset: 2px; }
 .mg-gallery .mg-gallery__open:focus-visible { outline-color: transparent; }
 .mg-gallery .mg-gallery__open:focus-visible::after {
   position: absolute;
@@ -403,10 +390,9 @@ onBeforeUnmount(() => {
 @media (forced-colors: active) {
   .mg-gallery .mg-gallery__open:focus-visible::after { border-color: Highlight; }
 }
-.mg-gallery button:disabled { cursor: not-allowed; }
+.mg-gallery button:not(.app-icon-button):disabled { cursor: not-allowed; }
 .mg-gallery__error { margin: 0; color: var(--status-error, #b91c1c); }
 @media (pointer: coarse) {
-  .mg-gallery__filters button, .mg-gallery__album-close { min-height: 44px; }
   :is(.mg-gallery__gif-toggle, .mg-gallery__album-toggle)::after { position: absolute; inset: 50% 0 auto; min-width: 44px; height: 44px; translate: 0 -50%; inset-inline-start: auto; content: ""; }
 }
 @media (max-width: 560px) { .mg-gallery__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

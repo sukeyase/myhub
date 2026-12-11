@@ -4,6 +4,7 @@
       :model-value="modelValue"
       :options="modeOptions"
       :aria-label="t('common.resourceView.label')"
+      size="sm"
       pill pressed
       @update:model-value="emit('update:modelValue', $event)"
     />
@@ -12,6 +13,7 @@
       :model-value="coverFit"
       :options="fitOptions"
       :aria-label="t('common.mediaCoverFit.label')"
+      size="sm"
       pill pressed
       @update:model-value="emit('update:coverFit', $event)"
     />
@@ -46,7 +48,7 @@ const fitOptions = computed(() => coverFits.map(value => ({
 .resource-view-options {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-xs);
   align-items: center;
 }
 </style>

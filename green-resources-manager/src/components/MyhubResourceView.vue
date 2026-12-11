@@ -116,12 +116,12 @@
       @toggle-multi-select="toggleMultiSelectMode">
 
     <template #toolbar-secondary>
-      <button v-if="isMultiSelectMode && selectedItems.size && canOpenDossierStudio()" type="button"
-        class="grv-cover-fit__option" @click="openBatchDossier">{{ studioText('entry') }}</button>
+      <AppButton v-if="isMultiSelectMode && selectedItems.size && canOpenDossierStudio()" type="secondary" size="sm" variant="soft"
+        @click="openBatchDossier">{{ studioText('entry') }}</AppButton>
       <ResourceViewOptions :model-value="viewMode === 'groups' ? null : collectionViewMode" @update:model-value="setCollectionViewMode" />
-      <button v-if="creatorFilter" type="button" class="grv-cover-fit__option" @click="creatorFilter = null">
+      <AppButton v-if="creatorFilter" type="secondary" size="sm" variant="soft" @click="creatorFilter = null">
         {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
-      </button>
+      </AppButton>
       <AppSegmentedControl
         v-if="showLibraryCoverFit"
         v-model="libraryCoverFit"
@@ -131,6 +131,7 @@
           testId: 'resource-cover-fit-' + value,
         }))"
         :aria-label="$t('common.mediaCoverFit.label')"
+        size="sm"
         pill pressed
       />
     </template>

@@ -65,10 +65,20 @@ describe('Dossier Studio and masonry credits', () => {
       expect(draftFromResources).toHaveBeenCalledWith([selected])
       expect(wrapper.get('form input[required]').element).toHaveProperty('value', 'Alice')
       expect(wrapper.get('form textarea').element).toHaveProperty('value', 'Alicia')
+      const rating = wrapper.get('[role="combobox"][id$="-rating"]')
+      await rating.trigger('click')
+      expect(wrapper.get('[role="dialog"]').attributes('aria-owns')).toBe(rating.attributes('aria-controls'))
+      await rating.trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect(rating.attributes('aria-expanded')).toBe('false')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+      await rating.trigger('click')
+      await wrapper.findAll('[role="option"]')[4].trigger('click')
       await wrapper.get('.dossier-studio__submit').trigger('click')
       await flushPromises()
       expect(create).toHaveBeenCalledWith(expect.objectContaining({
         title: 'Alice',
+        rating: 4,
         aliases: ['Alicia'],
         entities: [{ ...selected, role: 'member' }],
         attributes: [{ label: 'Origin', value: 'Notebook' }],
@@ -198,6 +208,10 @@ describe('Dossier routes and views', () => {
       await wrapper.get('.app-search-field__input').setValue('Alicia')
       await flushPromises()
       expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'Alicia' }))
+      await wrapper.get('.filters [role="combobox"]').trigger('click')
+      await wrapper.findAll('[role="option"]')[2].trigger('click')
+      await flushPromises()
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'Alicia', sort: 'rating' }))
       await wrapper.get('.dossier-center__grid a').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.params.dossierId).toBe('alice')
@@ -243,8 +257,9 @@ describe('Dossier routes and views', () => {
       expect(facetsQueryResources).toHaveBeenCalledWith({ keyword: '', offset: 0, limit: 20 })
       const picker = wrapper.get('.dossier-picker')
       await picker.get('input[type="checkbox"]').setValue(true)
-      await picker.get('select').setValue('attachment')
-      await picker.get('.btn-primary').trigger('click')
+      await picker.get('[role="combobox"]').trigger('click')
+      await picker.findAll('[role="option"]')[2].trigger('click')
+      await picker.get('.fun-button--primary').trigger('click')
       await flushPromises()
       expect(attach).toHaveBeenCalledWith('alice', [
         { entityKind: 'resource', resourceType: 'video', resourceId: 'clip', role: 'attachment' },

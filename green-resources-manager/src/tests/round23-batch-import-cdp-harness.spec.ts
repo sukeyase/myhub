@@ -576,8 +576,8 @@ describe('R8 runner control contract', () => {
     )
     const iconRefresh = replaceSourceExactlyOnce(
       localizedTitle,
-      'AppIcon name="close" decorative size="16"',
-      'AppIcon name="multiply" decorative size="16"',
+      'class="batch-import__close-btn" icon="close"',
+      'class="batch-import__close-btn" icon="multiply"',
     )
     const presentationFixture = makeVirtualSourceFixture({ protectedSourceTexts: { 'src/components/BatchImportDialog.vue': iconRefresh } })
     expect(() => runner.verifyBatchImportR8Anchors({

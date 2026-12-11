@@ -696,7 +696,7 @@ function findSummaryButton(workspace: Workspace, label: string) {
 }
 
 function resourceCardNames(wrapper: VueWrapper): string[] {
-  return wrapper.findAll('.media-card .media-title').map((title) => title.text().trim())
+  return wrapper.findAll('.media-card .media-title, .media-card .media-editorial-title').map((title) => title.text().trim())
 }
 
 async function expectResourceCardNames(workspace: Workspace, names: string[]): Promise<void> {
@@ -849,7 +849,7 @@ describe('resource Tag owner: real GenericResourceView public DOM contract', () 
       await findUniqueButtonByLabel(workspace.wrapper, '包含 Studio One').trigger('click')
 
       const search = workspace.wrapper.find<HTMLInputElement>('.grm-desktop-toolbar__search-input')
-      const sort = workspace.wrapper.find<HTMLSelectElement>('.grm-desktop-toolbar__sort')
+      const sort = workspace.wrapper.find<HTMLSelectElement>('select.grm-desktop-toolbar__sort')
       expect(search.exists()).toBe(true)
       expect(sort.exists()).toBe(true)
       await search.setValue('Asset')
@@ -878,7 +878,7 @@ describe('resource Tag owner: real GenericResourceView public DOM contract', () 
       await expectResourceCardNames(workspace, ['Asset Alpha', 'Asset Beta', 'Asset Delta', 'Asset Gamma', 'Unrelated'])
 
       const search = workspace.wrapper.get<HTMLInputElement>('.grm-desktop-toolbar__search-input')
-      const sort = workspace.wrapper.get<HTMLSelectElement>('.grm-desktop-toolbar__sort')
+      const sort = workspace.wrapper.get<HTMLSelectElement>('select.grm-desktop-toolbar__sort')
       await search.setValue('Asset')
       await sort.setValue('name-desc')
       await expectResourceCardNames(workspace, ['Asset Gamma', 'Asset Delta', 'Asset Beta', 'Asset Alpha'])

@@ -2,6 +2,8 @@
 import { useWorkspaceStartRouteNavigation } from '../../../composables/useWorkspaceStartNavigation'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import AppButton from '../../common/AppButton.vue'
+import AppSelect from '../../common/AppSelect.vue'
 import AppPageHeader from '../../common/AppPageHeader.vue'
 import AppSearchField from '../../common/AppSearchField.vue'
 import AppStateBlock from '../../common/AppStateBlock.vue'
@@ -335,40 +337,45 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
           <ul v-show="suggestionsOpen && suggestions.length" id="category-facet-suggestions" class="facet-suggestions">
             <li v-for="item in suggestions" :key="encode(item)">
               <span>{{ t(dimensionByKind[item.dimension]) }} · {{ item.display }}</span>
-              <button type="button" :aria-label="t('include') + ' ' + item.display" @click="setCriteria(item, 'include')">{{ t('include') }}</button>
-              <button type="button" :aria-label="t('exclude') + ' ' + item.display" @click="setCriteria(item, 'exclude')">{{ t('exclude') }}</button>
+              <AppButton size="sm" variant="soft" :aria-label="t('include') + ' ' + item.display" @click="setCriteria(item, 'include')">{{ t('include') }}</AppButton>
+              <AppButton size="sm" variant="soft" :aria-label="t('exclude') + ' ' + item.display" @click="setCriteria(item, 'exclude')">{{ t('exclude') }}</AppButton>
             </li>
           </ul>
         </div>
         <label v-if="!hasResults" class="facet-sort">
-          {{ t('sort') }}
-          <select :value="boardSort" @change="patchQuery({ boardSort: ($event.target as HTMLSelectElement).value, boardPage: undefined })">
-            <option value="count">{{ t('count') }}</option>
-            <option value="name">{{ t('alphabetical') }}</option>
-            <option value="recent">{{ t('recent') }}</option>
-          </select>
+          <span>{{ t('sort') }}</span>
+          <AppSelect
+            :model-value="boardSort"
+            :options="[
+              { value: 'count', label: t('count') },
+              { value: 'name', label: t('alphabetical') },
+              { value: 'recent', label: t('recent') },
+            ]"
+            size="sm"
+            @update:model-value="patchQuery({ boardSort: $event, boardPage: undefined })"
+          />
         </label>
       </div>
 
       <p v-if="dossierError" role="alert">{{ studioText('failure') }}</p>
       <ul v-if="hasResults" class="facet-active" data-testid="facet-active-filters">
         <li>
-          <button type="button" @click="clearFilters">{{ t('clearFilters') }}</button>
+          <AppButton size="sm" variant="soft" pill @click="clearFilters">{{ t('clearFilters') }}</AppButton>
         </li>
         <li v-for="item in include" :key="'include-' + encode(item)">
-          <button type="button" :aria-label="t('remove') + ' ' + t('include') + ' ' + (labels.get(encode(item)) ?? item.canonical)" @click="setCriteria(item, 'removeInclude')">
+          <AppButton size="sm" variant="soft" pill :aria-label="t('remove') + ' ' + t('include') + ' ' + (labels.get(encode(item)) ?? item.canonical)" @click="setCriteria(item, 'removeInclude')">
             {{ t('include') }} · {{ t(dimensionByKind[item.dimension]) }} · {{ labels.get(encode(item)) ?? item.canonical }} <span aria-hidden="true">×</span>
-          </button>
+          </AppButton>
         </li>
         <li v-for="item in dossierCriteria" v-show="canOpenDossierStudio()" :key="'dossier-' + encode(item)">
-          <button type="button" :disabled="dossierBusy" @click="showFacetDossier(item)">
+          <AppButton size="sm" variant="soft" icon="archive" pill :disabled="dossierBusy" @click="showFacetDossier(item)">
             {{ studioText('facet') }} · {{ labels.get(encode(item)) ?? item.canonical }}
-          </button>
+          </AppButton>
         </li>
         <li v-for="item in exclude" :key="'exclude-' + encode(item)">
-          <button type="button" :aria-label="t('remove') + ' ' + t('exclude') + ' ' + (labels.get(encode(item)) ?? item.canonical)" @click="setCriteria(item, 'removeExclude')">
+          <AppButton size="sm" variant="soft" pill :aria-label="t('remove') + ' ' + t('exclude') + ' ' + (labels.get(encode(item)) ?? item.canonical)" @click="setCriteria(item, 'removeExclude')">
             {{ t('exclude') }} · {{ t(dimensionByKind[item.dimension]) }} · {{ labels.get(encode(item)) ?? item.canonical }} <span aria-hidden="true">×</span>
-          </button>
+          </AppButton>
         </li>
       </ul>
     </template>
@@ -405,9 +412,9 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
     />
     <p v-if="mutationError" role="alert">{{ t('mutationError') }}</p>
     <div v-if="!hasResults && !disguiseMode && (boardPage > 1 || boardTotal > PAGE_SIZE)" class="facet-pager">
-      <button type="button" :disabled="boardPage === 1" @click="patchQuery({ boardPage: String(boardPage - 1) })">{{ t('previous') }}</button>
+      <AppButton size="sm" variant="soft" :disabled="boardPage === 1" @click="patchQuery({ boardPage: String(boardPage - 1) })">{{ t('previous') }}</AppButton>
       <span>{{ boardPage }}</span>
-      <button type="button" :disabled="boardPage * PAGE_SIZE >= boardTotal" @click="patchQuery({ boardPage: String(boardPage + 1) })">{{ t('next') }}</button>
+      <AppButton size="sm" variant="soft" :disabled="boardPage * PAGE_SIZE >= boardTotal" @click="patchQuery({ boardPage: String(boardPage + 1) })">{{ t('next') }}</AppButton>
     </div>
   </section>
 </template>
@@ -429,8 +436,32 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
 .facet-board-search { min-inline-size: min(100%, 16rem); }
 .facet-active, .facet-suggestions { list-style: none; padding: 0; }
 .facet-autocomplete { position: relative; flex: 0 1 25rem; min-width: min(100%, 14rem); }
-.facet-autocomplete input { box-sizing: border-box; width: 100%; }
-.facet-sort { margin-inline-start: auto; }
+.facet-autocomplete input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--control-min-block-size, 36px);
+  padding-inline: var(--control-padding-inline, 12px);
+  border: 1px solid var(--border-color-input, var(--border-color));
+  border-radius: var(--radius-md, 9px);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+.facet-autocomplete input::placeholder { color: var(--text-secondary); opacity: 1; }
+.facet-autocomplete input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .facet-autocomplete input { min-block-size: 44px; }
+}
+.facet-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin-inline-start: auto;
+}
+.facet-sort > span { flex: none; white-space: nowrap; }
+.facet-sort :deep(.fun-select) { inline-size: auto; }
 .facet-suggestions {
   position: absolute;
   inset-inline: 0;
@@ -446,21 +477,19 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
 }
 .facet-suggestions li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-xs); padding: var(--spacing-sm); }
 .facet-suggestions span { flex: 1 1 8rem; overflow-wrap: anywhere; }
-.facet-portal :is(button, select, input) { font: inherit; }
-.facet-toolbar :is(button, select, input), .facet-active button, .facet-pager button {
-  min-height: 2.5rem;
-  padding-inline: var(--spacing-sm);
-  color: var(--text-primary);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+.facet-active li, .facet-active :deep(.fun-button) { min-inline-size: 0; max-inline-size: 100%; }
+.facet-active :deep(.fun-button) {
+  height: auto;
+  min-height: var(--button-height, 30px);
+  padding-block: 4px;
 }
-.facet-sort select, .facet-sort option {
-  background-color: var(--bg-input, var(--bg-card));
-  color: var(--text-primary);
+.facet-active :deep(.fun-button__content) {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-:global([data-color-scheme="dark"] .facet-sort select) { color-scheme: dark; }
-.facet-portal :is(button, select, input):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.facet-active button { border-radius: var(--radius-pill); overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .facet-active :deep(.fun-button) { min-height: 44px; }
+}
 .facet-pager { justify-content: center; }
 </style>

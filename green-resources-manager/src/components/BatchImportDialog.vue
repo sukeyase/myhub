@@ -20,9 +20,7 @@
           <span class="batch-import__step-badge-index">{{ stepNumber }}</span>
         </div>
         <h3 :id="dialogTitleId" class="batch-import__title">{{ t('common.batchImport.title') }}</h3>
-        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :aria-label="t('common.close')" :disabled="closeBlocked">
-          <AppIcon name="close" decorative size="16" />
-        </button>
+        <AppIconButton class="batch-import__close-btn" icon="close" :label="t('common.close')" :disabled="closeBlocked" @click="handleCancel" />
       </div>
 
       <BatchImportWorkflowSteps
@@ -258,15 +256,17 @@
           {{ t('common.batchImport.noCandidates') }}
         </div>
         <div v-if="streamlined && showSummary && resultCreatorNames.length" class="batch-import__result-creator-actions">
-          <fun-button
+          <AppButton
             v-for="name in resultCreatorNames"
             :key="name"
             class="batch-import__button"
+            type="primary"
+            variant="solid"
             :disabled="resultCreatorLinking"
             @click="emit('link-result-creator', name)"
           >
             {{ t('common.batchImport.linkCreatorCategory', { name }) }}
-          </fun-button>
+          </AppButton>
           <span v-if="resultCreatorStatus" role="status">{{ resultCreatorStatus }}</span>
         </div>
       </div>
@@ -277,40 +277,40 @@
           {{ t('common.batchImport.noneSelected') }}
         </span>
         <template v-if="streamlined && showSummary">
-          <fun-button class="batch-import__button" @click="emit('continue-import')">
+          <AppButton class="batch-import__button" @click="emit('continue-import')">
             {{ t('common.batchImport.continueImport') }}
-          </fun-button>
-          <fun-button class="batch-import__button" @click="copyResult">
+          </AppButton>
+          <AppButton class="batch-import__button" @click="copyResult">
             {{ t('common.batchImport.copySummary') }}
-          </fun-button>
+          </AppButton>
           <span v-if="copyStatus" role="status">{{ copyStatus }}</span>
-          <fun-button v-if="canViewResult" class="batch-import__button batch-import__button--confirm" @click="emit('view-import-result')">
+          <AppButton v-if="canViewResult" class="batch-import__button batch-import__button--confirm" variant="solid" type="primary" @click="emit('view-import-result')">
             {{ t('common.batchImport.viewImported') }}
-          </fun-button>
+          </AppButton>
         </template>
-        <fun-button
+        <AppButton
           v-if="showBackButton"
-          class="batch-import__button batch-import__button--back"
+          class="batch-import__button batch-import__button--back" variant="soft"
           @click="handleBack"
           :disabled="blocking"
         >
           {{ backLabel }}
-        </fun-button>
-        <fun-button
-          class="batch-import__button batch-import__button--cancel"
+        </AppButton>
+        <AppButton
+          class="batch-import__button batch-import__button--cancel" variant="soft"
           @click="handleCancel"
           :disabled="closeBlocked"
         >
           {{ cancelLabel }}
-        </fun-button>
-        <fun-button
+        </AppButton>
+        <AppButton
           v-if="showPrimaryButton"
-          class="batch-import__button batch-import__button--confirm"
+          class="batch-import__button batch-import__button--confirm" variant="solid" type="primary"
           @click="handlePrimaryAction"
           :disabled="primaryDisabled"
         >
           {{ primaryLabel }}
-        </fun-button>
+        </AppButton>
       </div>
     </div>
   </div>
@@ -319,8 +319,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AppIcon from './common/AppIcon.vue'
-import FunButton from '../fun-ui/basic/Button/FunButton.vue'
+import AppIconButton from './common/AppIconButton.vue'
+import AppButton from './common/AppButton.vue'
 import BatchImportScanStep from './batch-import/BatchImportScanStep.vue'
 import BatchImportConflictList from './batch-import/BatchImportConflictList.vue'
 import BatchImportGroupingStep from './batch-import/BatchImportGroupingStep.vue'
@@ -1496,37 +1496,6 @@ defineExpose({
 
 .batch-import__button {
   min-width: 80px;
-  &--cancel {
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-    border: 1px solid var(--border-color);
-    &:hover:not(:disabled) {
-      background: var(--bg-secondary);
-      border-color: var(--accent-color);
-    }
-  }
-  &--back {
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-    border: 1px solid var(--border-color);
-    &:hover:not(:disabled) {
-      background: var(--bg-secondary);
-      border-color: var(--accent-color);
-    }
-  }
-  &--confirm {
-    background: var(--accent-color);
-    color: white;
-    &:hover:not(:disabled) {
-      background: var(--accent-hover);
-      transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
-    }
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-  }
 }
 
 .batch-import__operation-error {

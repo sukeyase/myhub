@@ -57,7 +57,7 @@ describe('Toolbar shared search field', () => {
     expect(field).toMatch(/\.app-search-field:focus-within\s*\{[^}]*box-shadow:/)
     expect(field).toMatch(/\.app-search-field__clear:focus-visible\s*\{[^}]*outline-offset:\s*-0\.125rem/)
     expect(libraryShell).not.toMatch(/\.grm-desktop-toolbar__search\s*\{[^}]*box-shadow:/)
-    expect(toolbar).toContain('button:where(:not(.app-search-field__clear))):focus-visible')
+    expect(toolbar).not.toContain(':deep(button):focus-visible')
   })
 
   it('keeps search and clear ownership in Toolbar while the shared field stays controlled', async () => {

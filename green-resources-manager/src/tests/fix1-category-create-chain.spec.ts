@@ -87,7 +87,7 @@ describe('Fix1：真实新建分类生产链路', () => {
     await flushPromises()
 
     // 打开新建分类对话框
-    await w.find('.category-btn-primary').trigger('click')
+    await w.get('.app-page-header__actions button.fun-button--primary.fun-button--solid').trigger('click')
     await flushPromises()
     const dialog = w.find('.category-dialog')
     expect(dialog.exists()).toBe(true)
@@ -125,7 +125,7 @@ describe('Fix1：真实新建分类生产链路', () => {
     await router.isReady()
     const w = mount(CategoryCenterView, { global: { plugins: [router] }, attachTo: document.body })
     await flushPromises()
-    await w.find('.category-btn-primary').trigger('click')
+    await w.get('.app-page-header__actions button.fun-button--primary.fun-button--solid').trigger('click')
     await flushPromises()
     const dialog = w.find('.category-dialog')
     await dialog.find('input[type="text"]').setValue('重复名称')

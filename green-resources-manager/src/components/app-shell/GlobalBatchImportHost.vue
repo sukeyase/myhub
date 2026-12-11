@@ -21,28 +21,29 @@
           <span class="batch-import__step-badge-index">1</span>
         </div>
         <h3 class="batch-import__title">{{ t('nav.batchImport') }}</h3>
-        <button class="batch-import__close-btn" @click="coordinator.close()" :aria-label="t('common.close')"><AppIcon name="close" decorative size="16" /></button>
+        <AppIconButton class="batch-import__close-btn" icon="close" :label="t('common.close')" @click="coordinator.close()" />
       </div>
       <BatchImportWorkflowSteps v-if="!streamlined" :active-step="1" />
       <div v-if="streamlined" class="batch-import__body">
-        <div class="global-batch-import__modes" role="group" :aria-label="t('common.batchImport.importMode')">
-          <button type="button" class="global-batch-import__smart-button" :aria-pressed="effectiveMode === 'smart'" @click="setMode('smart')">
-            {{ t('common.batchImport.autoClassifyLabel') }}
-            <small>{{ t('common.batchImport.recommendedMode') }}</small>
-          </button>
-          <button type="button" class="global-batch-import__smart-button" :aria-pressed="effectiveMode !== 'smart'"
-            :disabled="!modeChoices.length" @click="selectFixedMode">
-            {{ t('common.batchImport.fixedCategory') }}
-          </button>
+        <AppSegmentedControl
+          class="global-batch-import__modes"
+          size="sm"
+          pressed
+          :aria-label="t('common.batchImport.importMode')"
+          :model-value="effectiveMode === 'smart' ? 'smart' : 'fixed'"
+          :options="importModeOptions"
+          @update:model-value="$event === 'smart' ? setMode('smart') : selectFixedMode()"
+        />
+        <div v-if="effectiveMode !== 'smart'" class="global-batch-import__mode">
+          <label :for="targetModeId">{{ t('common.batchImport.selectTargetPage') }}</label>
+          <AppSelect
+            :id="targetModeId"
+            class="global-batch-import__target-select"
+            :model-value="effectiveMode"
+            :options="fixedModeOptions"
+            @update:model-value="setMode"
+          />
         </div>
-        <label v-if="effectiveMode !== 'smart'" class="global-batch-import__mode">
-          {{ t('common.batchImport.selectTargetPage') }}
-          <select :value="effectiveMode" @change="setMode(($event.target as HTMLSelectElement).value)">
-            <optgroup :label="t('common.batchImport.fixedCategory')">
-              <option v-for="choice in modeChoices" :key="choice.id" :value="choice.id">{{ choice.name }}</option>
-            </optgroup>
-          </select>
-        </label>
         <div
           class="global-batch-import__drop-zone global-batch-import__drop-zone--large"
           role="region"
@@ -54,12 +55,12 @@
           <AppIcon name="folder" decorative size="26" />
           <span id="batch-import-step-context">{{ t('common.batchImport.autoClassifyDropHint') }}</span>
           <div class="global-batch-import__smart-actions">
-            <button type="button" class="global-batch-import__smart-button global-batch-import__choose-folder" @click="openSource('folder')">
-              <AppIcon name="folder" decorative size="16" />{{ t('common.batchImport.chooseImportFolder') }}
-            </button>
-            <button type="button" class="global-batch-import__smart-button global-batch-import__choose-files" @click="openSource('files')">
-              <AppIcon name="file" decorative size="16" />{{ t('common.batchImport.chooseImportFiles') }}
-            </button>
+            <AppButton type="primary" variant="solid" class="global-batch-import__smart-button global-batch-import__choose-folder" @click="openSource('folder')" icon="folder">
+              {{ t('common.batchImport.chooseImportFolder') }}
+            </AppButton>
+            <AppButton variant="soft" class="global-batch-import__smart-button global-batch-import__choose-files" @click="openSource('files')" icon="file">
+              {{ t('common.batchImport.chooseImportFiles') }}
+            </AppButton>
           </div>
         </div>
         <p v-if="dropError" class="global-batch-import__drop-error" role="alert">{{ dropError }}</p>
@@ -78,14 +79,12 @@
           <span class="batch-import__step-context-label">{{ t('common.batchImport.selectTargetPage') }}</span>
         </div>
         <div class="global-batch-import__smart-actions">
-          <button type="button" class="global-batch-import__smart-button" @click="openSmartImport('files')">
-            <AppIcon name="file" decorative size="16" />
-            <span>{{ t('common.batchImport.autoClassifyFiles') }}</span>
-          </button>
-          <button type="button" class="global-batch-import__smart-button" @click="openSmartImport('folder')">
-            <AppIcon name="folder" decorative size="16" />
-            <span>{{ t('common.batchImport.autoClassifyFolder') }}</span>
-          </button>
+          <AppButton variant="soft" class="global-batch-import__smart-button" @click="openSmartImport('files')" icon="file">
+            {{ t('common.batchImport.autoClassifyFiles') }}
+          </AppButton>
+          <AppButton type="primary" variant="solid" class="global-batch-import__smart-button" @click="openSmartImport('folder')" icon="folder">
+            {{ t('common.batchImport.autoClassifyFolder') }}
+          </AppButton>
         </div>
         <div
           class="global-batch-import__drop-zone"
@@ -99,20 +98,14 @@
           <span>{{ t('common.batchImport.autoClassifyDropHint') }}</span>
         </div>
         <p v-if="dropError" class="global-batch-import__drop-error" role="alert">{{ dropError }}</p>
-        <div class="global-batch-import__source-switch" role="group" :aria-label="t('common.batchImport.sourceChoice')">
-          <button
-            type="button"
-            :class="{ 'is-active': targetSource === 'folder' }"
-            :aria-pressed="targetSource === 'folder'"
-            @click="targetSource = 'folder'"
-          >{{ t('common.batchImport.chooseFolder') }}</button>
-          <button
-            type="button"
-            :class="{ 'is-active': targetSource === 'files' }"
-            :aria-pressed="targetSource === 'files'"
-            @click="targetSource = 'files'"
-          >{{ t('common.batchImport.chooseFiles') }}</button>
-        </div>
+        <AppSegmentedControl
+          class="global-batch-import__source-switch"
+          size="sm"
+          pressed
+          :aria-label="t('common.batchImport.sourceChoice')"
+          v-model="targetSource"
+          :options="sourceOptions"
+        />
         <div class="target-page-list">
           <div
             v-for="page in coordinator.state.availablePages"
@@ -159,10 +152,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BatchImportDialog from '../BatchImportDialog.vue'
 import BatchImportWorkflowSteps from '../batch-import/BatchImportWorkflowSteps.vue'
+import AppButton from '../common/AppButton.vue'
+import AppIconButton from '../common/AppIconButton.vue'
+import AppSegmentedControl from '../common/AppSegmentedControl.vue'
+import AppSelect from '../common/AppSelect.vue'
 import AppIcon from '../common/AppIcon.vue'
 import { useBatchImportCoordinator } from '../../composables/useBatchImportCoordinator'
 import { decorateResourcePages } from '../../composables/useCategoryRegistryOverlay'
@@ -268,6 +265,16 @@ const modeChoices = computed(() => [
   ...coordinator.state.availablePages,
   ...(props.registryCategories ?? []).filter(category => category.kind === 'custom' && !category.isHidden)
     .map(category => ({ id: category.id, name: category.displayName, resourceTypes: [] as string[] })),
+])
+const targetModeId = useId()
+const importModeOptions = computed(() => [
+  { value: 'smart', label: t('common.batchImport.autoClassifyLabel') + ' · ' + t('common.batchImport.recommendedMode') },
+  { value: 'fixed', label: t('common.batchImport.fixedCategory'), disabled: !modeChoices.value.length },
+])
+const fixedModeOptions = computed(() => modeChoices.value.map(choice => ({ value: choice.id, label: choice.name })))
+const sourceOptions = computed(() => [
+  { value: 'folder' as const, label: t('common.batchImport.chooseFolder') },
+  { value: 'files' as const, label: t('common.batchImport.chooseFiles') },
 ])
 const effectiveMode = computed(() => modeChoices.value.some(choice => choice.id === preferredMode.value)
   ? preferredMode.value : 'smart')
@@ -622,7 +629,7 @@ defineExpose({
   gap: var(--spacing-sm, 8px);
   margin-bottom: var(--spacing-md, 12px);
 }
-.global-batch-import__smart-button {
+.global-batch-import__recent .global-batch-import__smart-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -635,7 +642,7 @@ defineExpose({
   color: var(--text-primary);
   cursor: pointer;
 }
-.global-batch-import__smart-button:hover {
+.global-batch-import__recent .global-batch-import__smart-button:hover {
   border-color: var(--color-primary);
   background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-tertiary));
 }
@@ -659,27 +666,11 @@ defineExpose({
 }
 .global-batch-import__source-switch {
   display: flex;
-  gap: 6px;
   margin-bottom: var(--spacing-md, 12px);
-  padding: 3px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-tertiary);
 }
-.global-batch-import__source-switch button {
-  flex: 1 1 0;
+.global-batch-import__source-switch :deep(button) {
+  flex: 1 1 auto;
   min-height: 34px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 5px);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.global-batch-import__source-switch button.is-active {
-  color: var(--text-primary);
-  border-color: var(--border-color);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, .08));
 }
 .global-batch-import__drop-zone--large {
   flex-direction: column;
@@ -688,32 +679,23 @@ defineExpose({
   padding: 20px;
 }
 .global-batch-import__drop-zone--large .global-batch-import__smart-actions,
-.global-batch-import__modes,
 .global-batch-import__recent-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-sm, 8px);
 }
 .global-batch-import__drop-zone--large .global-batch-import__smart-actions { justify-content: center; margin: 0; }
-.global-batch-import__choose-folder, .global-batch-import__choose-files,
-.global-batch-import__modes button, .global-batch-import__recent button { min-height: 44px; }
-.global-batch-import__choose-folder {
-  padding-inline: 20px;
-  border-color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 24%, var(--bg-card));
-  font-weight: 650;
-}
-.global-batch-import__choose-folder:hover { background: color-mix(in srgb, var(--color-primary) 32%, var(--bg-card)); }
-.global-batch-import__choose-files { border-color: var(--border-color); background: var(--bg-card); }
+.global-batch-import__smart-actions .fun-button { min-height: 40px; }
+.global-batch-import__drop-zone--large .fun-button,
+.global-batch-import__modes :deep(button), .global-batch-import__recent button { min-height: 44px; }
 .global-batch-import__modes { margin-block-end: var(--spacing-md, 12px); }
-.global-batch-import__modes button, .global-batch-import__recent button { border-radius: var(--radius-pill, 999px); }
-.global-batch-import__modes button[aria-pressed='true'] {
-  border-color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 17%, var(--bg-card));
-  font-weight: 650;
+.global-batch-import__modes :deep(button) {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.global-batch-import__modes small { color: var(--text-secondary); font-weight: 400; }
-.global-batch-import__modes button:disabled { opacity: .55; cursor: default; }
+.global-batch-import__recent button { border-radius: var(--radius-pill, 999px); }
 .global-batch-import__mode {
   display: flex;
   flex-wrap: wrap;
@@ -721,15 +703,15 @@ defineExpose({
   gap: var(--spacing-sm, 8px);
   margin-block-end: var(--spacing-md, 12px);
 }
-.global-batch-import__mode select {
-  flex: 1;
+.global-batch-import__mode :deep(.fun-select.global-batch-import__target-select) {
+  flex: 1 1 10rem;
+  width: auto;
   min-width: 0;
-  padding: 8px;
   min-height: 44px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md, 8px);
-  color: var(--text-primary);
-  background: var(--bg-card);
+}
+@media (pointer: coarse) {
+  .global-batch-import__source-switch :deep(button),
+  .global-batch-import__smart-actions .fun-button { min-height: 44px; }
 }
 .global-batch-import__recent {
   margin-top: 16px;

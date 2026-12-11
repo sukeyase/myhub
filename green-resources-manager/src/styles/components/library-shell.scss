@@ -637,27 +637,6 @@
 .generic-resource-workspace .grm-desktop-toolbar__group--secondary {
   margin-inline-start: auto;
 }
-.generic-resource-workspace .grm-desktop-toolbar__action,
-.generic-resource-workspace .grm-desktop-toolbar__sort {
-  border-radius: var(--radius-lg);
-  box-shadow: none;
-}
-.generic-resource-workspace .grm-desktop-toolbar__action--secondary,
-.generic-resource-workspace .grm-desktop-toolbar__action--multi-select {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-secondary);
-}
-.generic-resource-workspace .grm-desktop-toolbar__action--secondary:hover:not(:disabled),
-.generic-resource-workspace .grm-desktop-toolbar__action--multi-select:hover:not(:disabled) {
-  background: var(--bg-input-hover);
-  color: var(--text-primary);
-}
-.generic-resource-workspace .grm-desktop-toolbar__action--active {
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-}
 .generic-resource-workspace .grm-desktop-toolbar__search-input {
   text-align: start;
 }
@@ -678,8 +657,7 @@
 .generic-resource-workspace .layout-control input[type="range"] {
   accent-color: var(--color-primary);
 }
-.generic-resource-workspace .type-capsule-bar__select,
-.generic-resource-workspace .resource-filter-summary__tag-toggle {
+.generic-resource-workspace .type-capsule-bar__select {
   border-color: transparent;
   border-radius: var(--radius-lg);
   background: var(--bg-page);

@@ -438,30 +438,6 @@ const fontRoles: FontRole[] = [
     basePixels: 12,
   },
   {
-    label: 'Toolbar sort control',
-    style: toolbar,
-    selector: '.grm-desktop-toolbar__group--secondary select',
-    consumer: { tag: 'select', className: 'grm-desktop-toolbar__sort', ancestorClass: 'grm-desktop-toolbar__group--secondary' },
-    sizeToken: '--font-size-compact',
-    basePixels: 13,
-  },
-  {
-    label: 'Toolbar secondary type button',
-    style: toolbar,
-    selector: '.grm-desktop-toolbar .grm-desktop-toolbar__action--secondary',
-    consumer: { tag: 'fun-button', className: 'grm-desktop-toolbar__action', ancestorClass: 'grm-desktop-toolbar__group--primary' },
-    sizeToken: '--font-size-compact',
-    basePixels: 13,
-  },
-  {
-    label: 'Toolbar secondary button',
-    style: toolbar,
-    selector: '.grm-desktop-toolbar__group--secondary button',
-    consumer: { tag: 'fun-button', className: 'grm-desktop-toolbar__action--multi-select', ancestorClass: 'grm-desktop-toolbar__group--secondary' },
-    sizeToken: '--font-size-compact',
-    basePixels: 13,
-  },
-  {
     label: 'TypeCapsuleBar type capsule',
     style: typeCapsuleBar,
     selector: '.type-capsule-bar__item',
@@ -665,28 +641,11 @@ describe('tag controls typography roles', () => {
       expect(declaration(findRule(style, selector), 'font-weight'), selector).toBe('var(--font-weight-semibold)')
     }
 
-    const defaultToggleRules = (resourceFilterSummary.styles.nodes ?? []).filter(
-      (node): node is postcss.Rule =>
-        node.type === 'rule' && node.selectors.some(selector =>
-          normalizeSelector(selector) === '.resource-filter-summary .resource-filter-summary__tag-toggle'
-        ),
-    )
-    expect(defaultToggleRules).toHaveLength(1)
-    const defaultToggle = defaultToggleRules[0]!
-    expect(declaration(defaultToggle, 'min-height')).toBe('2rem')
-    const coarseToggleRules: postcss.Rule[] = []
-    resourceFilterSummary.styles.walkAtRules('media', media => {
-      if (media.params !== '(pointer: coarse)') return
-      media.walkRules(rule => {
-        if (rule.selectors.some(selector =>
-          normalizeSelector(selector) === '.resource-filter-summary .resource-filter-summary__tag-toggle'
-        )) {
-          coarseToggleRules.push(rule)
-        }
-      })
-    })
-    expect(coarseToggleRules).toHaveLength(1)
-    expect(declaration(coarseToggleRules[0]!, 'min-height')).toBe('max(2.75rem, 44px)')
+    expectComponentPropConsumer(toolbar.template, 'AppSelect', 'size', 'sm', 'Toolbar sort')
+    expectComponentPropConsumer(toolbar.template, 'AppButton', 'size', 'sm', 'Toolbar action')
+    expectComponentPropConsumer(resourceFilterSummary.template, 'AppButton', 'size', 'sm', 'Tag expansion')
+    const tagToggle = findRule(resourceFilterSummary.styles, '.resource-filter-summary__tag-toggle', 'min-height')
+    expect(declaration(tagToggle, 'min-height')).toBe('var(--tag-toggle-height, var(--button-height))')
 
     const filterInclude = findRule(filterSidebar.styles, '.grm-desktop-filter .filter-item.filter-item--include')
     expect(filterInclude.nodes.some(node => node.type === 'decl' && node.prop === 'font')).toBe(false)

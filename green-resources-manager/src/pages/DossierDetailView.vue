@@ -10,34 +10,29 @@
     <template v-else>
       <DossierHero :key="dossier.id" :dossier="dossier">
         <template #actions>
-          <button v-if="coverStudioAvailable" type="button" class="btn" :disabled="busy || showPicker || confirmDelete" @click="changeArtwork('dossier_avatar')">{{ studioText('changeAvatar') }}</button>
-          <button v-if="coverStudioAvailable" type="button" class="btn" :disabled="busy || showPicker || confirmDelete" @click="changeArtwork('dossier_banner')">{{ studioText('changeBanner') }}</button>
-          <button type="button" class="btn" :disabled="busy || showPicker || confirmDelete" @click="edit">{{ t('common.dossiers.edit') }}</button>
-          <button type="button" class="btn" :disabled="busy || confirmDelete" :aria-expanded="showPicker" @click="showPicker = !showPicker">
+          <AppButton v-if="coverStudioAvailable" variant="soft" :disabled="busy || showPicker || confirmDelete" @click="changeArtwork('dossier_avatar')">{{ studioText('changeAvatar') }}</AppButton>
+          <AppButton v-if="coverStudioAvailable" variant="soft" :disabled="busy || showPicker || confirmDelete" @click="changeArtwork('dossier_banner')">{{ studioText('changeBanner') }}</AppButton>
+          <AppButton type="primary" variant="solid" :disabled="busy || showPicker || confirmDelete" @click="edit">{{ t('common.dossiers.edit') }}</AppButton>
+          <AppButton variant="soft" :disabled="busy || confirmDelete" :aria-expanded="showPicker" @click="showPicker = !showPicker">
             {{ t('common.dossiers.addResources') }}
-          </button>
-          <button type="button" class="btn" :disabled="busy || confirmDelete" :aria-pressed="Boolean(dossier.pinned)" @click="togglePin">
-            <AppIcon :name="dossier.pinned ? 'star-filled' : 'star-outline'" size="16" decorative />
-            {{ t(dossier.pinned ? 'common.dossiers.unpin' : 'common.dossiers.pin') }}
-          </button>
-          <button type="button" class="btn" :disabled="busy || showPicker" @click="confirmDelete = true">{{ t('common.delete') }}</button>
+          </AppButton>
+          <AppIconButton :icon="dossier.pinned ? 'star-filled' : 'star-outline'" variant="soft"
+            :label="t(dossier.pinned ? 'common.dossiers.unpin' : 'common.dossiers.pin')"
+            :active="Boolean(dossier.pinned)" :disabled="busy || confirmDelete" @click="togglePin" />
+          <AppIconButton icon="trash" danger :label="t('common.delete')" :disabled="busy || showPicker" @click="confirmDelete = true" />
         </template>
       </DossierHero>
       <DossierResourcePicker v-if="showPicker" :busy="busy" @close="showPicker = false" @attach="attach" />
       <section v-if="confirmDelete" class="delete-panel" :aria-label="t('common.delete')">
         <p>{{ t('common.dossiers.deletePrompt', { name: dossier.title }) }}</p>
-        <button type="button" class="btn" :disabled="busy" @click="confirmDelete = false">{{ t('common.cancel') }}</button>
-        <button type="button" class="btn btn-primary" :disabled="busy" @click="remove">{{ t('common.delete') }}</button>
+        <AppButton variant="soft" :disabled="busy" @click="confirmDelete = false">{{ t('common.cancel') }}</AppButton>
+        <AppButton type="danger" variant="solid" :disabled="busy" @click="remove">{{ t('common.delete') }}</AppButton>
       </section>
       <p v-if="mutationFailed" role="alert">{{ t('common.dossiers.saveError') }}</p>
       <section class="dossier-detail__gallery" :aria-label="t('common.dossiers.resources')">
         <h2>{{ t('common.dossiers.resources') }}</h2>
-        <div class="dossier-detail__filters" role="group" :aria-label="t('common.filter')">
-          <AppChip v-for="tab in mediaTabs" :key="tab" as="button" :active="mediaType === tab"
-            :data-testid="'dossier-media-' + tab" @click="mediaType = tab">
-            {{ t('common.dossiers.' + tab) }}<template v-if="tab === 'all'"> {{ allCount }}</template>
-          </AppChip>
-        </div>
+        <AppSegmentedControl v-model="mediaType" class="dossier-detail__filters" :options="mediaOptions" pressed
+          :aria-label="t('common.filter')" />
         <AppStateBlock v-if="galleryLoading" state="loading" />
         <AppStateBlock v-else-if="galleryError" state="error" :title="t('common.dossiers.loadError')"
           :action-label="t('categories.discovery.retry')" @action="galleryReload++" />
@@ -66,6 +61,9 @@
 </template>
 
 <script setup lang="ts">
+import AppButton from '../components/common/AppButton.vue'
+import AppIconButton from '../components/common/AppIconButton.vue'
+import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type Router } from 'vue-router'
@@ -73,7 +71,6 @@ import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceSta
 import type { MediaGroupData } from '../types/MediaGroup'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 import DossierRouteLink from '../components/dossier/DossierRouteLink.vue'
-import AppChip from '../components/common/AppChip.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import MediaCard from '../components/MediaCard.vue'
@@ -134,6 +131,12 @@ const confirmDelete = ref(false)
 const mutationFailed = ref(false)
 
 const mediaTabs: DossierMediaType[] = ['all', 'manga', 'singleImage', 'video', 'games', 'readingAudio', 'mediaGroup', 'attachments']
+const mediaOptions = computed(() => mediaTabs.map(value => ({
+  value,
+  label: t('common.dossiers.' + value),
+  count: value === 'all' ? allCount.value : undefined,
+  testId: 'dossier-media-' + value,
+})))
 const mediaType = ref<DossierMediaType>('all')
 const items = ref<DossierResourceItem[]>([])
 const galleryLoading = ref(false)
@@ -287,7 +290,8 @@ function remove() {
 .dossier-detail__back { display: inline-flex; align-items: center; gap: var(--spacing-xs); color: var(--text-primary); justify-self: start; }
 .dossier-detail__gallery { min-width: 0; }
 .dossier-detail__gallery h2 { font-size: var(--font-size-lg); margin: 0 0 var(--spacing-sm); }
-.dossier-detail__filters, .dossier-detail__pager, .delete-panel { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); align-items: center; margin-bottom: var(--spacing-md); }
+.dossier-detail__filters { margin-bottom: var(--spacing-md); }
+.dossier-detail__pager, .delete-panel { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); align-items: center; margin-bottom: var(--spacing-md); }
 .dossier-detail__pager { justify-content: center; margin-top: var(--spacing-md); }
 .delete-panel { padding: var(--spacing-md); background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .delete-panel p { flex: 1 1 15rem; margin: 0; }

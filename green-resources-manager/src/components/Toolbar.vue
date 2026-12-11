@@ -7,16 +7,19 @@
     <div class="grm-desktop-toolbar__grid">
       <div class="grm-desktop-toolbar__group grm-desktop-toolbar__group--primary">
         <template v-for="item in leftItems" :key="getItemKey(item)">
-          <fun-button
+          <AppButton
             v-if="item.type === 'button'"
             class="grm-desktop-toolbar__action"
             :class="`grm-desktop-toolbar__action--${item.buttonType || 'primary'}`"
             :type="item.buttonType || 'primary'"
+            size="sm"
+            :variant="item.action === 'showBatchImportDialog' || item.buttonType !== 'secondary' ? 'solid' : 'soft'"
+            :disabled="item.disabled"
             @click="handleButtonClick(item)"
           >
             <AppIcon v-if="item.icon" :name="resolveIconKey(item.icon)" decorative size="16" />
             {{ item.label }}
-          </fun-button>
+          </AppButton>
         </template>
       </div>
 
@@ -46,34 +49,35 @@
 
       <div class="grm-desktop-toolbar__group grm-desktop-toolbar__group--secondary">
         <template v-for="item in rightItems" :key="getItemKey(item)">
-          <fun-button
+          <AppButton
             v-if="item.type === 'multi-select'"
             class="grm-desktop-toolbar__action grm-desktop-toolbar__action--multi-select"
             :class="{ 'grm-desktop-toolbar__action--active': isMultiSelectMode }"
             type="secondary"
+            size="sm"
+            variant="soft"
             :aria-pressed="isMultiSelectMode ? 'true' : 'false'"
             @click="handleToggleMultiSelect"
           >
             {{ isMultiSelectMode ? '退出多选' : '多选模式' }}
-          </fun-button>
+          </AppButton>
 
           <LayoutControl
             v-else-if="item.type === 'layout'"
-            class="grm-desktop-toolbar__layout"
             :scale="scale"
             @update:scale="handleScaleUpdate"
             @scale-changed="handleScaleChanged"
           />
 
-          <select v-else-if="item.type === 'sort'" :value="sortBy" @change="handleSortChange" class="grm-desktop-toolbar__sort" aria-label="Sort resources">
-            <option
-              v-for="option in sortOptions"
-              :key="option.id"
-              :value="option.id"
-            >
-              {{ option.label }}
-            </option>
-          </select>
+          <AppSelect
+            v-else-if="item.type === 'sort'"
+            class="grm-desktop-toolbar__sort"
+            :model-value="sortBy"
+            :options="sortChoices"
+            size="sm"
+            aria-label="Sort resources"
+            @update:model-value="handleSortChange"
+          />
         </template>
         <slot name="secondary" />
       </div>
@@ -83,6 +87,8 @@
 
 <script>
 import LayoutControl from './LayoutControl.vue'
+import AppButton from './common/AppButton.vue'
+import AppSelect from './common/AppSelect.vue'
 import AppIcon from './common/AppIcon.vue'
 import AppSearchField from './common/AppSearchField.vue'
 import { resolveIconKey } from '../utils/iconRegistry'
@@ -137,7 +143,9 @@ export default {
   components: {
     LayoutControl,
     AppIcon,
-    AppSearchField
+    AppSearchField,
+    AppButton,
+    AppSelect
   },
   props: {
     searchQuery: {
@@ -212,6 +220,9 @@ export default {
     'toggle-multi-select'
   ],
   computed: {
+    sortChoices() {
+      return (this.sortOptions ?? []).map(({ id, label, disabled }) => ({ value: id, label, disabled }))
+    },
     clearSearchLabel() {
       return i18n.global.t('search.clearSearch')
     },
@@ -322,8 +333,7 @@ export default {
       if (this.composingSearchInputs.has(input)) return
       this.clearSearchInput(input, item)
     },
-    handleSortChange(event) {
-      const newSortBy = event.target.value
+    handleSortChange(newSortBy) {
       console.log('Toolbar 用户选择排序:', newSortBy)
       this.$emit('update:sortBy', newSortBy)
       this.$emit('sort-changed', { pageType: this.pageType, sortBy: newSortBy })
@@ -470,84 +480,26 @@ export default {
   min-width: 0;
 }
 
-.grm-desktop-toolbar__sort {
-  min-width: 8rem;
-  min-height: 2.25rem;
-  padding: 0 var(--spacing-md);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--font-size-compact);
+.grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
+  width: auto;
+  min-width: min(8rem, 100%);
+  max-width: 100%;
 }
 
-.grm-desktop-toolbar__sort:hover {
-  border-color: var(--border-color-strong, var(--color-primary));
-  background: var(--bg-input-hover);
-}
-
-.grm-desktop-toolbar__sort:focus-visible,
-.grm-desktop-toolbar :deep(button:where(:not(.app-search-field__clear))):focus-visible {
-  outline: 0.125rem solid var(--color-primary);
-  outline-offset: 0.125rem;
-}
-
-.grm-desktop-toolbar__action {
-  min-width: 2.25rem;
-  min-height: 2.25rem;
-}
-
-.grm-desktop-toolbar__action--secondary,
-.grm-desktop-toolbar__action--multi-select {
-  color: var(--text-secondary);
-}
-
-.grm-desktop-toolbar__action--active {
+.grm-desktop-toolbar__action.grm-desktop-toolbar__action--active[aria-pressed="true"] {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
-  color: var(--color-primary);
+  color: var(--text-primary);
+}
+
+.grm-desktop-toolbar__action--active[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary-soft), var(--text-primary) 5%);
 }
 
 .grm-desktop-toolbar__group--primary:empty,
 .grm-desktop-toolbar__group--search:empty,
 .grm-desktop-toolbar__group--secondary:empty {
   display: none;
-}
-
-.grm-desktop-toolbar__layout {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.25rem;
-}
-
-.grm-desktop-toolbar :deep(button),
-.grm-desktop-toolbar :deep(select) {
-  font: inherit;
-}
-
-.grm-desktop-toolbar :deep(button) {
-  min-height: 2.25rem;
-  padding-block: var(--spacing-xs);
-  line-height: var(--control-line-height);
-}
-
-.grm-desktop-toolbar :deep(button.btn-sm) {
-  min-width: 1.875rem;
-  min-height: 1.875rem;
-  font-size: var(--font-size-sm);
-}
-
-.grm-desktop-toolbar :deep(button),
-.grm-desktop-toolbar :deep(select) {
-  font-size: var(--font-size-base);
-}
-
-.grm-desktop-toolbar__group--secondary :deep(button),
-.grm-desktop-toolbar__group--secondary :deep(select),
-.grm-desktop-toolbar :deep(.grm-desktop-toolbar__action--secondary) {
-  font-size: var(--font-size-compact);
 }
 
 @container (max-width: 50rem) {
@@ -568,12 +520,6 @@ export default {
   .grm-desktop-toolbar__group--search {
     justify-content: center;
   }
-
-  .grm-desktop-toolbar__group--secondary :deep(button),
-  .grm-desktop-toolbar__group--secondary :deep(select),
-  .grm-desktop-toolbar__layout {
-    min-height: 2.25rem;
-  }
 }
 
 @media (max-width: 50rem) {
@@ -581,24 +527,4 @@ export default {
     padding-inline: var(--spacing-sm);
   }
 }
-
-@media (pointer: coarse) {
-  .grm-desktop-toolbar__sort,
-  .grm-desktop-toolbar__action,
-  .grm-desktop-toolbar__layout,
-  .grm-desktop-toolbar :deep(button),
-  .grm-desktop-toolbar :deep(select) {
-    min-height: 2.75rem;
-  }
-
-  .grm-desktop-toolbar__action {
-    min-width: 2.75rem;
-  }
-
-  .grm-desktop-toolbar :deep(button.btn-sm) {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-  }
-}
-
 </style>

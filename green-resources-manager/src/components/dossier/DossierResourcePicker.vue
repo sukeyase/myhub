@@ -15,23 +15,26 @@
       </li>
     </ul>
     <div class="picker-actions">
-      <label class="picker-role">{{ t('common.dossiers.role') }}
-        <select v-model="role" :disabled="busy">
-          <option v-for="option in roles" :key="option" :value="option">{{ t('common.dossiers.' + option) }}</option>
-        </select>
+      <label class="picker-role" :for="roleId">
+        <span>{{ t('common.dossiers.role') }}</span>
+        <AppSelect :id="roleId" :model-value="role" :disabled="busy"
+          :options="roles.map(value => ({ value, label: t('common.dossiers.' + value) }))"
+          @update:model-value="role = $event as DossierRole" />
       </label>
-      <button type="button" class="btn" :disabled="page === 0 || loading || busy" @click="page--">{{ t('categories.discovery.previous') }}</button>
-      <button type="button" class="btn" :disabled="(page + 1) * pageSize >= total || loading || busy" @click="page++">{{ t('categories.discovery.next') }}</button>
-      <button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
-      <button type="button" class="btn btn-primary" :disabled="!selected.size || busy" @click="emit('attach', [...selected.values()].map(entity => ({ ...entity, role })))">
+      <AppButton variant="soft" :disabled="page === 0 || loading || busy" @click="page--">{{ t('categories.discovery.previous') }}</AppButton>
+      <AppButton variant="soft" :disabled="(page + 1) * pageSize >= total || loading || busy" @click="page++">{{ t('categories.discovery.next') }}</AppButton>
+      <AppButton variant="soft" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
+      <AppButton type="primary" variant="solid" :disabled="!selected.size || busy" @click="emit('attach', [...selected.values()].map(entity => ({ ...entity, role })))">
         {{ t('common.dossiers.attachCount', { count: selected.size }) }}
-      </button>
+      </AppButton>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import AppButton from '../common/AppButton.vue'
+import AppSelect from '../common/AppSelect.vue'
+import { reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSearchField from '../common/AppSearchField.vue'
 import AppStateBlock from '../common/AppStateBlock.vue'
@@ -47,6 +50,7 @@ const total = ref(0)
 const pageSize = 20
 const items = ref<FacetResourceItem[]>([])
 const roles: DossierRole[] = ['member', 'featured', 'attachment']
+const roleId = useId()
 const role = ref<DossierRole>('member')
 const selected = reactive(new Map<string, DossierEntity>())
 const loading = ref(false)
@@ -93,6 +97,7 @@ watch([keyword, page], async ([query, pageIndex], _, cleanup) => {
 .picker-list label { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); padding: var(--spacing-xs); cursor: pointer; }
 .picker-list small { color: var(--text-secondary); }
 .picker-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); justify-content: end; }
-.picker-role { display: inline-flex; gap: var(--spacing-xs); align-items: center; margin-right: auto; }
-.picker-role select { color: var(--text-primary); background: var(--bg-input, var(--bg-card)); border: 1px solid var(--border-color); border-radius: var(--radius-md); font: inherit; padding: var(--spacing-xs); }
+.picker-role { display: inline-flex; gap: var(--spacing-xs); align-items: center; min-inline-size: 0; max-inline-size: 100%; margin-inline-end: auto; }
+.picker-role > span { flex: none; white-space: nowrap; }
+.picker-role :deep(.fun-select) { inline-size: auto; }
 </style>

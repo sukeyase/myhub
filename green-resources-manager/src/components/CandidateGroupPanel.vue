@@ -32,14 +32,15 @@
             <span v-if="m.alreadyGrouped" class="cgp-tag cgp-grouped-tag">{{ t('common.mediaGroups.alreadyGrouped') }}</span>
             <span v-if="m.ambiguous" class="cgp-tag cgp-ambiguous-tag">{{ t('common.mediaGroups.ambiguous') }}</span>
           </label>
-          <select
+          <AppSelect
             v-if="!m.alreadyGrouped && isSelected(g.groupCandidateId, m.candidateId)"
             class="cgp-role-select"
-            :value="getRole(g.groupCandidateId, m.candidateId) || m.suggestedRole"
-            @change="emitRoleChange(g.groupCandidateId, m.candidateId, ($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="r in availableRolesFor(m)" :key="r" :value="r">{{ t('common.mediaGroups.' + roleKey(r)) }}</option>
-          </select>
+            :aria-label="t('common.mediaGroups.memberRole') + ': ' + m.relativeDisplayPath"
+            :model-value="getRole(g.groupCandidateId, m.candidateId) || m.suggestedRole"
+            :options="roleOptionsFor(m)"
+            size="sm"
+            @update:model-value="emitRoleChange(g.groupCandidateId, m, $event)"
+          />
           <span v-else class="cgp-suggested-role">{{ t('common.mediaGroups.' + roleKey(m.suggestedRole)) }}</span>
         </div>
       </div>
@@ -49,6 +50,7 @@
 
 <script lang="ts">
 import { defineComponent, type PropType } from 'vue'
+import AppSelect from './common/AppSelect.vue'
 import i18n from '../locales'
 import type { GroupCandidateData, CandidateMemberData } from '../types/MediaGroup'
 
@@ -92,6 +94,7 @@ function compatibleRoles(m: CandidateMemberData): string[] {
 
 export default defineComponent({
   name: 'CandidateGroupPanel',
+  components: { AppSelect },
   props: {
     groups: { type: Array as PropType<GroupCandidateData[]>, default: () => [] },
     selectedMap: { type: Object as PropType<Record<string, boolean>>, default: () => ({}) },
@@ -108,11 +111,15 @@ export default defineComponent({
       return (props.overriddenRoles || {})[`${gid}::${cid}`] || null
     }
     function roleKey(r: string): string { return ROLE_KEY_MAP[r] || r }
-    function availableRolesFor(m: CandidateMemberData): string[] { return compatibleRoles(m) }
+    function roleOptionsFor(member: CandidateMemberData) {
+      return compatibleRoles(member).map(role => ({ value: role, label: t('common.mediaGroups.' + roleKey(role)) }))
+    }
     function emitToggle(gid: string, cid: string, checked: boolean) { emit('toggle-member', gid, cid, checked) }
-    function emitRoleChange(gid: string, cid: string, role: string) { emit('change-role', gid, cid, role) }
+    function emitRoleChange(groupId: string, member: CandidateMemberData, role: string) {
+      if (compatibleRoles(member).includes(role)) emit('change-role', groupId, member.candidateId, role)
+    }
 
-    return { t, isSelected, getRole, roleKey, availableRolesFor, emitToggle, emitRoleChange }
+    return { t, isSelected, getRole, roleKey, roleOptionsFor, emitToggle, emitRoleChange }
   },
 })
 </script>
@@ -128,16 +135,20 @@ export default defineComponent({
 .cgp-conf-low { background: rgba(239,68,68,.12); color: #b91c1c; }
 .cgp-count { margin-left: auto; font-size: 11px; opacity: .65; }
 .cgp-members { display: flex; flex-direction: column; }
-.cgp-member { display: flex; align-items: center; padding: 6px 12px; border-top: 1px solid rgba(128,128,128,.1); gap: 8px; }
+.cgp-member { display: flex; flex-wrap: wrap; align-items: center; padding: 6px 12px; border-top: 1px solid rgba(128,128,128,.1); gap: 8px; }
 .cgp-member.cgp-ambiguous { background: rgba(234,179,8,.05); }
 .cgp-member.cgp-already-grouped { opacity: .55; }
-.cgp-member-label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; cursor: pointer; }
+.cgp-member-label { display: flex; align-items: center; gap: 6px; flex: 1 1 7rem; min-width: 0; cursor: pointer; }
 .cgp-member-label.disabled { cursor: not-allowed; }
 .cgp-member-path { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cgp-tag { font-size: 10px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
 .cgp-imported-tag { background: rgba(59,130,246,.12); color: #1d4ed8; }
 .cgp-grouped-tag { background: rgba(128,128,128,.12); }
 .cgp-ambiguous-tag { background: rgba(234,179,8,.15); color: #92400e; }
-.cgp-role-select { font-size: 11px; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(128,128,128,.3); }
+.cgp-member :deep(.fun-select.cgp-role-select) {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: min(100%, 10rem);
+}
 .cgp-suggested-role { font-size: 11px; opacity: .55; }
 </style>

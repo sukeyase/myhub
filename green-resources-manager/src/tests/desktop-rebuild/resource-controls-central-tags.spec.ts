@@ -570,7 +570,7 @@ describe('desktop rebuild: compact resource toolbar', () => {
     await wrapper.find<HTMLInputElement>('.grm-desktop-toolbar__search-input').setValue('alpha')
     expect(wrapper.emitted('update:searchQuery')).toEqual([['alpha']])
     expect(wrapper.emitted('search')).toHaveLength(1)
-    await wrapper.find<HTMLSelectElement>('.grm-desktop-toolbar__sort').setValue('name-asc')
+    await wrapper.find<HTMLSelectElement>('select.grm-desktop-toolbar__sort').setValue('name-asc')
     expect(wrapper.emitted('update:sortBy')).toEqual([['name-asc']])
     expect(wrapper.emitted('sort-changed')).toEqual([[{ pageType: 'games', sortBy: 'name-asc' }]])
 

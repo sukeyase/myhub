@@ -172,7 +172,10 @@ describe('desktop rebuild: resource toolbar', () => {
           { type: 'multi-select' },
           { type: 'sort' },
         ],
-        sortOptions: [{ id: 'name-asc', label: '按名称升序' }],
+        sortOptions: [
+          { id: 'name-asc', label: '按名称升序' },
+          { id: 'name-desc', label: '按名称降序' },
+        ],
         searchQuery: '',
         sortBy: 'name-asc',
         pageType: 'games',
@@ -199,9 +202,15 @@ describe('desktop rebuild: resource toolbar', () => {
     expect(wrapper.emitted('update:searchQuery')).toEqual([['alpha']])
     expect(wrapper.emitted('search')).toHaveLength(1)
 
-    await wrapper.find('.grm-desktop-toolbar__sort').setValue('name-asc')
-    expect(wrapper.emitted('update:sortBy')).toEqual([['name-asc']])
-    expect(wrapper.emitted('sort-changed')).toEqual([[{ pageType: 'games', sortBy: 'name-asc' }]])
+    const sort = wrapper.get('button.grm-desktop-toolbar__sort[role="combobox"]')
+    expect(sort.classes()).toContain('fun-select--sm')
+    await sort.trigger('click')
+    expect(sort.attributes('aria-expanded')).toBe('true')
+    await sort.trigger('keydown', { key: 'ArrowDown' })
+    await sort.trigger('keydown', { key: 'Enter' })
+    expect(sort.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.emitted('update:sortBy')).toEqual([['name-desc']])
+    expect(wrapper.emitted('sort-changed')).toEqual([[{ pageType: 'games', sortBy: 'name-desc' }]])
 
     await wrapper.find('.grm-desktop-toolbar__action--multi-select').trigger('click')
     expect(wrapper.emitted('toggle-multi-select')).toHaveLength(1)

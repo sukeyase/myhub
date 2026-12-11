@@ -3,23 +3,16 @@
     <AppPageHeader :title="t('common.dossiers.title')" icon="archive">
       <template #actions>
         <AppSearchField :clear-label="t('search.clearSearch')" v-model="query" :max-length="128" :disabled="disguised" :placeholder="t('common.dossiers.search')" :ariaLabel="t('common.dossiers.search')" />
-        <button type="button" class="btn btn-primary" :disabled="disguised" @click="openStudio()">
-          <AppIcon name="plus" size="16" decorative /> {{ t('common.dossiers.new') }}
-        </button>
+        <AppButton type="primary" variant="solid" icon="plus" :disabled="disguised" @click="openStudio()">
+          {{ t('common.dossiers.new') }}
+        </AppButton>
       </template>
     </AppPageHeader>
     <div v-if="!disguised" class="filters">
-      <div role="group" :aria-label="t('common.filter')">
-        <AppChip v-for="option in filters" :key="option" as="button" :active="filter === option" @click="filter = option">
-          {{ t('common.dossiers.' + option) }}
-        </AppChip>
-      </div>
-      <label>{{ t('common.sort') }}
-        <select v-model="sort">
-          <option value="recent">{{ t('search.sort.updatedAt') }}</option>
-          <option value="name">{{ t('categories.discovery.alphabetical') }}</option>
-          <option value="rating">{{ t('common.dossiers.rating') }}</option>
-        </select>
+      <AppSegmentedControl v-model="filter" pressed :options="filters.map(value => ({ value, label: t('common.dossiers.' + value) }))"
+        :aria-label="t('common.filter')" />
+      <label :for="sortId">{{ t('common.sort') }}
+        <AppSelect :id="sortId" :model-value="sort" :options="sortOptions" @update:model-value="sort = $event as typeof sort" />
       </label>
     </div>
     <details v-if="suggestions.length && !disguised" class="suggestions" open>
@@ -47,14 +40,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import AppButton from '../components/common/AppButton.vue'
+import AppSelect from '../components/common/AppSelect.vue'
+import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 import { useI18n } from 'vue-i18n'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
-import AppChip from '../components/common/AppChip.vue'
-import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import DossierCard from '../components/dossier/DossierCard.vue'
 import { openDossierStudio } from '../components/dossier/dossierStudio'
@@ -75,7 +69,13 @@ function openStudio(facet?: DossierSuggestion) {
 const filters = ['all', 'character', 'creator', 'work', 'pinned'] as const
 const filter = ref<typeof filters[number]>('all')
 const query = ref('')
+const sortId = useId()
 const sort = ref<'recent' | 'name' | 'rating'>('recent')
+const sortOptions = computed(() => [
+  { value: 'recent', label: t('search.sort.updatedAt') },
+  { value: 'name', label: t('categories.discovery.alphabetical') },
+  { value: 'rating', label: t('common.dossiers.rating') },
+])
 const items = ref<Dossier[]>([])
 const suggestions = ref<DossierSuggestion[]>([])
 const disguised = useDossierDisguise()
@@ -129,9 +129,8 @@ watch(disguised, async (hidden, _, cleanup) => {
 
 <style scoped>
 .dossier-center { min-width: 0; padding: var(--spacing-lg); max-width: 96rem; margin-inline: auto; }
-.filters, .filters > div, .suggestion-list, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+.filters, .suggestion-list, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
 .filters { justify-content: space-between; margin-bottom: var(--spacing-lg); }
-.filters select { font: inherit; color: var(--text-primary); background: var(--bg-input, var(--bg-card)); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: var(--spacing-xs); }
 .suggestions { padding: var(--spacing-md); margin-bottom: var(--spacing-lg); background: var(--bg-card); border: 1px solid var(--surface-border-color, var(--border-color)); border-radius: var(--radius-md); }
 .suggestions summary { cursor: pointer; font-weight: var(--font-weight-semibold); }
 .suggestion-list { margin-top: var(--spacing-sm); }

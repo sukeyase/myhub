@@ -12,12 +12,17 @@
         </AppChip>
       </div>
       <label>
-        {{ t('categories.discovery.sort') }}
-        <select :value="sort" @change="changeSort">
-          <option value="updated">{{ t('search.sort.updatedAt') }}</option>
-          <option value="added">{{ t('search.sort.recentlyAdded') }}</option>
-          <option value="name">{{ t('categories.discovery.alphabetical') }}</option>
-        </select>
+        <span>{{ t('categories.discovery.sort') }}</span>
+        <AppSelect
+          :model-value="sort"
+          :options="[
+            { value: 'updated', label: t('search.sort.updatedAt') },
+            { value: 'added', label: t('search.sort.recentlyAdded') },
+            { value: 'name', label: t('categories.discovery.alphabetical') },
+          ]"
+          size="sm"
+          @update:model-value="changeSort"
+        />
       </label>
     </div>
     <AppStateBlock v-if="disguiseMode" state="empty" :title="t('search.noResults')" />
@@ -55,9 +60,9 @@
     </ResourceMasonryFeed>
     <nav v-if="!disguiseMode && !loading && !error && (page > 1 || total > pageSize)"
       :aria-label="t('categories.discovery.results')" class="facet-results__pager">
-      <button type="button" :disabled="page <= 1" @click="emit('update:page', page - 1)">{{ t('categories.discovery.previous') }}</button>
+      <AppButton variant="soft" size="sm" :disabled="page <= 1" @click="emit('update:page', page - 1)">{{ t('categories.discovery.previous') }}</AppButton>
       <span>{{ page }}</span>
-      <button type="button" :disabled="page * pageSize >= total" @click="emit('update:page', page + 1)">{{ t('categories.discovery.next') }}</button>
+      <AppButton variant="soft" size="sm" :disabled="page * pageSize >= total" @click="emit('update:page', page + 1)">{{ t('categories.discovery.next') }}</AppButton>
     </nav>
     <FunContextMenu :visible="menuVisible" :position="menuPosition" :menu-items="menuItems" @item-click="consumeMenu" />
   </section>
@@ -69,6 +74,8 @@ import { computed, reactive, ref, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import type { FacetResourceItem, FacetResourceType } from '../../../types/facets'
+import AppButton from '../../common/AppButton.vue'
+import AppSelect from '../../common/AppSelect.vue'
 import AppChip from '../../common/AppChip.vue'
 import AppStateBlock from '../../common/AppStateBlock.vue'
 import MediaCard from '../../MediaCard.vue'
@@ -123,8 +130,7 @@ const canFavorite = (item: FacetResourceItem) => Boolean(facetResourceReference(
 const typeLabel = (type: FacetResourceType) => type === 'mediaGroup' ? t('search.kinds.mediaGroup') : t('categories.types.' + type)
 const isCurrent = (item: FacetResourceItem) => visibleItems.value.includes(item)
 
-function changeSort(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
+function changeSort(value: string) {
   if (value === 'updated' || value === 'added' || value === 'name') emit('update:sort', value)
 }
 
@@ -217,21 +223,11 @@ function consumeMenu(item: ResourceReferenceMenuItem) {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-sm, 8px);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
-
-.facet-results__toolbar select,
-.facet-results__toolbar option {
-  color: var(--text-primary);
-  background-color: var(--bg-input, var(--bg-card));
-}
-.facet-results__toolbar select {
-  font: inherit;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 1px solid var(--border-color-input, var(--border-color));
-  border-radius: var(--radius-md);
-}
-.facet-results__toolbar select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-:global([data-color-scheme="dark"] .facet-results__toolbar select) { color-scheme: dark; }
+.facet-results__toolbar label > span { flex: none; white-space: nowrap; }
+.facet-results__toolbar label :deep(.fun-select) { inline-size: auto; }
 
 .facet-results__pager {
   justify-content: center;

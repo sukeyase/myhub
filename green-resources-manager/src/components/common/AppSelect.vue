@@ -32,6 +32,7 @@ const id = useId()
 const listId = `${id}-listbox`
 const selectedIndex = computed(() => props.options.findIndex(option => String(option.value) === String(props.modelValue)))
 const enabledIndices = computed(() => props.options.flatMap((option, index) => option.disabled ? [] : [index]))
+const nativeDialog = ref<HTMLDialogElement | null>(null)
 const placement = ref({ left: '0px', top: '0px', width: '0px', maxHeight: '0px' })
 let form: HTMLFormElement | null = null
 let observer: ResizeObserver | undefined
@@ -122,17 +123,31 @@ function placePopup() {
     closePopup()
     return
   }
-  const width = Math.min(Math.max(rect.width, 156), Math.max(0, viewportWidth - margin * 2))
+  const dialog = nativeDialog.value
+  const bounds = dialog?.getBoundingClientRect()
+  // A native modal leaves body portals inert. Use the dialog padding box as the containing block.
+  const originX = bounds && dialog ? bounds.left + dialog.clientLeft : 0
+  const originY = bounds && dialog ? bounds.top + dialog.clientTop : 0
+  const leftEdge = Math.max(0, originX) + margin
+  const topEdge = Math.max(0, originY) + margin
+  const rightEdge = Math.min(viewportWidth, dialog ? originX + dialog.clientWidth : viewportWidth) - margin
+  const bottomEdge = Math.min(viewportHeight, dialog ? originY + dialog.clientHeight : viewportHeight) - margin
+  const width = Math.min(Math.max(rect.width, 156), Math.max(0, rightEdge - leftEdge))
   // Measure wrapping at the actual menu width before choosing a side.
   menu.style.width = `${width}px`
-  const left = Math.max(margin, Math.min(rect.left, viewportWidth - width - margin))
-  const below = Math.max(0, viewportHeight - rect.bottom - gap - margin)
-  const above = Math.max(0, rect.top - gap - margin)
+  const left = Math.max(leftEdge, Math.min(rect.left, rightEdge - width))
+  const below = Math.max(0, bottomEdge - rect.bottom - gap)
+  const above = Math.max(0, rect.top - gap - topEdge)
   const preferredHeight = Math.min(menu.scrollHeight + 2, 288)
   const flip = below < preferredHeight && above > below
   const maxHeight = Math.min(288, flip ? above : below)
   const top = flip ? rect.top - gap - Math.min(preferredHeight, maxHeight) : rect.bottom + gap
-  placement.value = { left: `${left}px`, top: `${top}px`, width: `${width}px`, maxHeight: `${maxHeight}px` }
+  placement.value = {
+    left: `${left - originX}px`,
+    top: `${top - originY}px`,
+    width: `${width}px`,
+    maxHeight: `${maxHeight}px`,
+  }
 }
 
 function schedulePlacement() {
@@ -177,8 +192,16 @@ function releasePopupFromDialog() {
   owningDialog = null
 }
 
+function interceptDialogCancel(event: Event) {
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  closePopup()
+}
+
 function showPopup(index: number) {
   if (!props.options.length || field.value?.matches(':disabled')) return
+  nativeDialog.value = trigger.value?.closest<HTMLDialogElement>('dialog[open]') ?? null
+  nativeDialog.value?.addEventListener('cancel', interceptDialogCancel, true)
   open.value = true
   activeIndex.value = index
   window.addEventListener('keydown', captureEscape, true)
@@ -189,12 +212,13 @@ function showPopup(index: number) {
     if (!open.value || !popup.value || !trigger.value) return
     placePopup()
     if (!open.value) return
-    associatePopupWithDialog(trigger.value)
+    if (!nativeDialog.value) associatePopupWithDialog(trigger.value)
     highlight(activeIndex.value)
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(schedulePlacement)
       observer.observe(trigger.value)
       observer.observe(popup.value)
+      if (nativeDialog.value) observer.observe(nativeDialog.value)
     }
   })
 }
@@ -203,6 +227,8 @@ function closePopup() {
   if (!open.value) return
   open.value = false
   releasePopupFromDialog()
+  nativeDialog.value?.removeEventListener('cancel', interceptDialogCancel, true)
+  nativeDialog.value = null
   window.removeEventListener('keydown', captureEscape, true)
   window.removeEventListener('resize', schedulePlacement)
   window.removeEventListener('scroll', schedulePlacement, true)
@@ -349,12 +375,13 @@ defineExpose({
       {{ option.label }}
     </option>
   </select>
-  <Teleport to="body">
+  <Teleport :to="nativeDialog ?? 'body'">
     <div
       v-if="open"
       :id="listId"
       ref="popup"
       class="fun-select__popup"
+      :class="{ 'fun-select__popup--in-dialog': nativeDialog }"
       role="listbox"
       :aria-labelledby="String(attrs.id ?? id)"
       :style="placement"
@@ -480,6 +507,8 @@ defineExpose({
   color: var(--text-primary);
   font-size: var(--control-font-size, var(--font-size-base, 0.875rem));
 }
+
+.fun-select__popup--in-dialog { position: absolute; }
 
 .fun-select__option {
   display: flex;

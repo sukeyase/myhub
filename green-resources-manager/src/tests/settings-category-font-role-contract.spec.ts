@@ -175,6 +175,7 @@ const settingsStyle = compileScopedSfcStyle('pages/SettingsView.vue', 'data-v-se
 const generalStyle = compileScopedSfcStyle('components/settings/GeneralSettings.vue', 'data-v-general-font-role-contract')
 const categoryStyle = compileScopedSfcStyle('pages/CategoryCenterView.vue', 'data-v-category-font-role-contract')
 const categoryCardStyle = compileScopedSfcStyle('components/category/center/CategoryCard.vue', 'data-v-category-card-font-role-contract')
+const sharedButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', 'data-v-shared-button-font-role-contract')
 const sharedSearchStyle = compileScopedSfcStyle('components/common/AppSearchField.vue', 'data-v-shared-search-font-role-contract')
 const sharedHeaderStyle = compileScopedSfcStyle('components/common/AppPageHeader.vue', 'data-v-header-font-role-contract')
 const resetStyle = compileScss('styles/base/reset.scss')
@@ -316,9 +317,14 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
     expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-center-notice'), {
       fontSize: '0.75rem', fontWeight: '400', lineHeight: '1.5',
     })
-    expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-btn'), {
-      fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5',
-    })
+    const categorySource = fs.readFileSync(path.resolve(sourceRoot, 'pages/CategoryCenterView.vue'), 'utf8')
+    expect(categorySource).toMatch(/<AppButton type="primary" variant="solid" icon="plus" @click="openCreateDialog">/)
+    const sharedButton = unconditionalRule(sharedButtonStyle, scopedSelector(sharedButtonStyle, '.fun-button'), 'font-size')
+    expect(declaration(sharedButton, 'font-size')).toBe('var(--button-font-size)')
+    expect(declaration(sharedButton, '--button-font-size')).toBe('var(--font-size-base, 14px)')
+    expect(resolveTypeToken('var(--font-size-base)')).toBe('0.875rem')
+    expect(declaration(sharedButton, 'font-weight')).toBe('var(--control-action-font-weight)')
+    expect(declaration(sharedButton, 'line-height')).toBe('var(--control-line-height)')
   })
 
   it('lets the existing root fontScale multiply rem roles once', () => {
