@@ -244,6 +244,7 @@ const detailPanel = compileSfc('components/DetailPanel.vue')
 const folderTree = compileSfc('components/resource-library/ResourceLibraryFolderTree.vue')
 const layoutControl = compileSfc('components/LayoutControl.vue')
 const toolbar = compileSfc('components/Toolbar.vue')
+const appSelect = compileSfc('components/common/AppSelect.vue')
 const typeCapsuleBar = compileSfc('components/resource-library/TypeCapsuleBar.vue')
 const homeTypeChips = compileSfc('components/home/HomeTypeChips.vue')
 const resourceFilterSummary = compileSfc('components/resource-library/ResourceFilterSummary.vue')
@@ -434,8 +435,8 @@ const fontRoles: FontRole[] = [
     style: layoutControl,
     selector: '.scale-label',
     consumer: { tag: 'span', className: 'scale-label' },
-    sizeToken: '--font-size-sm',
-    basePixels: 12,
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
   },
   {
     label: 'TypeCapsuleBar type capsule',
@@ -449,11 +450,11 @@ const fontRoles: FontRole[] = [
   },
   {
     label: 'TypeCapsuleBar compact selector',
-    style: typeCapsuleBar,
-    selector: '.type-capsule-bar__select',
-    consumer: { tag: 'select', className: 'type-capsule-bar__select' },
-    sizeToken: '--font-size-sm',
-    basePixels: 12,
+    style: appSelect,
+    selector: '.fun-select--sm',
+    consumer: { tag: 'button', className: 'fun-select' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
   },
   {
     label: 'HomeTypeChips type capsule',
@@ -605,7 +606,7 @@ describe('tag controls typography roles', () => {
     const filterHeading = findRule(filterSidebar.styles, '.grm-desktop-filter .filter-header h3')
     expect(declaration(filterHeading, 'color')).toBe('var(--text-tertiary)')
     expect(declaration(filterHeading, 'letter-spacing')).toBe('0.04em')
-    expect(toolbar.template).toMatch(/:class="`grm-desktop-toolbar__action--\$\{item\.buttonType \|\| 'primary'\}`"/)
+    expect(toolbar.template).toMatch(/:class="\[\s*`grm-desktop-toolbar__action--\$\{item\.buttonType \|\| 'primary'\}`,/)
 
     for (const selector of [
       '.grm-desktop-filter .filter-count',
@@ -641,6 +642,7 @@ describe('tag controls typography roles', () => {
       expect(declaration(findRule(style, selector), 'font-weight'), selector).toBe('var(--font-weight-semibold)')
     }
 
+    expectComponentPropConsumer(typeCapsuleBar.template, 'AppSelect', 'size', 'sm', 'Type capsule scope')
     expectComponentPropConsumer(toolbar.template, 'AppSelect', 'size', 'sm', 'Toolbar sort')
     expectComponentPropConsumer(toolbar.template, 'AppButton', 'size', 'sm', 'Toolbar action')
     expectComponentPropConsumer(resourceFilterSummary.template, 'AppButton', 'size', 'sm', 'Tag expansion')

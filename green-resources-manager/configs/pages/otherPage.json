@@ -24,7 +24,7 @@
       {
         "type": "button",
         "action": "showBatchImportDialog",
-        "label": "批量导入本地资源",
+        "label": "批量导入",
         "icon": "icon:import"
       },
       {

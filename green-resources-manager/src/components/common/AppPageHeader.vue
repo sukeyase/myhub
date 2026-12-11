@@ -1,7 +1,7 @@
 <template>
   <header
     class="app-page-header"
-    :class="{ 'app-page-header--scene-readable': sceneReadable }"
+    :class="{ 'app-page-header--scene-readable': sceneReadable, 'app-page-header--page': layout === 'page' }"
   >
     <div class="app-page-header__leading">
       <AppIcon
@@ -35,13 +35,14 @@
  * - title / description 用文本插值渲染，不把任意字符串当作 HTML/SVG 输出。
  * - 样式只引用设计令牌（tokens.css）。
  */
-import { defineComponent } from 'vue'
+import { defineComponent, type PropType } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 export default defineComponent({
   name: 'AppPageHeader',
   components: { AppIcon },
   props: {
+    layout: { type: String as PropType<'default' | 'page'>, default: 'default' },
     /** 页面标题（文本插值渲染，安全） */
     title: { type: String, required: true },
     /** 可选描述 */
@@ -63,6 +64,17 @@ export default defineComponent({
   flex-wrap: wrap;
   margin-bottom: var(--spacing-md);
   min-width: 0;
+}
+
+.app-page-header--page {
+  flex: 0 0 auto;
+  margin-bottom: 0;
+  padding-block: var(--page-header-padding-top, 16px) var(--page-header-padding-bottom, 12px);
+  gap: var(--page-toolbar-gap, 8px);
+}
+
+.app-page-header--page :is(.app-page-header__leading, .app-page-header__actions) {
+  gap: var(--page-toolbar-gap, 8px);
 }
 
 .app-page-header__leading {

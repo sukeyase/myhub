@@ -176,6 +176,7 @@ const generalStyle = compileScopedSfcStyle('components/settings/GeneralSettings.
 const categoryStyle = compileScopedSfcStyle('pages/CategoryCenterView.vue', 'data-v-category-font-role-contract')
 const categoryCardStyle = compileScopedSfcStyle('components/category/center/CategoryCard.vue', 'data-v-category-card-font-role-contract')
 const sharedButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', 'data-v-shared-button-font-role-contract')
+const sharedSegmentStyle = compileScopedSfcStyle('components/common/AppSegmentedControl.vue', 'data-v-shared-segment-font-role-contract')
 const sharedSearchStyle = compileScopedSfcStyle('components/common/AppSearchField.vue', 'data-v-shared-search-font-role-contract')
 const sharedHeaderStyle = compileScopedSfcStyle('components/common/AppPageHeader.vue', 'data-v-header-font-role-contract')
 const resetStyle = compileScss('styles/base/reset.scss')
@@ -277,25 +278,25 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
       fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5',
     })
 
-    const scopeOption = unconditionalRule(
-      categoryStyle,
-      deepSelector(categoryStyle, '.category-scope', '.app-segmented__option'),
+    expect(categoryCenterSource).toMatch(/<AppSegmentedControl\s+class="category-scope"[\s\S]*?size="sm"/)
+    expect(categoryCenterSource).toMatch(/<AppSearchField\s+size="sm"/)
+    expect(categoryCenterSource).toContain('input-class="category-search__input"')
+
+    const compactSegment = unconditionalRule(
+      sharedSegmentStyle,
+      scopedSelector(sharedSegmentStyle, '.app-segmented--sm .app-segmented__option'),
       'font-size',
     )
-    expect(resolveTypeToken(declaration(scopeOption, 'font-size'))).toBe('0.875rem')
-    expect(declaration(scopeOption, 'line-height')).toBe('1.5')
-    expect(categoryCenterSource.includes('<AppSearchField')).toBe(true)
-    expect(categoryCenterSource.includes('input-class="category-search__input"')).toBe(true)
-    const sharedSearchInput = unconditionalRule(
+    const compactSearch = unconditionalRule(
       sharedSearchStyle,
-      scopedSelector(sharedSearchStyle, '.app-search-field__input'),
+      scopedSelector(sharedSearchStyle, '.app-search-field--sm .app-search-field__input'),
       'font-size',
     )
-    expect({
-      fontSize: resolveTypeTokenChain(declaration(sharedSearchInput, 'font-size')),
-      fontWeight: resolveTypeTokenChain(declaration(sharedSearchInput, 'font-weight')),
-      lineHeight: resolveTypeTokenChain(declaration(sharedSearchInput, 'line-height')),
-    }).toEqual({ fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5' })
+    expect(tokenValue('--font-size-compact')).toBe('0.8125rem')
+    for (const control of [compactSegment, compactSearch]) {
+      expect(declaration(control, 'font-size')).toBe('var(--font-size-compact, 13px)')
+    }
+
     expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-section-title'), {
       fontSize: '1.125rem', fontWeight: '600', lineHeight: '1.35',
     })
@@ -318,7 +319,7 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
       fontSize: '0.75rem', fontWeight: '400', lineHeight: '1.5',
     })
     const categorySource = fs.readFileSync(path.resolve(sourceRoot, 'pages/CategoryCenterView.vue'), 'utf8')
-    expect(categorySource).toMatch(/<AppButton type="primary" variant="solid" icon="plus" @click="openCreateDialog">/)
+    expect(categorySource).toMatch(/<AppButton type="primary" size="sm" variant="solid" icon="plus" @click="openCreateDialog">/)
     const sharedButton = unconditionalRule(sharedButtonStyle, scopedSelector(sharedButtonStyle, '.fun-button'), 'font-size')
     expect(declaration(sharedButton, 'font-size')).toBe('var(--button-font-size)')
     expect(declaration(sharedButton, '--button-font-size')).toBe('var(--font-size-base, 14px)')

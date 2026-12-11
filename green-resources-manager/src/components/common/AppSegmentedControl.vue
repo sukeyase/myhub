@@ -88,6 +88,11 @@ function move(event: KeyboardEvent, current: Value) {
   border-radius: 10px;
   background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
 }
+.app-segmented--sm {
+  --segment-height: 26px;
+  height: 32px;
+  border-radius: 8px;
+}
 .app-segmented--md { --segment-height: 30px; }
 .app-segmented--pill { border-radius: 999px; }
 .app-segmented__option {
@@ -111,6 +116,10 @@ function move(event: KeyboardEvent, current: Value) {
   transition: background var(--duration-ui-press) var(--ease-ui-press),
     color var(--duration-ui-press) var(--ease-ui-press);
 }
+.app-segmented--sm .app-segmented__option {
+  border-radius: 6px;
+  font-size: var(--font-size-compact, 13px);
+}
 .app-segmented--pill .app-segmented__option { border-radius: 999px; }
 .app-segmented__option:hover:not(:disabled) { color: var(--text-primary); }
 .app-segmented__option[data-active='true'] {
@@ -127,6 +136,7 @@ function move(event: KeyboardEvent, current: Value) {
 .app-segmented__count { font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
   .app-segmented { --segment-height: 44px; padding-block: 0; }
+  .app-segmented--sm { height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-segmented__option { transition: none; }

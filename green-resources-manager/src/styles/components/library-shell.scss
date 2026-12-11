@@ -301,8 +301,9 @@
 }
 
 .generic-resource-workspace .library-page-frame__categories {
-  padding: var(--spacing-sm) var(--workspace-gutter, 1.25rem);
+  padding: var(--page-toolbar-gap, 8px) var(--page-gutter-x, 20px);
   margin: 0;
+  overflow: visible;
   border: 0;
   border-radius: 0;
   background: var(--bg-card);
@@ -456,8 +457,7 @@
 
 @media (max-width: 1100px) {
   .generic-resource-workspace .library-page-frame__header,
-  .generic-resource-workspace .library-page-frame__search,
-  .generic-resource-workspace .library-page-frame__categories {
+  .generic-resource-workspace .library-page-frame__search {
     margin-inline: var(--spacing-md);
   }
 
@@ -471,8 +471,7 @@
     padding-inline: var(--spacing-sm);
   }
 
-  .generic-resource-workspace .library-page-frame__search,
-  .generic-resource-workspace .library-page-frame__categories {
+  .generic-resource-workspace .library-page-frame__search {
     margin-inline: var(--spacing-sm);
   }
 
@@ -627,25 +626,13 @@
   max-width: 100%;
 }
 
-/* One resource-control plane. Groups retain their current event/state owners. */
-.generic-resource-workspace .grm-desktop-toolbar {
-  padding: var(--spacing-xs) var(--workspace-gutter, 1.25rem) var(--spacing-sm);
-  margin: 0;
-  border-block-end: 0;
-  background: transparent;
-}
-.generic-resource-workspace .grm-desktop-toolbar__group--secondary {
-  margin-inline-start: auto;
-}
 .generic-resource-workspace .grm-desktop-toolbar__search-input {
   text-align: start;
 }
-.generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search,
-.generic-resource-workspace .grm-desktop-toolbar .grm-desktop-toolbar__search {
+.generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search {
   --app-search-field-control-size: 2.25rem;
 }
-.generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search .app-search-field__input,
-.generic-resource-workspace .grm-desktop-toolbar .grm-desktop-toolbar__search .app-search-field__input {
+.generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search .app-search-field__input {
   padding-block: 0;
 }
 .generic-resource-workspace .fun-pagination__info-text,
@@ -657,15 +644,9 @@
 .generic-resource-workspace .layout-control input[type="range"] {
   accent-color: var(--color-primary);
 }
-.generic-resource-workspace .type-capsule-bar__select {
-  border-color: transparent;
-  border-radius: var(--radius-lg);
-  background: var(--bg-page);
-}
 
 @media (pointer: coarse) {
-  .generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search,
-  .generic-resource-workspace .grm-desktop-toolbar .grm-desktop-toolbar__search {
+  .generic-resource-workspace .resource-library-folder-tree .resource-library-folder-tree__search {
     --app-search-field-control-size: 2.75rem;
   }
 }

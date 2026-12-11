@@ -1,7 +1,7 @@
 <template>
   <div class="recent-view">
     <div class="recent-content">
-      <AppPageHeader
+      <AppPageHeader layout="page"
         :title="$t('recent.title')"
         :description="$t('recent.description')"
         icon="recent"
@@ -188,7 +188,8 @@ const resourceMenuItems = referenceMenu.menuItems
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: clamp(var(--spacing-lg), 2vw, var(--spacing-2xl));
+  padding-inline: var(--page-gutter-x);
+  padding-block-end: var(--spacing-lg);
   overflow-y: auto;
   overflow-x: hidden;
   background: transparent;
@@ -224,11 +225,6 @@ const resourceMenuItems = referenceMenu.menuItems
 .resources-grid :deep(.resource-status) {
   font-size: var(--font-size-sm, 0.75rem);
   line-height: var(--line-height-base, 1.5);
-}
-
-.recent-content :deep(.app-page-header__icon) {
-  width: clamp(20px, 1.66vw, 24px);
-  height: clamp(20px, 1.66vw, 24px);
 }
 
 .resources-container :deep(.app-state-block) {
@@ -274,7 +270,6 @@ const resourceMenuItems = referenceMenu.menuItems
   .recent-content {
     --recent-card-min: 14rem;
     --recent-grid-gap: var(--spacing-sm);
-    padding: var(--spacing-lg);
   }
 
   .resources-container :deep(.app-state-block) {
@@ -286,12 +281,6 @@ const resourceMenuItems = referenceMenu.menuItems
   .recent-content {
     --recent-card-min: 14rem;
     --recent-grid-gap: var(--spacing-md);
-    padding: var(--spacing-lg);
-  }
-
-  .recent-content :deep(.app-page-header__icon) {
-    width: 20px;
-    height: 20px;
   }
 
   .resources-container :deep(.app-state-block__icon) {
@@ -307,12 +296,6 @@ const resourceMenuItems = referenceMenu.menuItems
 @media (min-width: 851px) and (max-width: 1100px) {
   .recent-content {
     --recent-card-min: 15rem;
-    padding: var(--spacing-xl);
-  }
-
-  .recent-content :deep(.app-page-header__icon) {
-    width: 22px;
-    height: 22px;
   }
 
   .resources-container :deep(.app-state-block__icon) {

@@ -1,5 +1,30 @@
 <template>
   <div class="category-center">
+    <AppPageHeader layout="page"
+      class="category-center__page-header"
+      :title="t('views.category-center.name')"
+      :description="t(dimension === 'collections' ? 'views.category-center.description' : 'categories.discovery.hint')"
+      icon="category-center"
+    >
+      <template v-if="dimension === 'collections'" #actions>
+        <AppSearchField size="sm"
+          v-model="searchQuery"
+          class="category-search"
+          type="text"
+          input-class="category-search__input"
+          input-test-id="category-search-input"
+          clear-button-class="category-search__clear"
+          clear-button-test-id="category-search-clear"
+          :placeholder="t('categories.center.searchPlaceholder')"
+          :ariaLabel="t('categories.center.searchInputAria')"
+          :clear-label="t('categories.center.clearSearchAria')"
+          @clear="searchQuery = ''"
+        />
+        <AppButton type="primary" size="sm" variant="solid" icon="plus" @click="openCreateDialog">
+          {{ t('categories.center.create') }}
+        </AppButton>
+      </template>
+    </AppPageHeader>
     <nav v-if="discoveryAvailable" class="category-discovery-nav" :aria-label="t('views.category-center.name')">
       <AppSegmentedControl
         :model-value="dimension"
@@ -10,7 +35,7 @@
           testId: 'category-dimension-' + value,
         }))"
         :aria-label="t('views.category-center.name')"
-        size="md"
+        size="sm"
         current-page
         @update:model-value="selectDimension"
       />
@@ -28,34 +53,6 @@
       @update:right-open="workspacePanels.setRightOpen"
       @close="workspacePanels.setRightOpen(false)"
     >
-      <template #header>
-        <AppPageHeader
-          class="category-center__page-header"
-          :title="t('views.category-center.name')"
-          :description="t('views.category-center.description')"
-          icon="category-center"
-        >
-          <template #actions>
-            <AppSearchField
-              v-model="searchQuery"
-              class="category-search"
-              type="text"
-              input-class="category-search__input"
-              input-test-id="category-search-input"
-              clear-button-class="category-search__clear"
-              clear-button-test-id="category-search-clear"
-              :placeholder="t('categories.center.searchPlaceholder')"
-              :ariaLabel="t('categories.center.searchInputAria')"
-              :clear-label="t('categories.center.clearSearchAria')"
-              @clear="searchQuery = ''"
-            />
-            <AppButton type="primary" variant="solid" icon="plus" @click="openCreateDialog">
-              {{ t('categories.center.create') }}
-            </AppButton>
-          </template>
-        </AppPageHeader>
-      </template>
-
       <template #toolbar>
         <!-- Round 23C 批 4：范围切换（全部/系统分类/用户自定义/隐藏项目，取代旧“显示隐藏分类”
              复选框）与分类名称搜索（纯前端过滤）。搜索始终在当前范围内执行；
@@ -70,6 +67,7 @@
               testId: 'category-scope-' + option.value,
             }))"
             :aria-label="t('categories.center.scopePlaceholder')"
+            size="sm"
             data-testid="category-scope"
             pressed
             @update:model-value="setScope"
@@ -1148,10 +1146,10 @@ export default defineComponent({
 .category-discovery-nav {
   display: flex;
   flex: 0 0 auto;
-  gap: var(--spacing-md);
+  gap: var(--page-toolbar-gap);
   overflow-x: auto;
-  padding-inline: var(--spacing-lg);
-  border-block-end: 1px solid var(--border-color);
+  padding-inline: var(--page-gutter-x);
+  margin-block-end: var(--page-toolbar-gap);
 }
 .category-discovery-nav :deep(.app-segmented__option[data-active='true']) {
   background: var(--color-primary-soft);
@@ -1160,14 +1158,19 @@ export default defineComponent({
 .category-toolbar {
   display: flex;
   align-items: stretch;
-  column-gap: var(--spacing-md);
-  row-gap: var(--spacing-sm);
+  gap: var(--page-toolbar-gap);
   flex-wrap: wrap;
   width: 100%;
   min-width: 0;
 }
-.category-center :deep(.category-center__page-header) {
-  margin-block-end: var(--spacing-sm);
+.category-center__page-header {
+  padding-inline: var(--page-gutter-x);
+}
+.category-center :deep(.category-center-workspace__shell) {
+  --workspace-gutter: var(--page-gutter-x);
+}
+.category-center :deep(.category-center-workspace__shell > .adaptive-workspace-shell__header) {
+  padding-block: 0 var(--page-toolbar-gap);
 }
 .category-center :deep(.app-page-header__actions) {
   flex: 1 1 23rem;
@@ -1176,16 +1179,7 @@ export default defineComponent({
 .category-center :deep(.app-page-header__leading) {
   flex: 1 1 12rem;
 }
-.category-scope {
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-}
-.category-scope :deep(.app-segmented__option) {
-  flex: 0 1 auto;
-  font-size: var(--font-size-base);
-  line-height: 1.5;
-  white-space: normal;
-}
+.category-scope { flex: 0 1 auto; }
 
 /* 分类搜索沿用共享控件外观；此处只约束工具栏宽度。 */
 .category-search {
@@ -1329,14 +1323,6 @@ export default defineComponent({
   .category-toolbar {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .category-scope {
-    display: flex;
-    box-sizing: border-box;
-    width: 100%;
-    flex: 0 0 auto;
-    flex-wrap: wrap;
   }
 
   .category-search {

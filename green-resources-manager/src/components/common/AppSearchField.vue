@@ -2,6 +2,7 @@
   <div
     class="app-search-field"
     :class="{
+      'app-search-field--sm': props.size === 'sm',
       'app-search-field--disabled': props.disabled,
       'app-search-field--readonly': props.readonly,
     }"
@@ -55,6 +56,7 @@ import AppIcon from './AppIcon.vue'
 
 interface Props {
   modelValue: string
+  size?: 'sm' | 'md'
   placeholder?: string
   ariaLabel: string
   clearLabel: string
@@ -73,6 +75,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  size: 'md',
   placeholder: '',
   type: 'text',
   disabled: false,
@@ -167,6 +170,21 @@ defineExpose({ getInputElement, focus })
 .app-search-field:focus-within {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 0.1875rem var(--color-primary-soft);
+}
+
+.app-search-field--sm {
+  --app-search-field-control-size: 32px;
+  height: var(--app-search-field-control-size);
+  border-radius: 8px;
+}
+
+.app-search-field--sm .app-search-field__input {
+  padding-block: 0;
+  font-size: var(--font-size-compact, 13px);
+}
+
+@media (pointer: coarse) {
+  .app-search-field--sm { --app-search-field-control-size: 44px; }
 }
 
 .app-search-field--disabled {

@@ -5,20 +5,18 @@
     role="group"
     :aria-label="ariaLabel || '资源类型范围'"
   >
-    <label v-if="compact" class="type-capsule-bar__compact-control">
-      <span class="type-capsule-bar__compact-label">范围</span>
-      <select
-        class="type-capsule-bar__select"
-        :value="currentScope"
+    <div v-if="compact" class="type-capsule-bar__compact-control">
+      <label :for="compactControlId" class="type-capsule-bar__compact-label">范围</label>
+      <AppSelect
+        :id="compactControlId"
+        :model-value="currentScope"
+        :options="compactOptions"
+        size="sm"
         :aria-label="ariaLabel || '资源类型范围'"
         data-testid="type-capsule-compact"
-        @change="handleCompactChange"
-      >
-        <option v-for="scope in renderedScopes" :key="scope.id" :value="scope.id">
-          {{ scope.label }}
-        </option>
-      </select>
-    </label>
+        @update:model-value="handleClick"
+      />
+    </div>
     <template v-else>
       <button
         v-for="scope in renderedScopes"
@@ -44,8 +42,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
+import AppSelect from '../common/AppSelect.vue'
 import type { TypeCapsuleScope } from './typeCapsuleScopes'
 
 const props = withDefaults(defineProps<{
@@ -80,6 +79,9 @@ const renderedScopes = computed<TypeCapsuleScope[]>(() => {
   return out
 })
 
+const compactControlId = useId()
+const compactOptions = computed(() => renderedScopes.value.map(({ id, label }) => ({ value: id, label })))
+
 function isCurrent(id: string): boolean {
   return id === props.currentScope
 }
@@ -88,12 +90,6 @@ function handleClick(scopeId: string): void {
   // 当前项再次点击不得重复导航；非当前项只 emit 一次，不做任何状态修改。
   if (scopeId === props.currentScope) return
   emit('navigate', scopeId)
-}
-
-function handleCompactChange(event: Event): void {
-  const target = event.currentTarget
-  if (!(target instanceof HTMLSelectElement)) return
-  handleClick(target.value)
 }
 </script>
 
@@ -123,28 +119,15 @@ function handleCompactChange(event: Event): void {
   min-width: 0;
   gap: var(--spacing-xs);
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact, 13px);
 }
 .type-capsule-bar__compact-label {
   flex: 0 0 auto;
 }
-.type-capsule-bar__select {
+.type-capsule-bar__compact-control > :deep(.fun-select) {
+  width: auto;
   min-width: 7.5rem;
   max-width: min(15rem, 100%);
-  min-height: 30px;
-  box-sizing: border-box;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.type-capsule-bar__select:focus-visible {
-  outline: 0.125rem solid var(--color-primary);
-  outline-offset: 0.125rem;
 }
 .type-capsule-bar__item {
   flex: 0 1 auto;
@@ -181,7 +164,6 @@ function handleCompactChange(event: Event): void {
 }
 
 @media (pointer: coarse) {
-  .type-capsule-bar__select,
   .type-capsule-bar__item {
     min-height: max(2.75rem, 44px);
   }

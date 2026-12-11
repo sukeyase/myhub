@@ -434,7 +434,13 @@ defineExpose({
   transition-timing-function: var(--ease-ui-press, ease-out);
 }
 
-.fun-select--sm { min-height: 30px; }
+.fun-select--sm {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 10px;
+  font-size: var(--font-size-compact, 13px);
+  border-radius: 8px;
+}
 .fun-select--lg { min-height: 42px; }
 
 .fun-select:hover:not(:disabled):not(.fun-select--error),
@@ -541,6 +547,7 @@ defineExpose({
 
 @media (pointer: coarse) {
   .fun-select, .fun-select__option { min-height: 44px; }
+  .fun-select--sm { height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

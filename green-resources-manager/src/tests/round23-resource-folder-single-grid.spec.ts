@@ -659,6 +659,7 @@ type GrvVm = ComponentPublicInstance & {
   sortBy: string
   paginatedItems: Array<{ id: { value?: string } | string; name: string; [key: string]: unknown }>
   toolbarConfig: { items?: Array<{ type?: string; action?: string }> }
+  scopeActions: Array<{ action?: string }>
 }
 
 function expectRightFolderRecommendation(w: VueWrapper, hit: RecommendationHit): void {
@@ -1222,7 +1223,8 @@ describe('GenericResourceView 列表模式共享状态（Round 23D 阶段一内�
     expect(actions).toContain('showAddDialog')
     // 新增网格/列表与媒体组切换入口
     expect(actions).not.toContain('toggleGridList')
-    expect(actions).toContain('toggleViewMode')
+    expect(actions).not.toContain('toggleViewMode')
+    expect(vm.scopeActions.filter(item => item.action === 'toggleViewMode')).toHaveLength(1)
     // 右侧控制（多选/布局/排序）各出现一次，不重复 —— 修正重复渲染回归
     for (const kind of ['multi-select', 'layout', 'sort']) {
       expect(types.filter((t) => t === kind)).toHaveLength(1)

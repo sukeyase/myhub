@@ -37,28 +37,28 @@ function commitScale(event: Event) {
 
 <style scoped>
 .layout-control {
-  --layout-control-block-size: 2.25rem;
+  --layout-control-block-size: 32px;
   display: inline-flex;
   align-items: center;
   min-inline-size: 0;
   max-inline-size: 100%;
   min-block-size: var(--layout-control-block-size);
-  gap: var(--spacing-sm);
-  margin-inline-end: var(--spacing-md);
+  gap: 4px;
+  inline-size: 76px;
 }
 
 .scale-label {
   flex: none;
   min-inline-size: 3em;
   color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact, 13px);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
 
 .scale-slider {
-  flex: 0 1 6.25rem;
-  inline-size: 6.25rem;
+  flex: 1 1 0;
+  inline-size: 100%;
   min-inline-size: 0;
   min-block-size: var(--layout-control-block-size);
   margin: 0;
@@ -74,7 +74,7 @@ function commitScale(event: Event) {
 
 @media (pointer: coarse) {
   .layout-control {
-    --layout-control-block-size: 2.75rem;
+    --layout-control-block-size: 44px;
   }
 }
 </style>

@@ -85,17 +85,22 @@ describe('category action hierarchy', () => {
     expect(wrapper.emitted('enter')).toHaveLength(1)
   })
 
-  it('uses shared segmented navigation for scopes with readable wrapping labels', () => {
+  it('keeps compact category scopes in a shrinkable, scrollable row', () => {
     const path = 'src/pages/CategoryCenterView.vue'
     const source = readFileSync(resolve(process.cwd(), path), 'utf8')
-    expect(source).toMatch(/<AppSegmentedControl\s+class="category-scope"/)
+    expect(source).toMatch(/<AppSegmentedControl\s+class="category-scope"[\s\S]*?size="sm"/)
     const group = css(path, '.category-scope')
     expect(group.flex).toBe('0 1 auto')
-    expect(group['flex-wrap']).toBe('wrap')
-    const option = css(path, '.category-scope :deep(.app-segmented__option)')
-    expect(option['font-size']).toBe('var(--font-size-base)')
-    expect(option['white-space']).toBe('normal')
-    expect(source).toMatch(/<AppButton type="primary" variant="solid" icon="plus" @click="openCreateDialog">/)
+    expect(group['flex-wrap']).toBeUndefined()
+    const segmented = 'src/components/common/AppSegmentedControl.vue'
+    const sharedGroup = css(segmented, '.app-segmented')
+    expect(sharedGroup['max-inline-size']).toBe('100%')
+    expect(sharedGroup['min-inline-size']).toBe('0')
+    expect(sharedGroup['overflow-x']).toBe('auto')
+    expect(css(segmented, '.app-segmented__option')['white-space']).toBe('nowrap')
+    expect(css(segmented, '.app-segmented--sm .app-segmented__option')['font-size'])
+      .toBe('var(--font-size-compact, 13px)')
+    expect(source).toMatch(/<AppButton type="primary" size="sm" variant="solid" icon="plus" @click="openCreateDialog">/)
   })
 
   it.each(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])('%s shares quiet explicit entry / menu hierarchy and 44px minimum action targets', name => {

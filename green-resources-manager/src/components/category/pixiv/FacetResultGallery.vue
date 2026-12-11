@@ -208,7 +208,7 @@ function consumeMenu(item: ResourceReferenceMenuItem) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-md, 12px);
+  gap: var(--page-toolbar-gap);
   margin-block: var(--spacing-md, 12px);
 }
 

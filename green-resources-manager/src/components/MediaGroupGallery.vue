@@ -10,14 +10,14 @@
         class="mg-gallery__filters"
         :options="filters.map(filter => ({ value: filter.id, label: t(filter.label) }))"
         :aria-label="t('collections.galleryFilters')"
-        size="sm" pill pressed
+        size="sm" pressed
       />
       <AppSegmentedControl
         class="mg-gallery__filters mg-gallery__fit"
         :model-value="contain ? 'contain' : 'cover'"
         :options="[{ value: 'cover', label: t('collections.galleryFill') }, { value: 'contain', label: t('collections.galleryContain') }]"
         :aria-label="t('collections.galleryFit')"
-        size="sm" pill pressed
+        size="sm" pressed
         @update:model-value="contain = $event === 'contain'"
       />
     </div>
@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .mg-gallery { display: flex; flex-direction: column; gap: var(--spacing-sm, .5rem); min-width: 0; }
-.mg-gallery__header, .mg-gallery__toolbar, .mg-gallery__album-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.mg-gallery__header, .mg-gallery__toolbar, .mg-gallery__album-header { display: flex; align-items: center; justify-content: space-between; gap: var(--page-toolbar-gap); }
 .mg-gallery__header h3, .mg-gallery__album-header h4 { margin: 0; font-size: var(--font-size-card-title, 15px); font-weight: 600; }
 .mg-gallery__header > span, .mg-gallery__state { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); }
 .mg-gallery__toolbar { flex-wrap: wrap; }

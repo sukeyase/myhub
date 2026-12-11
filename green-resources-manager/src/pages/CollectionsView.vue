@@ -1,19 +1,21 @@
 <template>
   <section class="grm-desktop-collections" :aria-label="$t('views.collections.name')">
-    <div class="grm-desktop-collections__toolbar">
-      <AppButton
-        type="primary" variant="solid" icon="folder"
-        class="grm-desktop-collections__primary-action"
-        @click="openSmartPackageImport"
-      >{{ $t('collections.importPackages') }}</AppButton>
-      <AppButton
-        ref="addCollectionButton"
-        variant="soft" icon="plus"
-        class="grm-desktop-collections__secondary-action"
-        :disabled="isSavingCollection || legacyCollectionsLoadState !== 'ready'"
-        @click="showAddCollectionDialog($event)"
-      >{{ $t('collections.addVideoCollection') }}</AppButton>
-    </div>
+    <AppPageHeader layout="page" class="grm-desktop-collections__toolbar" :title="$t('views.collections.name')" icon="folder">
+      <template #actions>
+        <AppButton
+          type="primary" size="sm" variant="solid" icon="folder"
+          class="grm-desktop-collections__primary-action"
+          @click="openSmartPackageImport"
+        >{{ $t('collections.importPackages') }}</AppButton>
+        <AppButton
+          ref="addCollectionButton"
+          size="sm" variant="soft" icon="plus"
+          class="grm-desktop-collections__secondary-action"
+          :disabled="isSavingCollection || legacyCollectionsLoadState !== 'ready'"
+          @click="showAddCollectionDialog($event)"
+        >{{ $t('collections.addVideoCollection') }}</AppButton>
+      </template>
+    </AppPageHeader>
 
     <section class="grm-desktop-collections__media-groups" :aria-label="$t('collections.mediaGroups')">
       <header class="grm-desktop-collections__section-header">
@@ -22,7 +24,16 @@
       </header>
       <div class="grm-desktop-collections__search-row">
         <label class="grm-desktop-collections__search-label" for="media-group-search">{{ $t('collections.searchPlaceholder') }}</label>
-        <input id="media-group-search" v-model="mediaGroupSearch" type="search" :placeholder="$t('collections.searchPlaceholder')" />
+        <AppSearchField
+          v-model="mediaGroupSearch"
+          input-id="media-group-search"
+          type="search"
+          size="sm"
+          :placeholder="$t('collections.searchPlaceholder')"
+          :aria-label="$t('collections.searchPlaceholder')"
+          :clear-label="$t('search.clearSearch')"
+          @clear="mediaGroupSearch = ''"
+        />
       </div>
       <div class="grm-desktop-collections__creator-chips" role="group" :aria-label="$t('collections.creatorFilter')">
         <button type="button" :aria-pressed="selectedCreator === ''" @click="selectedCreator = ''">{{ $t('collections.allCreators') }}</button>
@@ -300,6 +311,8 @@ import VideoManager from '../utils/VideoManager.ts'
 import saveManager from '../utils/SaveManager.ts'
 import FormField from '../components/FormField.vue'
 import VideoSelector from './video/VideoSelector.vue'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import AppButton from '../components/common/AppButton.vue'
 import AppIconButton from '../components/common/AppIconButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
@@ -313,7 +326,7 @@ import { emitRendererEvent } from '../services/rendererEventBus'
 
 export default {
   name: 'CollectionsView',
-  components: { AppButton, AppIconButton, FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
+  components: { AppPageHeader, AppSearchField, AppButton, AppIconButton, FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
   computed: {
     visibleCreators() {
       const query = this.mediaGroupSearch.trim().toLocaleLowerCase()
@@ -760,40 +773,31 @@ export default {
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  box-sizing: border-box;
+  padding-inline: var(--page-gutter-x);
   color: var(--text-primary);
 }
 
-.grm-desktop-collections__toolbar {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px clamp(16px, 2.2vw, 28px);
-  border-bottom: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
-}
 
 .grm-desktop-collections__content {
   flex: 0 0 auto;
   min-width: 0;
   min-height: auto;
   overflow: visible;
-  padding: clamp(16px, 2.2vw, 28px);
+  padding-block: var(--spacing-lg);
 }
 
-.grm-desktop-collections__media-groups { padding: clamp(16px, 2.2vw, 28px); border-bottom: 1px solid var(--border-color); }
-.grm-desktop-collections__section-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: min(100%, 1440px); margin: 0 auto 14px; }
+.grm-desktop-collections__media-groups { padding-block: var(--spacing-lg); border-bottom: 1px solid var(--border-color); }
+.grm-desktop-collections__section-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; margin: 0 auto 14px; }
 .grm-desktop-collections__section-header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
 .grm-desktop-collections__section-header > span { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .grm-desktop-collections__legacy-header { margin-bottom: 18px; }
-.grm-desktop-collections__search-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; width: min(100%, 1440px); margin: 0 auto 12px; }
-.grm-desktop-collections__search-row input { box-sizing: border-box; width: 100%; min-height: 38px; padding-block: 6px; padding-inline: 12px; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-card); color: var(--text-primary); font: inherit; }
+.grm-desktop-collections__search-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--page-toolbar-gap); width: 100%; margin: 0 auto 12px; }
 .grm-desktop-collections__search-label,.grm-desktop-collections__creator-search-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.grm-desktop-collections__creator-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; width: min(100%, 1440px); margin: 0 auto 16px; }
+.grm-desktop-collections__creator-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; width: 100%; margin: 0 auto 16px; }
 .grm-desktop-collections__creator-chips button { min-height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); cursor: pointer; }
 .grm-desktop-collections__creator-chips button[aria-pressed="true"] { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-card)); color: var(--text-primary); font-weight: var(--font-weight-semibold); }
-.grm-desktop-collections__gallery-state { width: min(100%, 1440px); margin: 18px auto 0; color: var(--text-secondary); text-align: center; }
+.grm-desktop-collections__gallery-state { width: 100%; margin: 18px auto 0; color: var(--text-secondary); text-align: center; }
 .grm-desktop-collections__grid--media-groups { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
 .grm-desktop-collections__media-group-card { display: flex; flex-direction: column; width: 100%; padding: 0; color: var(--text-primary); text-align: start; font: inherit; cursor: pointer; transition: border-color 160ms ease, transform 160ms ease; }
 .grm-desktop-collections__media-group-card:hover { border-color: var(--color-primary); transform: translateY(-2px); }
@@ -810,7 +814,7 @@ export default {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: 20px;
-  width: min(100%, 1440px);
+  width: 100%;
   margin: 0 auto;
 }
 

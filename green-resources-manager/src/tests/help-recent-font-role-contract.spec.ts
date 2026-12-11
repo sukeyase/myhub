@@ -365,32 +365,12 @@ describe('Help and Recent typography roles', () => {
     })
     expect(viewportTypography).toEqual([])
 
-    const headerIconBase = findRule(
-      recent.styles,
-      '.recent-content .app-page-header__icon',
-      'width',
-      'base',
-    )
-    expect(declaration(headerIconBase, 'width')).toBe('clamp(20px, 1.66vw, 24px)')
-    expect(declaration(headerIconBase, 'height')).toBe('clamp(20px, 1.66vw, 24px)')
-
-    const headerIconNarrow = findRule(
-      recent.styles,
-      '.recent-content .app-page-header__icon',
-      'width',
-      { includes: ['769px', '850px'] },
-    )
-    expect(declaration(headerIconNarrow, 'width')).toBe('20px')
-    expect(declaration(headerIconNarrow, 'height')).toBe('20px')
-
-    const headerIconMedium = findRule(
-      recent.styles,
-      '.recent-content .app-page-header__icon',
-      'width',
-      { includes: ['851px', '1100px'] },
-    )
-    expect(declaration(headerIconMedium, 'width')).toBe('22px')
-    expect(declaration(headerIconMedium, 'height')).toBe('22px')
+    const localHeaderIconRules: string[] = []
+    recent.styles.walkRules(rule => {
+      if (rule.selector.includes('.app-page-header__icon')) localHeaderIconRules.push(rule.selector)
+    })
+    expect(localHeaderIconRules).toEqual([])
+    expect(pageHeader.template).toMatch(/<AppIcon[^>]*size="24"[^>]*class="app-page-header__icon"/)
 
     const stateIconBase = findRule(
       recent.styles,

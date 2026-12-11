@@ -4,25 +4,25 @@
       <div class="search-reading-surface" data-reading-surface="module">
         <!-- 第21阶段 Round 4A 视觉修复：统一迁移到共享 AppPageHeader，
              修复索引按钮放入 actions 插槽（保留原有功能/loading/disabled/事件行为） -->
-        <AppPageHeader
+        <AppPageHeader layout="page"
           :title="$t('search.title')"
           :description="$t('search.description')"
           icon="search"
         >
           <template #actions>
-            <button
+            <AppButton size="sm" variant="soft"
               class="search-maintain-btn"
               :disabled="reconciling"
               @click="repairIndex"
             >
               {{ reconciling ? $t('search.busy.repairRunning') : $t('search.busy.repairIndex') }}
-            </button>
+            </AppButton>
           </template>
         </AppPageHeader>
 
         <div class="search-box-container">
           <div class="search-box">
-            <AppSearchField
+            <AppSearchField size="sm"
               v-model="keywordInput"
               @input="onKeywordInput"
               @keyup.enter="commitKeyword"
@@ -85,7 +85,7 @@
           <section class="search-results-area">
             <div v-if="state.total > 0" class="search-results-toolbar">
               <span class="search-results-toolbar__count">{{ $t('search.foundResults', { count: state.total }) }}</span>
-              <AppSegmentedControl
+              <AppSegmentedControl size="sm"
                 v-model="resultLayout"
                 :options="resultLayoutOptions"
                 :aria-label="$t('search.view.label')"
@@ -284,6 +284,7 @@ import SearchConditionBar from '../components/SearchConditionBar.vue'
 import SearchFacetPanel from '../components/SearchFacetPanel.vue'
 import SearchFilterControls from '../components/search/SearchFilterControls.vue'
 import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
+import AppButton from '../components/common/AppButton.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
@@ -372,7 +373,7 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppButton, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
   setup() {
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     const search = useGlobalSearch()
@@ -772,7 +773,8 @@ export default defineComponent({
 .search-content {
   flex: 1;
   min-width: 0;
-  padding: var(--spacing-2xl);
+  padding-inline: var(--page-gutter-x);
+  padding-block-end: var(--spacing-lg);
   overflow-y: auto;
 }
 
@@ -781,39 +783,18 @@ export default defineComponent({
   min-width: 0;
 }
 
-:root[data-theme="b"][data-color-scheme="light"] .search-content,
-:root[data-theme="b"][data-color-scheme="dark"] .search-content {
-  padding: var(--spacing-lg);
-}
-
 :root[data-theme="b"][data-color-scheme="light"] .search-reading-surface,
 :root[data-theme="b"][data-color-scheme="dark"] .search-reading-surface {
-  padding: var(--spacing-lg);
+  border-width: 0;
+  outline: 1px solid var(--border-color);
+  outline-offset: -1px;
   border-radius: var(--radius-lg);
 }
 
-.search-maintain-btn {
-  margin-top: 8px;
-  padding: 3px 12px;
-  font-size: var(--font-size-xs);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.search-maintain-btn:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-}
-.search-maintain-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
 
 .search-box-container {
   max-width: 640px;
-  margin: 0 auto 14px;
+  margin-block-end: var(--page-toolbar-gap);
 }
 
 .search-box {
@@ -850,8 +831,8 @@ export default defineComponent({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-sm);
+  gap: var(--page-toolbar-gap);
+  margin-bottom: var(--page-toolbar-gap);
 }
 
 .search-results-toolbar__count {
@@ -863,10 +844,6 @@ export default defineComponent({
 }
 
 @media (max-width: 800px) {
-  .search-content {
-    padding: var(--spacing-lg);
-  }
-
   .search-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -1,7 +1,7 @@
 <template>
   <div class="category-resource-view">
     <!-- 共享页头 actions 只保留导航与导入入口。 -->
-    <AppPageHeader
+    <AppPageHeader layout="page"
       :title="category?.displayName || t('categories.detail.title')"
       :description="t('categories.detail.description')"
       :icon="resolveIconKey(category?.icon || 'folder')"
@@ -14,7 +14,7 @@
         <AppButton type="primary" size="sm" variant="solid" class="category-btn-primary" @click="openCategoryImport('files')">
           <AppIcon name="file" decorative size="14" /> {{ t('categories.detail.importResources') }}
         </AppButton>
-        <AppButton type="primary" size="sm" variant="solid" @click="openCategoryImport('folder')">
+        <AppButton type="primary" size="sm" variant="soft" @click="openCategoryImport('folder')">
           <AppIcon name="folder" decorative size="14" /> {{ t('categories.detail.importFolder') }}
         </AppButton>
       </template>
@@ -72,7 +72,7 @@
       <span class="category-resource-toolbar__count">
         {{ t('categories.detail.resourceCount', { count: total }) }}
       </span>
-      <AppSearchField
+      <AppSearchField size="sm"
         v-model="keywordFilter"
         class="category-resource-toolbar__search"
         input-class="category-resource-toolbar__search-input"
@@ -939,23 +939,28 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: var(--spacing-lg) var(--spacing-xl);
+  padding-inline: var(--page-gutter-x);
+  padding-block-end: var(--spacing-lg);
   box-sizing: border-box;
 }
 .category-resource-workspace { display: flex; flex: 1 1 auto; gap: var(--spacing-lg, 16px); min-height: 0; position: relative; }
 .category-resource-workspace.is-drag-over::after { content: ''; position: absolute; inset: 6px; pointer-events: none; border: 2px dashed var(--color-primary); border-radius: var(--radius-lg, 12px); background: color-mix(in srgb, var(--color-primary) 5%, transparent); }
-.category-resource-main { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; }
+.category-resource-main { container-type: inline-size; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; }
 .category-resource-preview { flex: 0 0 min(360px, 34%); min-width: 270px; max-height: 100%; overflow-y: auto; padding: var(--spacing-md, 12px); border: 1px solid var(--surface-border-color, var(--border-color)); border-radius: var(--radius-lg, 12px); background: var(--surface-popover-background, var(--bg-card)); backdrop-filter: var(--surface-sheet-filter, none); -webkit-backdrop-filter: var(--surface-sheet-filter, none); box-shadow: var(--surface-sheet-shadow, var(--shadow-sm)); }
 .category-resource-preview__header { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm, 8px); margin-bottom: var(--spacing-md, 12px); }
 .category-resource-preview__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; }
 .category-resource-sort { max-inline-size: 100%; }
-.category-resource-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-md, 12px); padding: var(--spacing-md, 12px) 0; }
+.category-resource-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--page-toolbar-gap); margin-block: var(--page-toolbar-gap); }
 .category-resource-toolbar__count { flex: 0 0 auto; color: var(--text-secondary); font-size: var(--font-size-sm, 12px); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.category-resource-toolbar__search { flex: 1 1 240px; min-width: min(240px, 100%); max-width: 420px; }
+.category-resource-toolbar__search { flex: 1 1 180px; min-width: min(140px, 100%); max-width: 320px; }
 .category-resource-toolbar__control { display: flex; align-items: center; gap: var(--spacing-sm, 8px); color: var(--text-secondary); font-size: var(--font-size-sm, 12px); white-space: nowrap; }
 .category-resource-toolbar :deep(.fun-select.category-resource-select) { flex: 0 1 180px; min-width: 0; max-width: 220px; }
-.category-resource-size { min-width: 220px; }
-.category-resource-size :deep(.fun-slider) { min-width: 150px; }
+.category-resource-size { flex: 0 0 auto; }
+.category-resource-size :deep(.fun-slider__input) { inline-size: 76px; flex-basis: 76px; }
+.category-resource-toolbar { --control-min-block-size: 32px; }
+@media (pointer: coarse) {
+  .category-resource-toolbar { --control-min-block-size: 44px; }
+}
 /* 批 6｜面包屑：弱化路径导航（分类中心 / 祖先…… / 当前），祖先与中心段可点击。 */
 .category-breadcrumb {
   display: flex;
@@ -1021,6 +1026,10 @@ export default defineComponent({
   cursor: pointer;
 }
 .category-btn:disabled { opacity: 0.5; cursor: default; }
+@container (width < 680px) {
+  .category-resource-toolbar { flex-wrap: wrap; }
+}
+
 @media (max-width: 900px) {
   .category-resource-workspace.has-preview {
     flex-direction: column;

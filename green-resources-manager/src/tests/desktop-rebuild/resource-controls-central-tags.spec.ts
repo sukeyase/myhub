@@ -516,8 +516,9 @@ describe('desktop rebuild: central resource tags', () => {
     expect(sharedSearchSource).toContain('text-align: start;')
     expect(toolbarSource).toContain("import AppSearchField from './common/AppSearchField.vue'")
     expect(toolbarSource).toContain('<AppSearchField')
-    expect(toolbarSource).toContain('@container (max-width: 50rem)')
-    expect(toolbarSource).toContain('flex-wrap: wrap;')
+    expect(toolbarSource).toMatch(/@media \(width < 960px\)\s*\{\s*@container \(width < 800px\)/)
+    expect(toolbarSource).toMatch(/\.grm-desktop-toolbar__group--secondary\s*\{[^}]*flex-basis: 100%;/)
+    expect(toolbarSource).toMatch(/\.grm-desktop-toolbar__group\s*\{[^}]*flex-wrap: nowrap;/)
   })
 })
 

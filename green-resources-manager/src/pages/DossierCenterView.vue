@@ -1,27 +1,27 @@
 <template>
   <main class="dossier-center">
-    <AppPageHeader :title="t('common.dossiers.title')" icon="archive">
+    <AppPageHeader layout="page" :title="t('common.dossiers.title')" icon="archive">
       <template #actions>
-        <AppSearchField :clear-label="t('search.clearSearch')" v-model="query" :max-length="128" :disabled="disguised" :placeholder="t('common.dossiers.search')" :ariaLabel="t('common.dossiers.search')" />
-        <AppButton type="primary" variant="solid" icon="plus" :disabled="disguised" @click="openStudio()">
+        <AppSearchField size="sm" :clear-label="t('search.clearSearch')" v-model="query" :max-length="128" :disabled="disguised" :placeholder="t('common.dossiers.search')" :ariaLabel="t('common.dossiers.search')" @clear="query = ''" />
+        <AppButton type="primary" size="sm" variant="solid" icon="plus" :disabled="disguised" @click="openStudio()">
           {{ t('common.dossiers.new') }}
         </AppButton>
       </template>
     </AppPageHeader>
     <div v-if="!disguised" class="filters">
-      <AppSegmentedControl v-model="filter" pressed :options="filters.map(value => ({ value, label: t('common.dossiers.' + value) }))"
+      <AppSegmentedControl size="sm" v-model="filter" pressed :options="filters.map(value => ({ value, label: t('common.dossiers.' + value) }))"
         :aria-label="t('common.filter')" />
       <label :for="sortId">{{ t('common.sort') }}
-        <AppSelect :id="sortId" :model-value="sort" :options="sortOptions" @update:model-value="sort = $event as typeof sort" />
+        <AppSelect size="sm" :id="sortId" :model-value="sort" :options="sortOptions" @update:model-value="sort = $event as typeof sort" />
       </label>
     </div>
     <details v-if="suggestions.length && !disguised" class="suggestions" open>
       <summary>{{ t('common.dossiers.suggestions', { count: suggestions.length }) }}</summary>
       <div class="suggestion-list">
-        <button v-for="suggestion in suggestions" :key="suggestion.dimension + ':' + suggestion.canonical"
-          type="button" class="btn" @click="openStudio(suggestion)">
+        <AppButton v-for="suggestion in suggestions" :key="suggestion.dimension + ':' + suggestion.canonical"
+          size="sm" variant="soft" @click="openStudio(suggestion)">
           {{ t('common.dossiers.generate', { name: suggestion.label }) }} <small>{{ suggestion.count }}</small>
-        </button>
+        </AppButton>
       </div>
     </details>
     <AppStateBlock v-if="loading && !disguised" state="loading" />
@@ -32,9 +32,9 @@
       <DossierCard v-for="item in items" :key="item.id" :dossier="item" />
     </div>
     <nav v-if="!disguised && !failed && (page > 0 || total > pageSize)" class="pager" :aria-label="t('common.dossiers.title')">
-      <button type="button" class="btn" :disabled="page === 0 || loading" @click="page--">{{ t('categories.discovery.previous') }}</button>
+      <AppButton size="sm" variant="soft" :disabled="page === 0 || loading" @click="page--">{{ t('categories.discovery.previous') }}</AppButton>
       <span>{{ page + 1 }}</span>
-      <button type="button" class="btn" :disabled="(page + 1) * pageSize >= total || loading" @click="page++">{{ t('categories.discovery.next') }}</button>
+      <AppButton size="sm" variant="soft" :disabled="(page + 1) * pageSize >= total || loading" @click="page++">{{ t('categories.discovery.next') }}</AppButton>
     </nav>
   </main>
 </template>
@@ -128,9 +128,10 @@ watch(disguised, async (hidden, _, cleanup) => {
 </script>
 
 <style scoped>
-.dossier-center { min-width: 0; padding: var(--spacing-lg); max-width: 96rem; margin-inline: auto; }
-.filters, .suggestion-list, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+.dossier-center { min-width: 0; min-height: 0; overflow-y: auto; padding-inline: var(--page-gutter-x); padding-block-end: var(--spacing-lg); }
+.filters, .suggestion-list, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--page-toolbar-gap); }
 .filters { justify-content: space-between; margin-bottom: var(--spacing-lg); }
+.filters > label { display: flex; align-items: center; gap: var(--page-toolbar-gap); }
 .suggestions { padding: var(--spacing-md); margin-bottom: var(--spacing-lg); background: var(--bg-card); border: 1px solid var(--surface-border-color, var(--border-color)); border-radius: var(--radius-md); }
 .suggestions summary { cursor: pointer; font-weight: var(--font-weight-semibold); }
 .suggestion-list { margin-top: var(--spacing-sm); }

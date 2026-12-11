@@ -92,7 +92,6 @@ const PublicToolbarBaseView = defineComponent({
         .filter((item) => item.type === 'button')
         .map((item) => h('button', {
           type: 'button',
-          'data-testid': item.action === 'toggleViewMode' ? 'grm-public-toolbar-toggle-groups' : undefined,
           onClick: () => emit('button-click', item),
         }, item.label ?? item.action ?? 'button'))
       return h('div', { class: 'grm-public-toolbar-stub' }, [...buttons, ...(slots.default?.() ?? [])])
@@ -460,9 +459,9 @@ function findButtonByText(
 }
 
 async function openGroupContext(fixture: GrvFixture): Promise<void> {
-  const toolbarToggle = fixture.wrapper.find('[data-testid="grm-public-toolbar-toggle-groups"]')
-  expect(toolbarToggle.exists()).toBe(true)
-  await toolbarToggle.trigger('click')
+  const scopeToggle = fixture.wrapper.findAll('.grv-scope-actions button').find(button => button.text() === '媒体组')
+  expect(scopeToggle).toBeDefined()
+  await scopeToggle!.trigger('click')
   await flushPromises()
 
   expect(fixture.api.mediaGroupList).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'games' }))
@@ -638,9 +637,9 @@ async function openGroupRightClickMenu(
   clientX: number,
   clientY: number,
 ): Promise<DOMWrapper<Element>> {
-  const toolbarToggle = fixture.wrapper.find('[data-testid="grm-public-toolbar-toggle-groups"]')
-  expect(toolbarToggle.exists()).toBe(true)
-  await toolbarToggle.trigger('click')
+  const scopeToggle = fixture.wrapper.findAll('.grv-scope-actions button').find(button => button.text() === '媒体组')
+  expect(scopeToggle).toBeDefined()
+  await scopeToggle!.trigger('click')
   await flushPromises()
 
   expect(fixture.api.mediaGroupList).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'games' }))

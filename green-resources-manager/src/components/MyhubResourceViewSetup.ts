@@ -663,6 +663,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       rightOpen: false,
       surfaceKey: workspacePanelSurfaceKey,
       rememberExplicitChoice: true,
+      // Keep enough room for the resource toolbar before docking either panel.
+      centerMinRem: isFolderWindow.value ? undefined : 50,
     })
     const {
       leftOpen: workspaceLeftOpen,
@@ -707,8 +709,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const workspaceRightVisible = computed(() => workspaceBothOverlay.value
       ? workspaceVisibleOverlaySide.value === 'right' : workspaceRightEligible.value)
     function onWorkspaceLeftToggle(open: boolean) {
-      if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'left'
       setWorkspaceLeftOpen(open)
+      if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'left'
     }
     const getWorkspacePanelsExitOwner = (): Pick<
       ReturnType<typeof useWorkspacePanels>,
@@ -824,13 +826,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         return { ...option, field: option.field ?? canonical?.field, order: option.order ?? canonical?.order }
       })
     })
-    const toolbarConfig = computed(() => {
-      // Route props contain navigation metadata, not the full JSON configuration.
-      // Identity-scoped JSON defaults never borrow another custom page's toolbar;
-      // explicit consumer overrides (including empty items/options) win.
-      const toolbarPage = toolbarPageConfig.value
-      const pageToolbar = resolvedToolbarConfig.value
-      const baseItems = pageToolbar?.items ?? []
+    const scopeActions = computed(() => {
+      const baseItems = resolvedToolbarConfig.value?.items ?? []
       const modeButtons: ToolbarModeButton[] = []
       if (canViewMediaGroups.value) {
         modeButtons.push({
@@ -855,6 +852,24 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           action: 'toggleCollapseRepeatedStills',
         })
       }
+      const scopeActionIds = [
+        'showBookmarkImportDialog',
+        'toggleViewMode',
+        'showGroupCreateDialog',
+        'toggleCollapseRepeatedStills',
+      ]
+      const configured = baseItems.filter(item => item.type === 'button' && scopeActionIds.some(id => id === item.action))
+      return [...configured, ...modeButtons.filter(button => !configured.some(item => item.action === button.action))]
+    })
+    const toolbarConfig = computed(() => {
+      // Route props contain navigation metadata, not the full JSON configuration.
+      // Identity-scoped JSON defaults never borrow another custom page's toolbar;
+      // explicit consumer overrides (including empty items/options) win.
+      const toolbarPage = toolbarPageConfig.value
+      const pageToolbar = resolvedToolbarConfig.value
+      const baseItems = (pageToolbar?.items ?? []).filter(item =>
+        !scopeActions.value.some(action => action.action === item.action),
+      )
       // 右侧控制（多选/布局/排序）：页面基础 items 已含时不再重复添加，避免重复渲染。
       const rightControls: ToolbarModeButton[] = []
       const baseItemTypes = (pageToolbar?.items ?? []).map((item: { type?: string }) => item.type)
@@ -864,10 +879,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       if (toolbarSortOptions.value?.length && !baseItemTypes.includes('sort')) rightControls.push({ type: 'sort' })
       return {
         ...(pageToolbar ?? {}),
-        // Keep the resource page's persistence key when projecting mode buttons.
+        // Keep the resource page's persistence key for layout and sorting.
         pageType: props.pageConfig?.id || toolbarPage?.id || '',
         sortOptions: toolbarSortOptions.value?.map(o => ({ id: o.id, label: o.label })),
-        items: [...baseItems, ...modeButtons.filter(button => !baseItems.some(item => item.action === button.action)), ...rightControls],
+        items: [...baseItems, ...rightControls],
       }
     })
 
@@ -1161,8 +1176,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const libraryCoverFits = ['cover', 'contain'] as const
     const libraryCoverFit = ref<(typeof libraryCoverFits)[number]>('cover')
     const showLibraryCoverFit = computed(() =>
-      viewMode.value === 'masonry' || (!isFolderWindow.value && viewMode.value !== 'groups'
-        && (currentPageId.value === 'images' || currentPageId.value === 'single-image')),
+      !isFolderWindow.value && viewMode.value !== 'groups'
+        && (currentPageId.value === 'images' || currentPageId.value === 'single-image'),
     )
     function getLibraryCoverShape(cardType: string) {
       if (isFolderWindow.value) return undefined
@@ -7464,6 +7479,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       // Round 23D 阶段一内部第二个步骤：覆盖 resourcePage.toolbarConfig（其 items 为页面配置，
       // 不含模式切换入口），改用本组件产出的 toolbarConfig（含网格/列表/媒体组切换入口）。
       toolbarConfig,
+      scopeActions,
       // Phase 11: unified detail entry with activity recording
       showDetail: showDetailAndRecordActivity,
       // Phase 19 Round 2: 详情推荐 + 文件夹推荐

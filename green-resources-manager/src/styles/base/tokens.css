@@ -13,6 +13,11 @@
    ============================================================================ */
 
 :root {
+  --page-gutter-x: 20px;
+  --page-header-padding-top: 16px;
+  --page-header-padding-bottom: 12px;
+  --page-toolbar-gap: 8px;
+
   /* ---- 字体栈（§5.2，Windows 面向；Noto/思源仅作已安装时的自然回退，不写进默认栈） ---- */
   --font-family-base: "Segoe UI", Arial, sans-serif;
   --font-family-mono: "Cascadia Mono", Consolas, monospace;

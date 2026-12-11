@@ -83,7 +83,7 @@ async function openPage(id: string, overrides?: Record<string, unknown>, folderI
       stubs: {
         RouterView: false, ResourceView: false, MyhubResourceView: false,
         AdaptiveWorkspaceShell: { template: '<div><slot name="main" /></div>' },
-        LibraryPageFrame: { template: '<div><slot /></div>' },
+        LibraryPageFrame: { template: '<div><slot name="categories" /><slot /></div>' },
         BaseView: false, GameToolbar: false, Toolbar: false, ResourceViewOptions: false, AppSegmentedControl: false,
         AppSearchField: false, AppButton: false, AppSelect: false,
         'fun-button': { template: '<button><slot /></button>' },
@@ -96,21 +96,33 @@ async function openPage(id: string, overrides?: Record<string, unknown>, folderI
   return wrapper
 }
 function button(wrapper: VueWrapper, label: string) {
-  const found = wrapper.findComponent(Toolbar).findAll('button').find(button => button.text() === label)
+  const found = wrapper.findAll('[role="toolbar"] button, .grv-scope-actions button')
+    .find(button => button.text() === label)
   expect(found, label).toBeDefined()
   return found!
 }
 function assertControls(wrapper: VueWrapper, id: string) {
   const config = pageConfigLoader.getPageConfig(id)!
   const toolbar = wrapper.findComponent(Toolbar)
-  for (const item of config.toolbarConfig.items.filter(item => item.type === 'button')) {
-    expect(toolbar.findAll('button').filter(button => button.text() === item.label)).toHaveLength(1)
-  }
   expect(toolbar.findAll('input[type="text"]')).toHaveLength(1)
   expect(toolbar.findAll('button[role="combobox"]')).toHaveLength(1)
   expect(toolbar.get('.grm-desktop-toolbar__action--multi-select').classes()).toContain('fun-button--soft')
-  for (const item of config.toolbarConfig.items.filter(item => ['showAddDialog', 'showBatchImportDialog'].includes(item.action ?? ''))) {
-    expect(button(wrapper, item.label!).classes()).toContain('fun-button--solid')
+  const actions = config.toolbarConfig.items.filter(item => item.type === 'button')
+  expect(toolbar.findAll('button.fun-button--solid')).toHaveLength(1)
+  actions.forEach((item, index) => {
+    const scopeAction = item.action === 'showBookmarkImportDialog'
+    const region = scopeAction ? wrapper.get('.grv-scope-actions') : toolbar
+    const matching = region.findAll('button').filter(control => control.text() === item.label)
+    expect(matching).toHaveLength(1)
+    expect(matching[0].classes()).toContain(index === 0 ? 'fun-button--solid' : 'fun-button--soft')
+  })
+  const settings = toolbar.get('.grm-desktop-toolbar__group--secondary')
+  const coverOption = settings.find('[data-testid="resource-cover-fit-cover"]')
+  expect(coverOption.exists()).toBe(id === 'images' || id === 'single-image')
+  if (coverOption.exists()) {
+    expect(settings.text().indexOf(coverOption.text())).toBeLessThan(
+      settings.text().indexOf(settings.get('[data-testid="resource-view-list"]').text()),
+    )
   }
   expect(toolbar.props('sortOptions')).toEqual(config.sortOptions.map(({ id, label }) => ({ id, label })))
   for (const type of ['multi-select', 'layout', 'sort']) {
@@ -178,6 +190,7 @@ describe('resource toolbar on actual dynamic routes', () => {
       await wrapper.get('[data-testid="resource-view-list"]').trigger('click')
       assertControls(wrapper, 'novels')
       await wrapper.get('[data-testid="resource-view-grid"]').trigger('click')
+      expect(wrapper.findComponent(Toolbar).text()).not.toContain('媒体组')
       await button(wrapper, '媒体组').trigger('click')
       assertControls(wrapper, 'novels')
       expect(button(wrapper, '创建媒体组')).toBeDefined()

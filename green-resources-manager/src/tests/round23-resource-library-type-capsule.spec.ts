@@ -400,16 +400,40 @@ describe('TypeCapsuleBar 表现组件', () => {
     expect(emojiPattern.test(source)).toBe(false)
   })
 
-  it('A09: compact opt-in uses one native range select with every supplied scope', () => {
+  it('A09: compact opt-in uses one labeled combobox with every supplied scope', () => {
     const w = mount(TypeCapsuleBar, { props: { currentScope: 'games', scopes: makeScopes(), compact: true } })
     const select = w.find('[data-testid="type-capsule-compact"]')
     expect(select.element.tagName.toLowerCase()).toBe('select')
-    expect(select.attributes('aria-label')).toBe('资源类型范围')
+    const trigger = w.get('[role="combobox"]')
+    expect(trigger.attributes('aria-label')).toBe('资源类型范围')
+    expect(trigger.attributes('id')).toBeTruthy()
+    expect(w.get('label').attributes('for')).toBe(trigger.attributes('id'))
+    expect(select.attributes('aria-hidden')).toBe('true')
     expect(select.findAll('option').map((option) => option.attributes('value'))).toEqual([
       TYPE_CAPSULE_ALL_ID, 'games', 'software', 'images', 'single-image', 'videos',
       'anime-series', 'novels', 'websites', 'audio', 'other',
     ])
     expect(w.findAll('button.type-capsule-bar__item')).toHaveLength(0)
+  })
+
+  it('opens the compact scope popup and navigates by keyboard with focus on the combobox', async () => {
+    const w = mount(TypeCapsuleBar, {
+      props: { currentScope: 'games', scopes: makeScopes(), compact: true },
+      attachTo: document.body,
+    })
+    try {
+      const trigger = w.get<HTMLButtonElement>('[role="combobox"]')
+      trigger.element.focus()
+      await trigger.trigger('keydown', { key: 'ArrowDown' })
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      await trigger.trigger('keydown', { key: 'ArrowDown' })
+      await trigger.trigger('keydown', { key: 'Enter' })
+      expect(w.emitted('navigate')).toEqual([['software']])
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger.element)
+    } finally {
+      w.unmount()
+    }
   })
 
   it('A10: compact current scope is a no-op and changing the native select emits once', async () => {
@@ -469,11 +493,8 @@ describe('GenericResourceView 接入类型范围胶囊（Round 23D 阶段二第�
       const mounted = await mountGrv({ resourceType: 'Novel', pageConfigProp: configFor('novels') })
       novelView = mounted.w
       expect(novelView.get('[data-testid="resource-view-masonry"]').attributes('aria-pressed')).toBe('true')
-      expect(novelView.get('[data-testid="resource-cover-fit-cover"]').attributes('aria-pressed')).toBe('true')
-      const contain = novelView.get('[data-testid="resource-cover-fit-contain"]')
-      expect(contain.attributes('aria-pressed')).toBe('false')
-      await contain.trigger('click')
-      expect(contain.attributes('aria-pressed')).toBe('true')
+      expect(novelView.find('[data-testid="resource-cover-fit-cover"]').exists()).toBe(false)
+      expect(novelView.find('[data-testid="resource-cover-fit-contain"]').exists()).toBe(false)
       await novelView.get('[data-testid="type-capsule-compact"]').setValue('novels')
       await novelView.get('[data-testid="resource-view-grid"]').trigger('click')
       expect(novelView.find('[data-testid="resource-cover-fit-cover"]').exists()).toBe(false)

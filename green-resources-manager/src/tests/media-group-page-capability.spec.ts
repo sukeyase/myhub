@@ -133,8 +133,8 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function toolbarButton(wrapper: VueWrapper, text: string) {
-  return wrapper.findAll('.grm-desktop-toolbar button').find(button => button.text().trim() === text)
+function scopeButton(wrapper: VueWrapper, text: string) {
+  return wrapper.findAll('.grv-scope-actions button').find(button => button.text().trim() === text)
 }
 
 describe('manual media-group page capability', () => {
@@ -169,8 +169,8 @@ describe('manual media-group page capability', () => {
 
   it.each(['software', 'audio', 'anime-series', 'websites', 'other'])('%s hides unsupported entry and rejects stale public actions without IPC', async pageId => {
     const { wrapper, api } = await fixture(pageId)
-    expect(toolbarButton(wrapper, '媒体组')).toBeUndefined()
-    expect(toolbarButton(wrapper, '创建媒体组')).toBeUndefined()
+    expect(scopeButton(wrapper, '媒体组')).toBeUndefined()
+    expect(scopeButton(wrapper, '创建媒体组')).toBeUndefined()
     const base = wrapper.findComponent(PublicBaseView)
     base.vm.$emit('button-click', { action: 'toggleViewMode' })
     base.vm.$emit('button-click', { action: 'showGroupCreateDialog' })
@@ -190,30 +190,30 @@ describe('manual media-group page capability', () => {
 
   it.each(['games', 'videos', 'novels', 'single-image', 'images'])('%s preserves empty supported groups, create, return and one subscription', async pageId => {
     const { wrapper, api } = await fixture(pageId)
-    await toolbarButton(wrapper, '媒体组')!.trigger('click')
+    await scopeButton(wrapper, '媒体组')!.trigger('click')
     await flushPromises()
     expect(api.mediaGroupList).toHaveBeenCalledWith(expect.objectContaining({ pageId }))
     expect(api.mediaGroupListUngrouped).toHaveBeenCalledWith(expect.objectContaining({ pageId }))
     expect(wrapper.find('[data-testid="rlg-empty"]').exists()).toBe(true)
-    await toolbarButton(wrapper, '创建媒体组')!.trigger('click')
+    await scopeButton(wrapper, '创建媒体组')!.trigger('click')
     expect(wrapper.find('[data-testid="group-create-dialog"]').exists()).toBe(true)
     await wrapper.get('[data-testid="resource-view-grid"]').trigger('click')
     expect(wrapper.find('[data-testid="resource-library-group-section"]').exists()).toBe(false)
-    await toolbarButton(wrapper, '媒体组')!.trigger('click')
+    await scopeButton(wrapper, '媒体组')!.trigger('click')
     expect(api.onMediaGroupsChanged).toHaveBeenCalledTimes(1)
   })
 
   it('does not suppress a real error on a supported page', async () => {
     const { wrapper } = await fixture('videos', { listError: true })
-    await toolbarButton(wrapper, '媒体组')!.trigger('click')
+    await scopeButton(wrapper, '媒体组')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="rlg-error"]').text()).toContain('真实加载失败')
   })
 
   it('keeps the Image alias owner-capable just like Manga', async () => {
     const { wrapper, api } = await fixture('images', { resourceType: 'Image' })
-    expect(toolbarButton(wrapper, '媒体组')).toBeDefined()
-    await toolbarButton(wrapper, '媒体组')!.trigger('click')
+    expect(scopeButton(wrapper, '媒体组')).toBeDefined()
+    await scopeButton(wrapper, '媒体组')!.trigger('click')
     await flushPromises()
     expect(api.mediaGroupList).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'images' }))
     expect(api.mediaGroupListUngrouped).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'images' }))
@@ -235,7 +235,7 @@ describe('manual media-group page capability', () => {
     const { wrapper, api, mountErrors } = await fixture('videos')
     expect(mountErrors).toHaveLength(1)
     expect((mountErrors[0] as Error).message).toBe('[GenericResourceView] 没有 pageId，无法加载数据')
-    expect(toolbarButton(wrapper, '媒体组')).toBeUndefined()
+    expect(scopeButton(wrapper, '媒体组')).toBeUndefined()
     wrapper.findComponent(PublicBaseView).vm.$emit('button-click', { action: 'toggleViewMode' })
     await flushPromises()
     expect(api.mediaGroupList).not.toHaveBeenCalled()

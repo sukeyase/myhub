@@ -2,7 +2,7 @@
   <div class="favorites-view">
     <div class="favorites-reading-surface" data-reading-surface="module">
       <!-- Round 4B：统一共享页头（名称/搜索/清空筛选入 actions 插槽） -->
-      <AppPageHeader
+      <AppPageHeader layout="page"
         :title="$t('views.favorites.name')"
         :description="$t('views.favorites.description')"
         icon="favorites"
@@ -13,7 +13,7 @@
             <AppButton v-if="creatorFilter" type="secondary" size="sm" variant="soft" class="creator-filter" @click="creatorFilter = null">
               {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
             </AppButton>
-            <AppSearchField
+            <AppSearchField size="sm"
               v-model="nameQuery"
               class="favorites-search-field"
               type="text"
@@ -549,7 +549,8 @@ export default defineComponent({
 .favorites-view {
   height: 100%;
   overflow-y: auto;
-  padding: var(--spacing-lg) var(--spacing-xl);
+  padding-inline: var(--page-gutter-x);
+  padding-block-end: var(--spacing-lg);
   box-sizing: border-box;
 }
 
@@ -558,14 +559,11 @@ export default defineComponent({
   min-width: 0;
 }
 
-:root[data-theme="b"][data-color-scheme="light"] .favorites-view,
-:root[data-theme="b"][data-color-scheme="dark"] .favorites-view {
-  padding: var(--spacing-lg);
-}
-
 :root[data-theme="b"][data-color-scheme="light"] .favorites-reading-surface,
 :root[data-theme="b"][data-color-scheme="dark"] .favorites-reading-surface {
-  padding: var(--spacing-lg);
+  border-width: 0;
+  outline: 1px solid var(--border-color);
+  outline-offset: -1px;
   border-radius: var(--radius-lg);
 }
 
@@ -580,8 +578,8 @@ export default defineComponent({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
+  justify-content: flex-start;
+  gap: var(--page-toolbar-gap);
   width: 100%;
   max-width: 100%;
   min-width: 0;

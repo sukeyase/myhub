@@ -372,6 +372,13 @@ describe('CollectionsView presentation rebuild', () => {
     expect(wrapper.findAll('.grm-desktop-collections__creator-chips button').map(button => button.text()))
       .toContain('Creator Full Name')
     expect(wrapper.findAll('.grm-desktop-collections__media-group-card')).toHaveLength(1)
+
+    const search = wrapper.get<HTMLInputElement>('#media-group-search')
+    await search.setValue('no matching package')
+    expect(wrapper.findAll('.grm-desktop-collections__media-group-card')).toHaveLength(0)
+    await wrapper.get('.app-search-field__clear').trigger('click')
+    expect(search.element.value).toBe('')
+    expect(wrapper.findAll('.grm-desktop-collections__media-group-card')).toHaveLength(1)
   })
 
   it('does not render a creator chip for a blank group creator name', async () => {

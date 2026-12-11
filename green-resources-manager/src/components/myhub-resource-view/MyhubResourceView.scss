@@ -17,11 +17,18 @@
 // Keep the scope and disclosure together; no second query or panel state.
 .grv-scope-controls {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--spacing-sm);
   width: 100%;
   min-width: 0;
+}
+
+.grv-scope-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--page-toolbar-gap, 8px);
 }
 
 .grv-scope-controls :deep(.type-capsule-bar) {
@@ -71,13 +78,13 @@
 }
 
 .grv-scope-controls :deep(.resource-filter-summary__tag-toggle) {
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 12px;
   border-color: transparent;
-  border-radius: 999px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-compact, 13px);
   font-weight: 400;
 }
 
@@ -117,38 +124,26 @@
   }
 }
 
-.generic-resource-workspace :deep(.library-page-frame__categories) {
-  margin: 0;
-  padding: var(--spacing-sm) var(--workspace-gutter, 1.25rem);
-  overflow: visible;
+.adaptive-workspace-shell.generic-resource-workspace :deep(.adaptive-workspace-shell__header) {
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--workspace-control-size));
+  align-items: start;
+  padding: 0 var(--page-gutter-x, 20px);
 }
 
-// The toolbar already groups actions by purpose. Let those groups share a row
-// whenever their real content fits instead of forcing three rows below 800px.
-.generic-resource-workspace :deep(.grm-desktop-toolbar__grid) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-xs) var(--spacing-sm);
+.generic-resource-workspace :deep(.adaptive-workspace-shell__header-content) {
+  grid-area: 1 / 1;
 }
 
-.generic-resource-workspace :deep(.grm-desktop-toolbar__group--primary),
-.generic-resource-workspace :deep(.grm-desktop-toolbar__group--secondary) {
-  flex: 0 1 auto;
-  justify-content: flex-start;
-  max-width: 100%;
+.generic-resource-workspace :deep(.adaptive-workspace-shell__toggle) {
+  align-self: center;
 }
 
-.generic-resource-workspace :deep(.grm-desktop-toolbar__group--search) {
-  flex: 1 1 12rem;
+.generic-resource-workspace :deep(.adaptive-workspace-shell__toggle--left) {
+  grid-area: 1 / 2;
 }
 
-.generic-resource-workspace :deep(.grm-desktop-toolbar__search) {
-  max-width: none;
-}
-
-.generic-resource-workspace :deep(.grm-desktop-toolbar__layout) {
-  margin-inline-end: 0;
+.generic-resource-workspace :deep(.adaptive-workspace-shell__toggle--right) {
+  grid-area: 1 / 3;
 }
 
 .generic-resource-workspace :deep(.app-page-header__text) {

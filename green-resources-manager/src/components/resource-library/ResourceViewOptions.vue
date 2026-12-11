@@ -1,21 +1,21 @@
 <template>
   <div class="resource-view-options">
     <AppSegmentedControl
-      :model-value="modelValue"
-      :options="modeOptions"
-      :aria-label="t('common.resourceView.label')"
-      size="sm"
-      pill pressed
-      @update:model-value="emit('update:modelValue', $event)"
-    />
-    <AppSegmentedControl
       v-if="coverFit && modelValue === 'masonry'"
       :model-value="coverFit"
       :options="fitOptions"
       :aria-label="t('common.mediaCoverFit.label')"
       size="sm"
-      pill pressed
+      pressed
       @update:model-value="emit('update:coverFit', $event)"
+    />
+    <AppSegmentedControl
+      :model-value="modelValue"
+      :options="modeOptions"
+      :aria-label="t('common.resourceView.label')"
+      size="sm"
+      pressed
+      @update:model-value="emit('update:modelValue', $event)"
     />
   </div>
 </template>
@@ -47,8 +47,8 @@ const fitOptions = computed(() => coverFits.map(value => ({
 <style scoped>
 .resource-view-options {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
+  flex-wrap: nowrap;
+  gap: var(--page-toolbar-gap, 8px);
   align-items: center;
 }
 </style>

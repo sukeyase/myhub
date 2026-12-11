@@ -592,6 +592,7 @@ export default {
         name === 'home' ||
         name === 'search' ||
         name === 'favorites' ||
+        name === 'collections' ||
         name === 'category-center' ||
         name === 'dossiers' ||
         name === 'dossier-detail' ||

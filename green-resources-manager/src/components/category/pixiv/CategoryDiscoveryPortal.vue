@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import AppButton from '../../common/AppButton.vue'
 import AppSelect from '../../common/AppSelect.vue'
-import AppPageHeader from '../../common/AppPageHeader.vue'
 import AppSearchField from '../../common/AppSearchField.vue'
 import AppStateBlock from '../../common/AppStateBlock.vue'
 import i18n from '../../../locales'
@@ -308,21 +307,17 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
 
 <template>
   <section class="facet-portal" data-testid="category-discovery-portal">
-    <AppPageHeader :title="t('title')" :description="t('hint')" icon="category-center">
-      <template v-if="!disguiseMode" #actions>
-        <AppSearchField
+    <template v-if="!disguiseMode">
+      <div class="facet-toolbar">
+        <AppSearchField size="sm"
           v-model="searchDraft"
           class="facet-board-search"
           input-test-id="facet-board-search"
           :ariaLabel="t('search')"
           :placeholder="t('search')"
           :clear-label="t('remove')"
+          @clear="searchDraft = ''"
         />
-      </template>
-    </AppPageHeader>
-
-    <template v-if="!disguiseMode">
-      <div class="facet-toolbar">
         <div ref="autocomplete" class="facet-autocomplete" @keydown.esc.stop="closeSuggestions" @focusout="dismissOnBlur">
           <input
             v-model="facetSearch"
@@ -360,7 +355,7 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
       <p v-if="dossierError" role="alert">{{ studioText('failure') }}</p>
       <ul v-if="hasResults" class="facet-active" data-testid="facet-active-filters">
         <li>
-          <AppButton size="sm" variant="soft" pill @click="clearFilters">{{ t('clearFilters') }}</AppButton>
+          <AppButton size="sm" variant="soft" @click="clearFilters">{{ t('clearFilters') }}</AppButton>
         </li>
         <li v-for="item in include" :key="'include-' + encode(item)">
           <AppButton size="sm" variant="soft" pill :aria-label="t('remove') + ' ' + t('include') + ' ' + (labels.get(encode(item)) ?? item.canonical)" @click="setCriteria(item, 'removeInclude')">
@@ -368,7 +363,7 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
           </AppButton>
         </li>
         <li v-for="item in dossierCriteria" v-show="canOpenDossierStudio()" :key="'dossier-' + encode(item)">
-          <AppButton size="sm" variant="soft" icon="archive" pill :disabled="dossierBusy" @click="showFacetDossier(item)">
+          <AppButton size="sm" variant="soft" icon="archive" :disabled="dossierBusy" @click="showFacetDossier(item)">
             {{ studioText('facet') }} · {{ labels.get(encode(item)) ?? item.canonical }}
           </AppButton>
         </li>
@@ -424,28 +419,31 @@ async function mutate(item: Summary, nextKind?: Criterion['dimension']) {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--spacing-lg);
+  padding-inline: var(--page-gutter-x);
+  padding-block-end: var(--spacing-lg);
 }
 .facet-toolbar, .facet-pager, .facet-active {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--spacing-sm);
-  margin-block: var(--spacing-md);
+  gap: var(--page-toolbar-gap);
+  margin-block: var(--page-toolbar-gap);
 }
-.facet-board-search { min-inline-size: min(100%, 16rem); }
+.facet-toolbar { margin-block-start: 0; }
+.facet-board-search { flex: 1 1 16rem; max-inline-size: 20rem; min-inline-size: min(100%, 14rem); }
 .facet-active, .facet-suggestions { list-style: none; padding: 0; }
 .facet-autocomplete { position: relative; flex: 0 1 25rem; min-width: min(100%, 14rem); }
 .facet-autocomplete input {
   box-sizing: border-box;
   inline-size: 100%;
-  min-block-size: var(--control-min-block-size, 36px);
-  padding-inline: var(--control-padding-inline, 12px);
+  min-block-size: 32px;
+  padding-inline: 10px;
   border: 1px solid var(--border-color-input, var(--border-color));
-  border-radius: var(--radius-md, 9px);
+  border-radius: 8px;
   background: var(--bg-input);
   color: var(--text-primary);
   font: inherit;
+  font-size: var(--font-size-compact, 13px);
 }
 .facet-autocomplete input::placeholder { color: var(--text-secondary); opacity: 1; }
 .facet-autocomplete input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

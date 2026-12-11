@@ -16,6 +16,7 @@
     >
       <template #header>
         <AppPageHeader
+          layout="page"
           :title="pageHeaderTitle"
           :description="pageHeaderDescription"
           :icon="pageHeaderIcon"
@@ -85,6 +86,20 @@
                 @filter-exclude="dispatchFilterExclude"
                 @filter-clear="dispatchFilterClear"
               />
+              <div v-if="scopeActions.length" class="grv-scope-actions">
+                <AppButton
+                  v-for="item in scopeActions"
+                  :key="item.action"
+                  type="secondary"
+                  size="sm"
+                  variant="soft"
+                  :disabled="'disabled' in item && Boolean(item.disabled)"
+                  @click="handleButtonClick(item)"
+                >
+                  <AppIcon v-if="item.icon" :name="item.icon" decorative size="14" />
+                  {{ item.label }}
+                </AppButton>
+              </div>
             </div>
           </template>
           <BaseView
@@ -118,10 +133,6 @@
     <template #toolbar-secondary>
       <AppButton v-if="isMultiSelectMode && selectedItems.size && canOpenDossierStudio()" type="secondary" size="sm" variant="soft"
         @click="openBatchDossier">{{ studioText('entry') }}</AppButton>
-      <ResourceViewOptions :model-value="viewMode === 'groups' ? null : collectionViewMode" @update:model-value="setCollectionViewMode" />
-      <AppButton v-if="creatorFilter" type="secondary" size="sm" variant="soft" @click="creatorFilter = null">
-        {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
-      </AppButton>
       <AppSegmentedControl
         v-if="showLibraryCoverFit"
         v-model="libraryCoverFit"
@@ -132,8 +143,12 @@
         }))"
         :aria-label="$t('common.mediaCoverFit.label')"
         size="sm"
-        pill pressed
+        pressed
       />
+      <ResourceViewOptions :model-value="viewMode === 'groups' ? null : collectionViewMode" @update:model-value="setCollectionViewMode" />
+      <AppButton v-if="creatorFilter" type="secondary" size="sm" variant="soft" @click="creatorFilter = null">
+        {{ $t('common.resourceView.clearCreator', { name: creatorFilter.name }) }}
+      </AppButton>
     </template>
 
     <!-- 主内容区域 -->

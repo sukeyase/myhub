@@ -45,6 +45,7 @@ export interface WorkspacePanelOptions {
   surfaceKey?: string
   persistence?: WorkspacePanelPersistence | null
   rememberExplicitChoice?: boolean
+  centerMinRem?: number
 }
 
 export const WORKSPACE_PANEL_BOUNDS = {
@@ -104,6 +105,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
   const persistence = options.persistence === undefined ? defaultPersistence : options.persistence
   const canPersist = surfaceKey !== null && persistence !== null
   const rememberExplicitChoice = options.rememberExplicitChoice ?? false
+  const centerMinRem = options.centerMinRem ?? WORKSPACE_CENTER_MIN_REM
   const leftDefault = options.leftOpen ?? true
   const rightDefault = options.rightOpen ?? true
 
@@ -142,7 +144,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
     const occupied =
       (leftOpen.value ? leftWidthRem.value : 0) +
       (rightOpen.value ? rightWidthRem.value : 0) +
-      WORKSPACE_CENTER_MIN_REM +
+      centerMinRem +
       WORKSPACE_HORIZONTAL_CHROME_REM
     return occupied > hostWidthRem + 0.01
   })
@@ -155,7 +157,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
     const otherOpen = otherSide === 'left' ? leftOpen.value : rightOpen.value
     const otherWidth = otherSide === 'left' ? leftWidthRem.value : rightWidthRem.value
     const room = hostWidthRem -
-      WORKSPACE_CENTER_MIN_REM -
+      centerMinRem -
       WORKSPACE_HORIZONTAL_CHROME_REM -
       (otherOpen ? otherWidth : 0)
     return Math.max(bounds.min, Math.min(bounds.max, room))

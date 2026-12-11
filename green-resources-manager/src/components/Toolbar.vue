@@ -10,14 +10,17 @@
           <AppButton
             v-if="item.type === 'button'"
             class="grm-desktop-toolbar__action"
-            :class="`grm-desktop-toolbar__action--${item.buttonType || 'primary'}`"
+            :class="[
+              `grm-desktop-toolbar__action--${item.buttonType || 'primary'}`,
+              { 'grm-desktop-toolbar__action--batch': item.action === 'showBatchImportDialog' },
+            ]"
             :type="item.buttonType || 'primary'"
             size="sm"
-            :variant="item.action === 'showBatchImportDialog' || item.buttonType !== 'secondary' ? 'solid' : 'soft'"
+            :variant="item === primaryAction ? 'solid' : 'soft'"
             :disabled="item.disabled"
             @click="handleButtonClick(item)"
           >
-            <AppIcon v-if="item.icon" :name="resolveIconKey(item.icon)" decorative size="16" />
+            <AppIcon v-if="item.icon" :name="resolveIconKey(item.icon)" decorative size="14" />
             {{ item.label }}
           </AppButton>
         </template>
@@ -28,6 +31,7 @@
           <AppSearchField
             v-if="item.type === 'search'"
             class="grm-desktop-toolbar__search"
+            size="sm"
             :model-value="searchQuery"
             type="text"
             :placeholder="item.placeholder"
@@ -56,10 +60,12 @@
             type="secondary"
             size="sm"
             variant="soft"
+            :aria-label="isMultiSelectMode ? '退出多选' : '多选模式'"
+            :title="isMultiSelectMode ? '退出多选' : '多选模式'"
             :aria-pressed="isMultiSelectMode ? 'true' : 'false'"
             @click="handleToggleMultiSelect"
           >
-            {{ isMultiSelectMode ? '退出多选' : '多选模式' }}
+            多选
           </AppButton>
 
           <LayoutControl
@@ -76,6 +82,7 @@
             :options="sortChoices"
             size="sm"
             aria-label="Sort resources"
+            :title="sortChoices.find(option => option.value === sortBy)?.label"
             @update:model-value="handleSortChange"
           />
         </template>
@@ -231,6 +238,11 @@ export default {
     },
     leftItems() {
       return this.toolbarProjection.left
+    },
+    primaryAction() {
+      const firstAction = this.leftItems.find(item => item.type === 'button')
+      return firstAction?.action !== 'showBatchImportDialog' && firstAction?.buttonType !== 'secondary'
+        ? firstAction : undefined
     },
     rightItems() {
       return this.toolbarProjection.right
@@ -434,56 +446,59 @@ export default {
   min-width: 0;
   container-type: inline-size;
   margin: 0;
-  padding: var(--spacing-xs) var(--workspace-gutter, 1.25rem) var(--spacing-sm);
-  border-block-end: 0;
-  background: transparent;
+  padding: 0 var(--page-gutter-x, 20px) var(--page-toolbar-gap, 8px);
   color: var(--text-primary);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-regular);
 }
 
 .grm-desktop-toolbar__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 22rem) minmax(0, 1fr);
-  grid-template-areas: 'primary search secondary';
+  display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: var(--page-toolbar-gap, 8px);
+  flex-wrap: nowrap;
   min-width: 0;
 }
 
 .grm-desktop-toolbar__group {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: var(--spacing-xs);
+  flex-wrap: nowrap;
+  gap: var(--page-toolbar-gap, 8px);
 }
 
 .grm-desktop-toolbar__group--primary {
-  grid-area: primary;
-  justify-content: flex-start;
+  flex: 0 0 auto;
 }
 
 .grm-desktop-toolbar__group--search {
-  grid-area: search;
-  justify-content: center;
+  flex: 1 1 180px;
+  max-width: 320px;
+  min-width: 140px;
 }
 
 .grm-desktop-toolbar__group--secondary {
-  grid-area: secondary;
-  justify-content: flex-end;
+  margin-inline-start: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.grm-desktop-toolbar__group--secondary > :deep(*) {
+  flex: 0 0 auto;
+}
+
+.grm-desktop-toolbar__action {
+  white-space: nowrap;
 }
 
 .grm-desktop-toolbar__search {
   width: 100%;
-  max-width: 22rem;
   min-width: 0;
 }
 
 .grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
-  width: auto;
-  min-width: min(8rem, 100%);
-  max-width: 100%;
+  width: 108px;
+  min-width: 0;
 }
 
 .grm-desktop-toolbar__action.grm-desktop-toolbar__action--active[aria-pressed="true"] {
@@ -502,29 +517,79 @@ export default {
   display: none;
 }
 
-@container (max-width: 50rem) {
-  .grm-desktop-toolbar__grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'primary'
-      'search'
-      'secondary';
-    align-items: stretch;
-  }
-
-  .grm-desktop-toolbar__group--primary,
-  .grm-desktop-toolbar__group--secondary {
-    justify-content: flex-start;
-  }
-
+@container (width < 960px) {
+  /* Start at the search minimum so controls claim their full width first. */
   .grm-desktop-toolbar__group--search {
-    justify-content: center;
+    flex-basis: 140px;
+  }
+
+  .grm-desktop-toolbar__action--batch :deep(svg) {
+    display: none;
+  }
+
+  .grm-desktop-toolbar__group--secondary > :deep(.layout-control) {
+    inline-size: 48px;
+  }
+
+  .grm-desktop-toolbar__group--secondary :deep(.scale-label) {
+    display: none;
+  }
+
+  .grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
+    width: 72px;
+  }
+
+  .grm-desktop-toolbar__group--secondary :deep(.app-segmented__option) {
+    padding-inline: 5px;
   }
 }
 
-@media (max-width: 50rem) {
-  .grm-desktop-toolbar {
-    padding-inline: var(--spacing-sm);
+@media (pointer: coarse) {
+  @container (width < 960px) {
+    .grm-desktop-toolbar__group--primary :deep(.fun-button--solid svg) {
+      display: none;
+    }
+
+    .grm-desktop-toolbar__group--secondary > :deep(.layout-control) {
+      inline-size: 44px;
+    }
+
+    .grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
+      width: 68px;
+    }
+  }
+}
+
+.grm-desktop-toolbar__group--secondary :deep(button:focus-visible),
+.grm-desktop-toolbar__group--secondary :deep(input[type="range"]:focus-visible) {
+  outline-offset: -2px;
+}
+
+@media (width < 960px) {
+  @container (width < 800px) {
+    .grm-desktop-toolbar__grid {
+      flex-wrap: wrap;
+    }
+
+    .grm-desktop-toolbar__group--secondary {
+      flex-basis: 100%;
+      margin-inline-start: 0;
+    }
+  }
+}
+
+@container (width < 480px) {
+  .grm-desktop-toolbar__group--primary {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 60%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .grm-desktop-toolbar__group--search {
+    flex-basis: 37%;
+    min-width: min(140px, 37%);
   }
 }
 </style>

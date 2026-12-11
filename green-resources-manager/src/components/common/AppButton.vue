@@ -145,10 +145,10 @@ function handleClick(event: MouseEvent) {
   }
 
   &--sm {
-    --button-height: 30px;
-    --button-padding: 10px;
+    --button-height: 32px;
+    --button-padding: 12px;
     --button-radius: 8px;
-    --button-font-size: var(--font-size-sm, 12px);
+    --button-font-size: var(--font-size-compact, 13px);
   }
 
   &--lg {
@@ -157,7 +157,7 @@ function handleClick(event: MouseEvent) {
     --button-radius: 10px;
   }
 
-  &--with-icon {
+  &--with-icon:not(&--sm) {
     padding-inline-start: calc(var(--button-padding) - 2px);
   }
 
@@ -273,6 +273,10 @@ function handleClick(event: MouseEvent) {
 @media (pointer: coarse) {
   .fun-button {
     min-height: 44px;
+  }
+
+  .fun-button--sm {
+    --button-height: 44px;
   }
 
   .fun-button--icon-only {
