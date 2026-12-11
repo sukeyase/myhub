@@ -254,15 +254,6 @@ class NotificationService {
     }
   }
 
-  testNotifications() {
-    if (!this.checkInitialized()) return null
-    this.success('测试成功', '这是一个测试成功消息')
-    this.error('测试错误', '这是一个测试错误消息')
-    this.warning('测试警告', '这是一个测试警告消息')
-    this.info('测试信息', '这是一个测试信息消息')
-    return true
-  }
-
   getMessageCenter() {
     return this.checkInitialized() ? this.toastComponent : null
   }

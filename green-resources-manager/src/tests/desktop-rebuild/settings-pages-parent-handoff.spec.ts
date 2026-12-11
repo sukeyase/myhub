@@ -46,8 +46,8 @@ type Settlement =
   | { status: 'fulfilled'; value: unknown }
   | { status: 'rejected'; reason: unknown }
 type SettingsPersistence = {
-  loadSettings(): Promise<Record<string, unknown>>
-  saveSettings(settings: unknown): Promise<boolean>
+  saveSettingsDiff(settings: unknown): Promise<boolean>
+  loadSettingsResult(): Promise<{ ok: true; source: 'stored'; settings: Record<string, unknown> }>
   setDataDirectory(path: string): boolean | Promise<boolean>
 }
 type PageExitApi = {
@@ -718,8 +718,13 @@ function expectPending(observer: { label: string; read(): Settlement }): void {
   expect(observer.read().status).toBe('pending')
 }
 
-function expectCanonicalSettings(snapshot: unknown): void {
-  expect(snapshot).toMatchObject(EXPECTED_CANONICAL_SETTINGS)
+function changeParentSettings(mounted: MountedSettingsView): void {
+  const parent = mounted.publicInstance as { settings: { autoCheckUpdates: boolean } }
+  parent.settings.autoCheckUpdates = false
+}
+
+function expectCanonicalSettings(snapshot: unknown, autoCheckUpdates = false): void {
+  expect(snapshot).toMatchObject({ ...EXPECTED_CANONICAL_SETTINGS, autoCheckUpdates })
   for (const field of FLATTENED_NOVEL_FIELDS) expect(snapshot).not.toHaveProperty(field)
   expect(snapshot).not.toHaveProperty('game.launchTools')
   const record = snapshot as Record<string, unknown>
@@ -829,8 +834,8 @@ beforeEach(async () => {
 
   const settingsModule = await import('../../utils/SaveManager.ts')
   settingsPersistence = settingsModule.default as unknown as SettingsPersistence
-  vi.spyOn(settingsPersistence, 'loadSettings').mockImplementation(async () => createSettingsFixture())
-  vi.spyOn(settingsPersistence, 'saveSettings').mockImplementation((settings) => recordExternalSave(settings))
+  vi.spyOn(settingsPersistence, 'loadSettingsResult').mockImplementation(async () => ({ ok: true, source: 'stored', settings: createSettingsFixture() }))
+  vi.spyOn(settingsPersistence, 'saveSettingsDiff').mockImplementation((settings) => recordExternalSave(settings))
   vi.spyOn(settingsPersistence, 'setDataDirectory').mockImplementation((path) => {
     setDataDirectoryCalls.push(path)
     return true
@@ -940,6 +945,7 @@ afterEach(async () => {
 describe('SettingsView parent handoff through real page management and editor', () => {
   it('waits for a real visibility and order write, then one canonical Settings save before commit', async () => {
     const mounted = await mountSettingsView('success-handoff')
+    changeParentSettings(mounted)
     await enterPageManagement(mounted)
     const events = observeAndReadPageUpdateEvents()
     const eventStart = events.length
@@ -1106,6 +1112,7 @@ describe('SettingsView parent handoff through real page management and editor', 
       expect(events).toHaveLength(eventStart + 1)
       expect(notificationsFor(mounted)).toHaveLength(toastStart + 1)
 
+      changeParentSettings(mounted)
       const retryId = 'recovered-order-' + scenario.outcome
       const retryPrepare = observePromise(callPublicPromise(mounted, 'prepareExit', retryId), 'recovered parent prepare')
       await settleVueWork()
@@ -1143,8 +1150,8 @@ describe('SettingsView parent handoff through real page management and editor', 
     expect(configWrites(GAMES_PATH)).toHaveLength(writesBeforeDraftPrepare)
     expect(configWrites(GAMES_PATH)).toHaveLength(0)
     expect(nameInput.value).toBe('未确认的编辑草稿')
-    expect(saveCallsFor(mounted)).toHaveLength(1)
-    expectCanonicalSettings(saveCallsFor(mounted)[0])
+    expect(saveCallsFor(mounted)).toEqual([])
+    expectCanonicalSettings(mounted.settingsSavedSnapshots[0], true)
     expect(mounted.settingsSavedSnapshots).toHaveLength(1)
     expect(observeAndReadPageUpdateEvents()).toHaveLength(0)
     expect(readExitResult(callPublicMethod(mounted, 'abortExit', 'unsaved-editor-draft'))).toEqual({ ok: true })
@@ -1163,6 +1170,7 @@ describe('SettingsView parent handoff through real page management and editor', 
     await nextTick()
     const configWrite = createDeferred<WriteResult>('explicit page config save', () => ({ success: false }))
     const loaderReload = holdRead(PAGE_ORDER_PATH)
+    changeParentSettings(mounted)
     const finalSettingsSave = createDeferred<boolean>('settings save after child refresh', () => false)
     queueWriteDeferred(GAMES_PATH, configWrite)
     queueSaveResponse(finalSettingsSave)
@@ -1176,7 +1184,7 @@ describe('SettingsView parent handoff through real page management and editor', 
     const preparationProbe = observePromise(preparationPromise, 'parent waits for explicit editor save')
     await settleVueWork()
     expectPending(preparationProbe)
-    expect(saveCallsFor(mounted)).toHaveLength(1)
+    expect(saveCallsFor(mounted)).toHaveLength(0)
     expect(observeAndReadPageUpdateEvents()).toHaveLength(0)
 
     configWrite.resolve({ success: true })
@@ -1184,7 +1192,7 @@ describe('SettingsView parent handoff through real page management and editor', 
     expect(loaderReload.intercepted).toBe(true)
     expectPending(preparationProbe)
     expect(configWrites(GAMES_PATH)).toHaveLength(1)
-    expect(saveCallsFor(mounted)).toHaveLength(1)
+    expect(saveCallsFor(mounted)).toHaveLength(0)
     expect(observeAndReadPageUpdateEvents()).toHaveLength(0)
 
     loaderReload.release()
@@ -1198,8 +1206,8 @@ describe('SettingsView parent handoff through real page management and editor', 
     expect(observeAndReadPageUpdateEvents()).toHaveLength(1)
     expect(notificationsFor(mounted)).toHaveLength(1)
     expectPending(preparationProbe)
-    expect(saveCallsFor(mounted)).toHaveLength(2)
-    expectCanonicalSettings(saveCallsFor(mounted)[1])
+    expect(saveCallsFor(mounted)).toHaveLength(1)
+    expectCanonicalSettings(saveCallsFor(mounted)[0])
     expect(mounted.settingsSavedSnapshots).toHaveLength(1)
     expect(autoSaveFor(mounted)).toHaveLength(1)
 
@@ -1212,7 +1220,7 @@ describe('SettingsView parent handoff through real page management and editor', 
     expect(configWrites(GAMES_PATH)).toHaveLength(1)
     expect(readExitResult(await callPublicPromise(mounted, 'commitExit', attemptId))).toEqual({ ok: true })
     expect(configWrites(GAMES_PATH)).toHaveLength(1)
-    expect(saveCallsFor(mounted)).toHaveLength(2)
+    expect(saveCallsFor(mounted)).toHaveLength(1)
     expectNoUnhandledRejections()
   })
 
@@ -1242,6 +1250,7 @@ describe('SettingsView parent handoff through real page management and editor', 
       expect(saveCallsFor(hostA)).toHaveLength(0)
 
       const hostB = await mountSettingsView('owner-b-' + scenario.owner)
+      changeParentSettings(hostB)
       await enterPageManagement(hostB)
       const prepareB = observePromise(
         callPublicPromise(hostB, 'prepareExit', 'parent-b-' + scenario.outcome),

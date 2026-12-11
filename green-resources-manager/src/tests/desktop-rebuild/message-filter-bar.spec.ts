@@ -1,5 +1,6 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import i18n from '../../locales'
+import { beforeEach, afterEach, describe, expect, it } from 'vitest'
 import AppSearchField from '../../components/common/AppSearchField.vue'
 import MessageFilterBar from '../../components/message-center/MessageFilterBar.vue'
 
@@ -29,7 +30,11 @@ function mountFilterBar(activeTab = 'all', searchQuery = '', filterTabs = tabs) 
   return wrapper
 }
 
+const initialLocale = i18n.global.locale.value
+beforeEach(() => { i18n.global.locale.value = 'zh-CN' })
+
 afterEach(() => {
+  i18n.global.locale.value = initialLocale
   for (const wrapper of mountedWrappers.splice(0)) wrapper.unmount()
 })
 
@@ -38,16 +43,16 @@ describe('MessageFilterBar', () => {
     const wrapper = mountFilterBar('warning')
 
     expect(wrapper.get('[role="group"]').attributes('aria-label')).toBe('按消息类型筛选')
-    const buttons = wrapper.findAll('button.tab-btn')
+    const buttons = wrapper.findAll('button.app-segmented__option')
     expect(buttons).toHaveLength(5)
-    expect(buttons.map((button) => button.get('.tab-label').text())).toEqual([
+    expect(buttons.map((button) => button.get('span:not([aria-hidden]):not(.app-segmented__count)').text())).toEqual([
       '全部',
       '成功',
       '错误',
       '警告',
       '信息',
     ])
-    expect(buttons.map((button) => button.get('.tab-count').text())).toEqual([
+    expect(buttons.map((button) => button.get('.app-segmented__count').text())).toEqual([
       '(128)',
       '(100)',
       '(20)',
@@ -86,12 +91,12 @@ describe('MessageFilterBar', () => {
     expect(wrapper.findAll('input')).toHaveLength(1)
   })
 
-  it('keeps a long filter name available even if its visual label needs ellipsis', () => {
+  it('keeps a long filter name available with its count in the accessible name', () => {
     const label = '这个很长的消息筛选名称需要完整保留给辅助技术读取'
     const wrapper = mountFilterBar('all', '', [{ ...tabs[0]!, label }])
-    const button = wrapper.get('button.tab-btn')
+    const button = wrapper.get('button.app-segmented__option')
 
-    expect(button.get('.tab-label').text()).toBe(label)
+    expect(button.get('span:not([aria-hidden]):not(.app-segmented__count)').text()).toBe(label)
     expect(button.attributes('aria-label')).toBe(`${label}（128）`)
   })
 
@@ -100,7 +105,7 @@ describe('MessageFilterBar', () => {
     const icons = wrapper.findAll('[data-icon]')
 
     expect(icons).toHaveLength(6)
-    expect(icons.every((icon) => icon.attributes('data-size') === '16')).toBe(true)
+    expect(icons.map(icon => icon.attributes('data-size'))).toEqual(['14', '14', '14', '14', '14', '16'])
   })
 
   it('renders updated counts from the controlled filter options', async () => {
@@ -109,13 +114,13 @@ describe('MessageFilterBar', () => {
 
     await wrapper.setProps({ tabs: updatedTabs })
 
-    expect(wrapper.findAll('.tab-count')[0]!.text()).toBe('(129)')
+    expect(wrapper.findAll('.app-segmented__count')[0]!.text()).toBe('(129)')
   })
 
   it('emits a selected filter and reflects the controlled value', async () => {
     const wrapper = mountFilterBar()
-    const warningButton = wrapper.findAll('button.tab-btn')
-      .find((button) => button.get('.tab-label').text() === '警告')!
+    const warningButton = wrapper.findAll('button.app-segmented__option')
+      .find((button) => button.get('span:not([aria-hidden]):not(.app-segmented__count)').text() === '警告')!
 
     await warningButton.trigger('click')
     expect(wrapper.emitted('update:activeTab')).toEqual([['warning']])

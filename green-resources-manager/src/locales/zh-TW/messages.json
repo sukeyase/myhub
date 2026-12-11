@@ -13,5 +13,16 @@
   "operationFailed": "無法完成操作",
   "autoSaveSuccess": "已自動儲存設定",
   "autoSaveFailed": "無法自動儲存設定",
-  "error": "操作發生錯誤"
+  "error": "操作發生錯誤",
+  "center": {
+    "toolbar": "訊息中心操作",
+    "clear": "清空所有",
+    "refresh": "重新整理",
+    "rowActions": "訊息操作",
+    "markRead": "標為已讀",
+    "copy": "複製訊息",
+    "delete": "刪除訊息",
+    "filter": "依訊息類型篩選",
+    "filterOption": "{label}（{count}）"
+  }
 }

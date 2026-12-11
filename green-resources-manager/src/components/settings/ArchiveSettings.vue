@@ -13,24 +13,24 @@
         <div class="password-editor-header">
           <span class="password-count" role="status">{{ hasLoaded ? t('settings.archive.passwordCount', { count: passwords.length }) : t('settings.archive.notLoaded') }}</span>
           <div class="password-actions">
-            <button type="button" class="btn-add" @click="addPassword" :disabled="!hasLoaded">
-              <AppIcon name="plus" :size="18" decorative />{{ t('settings.archive.addPassword') }}
-            </button>
-            <button type="button" class="btn-save" @click="savePasswords" :disabled="isSaving || !hasLoaded" :aria-busy="isSaving">
-              <AppIcon name="save" :size="18" decorative />{{ isSaving ? t('settings.archive.saving') : t('common.save') }}
-            </button>
+            <AppButton size="lg" icon="plus" class="btn-add" @click="addPassword" :disabled="!hasLoaded">
+              {{ t('settings.archive.addPassword') }}
+            </AppButton>
+            <AppButton size="lg" type="primary" icon="save" :loading="isSaving" :aria-busy="isSaving" class="btn-save" @click="savePasswords" :disabled="!hasLoaded">
+              {{ isSaving ? t('settings.archive.saving') : t('common.save') }}
+            </AppButton>
           </div>
         </div>
         <div v-if="!hasLoaded" class="password-load-status" role="status">
           <p v-if="isLoading">{{ t('settings.archive.loading') }}</p>
           <template v-else>
             <p>{{ t('settings.archive.loadFailed') }}</p>
-            <button type="button" class="btn-retry" @click="loadPasswords"><AppIcon name="refresh" :size="18" decorative />{{ t('settings.archive.retry') }}</button>
+            <AppButton size="lg" icon="refresh" class="btn-retry" @click="loadPasswords">{{ t('settings.archive.retry') }}</AppButton>
           </template>
         </div>
         <div v-else-if="loadError" class="password-load-status" role="status">
           <p>{{ t('settings.archive.reloadFailedPreserved') }}</p>
-          <button type="button" class="btn-retry" @click="loadPasswords" :disabled="isLoading"><AppIcon name="refresh" :size="18" decorative />{{ t('settings.archive.retry') }}</button>
+          <AppButton size="lg" icon="refresh" class="btn-retry" @click="loadPasswords" :disabled="isLoading">{{ t('settings.archive.retry') }}</AppButton>
         </div>
         <div class="password-list">
           <div v-for="(password, index) in passwords" :key="index" class="password-item">
@@ -39,17 +39,15 @@
               <input :value="password" type="text" class="password-input" :placeholder="t('settings.archive.passwordPlaceholder')"
                 autocomplete="off" autocapitalize="off" :spellcheck="false" @input="handlePasswordInput(index, $event)" />
             </label>
-            <button type="button" class="btn-remove" @click="removePassword(index)"
-              :title="t('settings.archive.removePassword', { index: index + 1 })" :aria-label="t('settings.archive.removePassword', { index: index + 1 })">
-              <AppIcon name="trash" :size="18" decorative />
-            </button>
+            <AppButton size="lg" type="danger" variant="ghost" icon="trash" class="btn-remove" @click="removePassword(index)"
+              :title="t('settings.archive.removePassword', { index: index + 1 })" :aria-label="t('settings.archive.removePassword', { index: index + 1 })" />
           </div>
           <div v-if="hasLoaded && passwords.length === 0" class="empty-passwords"><p>{{ t('settings.archive.empty') }}</p></div>
         </div>
         <div class="password-editor-footer">
           <div class="footer-actions">
-            <button type="button" class="btn-open-folder" @click="openPasswordFolder"><AppIcon name="folder" :size="18" decorative />{{ t('settings.archive.openFolder') }}</button>
-            <button type="button" class="btn-open-file" @click="openPasswordFile"><AppIcon name="file" :size="18" decorative />{{ t('settings.archive.openFile') }}</button>
+            <AppButton size="lg" variant="ghost" icon="folder" class="btn-open-folder" @click="openPasswordFolder">{{ t('settings.archive.openFolder') }}</AppButton>
+            <AppButton size="lg" variant="ghost" icon="file" class="btn-open-file" @click="openPasswordFile">{{ t('settings.archive.openFile') }}</AppButton>
           </div>
         </div>
       </div>
@@ -59,13 +57,13 @@
 
 <script lang="ts">
 import { useI18n } from 'vue-i18n'
-import AppIcon from '../common/AppIcon.vue'
+import AppButton from '../common/AppButton.vue'
 import notify from '../../utils/NotificationService.ts'
 import { useArchiveSettingsDraft } from '../../composables/useArchiveSettingsDraft'
 
 export default {
   name: 'ArchiveSettings',
-  components: { AppIcon },
+  components: { AppButton },
   props: { settings: { type: Object, required: true } },
   emits: ['update:settings'],
   setup() {
@@ -92,28 +90,16 @@ export default {
 .password-editor-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; padding-block-end: 0.85rem; border-bottom: 1px solid var(--border-color); }
 .password-count { color: var(--text-secondary); font-size: 0.875rem; overflow-wrap: anywhere; }
 .password-actions, .footer-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
-.archive-settings button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; box-sizing: border-box; min-height: 44px; max-width: 100%; padding: 0.55rem 0.85rem; border: 1px solid var(--action-secondary-border); border-radius: var(--radius-md); background: var(--action-secondary-bg); color: var(--action-secondary-fg); font: inherit; font-size: 0.875rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); }
-.archive-settings button :deep(.app-icon) { flex-shrink: 0; }
-.archive-settings button:hover:not(:disabled) { border-color: var(--color-primary); background: var(--action-secondary-hover); }
-.archive-settings .btn-save { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg); }
-.archive-settings .btn-save:hover:not(:disabled) { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
-.archive-settings button:active:not(:disabled) { background: var(--color-primary-soft); border-color: var(--color-primary-active); box-shadow: inset 0 0 0 1px var(--color-primary-active); }
-.archive-settings .btn-save:active:not(:disabled) { background: var(--color-primary-active); }
-.archive-settings .btn-remove:active:not(:disabled) { background: var(--status-error-soft); border-color: var(--status-error); box-shadow: inset 0 0 0 1px var(--status-error); }
-.archive-settings button:disabled { opacity: 0.55; cursor: not-allowed; }
 .password-list { display: grid; gap: 0.6rem; max-height: min(26rem, 50vh); overflow-y: auto; padding: 0.3rem; margin: 0.65rem -0.3rem; scrollbar-gutter: stable; }
 .password-item { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .password-label { display: block; flex: 1; min-width: 0; }
 .password-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 0.6rem 0.75rem; border: 1px solid var(--border-color-input, var(--border-color)); border-radius: var(--radius-md); background: var(--bg-input, var(--bg-card)); color: var(--text-primary); font: inherit; font-size: 0.9rem; }
-.archive-settings .btn-remove { flex: 0 0 44px; width: 44px; padding: 0; background: transparent; border-color: transparent; color: color-mix(in srgb, var(--status-error) 72%, var(--text-primary)); }
-.archive-settings .btn-remove:hover:not(:disabled) { background: var(--status-error-soft); border-color: color-mix(in srgb, var(--status-error) 72%, var(--text-primary)); }
-.archive-settings button:focus-visible, .password-input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.archive-settings .btn-remove { flex: 0 0 44px; width: 44px; }
+.password-input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .password-input:disabled { opacity: 0.65; cursor: not-allowed; }
 .empty-passwords { padding: 1.5rem 0.5rem; text-align: center; color: var(--text-secondary); }
 .empty-passwords p, .password-load-status p { margin: 0; font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .password-load-status { display: grid; justify-items: start; gap: 0.75rem; padding-block-start: 1rem; color: var(--text-secondary); }
- .archive-settings :is(.btn-open-folder, .btn-open-file) { background: transparent; border-color: transparent; color: var(--text-secondary); }
-.archive-settings :is(.btn-open-folder, .btn-open-file):hover:not(:disabled) { background: var(--action-secondary-bg); color: var(--text-primary); }
 .password-editor-footer { padding-block-start: 0.85rem; border-top: 1px solid var(--border-color); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 :global([data-theme="a"] .archive-settings__group) { background: color-mix(in srgb, var(--bg-card) 84%, transparent); backdrop-filter: blur(var(--theme-content-blur, 0.55rem)); }
@@ -124,5 +110,4 @@ export default {
   .password-actions, .footer-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   .archive-settings__group { padding: 0.85rem; }
 }
-@media (prefers-reduced-motion: reduce) { .archive-settings button { transition: none; } }
 </style>

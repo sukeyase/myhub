@@ -381,11 +381,11 @@ function requireElectronApi(): ReturnType<typeof installElectronApi> {
 }
 
 function installSaveManagerBoundaries(): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
     externalReadCalls += 1
-    return createSettingsFixture()
+    return { ok: true, source: 'stored', settings: createSettingsFixture() }
   })
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => {
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation((settings) => {
     externalSaveSnapshots.push(cloneValue(settings))
     return queuedSaveResponses.shift()?.promise ?? Promise.resolve(true)
   })
@@ -1056,7 +1056,7 @@ async function runBrowseExitScenario(scenario: {
   )
   queueToolOutcome('browse', request)
   const finalSave = createDeferred<boolean>('Browse final parent save ' + scenario.name, () => false)
-  queuedSaveResponses.push(finalSave)
+  if (scenario.expectedPath) queuedSaveResponses.push(finalSave)
 
   gameButton(mounted, 'browse').click()
   await flushBoundedUiWork()
@@ -1091,6 +1091,23 @@ async function runBrowseExitScenario(scenario: {
   deliverToolOutcome(request, scenario.outcome)
   await flushBoundedUiWork()
   expect(request.isSettled()).toBe(true)
+  if (!scenario.expectedPath) {
+    expectObservedExit(prepareProbe, { ok: true })
+    expect(gamePathInput(mounted).value).toBe('')
+    expect(saveCallsFor(mounted)).toEqual([])
+    expect(mounted.settingsSavedSnapshots.slice(initialEventCount)).toEqual([
+      expectedCanonicalSnapshot(''),
+    ])
+    expect(autoSaveFeedback.slice(initialFeedbackCount)).toEqual([{ success: true }])
+    expectChildNotificationsSince(notificationStart, scenario.childNotice)
+    expect(readExitResult(await callPublicPromise(mounted, 'commitExit', [attemptId]))).toEqual({ ok: true })
+    expect(externalSaveSnapshots).toHaveLength(initialSaveCount)
+    expect(sqliteSaveCalls).toBe(0)
+    expectNoUnhandledRejections()
+    await unmountSettingsView(mounted)
+    await resetPresentationBetweenHosts()
+    return
+  }
   expectObservedPending(prepareProbe)
   expect(gamePathInput(mounted).value).toBe(scenario.expectedPath)
   expect(saveCallsFor(mounted)).toHaveLength(1)
@@ -1147,7 +1164,7 @@ async function runDetectExitScenario(scenario: {
   )
   queueToolOutcome('detect', request)
   const firstSave = createDeferred<boolean>('Detect parent final save ' + scenario.name, () => false)
-  queuedSaveResponses.push(firstSave)
+  if (scenario.expectedPath) queuedSaveResponses.push(firstSave)
 
   gameButton(mounted, 'detect').click()
   await flushBoundedUiWork()
@@ -1177,6 +1194,23 @@ async function runDetectExitScenario(scenario: {
   deliverToolOutcome(request, scenario.outcome)
   await flushBoundedUiWork()
   expect(request.isSettled()).toBe(true)
+  if (!scenario.expectedPath) {
+    expectObservedExit(prepareProbe, { ok: true })
+    expect(gamePathInput(mounted).value).toBe('')
+    expect(saveCallsFor(mounted)).toEqual([])
+    expect(mounted.settingsSavedSnapshots.slice(initialEventCount)).toEqual([
+      expectedCanonicalSnapshot(''),
+    ])
+    expect(autoSaveFeedback.slice(initialFeedbackCount)).toEqual([{ success: true }])
+    expectChildNotificationsSince(notificationStart, scenario.childNotice)
+    expect(readExitResult(await callPublicPromise(mounted, 'commitExit', [attemptId]))).toEqual({ ok: true })
+    expect(externalSaveSnapshots).toHaveLength(initialSaveCount)
+    expect(sqliteSaveCalls).toBe(0)
+    expectNoUnhandledRejections()
+    await unmountSettingsView(mounted)
+    await resetPresentationBetweenHosts()
+    return
+  }
   expectObservedPending(prepareProbe)
   expect(gamePathInput(mounted).value).toBe(scenario.expectedPath)
   expect(saveCallsFor(mounted)).toHaveLength(1)
@@ -1404,7 +1438,7 @@ describe('真实SettingsView父级等待Game设置并确认最终规范保存', 
     expectNoUnhandledRejections()
   })
 
-  it('Browse被父prepare接纳后等待合法、取消、LEInstaller与拒绝结果再作唯一最终保存', async () => {
+  it('Browse被父prepare接纳后等待选择结束，仅在设置改动时写入一次', async () => {
     const scenarios: Array<{
       name: string
       outcome: ToolOutcome

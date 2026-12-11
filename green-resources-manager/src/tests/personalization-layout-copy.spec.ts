@@ -32,7 +32,7 @@ function setup(locale = 'en', overrides = {}) {
   const updateBackground = vi.fn().mockReturnValue({ ok: true })
   const i18n = createI18n({ legacy: false, locale,
     messages: Object.fromEntries(Object.entries(locales).map(([key, settings]) => [key, { settings }])) })
-  const wrapper = mount(PersonalizationSettings, { props: { settings, updateBackground }, global: { plugins: [i18n] } })
+  const wrapper = mount(PersonalizationSettings, { attachTo: document.body, props: { settings, updateBackground }, global: { plugins: [i18n] } })
   wrappers.push(wrapper)
   return { wrapper, settings, updateBackground, i18n }
 }
@@ -60,17 +60,19 @@ describe('Personalization-only layout and copy', () => {
     }
   })
 
-  it.each(Object.entries(locales))('renders localized neutral examples and native labeled controls in %s', (locale, copy) => {
+  it.each(Object.entries(locales))('renders localized neutral examples and labeled controls in %s', (locale, copy) => {
     const { wrapper } = setup(locale)
     const inputs = wrapper.findAll('input')
     expect(inputs[0].attributes('placeholder')).toBe(copy.personalization.customAppTitlePlaceholder)
     expect(inputs[1].attributes('placeholder')).toBe(copy.personalization.customAppSubtitlePlaceholder)
     expect([inputs[0].attributes('placeholder'), inputs[1].attributes('placeholder')].join(' ')).not.toMatch(/Green|绿色|綠色|グリーン/i)
-    const controls = wrapper.findAll('input, select')
+    const controls = wrapper.findAll<HTMLInputElement | HTMLButtonElement>('input, button[role="combobox"]')
     expect(controls).toHaveLength(4)
     expect(new Set(controls.map(control => control.attributes('id'))).size).toBe(4)
     controls.forEach(control => {
-      expect(wrapper.get(`label[for="${control.attributes('id')}"]`).text()).not.toBe('')
+      const label = wrapper.get<HTMLLabelElement>(`label[for="${control.element.id}"]`)
+      expect(label.text()).not.toBe('')
+      expect(label.element.control).toBe(control.element)
     })
     expect(inputs[2].element.readOnly).toBe(true)
     expect(inputs[0].element.readOnly).toBe(false)

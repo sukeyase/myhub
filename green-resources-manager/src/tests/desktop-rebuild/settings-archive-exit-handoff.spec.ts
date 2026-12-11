@@ -37,7 +37,6 @@ async function fixture() {
   vi.spyOn(notify, 'autoSaveSettings').mockImplementation(() => {})
   // Only layout is stubbed. Parent lifecycle, child rendering/ref and Archive are real.
   const wrapper = mount(SettingsView, {
-    data: () => ({ currentCategory: 'archive' }),
     global: { plugins: [i18n], stubs: {
       AdaptiveWorkspaceShell: { template: '<div><slot name="header"/><slot name="left"/><slot name="main"/></div>' },
       AppPageHeader: true, AppIcon: true,
@@ -45,6 +44,11 @@ async function fixture() {
   })
   wrappers.push(wrapper)
   await flushPromises()
+  expect(wrapper.findComponent(ArchiveSettings).exists()).toBe(false)
+  expect(native.readArchivePasswords).not.toHaveBeenCalled()
+  await wrapper.get('[data-category="archive"]').trigger('click')
+  await flushPromises()
+  expect(native.readArchivePasswords).toHaveBeenCalledTimes(1)
   save.mockClear()
   const vm = wrapper.vm as any
   const archive = wrapper.getComponent(ArchiveSettings)

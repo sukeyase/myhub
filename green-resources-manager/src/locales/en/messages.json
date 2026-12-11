@@ -13,5 +13,16 @@
   "operationFailed": "Couldn’t complete the action",
   "autoSaveSuccess": "Settings saved automatically",
   "autoSaveFailed": "Couldn’t save settings automatically",
-  "error": "Something went wrong"
+  "error": "Something went wrong",
+  "center": {
+    "toolbar": "Message center actions",
+    "clear": "Clear all",
+    "refresh": "Refresh",
+    "rowActions": "Message actions",
+    "markRead": "Mark as read",
+    "copy": "Copy message",
+    "delete": "Delete message",
+    "filter": "Filter by message type",
+    "filterOption": "{label} ({count})"
+  }
 }

@@ -105,48 +105,52 @@
               >
             </label>
 
-            <label class="game-launch-tools__field" :for="editorKindSelectId">
-              <span>类型</span>
-              <select
+            <div class="game-launch-tools__field">
+              <label :for="editorKindSelectId">类型</label>
+              <AppSelect
                 :id="editorKindSelectId"
-                :value="draft.kind"
+                :model-value="draft.kind"
                 data-testid="launch-tool-kind"
                 :disabled="pending || exitLocked"
-                @change="onKindChange"
-              >
-                <option value="krkr">KRKR</option>
-                <option value="ons">ONS</option>
-                <option value="custom">自定义</option>
-              </select>
-            </label>
+                @update:model-value="onKindChange"
+                :options="[
+                  { value: 'krkr', label: 'KRKR' },
+                  { value: 'ons', label: 'ONS' },
+                  { value: 'custom', label: '自定义' },
+                ]"
+              />
+            </div>
 
-            <label v-if="draft.kind !== 'custom'" class="game-launch-tools__field" :for="editorAdapterSelectId">
-              <span>引擎适配方式</span>
-              <select
+            <div v-if="draft.kind !== 'custom'" class="game-launch-tools__field">
+              <label :for="editorAdapterSelectId">引擎适配方式</label>
+              <AppSelect
                 :id="editorAdapterSelectId"
-                :value="draft.adapterId ?? ''"
+                :model-value="draft.adapterId ?? ''"
                 data-testid="launch-tool-adapter"
                 :disabled="pending || exitLocked"
-                @change="onAdapterChange"
-              >
-                <option value="">尚未指定适配方式</option>
-                <option v-if="draft.kind === 'krkr'" value="krkrz-1.4.0r2">KRKRZ 1.4.0r2</option>
-                <option v-if="draft.kind === 'ons'" value="onsyuri-0.7.6">ONS Yuri 0.7.6</option>
-              </select>
-            </label>
-            <label v-else class="game-launch-tools__field" :for="editorCustomLifecycleSelectId">
-              <span>{{ translate('settings.gameLaunchTools.lifecycleLabel') }}</span>
-              <select
+                @update:model-value="onAdapterChange"
+                :options="[
+                  { value: '', label: '尚未指定适配方式' },
+                  draft.kind === 'krkr'
+                    ? { value: 'krkrz-1.4.0r2', label: 'KRKRZ 1.4.0r2' }
+                    : { value: 'onsyuri-0.7.6', label: 'ONS Yuri 0.7.6' },
+                ]"
+              />
+            </div>
+            <div v-else class="game-launch-tools__field">
+              <label :for="editorCustomLifecycleSelectId">{{ translate('settings.gameLaunchTools.lifecycleLabel') }}</label>
+              <AppSelect
                 :id="editorCustomLifecycleSelectId"
-                :value="draft.customLaunch.lifecycle"
+                :model-value="draft.customLaunch.lifecycle"
                 data-testid="custom-launch-lifecycle"
                 :disabled="pending || exitLocked"
-                @change="onCustomLifecycleChange"
-              >
-                <option value="self">{{ translate('settings.gameLaunchTools.lifecycleSelf') }}</option>
-                <option value="child">{{ translate('settings.gameLaunchTools.lifecycleChild') }}</option>
-              </select>
-            </label>
+                @update:model-value="onCustomLifecycleChange"
+                :options="[
+                  { value: 'self', label: translate('settings.gameLaunchTools.lifecycleSelf') },
+                  { value: 'child', label: translate('settings.gameLaunchTools.lifecycleChild') },
+                ]"
+              />
+            </div>
             <p
               v-if="draft.kind === 'custom' && draft.customLaunch.lifecycle === 'child'"
               class="game-launch-tools__form-note"
@@ -362,6 +366,7 @@ import {
   validateGameLaunchTools,
 } from '../../utils/gameLaunchTools'
 import confirmService from '../../utils/ConfirmService.ts'
+import AppSelect from '../common/AppSelect.vue'
 import AppIcon from '../common/AppIcon.vue'
 import FunModal from '../../fun-ui/feedback/Modal/FunModal.vue'
 
@@ -604,8 +609,7 @@ function removeCustomToken(index: number, partIndex: number): void {
   editorError.value = ''
 }
 
-function onKindChange(event: Event): void {
-  const value = (event.target as HTMLSelectElement | null)?.value
+function onKindChange(value: string): void {
   if (!draft.value || (value !== 'krkr' && value !== 'ons' && value !== 'custom')) return
   draft.value.kind = value
   if (!isGameLaunchToolAdapterCompatible(value, draft.value.adapterId)) {
@@ -615,9 +619,8 @@ function onKindChange(event: Event): void {
   editorError.value = ''
 }
 
-function onAdapterChange(event: Event): void {
+function onAdapterChange(value: string): void {
   if (!draft.value) return
-  const value = (event.target as HTMLSelectElement | null)?.value ?? ''
   const adapterId = value === 'krkrz-1.4.0r2' || value === 'onsyuri-0.7.6'
     ? value
     : null
@@ -630,9 +633,8 @@ function onAdapterChange(event: Event): void {
   editorError.value = ''
 }
 
-function onCustomLifecycleChange(event: Event): void {
+function onCustomLifecycleChange(lifecycle: string): void {
   if (pending.value || exitLocked.value || draft.value.kind !== 'custom') return
-  const lifecycle = (event.target as HTMLSelectElement | null)?.value
   if (lifecycle !== 'self' && lifecycle !== 'child') return
   draft.value.customLaunch.lifecycle = lifecycle
   editorError.value = ''
@@ -785,7 +787,7 @@ function trapFocus(event: KeyboardEvent): void {
   const root = dialogHost.value
   if (!root) return
   const focusable = Array.from(root.querySelectorAll<HTMLElement>(
-    'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
   ))
   if (focusable.length === 0) {
     event.preventDefault()
@@ -1467,7 +1469,7 @@ onBeforeUnmount(() => {
 .game-launch-tools button:focus-visible,
 .game-launch-tools-dialog-host :deep(button:focus-visible),
 .game-launch-tools-dialog-host :deep(input:focus-visible),
-.game-launch-tools-dialog-host :deep(select:focus-visible) {
+.game-launch-tools-dialog-host :deep(.fun-select:focus-visible) {
   outline: 2px solid var(--color-primary-active);
   outline-offset: 3px;
   box-shadow: 0 0 0 4px var(--color-primary-soft);
@@ -1543,8 +1545,14 @@ onBeforeUnmount(() => {
   line-height: 1.5;
 }
 
-.game-launch-tools__field input,
-.game-launch-tools__field select {
+.game-launch-tools__field :deep(.fun-select) {
+  width: 100%;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.game-launch-tools__field input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;

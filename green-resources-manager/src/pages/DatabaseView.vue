@@ -5,6 +5,7 @@
         :title="$t('views.database.name')"
         :description="$t('views.database.description')"
         icon="database"
+        layout="page"
       >
         <template #actions>
           <div class="edit-mode-toggle">
@@ -24,20 +25,14 @@
         illustration-semantic="error"
       />
       <template v-else>
-        <nav class="table-nav" aria-label="数据库表">
-          <button
-            v-for="(table, index) in tables"
-            :key="table.tableName"
-            type="button"
-            class="table-nav-item"
-            :class="{ active: activeTable === table.tableName }"
-            :aria-pressed="activeTable === table.tableName"
-            :data-table-index="index"
-            @click="activeTable = table.tableName"
-          >
-            {{ table.tableName }}
-          </button>
-        </nav>
+        <AppSegmentedControl
+          v-if="tableOptions.length"
+          v-model="activeTable"
+          class="table-nav"
+          :options="tableOptions"
+          aria-label="数据库表"
+          size="sm"
+        />
         <div v-if="currentTable" class="database-section">
           <h3>表: {{ currentTable.tableName }}</h3>
           <div v-if="currentTable.rows && currentTable.rows.length && Object.keys(currentTable.rows[0] || {}).length > 0" class="table-wrap" tabindex="0" role="region" :aria-label="currentTable.tableName + ' 数据表'">
@@ -85,6 +80,7 @@ import alertService from '../utils/AlertService.ts'
 import confirmService from '../utils/ConfirmService.ts'
 import { usePagination } from '../composables/usePagination'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
+import AppSegmentedControl from '../components/common/AppSegmentedControl.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import FunPagination from '../fun-ui/navigation/Pagination/FunPagination.vue'
 import FunDataTable from '../fun-ui/basic/DataTable/FunDataTable.vue'
@@ -100,6 +96,10 @@ const loading = ref(true)
 const error = ref('')
 const tables = ref<DatabaseTable[]>([])
 const activeTable = ref<string>('')
+const tableOptions = computed(() => tables.value.map(table => ({
+  value: table.tableName,
+  label: table.tableName,
+})))
 const editMode = ref(false)
 let pendingMutation = false
 let disposed = false
@@ -354,7 +354,7 @@ onBeforeUnmount(() => { disposed = true })
   min-inline-size: 0;
   min-block-size: 0;
   box-sizing: border-box;
-  padding: var(--spacing-md);
+  padding: 0 var(--page-gutter-x, 20px) var(--page-gutter-x, 20px);
   overflow: hidden;
 }
 
@@ -367,38 +367,18 @@ onBeforeUnmount(() => { disposed = true })
 
 .edit-mode-label { font-size: var(--font-size-sm); line-height: var(--line-height-base); cursor: pointer; }
 
-.table-nav {
-  display: flex;
+.database-content .table-nav {
+  align-self: flex-start;
   flex: none;
-  align-items: center;
-  gap: var(--spacing-xs);
-  min-inline-size: 0;
-  padding: var(--spacing-xs);
-  overflow-x: auto;
+  height: auto;
+  scrollbar-width: thin;
+  scroll-behavior: smooth;
   overscroll-behavior-inline: contain;
-  border: 1px solid var(--surface-border-color, var(--border-color));
-  border-radius: var(--radius-lg);
-  background: var(--surface-chrome-background, var(--bg-card));
 }
 
-.table-nav-item {
-  flex: none;
-  min-block-size: var(--control-min-block-size);
-  padding: var(--control-padding-block) var(--control-padding-inline);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--control-font-size);
-  line-height: var(--control-line-height);
-  white-space: nowrap;
-  cursor: pointer;
+@media (prefers-reduced-motion: reduce) {
+  .database-content .table-nav { scroll-behavior: auto; }
 }
-
-.table-nav-item:hover { background: var(--action-secondary-hover); color: var(--text-primary); }
-.table-nav-item.active { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--text-primary); }
-.table-nav-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 .database-section {
   display: flex;

@@ -64,7 +64,9 @@ describe('Settings phone connection', () => {
 
     expect(api.startLanMobile).not.toHaveBeenCalled()
     expect(button(wrapper, en.lanMobile.start).element.disabled).toBe(true)
-    expect(wrapper.get('label').attributes('for')).toBe(wrapper.get('select').attributes('id'))
+    const label = wrapper.get<HTMLLabelElement>('label[for="lan-mobile-network"]')
+    const networkTrigger = wrapper.get<HTMLButtonElement>('button[role="combobox"]')
+    expect(label.element.control).toBe(networkTrigger.element)
     await vi.advanceTimersByTimeAsync(3000)
     expect(api.getLanMobileStatus).toHaveBeenCalledTimes(1)
 

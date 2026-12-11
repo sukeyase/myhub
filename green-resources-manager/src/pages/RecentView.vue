@@ -56,6 +56,9 @@ import {
   type ResourceReferenceMenuAction,
   type ResourceReferenceMenuItem,
 } from '../composables/useResourceReferenceMenu'
+import { canOpenCoverStudio, resourceCoverTarget } from '../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
+import { canOpenDossierStudio, dossierEntity, openDossierEntity, studioMenuAction } from '../components/dossier/dossierStudio'
 import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 
 const { t } = useI18n()
@@ -78,6 +81,11 @@ function validRecentReference(entry: HomeRecentEntry) {
   return reference
 }
 
+function exactCoverTarget(reference: NonNullable<ReturnType<typeof validRecentReference>>) {
+  const target = resourceCoverTarget(reference.resourceType, reference.resourceId)
+  return target?.targetId === reference.resourceId ? target : null
+}
+
 function showReferenceMenu(event: MouseEvent, entry: HomeRecentEntry): void {
   const reference = validRecentReference(entry)
   if (!reference) {
@@ -88,6 +96,12 @@ function showReferenceMenu(event: MouseEvent, entry: HomeRecentEntry): void {
   const actions: ResourceReferenceMenuAction[] = [
     { key: 'openDetail', icon: 'eye', label: String(t('search.actions.openDetail')) },
   ]
+  if (canOpenDossierStudio() && dossierEntity(reference.resourceType, reference.resourceId)) {
+    actions.push(studioMenuAction())
+  }
+  if (canOpenCoverStudio() && exactCoverTarget(reference)) {
+    actions.push({ key: 'change-cover', icon: 'manga', label: t('recent.changeCover') })
+  }
   referenceMenu.open(event, entry, actions, () => {
     const currentReference = validRecentReference(entry)
     return entries.value === entriesAtOpen &&
@@ -101,7 +115,17 @@ function showReferenceMenu(event: MouseEvent, entry: HomeRecentEntry): void {
 
 function handleReferenceMenuItemClick(item: ResourceReferenceMenuItem): void {
   const consumed = referenceMenu.consume(item)
-  if (consumed?.key === 'openDetail') handleResourceClick(consumed.target)
+  if (!consumed) return
+  const reference = validRecentReference(consumed.target)
+  if (!reference) return
+  if (consumed.key === 'openDetail') {
+    handleResourceClick(consumed.target)
+  } else if (consumed.key === 'dossier') {
+    openDossierEntity(reference.resourceType, reference.resourceId)
+  } else if (consumed.key === 'change-cover' && canOpenCoverStudio()) {
+    const cover = exactCoverTarget(reference)
+    if (cover) openUnifiedCoverStudio(cover)
+  }
 }
 
 function typeFormatLabel(entry: HomeRecentEntry): string {
@@ -165,7 +189,12 @@ const resourceMenuItems = referenceMenu.menuItems
   background: var(--bg-secondary);
   color: var(--text-secondary);
 }
-.resource-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+.resource-thumbnail :deep(.resource-thumbnail__image) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+}
 .resource-info, .resource-title, .resource-category, .resource-status { display: block; }
 .resource-title, .resource-category, .resource-status {
   overflow: hidden;
@@ -173,7 +202,8 @@ const resourceMenuItems = referenceMenu.menuItems
   white-space: nowrap;
 }
 .resource-title { font-weight: 600; }
-.resource-category, .resource-status { color: var(--text-secondary); }
+.resource-category { color: var(--text-secondary); }
+.resource-status { color: var(--text-tertiary); }
 
 .recent-view {
   height: 100%;
@@ -217,7 +247,7 @@ const resourceMenuItems = referenceMenu.menuItems
 }
 
 .resources-grid :deep(.resource-title) {
-  font-size: var(--font-size-base, 0.875rem);
+  font-size: var(--font-size-card-title, 0.9375rem);
   line-height: var(--line-height-base, 1.5);
 }
 

@@ -326,7 +326,7 @@ describe('Help and Recent typography roles', () => {
     expect(declarationsFor(recent.styles, '--font-size-base')).toHaveLength(0)
 
     const recentTitle = findRule(recent.styles, '.resources-grid .resource-title', 'font-size')
-    expect(declaration(recentTitle, 'font-size')).toBe('var(--font-size-base, 0.875rem)')
+    expect(declaration(recentTitle, 'font-size')).toBe('var(--font-size-card-title, 0.9375rem)')
     expect(declaration(recentTitle, 'line-height')).toBe('var(--line-height-base, 1.5)')
     expectNoDeclaration(recentTitle, 'font-weight')
     expect(declaration(findRule(recent.styles, '.resource-title', 'font-weight'), 'font-weight'))

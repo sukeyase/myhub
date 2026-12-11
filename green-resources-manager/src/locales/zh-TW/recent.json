@@ -1,4 +1,5 @@
 {
+  "changeCover": "更換封面",
   "title": "最近瀏覽",
   "description": "依存取時間顯示最近開啟的資源，最多 50 項。",
   "noRecent": "還沒有瀏覽記錄",

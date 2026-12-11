@@ -1138,12 +1138,12 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
       return changed
     }
     const missingAction = replaceUniqueLiteral(
-      'class="action-btn action-mark-read"',
-      'class="action-btn action-mark-read-removed"',
+      'class="action-mark-read"',
+      'class="action-mark-read-removed"',
     )
 
     const markReadButtons = Array.from(source.matchAll(
-      /<button\b(?=[^>]*\bclass="action-btn action-mark-read")[^>]*>/gu,
+      /<AppIconButton\b(?=[^>]*\bclass="action-mark-read")[^>]*>/gu,
     ))
     expect(markReadButtons).toHaveLength(1)
     const markReadButton = markReadButtons[0]
@@ -1152,7 +1152,7 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
     expect(guardedAttributes).toHaveLength(1)
     const unguardedButton = markReadButton[0].replace(/\s+v-if="!message\.read"/u, '')
     expect(unguardedButton).not.toBe(markReadButton[0])
-    expect(unguardedButton).toContain('class="action-btn action-mark-read"')
+    expect(unguardedButton).toContain('class="action-mark-read"')
     expect(unguardedButton).not.toContain('v-if="!message.read"')
     const buttonStart = markReadButton.index
     const buttonEnd = buttonStart + markReadButton[0].length
@@ -1173,10 +1173,10 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
     expect(() => harness.assertMessageCenterSourceInventory(tooWide)).toThrow(/maximum must not exceed 34rem/u)
   })
 
-  it('rejects source layouts that omit long wrapping, focus-visible or contain a chat composer', () => {
+  it('rejects source layouts that omit long wrapping or contain a chat composer or box shadow', () => {
     const source = readMessageCenterSource()
     const bodyDoesNotWrap = source.replace(/(\.message-text \{[\s\S]*?\boverflow-wrap:\s*)anywhere;/u, (_match: string, prefix: string) => prefix + 'normal;')
-    const composerInList = source.replace('<div class="message-actions">', '<textarea></textarea><div class="message-actions">')
+    const composerInList = source.replace('<div class="message-actions"', '<textarea></textarea><div class="message-actions"')
     const itemHasShadow = source.replace(/(\.message-item \{\n)/u, '$1  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);\n')
     expect(() => harness.assertMessageCenterSourceInventory(bodyDoesNotWrap)).toThrow(/title and body must wrap anywhere/u)
     expect(() => harness.assertMessageCenterSourceInventory(composerInList)).toThrow(/chat composer or avatar/u)

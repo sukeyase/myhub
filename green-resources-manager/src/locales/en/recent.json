@@ -1,4 +1,5 @@
 {
+  "changeCover": "Change cover",
   "title": "Recent activity",
   "description": "Up to 50 resources, ordered by when you last opened them.",
   "noRecent": "Nothing in your history yet",

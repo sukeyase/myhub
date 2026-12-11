@@ -13,5 +13,16 @@
   "operationFailed": "未能完成操作",
   "autoSaveSuccess": "已自动保存设置",
   "autoSaveFailed": "未能自动保存设置",
-  "error": "操作出错"
+  "error": "操作出错",
+  "center": {
+    "toolbar": "信息中心操作",
+    "clear": "清空所有",
+    "refresh": "刷新",
+    "rowActions": "消息操作",
+    "markRead": "标为已读",
+    "copy": "复制消息",
+    "delete": "删除消息",
+    "filter": "按消息类型筛选",
+    "filterOption": "{label}（{count}）"
+  }
 }

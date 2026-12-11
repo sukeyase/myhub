@@ -42,8 +42,13 @@ type SettingsViewHarness = {
   $nextTick(): Promise<void>
 }
 
+type SettingsPatchOperation =
+  | { op: 'set'; path: string[]; value: unknown }
+  | { op: 'delete'; path: string[] }
+
 type MemoryElectronApi = {
   sqliteSaveSettings: ReturnType<typeof vi.fn>
+  sqlitePatchSettings: ReturnType<typeof vi.fn>
   sqliteGetSettings: ReturnType<typeof vi.fn>
   themePackagesList: ReturnType<typeof vi.fn>
   getAppVersion: ReturnType<typeof vi.fn>
@@ -167,10 +172,26 @@ function makeMemoryElectronApi(): MemoryElectronApi {
     return { ok: true }
   })
   const sqliteGetSettings = vi.fn(async () => ({ ok: true, settings: clone(storedSettings) }))
+  const sqlitePatchSettings = vi.fn(async (operations: SettingsPatchOperation[]) => {
+    const next = clone(storedSettings)
+    for (const operation of operations) {
+      let target = next
+      for (const segment of operation.path.slice(0, -1)) {
+        target[segment] ??= {}
+        target = record(target[segment])
+      }
+      const key = operation.path[operation.path.length - 1]
+      if (operation.op === 'delete') delete target[key]
+      else target[key] = clone(operation.value)
+    }
+
+    const result = await sqliteSaveSettings(next)
+    return result.ok ? { ok: true, settings: clone(storedSettings) } : result
+  })
   const themePackagesList = vi.fn().mockResolvedValue({ ok: true, themes: [] })
   const getAppVersion = vi.fn().mockResolvedValue('fixture-version')
   const readJsonFile = vi.fn(async (filePath: string) => readProjectPageConfig(filePath))
-  return { sqliteSaveSettings, sqliteGetSettings, themePackagesList, getAppVersion, readJsonFile }
+  return { sqliteSaveSettings, sqlitePatchSettings, sqliteGetSettings, themePackagesList, getAppVersion, readJsonFile }
 }
 
 async function loadSettingsView() {
@@ -591,6 +612,10 @@ describe('SettingsView shared game-tool settings projection', () => {
     memoryApi.sqliteSaveSettings.mockClear()
     expect(await vm.autoSave()).toBe(true)
     await saveManager.settingsSaveTail
+    expect(memoryApi.sqlitePatchSettings).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining([
+      { op: 'set', path: ['image', 'jpegQuality'], value: 91 },
+      { op: 'set', path: ['novel', 'readerSettings', 'showProgress'], value: true },
+    ]), undefined)
     expect(memoryApi.sqliteSaveSettings).toHaveBeenCalledTimes(1)
     const saved = record(memoryApi.sqliteSaveSettings.mock.calls[0][0])
     expect(record(saved.image).jpegQuality).toBe(91)
@@ -817,7 +842,11 @@ describe('SettingsView shared game-tool settings projection', () => {
         return registryWith()
       },
     })
-    vi.spyOn(saveManager, 'loadSettings').mockResolvedValue(loadedSettings as any)
+    vi.spyOn(saveManager, 'loadSettingsResult').mockResolvedValue({
+      ok: true,
+      source: 'stored',
+      settings: loadedSettings,
+    })
 
     const wrapper = await mountSettings()
     const vm = viewModel(wrapper)
@@ -831,6 +860,7 @@ describe('SettingsView shared game-tool settings projection', () => {
   })
 
   it('preserves the registry when resetting appearance, and clears it only after confirmed all-reset', async () => {
+    storedSettings.appearance = { ...DEFAULT_APPEARANCE, density: 'compact' }
     const wrapper = await mountSettings()
     const vm = viewModel(wrapper)
     const originalTools = registryWith()
@@ -862,8 +892,10 @@ describe('SettingsView shared game-tool settings projection', () => {
 
     memoryApi.sqliteSaveSettings.mockClear()
     expect(await vm.autoSave()).toBe(true)
-    expect((gameOf(record(memoryApi.sqliteSaveSettings.mock.calls[0][0])).launchTools as GameLaunchToolsV1))
-      .toEqual(originalTools)
+    expect(memoryApi.sqlitePatchSettings).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining([
+      { op: 'set', path: ['appearance', 'density'], value: DEFAULT_APPEARANCE.density },
+    ]), undefined)
+    expect(gameOf(storedSettings).launchTools).toEqual(originalTools)
 
     const confirm = vi.mocked(confirmService.confirm)
     confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)

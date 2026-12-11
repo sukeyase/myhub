@@ -273,7 +273,7 @@ describe('GameSettings typography roles (compiled scoped SFC CSS)', () => {
       expect(rem * 20, `${role.selector} at root 20px`).toBe(role.at20)
     }
 
-    const iconSelector = '.grm-desktop-game-settings-row__control .btn-icon'
+    const iconSelector = '.grm-desktop-game-settings-row__control .btn-open-screenshot-folder .fun-button__icon'
     expectSingleDeclaration(iconSelector, 'line-height', '1')
     expectNoDeclaration(iconSelector, 'font-size')
     expectNoDeclaration(iconSelector, 'font-weight')

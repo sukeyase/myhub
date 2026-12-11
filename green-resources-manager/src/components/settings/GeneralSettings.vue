@@ -1696,24 +1696,13 @@ export default {
   justify-content: center;
   min-width: 5rem;
   min-height: 44px;
-  padding: 0.6rem 0.85rem;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, var(--border-color));
-  border-radius: 10px;
-  background: var(--color-primary);
-  color: var(--text-inverse, #fff);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.5;
   white-space: normal;
-  cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.grm-desktop-general-settings__rows :deep(.btn-browse:hover) {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
-}
 
 .grm-desktop-general-settings__rows :deep(.setting-slider) {
   box-sizing: border-box;

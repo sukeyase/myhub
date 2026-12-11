@@ -17,7 +17,7 @@ beforeEach(async () => {
   setLanguage('zh-CN')
   // 第21阶段 Round 1: 已含完整 appearance（theme/backgroundImagePath 投影一致），
   // 使挂载期迁移为 no-op，不消耗状态机测试的挂起 mock
-  vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({
+  vi.spyOn(saveManager, 'loadSettingsResult').mockResolvedValue({ ok: true, source: 'stored', settings: {
     recommendations: { enabled: true },
     defaultTheme: 'auto',
     theme: 'auto',
@@ -27,8 +27,9 @@ beforeEach(async () => {
       radius: 'medium', shadow: 'normal',
       background: { source: 'none', path: '', enabled: true, fit: 'cover', fixed: true, blur: 0, overlayOpacity: 0.45 },
     },
-  } as any)
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (_s: any) => true)
+  } })
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockResolvedValue(true)
+  vi.spyOn(saveManager, 'saveSettingsPatch').mockResolvedValue(true)
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
   ;(window as any).electronAPI = {
@@ -101,7 +102,7 @@ describe('toggle 持久化与回滚', () => {
   })
 
   it('toggle 失败 → UI 回滚到 committed', async () => {
-    ;(saveManager.saveSettings as any).mockResolvedValueOnce(false)
+    ;vi.mocked(saveManager.saveSettingsPatch).mockResolvedValueOnce(false)
     const { w } = await mountSettings()
     const vm = w.vm as any
     vm.recCommittedEnabled = true
@@ -132,7 +133,7 @@ describe('广播', () => {
 describe('sequence/generation 竞态', () => {
   it('两次快速 toggle → 最后成功值生效', async () => {
     let ra: (v: boolean) => void = () => {}; let rb: (v: boolean) => void = () => {}
-    ;(saveManager.saveSettings as any)
+    ;vi.mocked(saveManager.saveSettingsPatch)
       .mockImplementationOnce(() => new Promise<boolean>(r => { ra = r }))
       .mockImplementationOnce(() => new Promise<boolean>(r => { rb = r }))
     const { w } = await mountSettings()
@@ -150,9 +151,11 @@ describe('sequence/generation 竞态', () => {
 
 describe('deferred revision', () => {
   it('同 revision 最多两次尝试', async () => {
-    ;(saveManager.saveSettings as any).mockResolvedValue(false)
+    ;vi.mocked(saveManager.saveSettingsDiff).mockResolvedValue(false)
     const { w } = await mountSettings()
     const vm = w.vm as any
+    vm.settings.customAppTitle = 'deferred fixture'
+    await vm.$nextTick()
     vm.recDeferredDirty = true; vm.recDeferredRevision = 1
     vm.recDeferredAttempts = 0; vm.recToggleGeneration = 5
     vm.recTogglePendingCount = 0; vm.recCommittedEnabled = true
@@ -165,10 +168,12 @@ describe('deferred revision', () => {
 
   it('旧 revision finalize 晚到不清理新 dirty（deferred Promise）', async () => {
     let oldResolve: (v: boolean) => void = () => {}
-    ;(saveManager.saveSettings as any)
+    ;vi.mocked(saveManager.saveSettingsDiff)
       .mockImplementationOnce(() => new Promise<boolean>(r => { oldResolve = r }))
     const { w } = await mountSettings()
     const vm = w.vm as any
+    vm.settings.customAppTitle = 'deferred fixture'
+    await vm.$nextTick()
     vm.recDeferredDirty = true; vm.recDeferredRevision = 1
     vm.recDeferredAttempts = 0; vm.recToggleGeneration = 5
     vm.recTogglePendingCount = 0; vm.recCommittedEnabled = true
@@ -188,9 +193,11 @@ describe('deferred revision', () => {
   })
 
   it('同一 revision 耗尽只通知一次', async () => {
-    ;(saveManager.saveSettings as any).mockResolvedValue(false)
+    ;vi.mocked(saveManager.saveSettingsDiff).mockResolvedValue(false)
     const { w } = await mountSettings()
     const vm = w.vm as any
+    vm.settings.customAppTitle = 'deferred fixture'
+    await vm.$nextTick()
     vm.recDeferredDirty = true; vm.recDeferredRevision = 3
     vm.recDeferredAttempts = 0; vm.recToggleGeneration = 7
     vm.recTogglePendingCount = 0; vm.recCommittedEnabled = true
@@ -218,7 +225,7 @@ describe('toggle-only + 普通字段同 tick', () => {
 
   it('toggle+普通字段同 tick → 生产 deep watcher 分支③ 设置 deferred dirty', async () => {
     let resolveSave: (v: boolean) => void = () => {}
-    ;(saveManager.saveSettings as any).mockImplementationOnce(() => new Promise<boolean>(r => { resolveSave = r }))
+    ;vi.mocked(saveManager.saveSettingsPatch).mockImplementationOnce(() => new Promise<boolean>(r => { resolveSave = r }))
     const { w } = await mountSettings()
     const vm = w.vm as any
     // mounted 已完成：isInitializing=false, recLastObservedSettingsSnapshot 已设置
@@ -247,11 +254,15 @@ describe('toggle-only + 普通字段同 tick', () => {
 
 describe('初始化零副作用', () => {
   it('mounted 不调用 saveSettings、不广播', async () => {
-    const spy = vi.spyOn(saveManager, 'saveSettings')
+    const fullSave = vi.spyOn(saveManager, 'saveSettings')
+    const diffSave = vi.mocked(saveManager.saveSettingsDiff)
+    const patchSave = vi.mocked(saveManager.saveSettingsPatch)
     const events: boolean[] = []
     const unsubscribe = onRendererEvent('recommendations-toggled', ({ enabled }) => events.push(enabled))
     const { w } = await mountSettings()
-    expect(spy).not.toHaveBeenCalled()
+    expect(fullSave).not.toHaveBeenCalled()
+    expect(diffSave).not.toHaveBeenCalled()
+    expect(patchSave).not.toHaveBeenCalled()
     expect(events).toHaveLength(0)
     unsubscribe()
     w.unmount()

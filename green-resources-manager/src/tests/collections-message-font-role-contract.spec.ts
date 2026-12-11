@@ -426,8 +426,6 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
     for (const selector of [
       '.message-text',
       '.empty-state p',
-      '.grm-desktop-message-toolbar__button',
-      '.action-btn',
       '.page-btn',
     ]) {
       expectTypography(messageStyle, scopedSelector(messageStyle, selector), {
@@ -441,11 +439,6 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
         lineHeight: 'var(--line-height-base)',
       })
     }
-    expectTypography(filterBarStyle, scopedSelector(filterBarStyle, '.tab-btn'), {
-      fontSize: 'var(--font-size-base)',
-      fontWeight: 'var(--font-weight-regular)',
-      lineHeight: 'var(--line-height-base)',
-    })
     expectTypography(searchFieldStyle, scopedSelector(searchFieldStyle, '.app-search-field__input'), {
       fontSize: 'var(--font-size-base)',
       fontWeight: 'var(--font-weight-regular)',
@@ -461,11 +454,6 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
       })
       expect(parentRules, `${selector} styles belong to AppSearchField`).toBe(0)
     }
-    expectTypography(filterBarStyle, scopedSelector(filterBarStyle, '.tab-count'), {
-      fontSize: 'var(--font-size-sm)',
-      fontWeight: 'var(--font-weight-regular)',
-      lineHeight: 'var(--line-height-base)',
-    })
     expectSearchContainerLayoutOnly(filterBarStyle)
 
   })
@@ -528,16 +516,6 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
         style: collectionsStyle,
         selector: scopedSelector(collectionsStyle, '.grm-desktop-collections__dialog-header h3'),
         basePixels: 20,
-      },
-      {
-        style: filterBarStyle,
-        selector: scopedSelector(filterBarStyle, '.tab-btn'),
-        basePixels: 14,
-      },
-      {
-        style: filterBarStyle,
-        selector: scopedSelector(filterBarStyle, '.tab-count'),
-        basePixels: 12,
       },
       {
         style: searchFieldStyle,

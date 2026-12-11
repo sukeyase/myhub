@@ -3,6 +3,9 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import RecentView from '../pages/RecentView.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
+import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
+import { dossierStudioRequest } from '../components/dossier/dossierStudio'
+import { unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
 import i18n from '../locales'
 import { SYSTEM_CATEGORY_IDS_FE } from '../utils/categoryRoute'
 import { useHomeRecentEntries } from '../composables/useHomeRecentEntries'
@@ -32,6 +35,9 @@ const originalApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronA
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => {
   wrappers.splice(0).forEach(w => w.unmount())
+  dossierStudioRequest.value = null
+  unifiedCoverStudioRequest.value = null
+  localStorage.removeItem('butter-manager-settings')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   if (originalApiDescriptor) Object.defineProperty(window, 'electronAPI', originalApiDescriptor)
@@ -191,6 +197,91 @@ describe('RecentView uses the Home recent owner', () => {
     expect(vi.mocked(api.getCoverFullPath).mock.calls[0]?.[0]).toBe(relative)
     expect(wrapper.get('.resource-thumbnail img').attributes('src'))
       .toBe('file:///D:/ActiveProfile/SaveData/covers/novels/cover.png')
+  })
+
+  it('routes context actions to the existing studios with the exact history resource', async () => {
+    const { wrapper, push } = await render({
+      ...apiFor(),
+      dossiers: {},
+      coverStudioGetOverride: vi.fn(),
+    })
+    await flushPromises()
+    const menu = wrapper.getComponent(FunContextMenu)
+    const card = wrapper.get('button.resource-card')
+
+    await card.trigger('contextmenu')
+    const items = menu.props('menuItems')
+    expect(items.map(item => item.key)).toEqual(['openDetail', 'dossier', 'change-cover'])
+    menu.vm.$emit('item-click', items[1])
+    expect(dossierStudioRequest.value).toEqual({
+      entities: [{ entityKind: 'resource', resourceType: 'singleImage', resourceId: 'resource-1' }],
+    })
+
+    await card.trigger('contextmenu')
+    menu.vm.$emit('item-click', items[2])
+    expect(unifiedCoverStudioRequest.value).toBeNull()
+    await card.trigger('contextmenu')
+    menu.vm.$emit('item-click', menu.props('menuItems')[2])
+    expect(unifiedCoverStudioRequest.value?.target).toEqual({
+      targetKind: 'resource', targetType: 'singleImage', targetId: 'resource-1',
+    })
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps spaced fallback IDs distinct and suppresses a cover action that would retarget another row', async () => {
+    const api = apiFor([])
+    api.sqliteGetPageData.mockImplementation(async page => ({
+      ok: true,
+      data: page === 'single-image' ? [row(' r1 '), row('r1')] : [],
+    }))
+    const { wrapper, push } = await render({
+      ...api,
+      dossiers: {},
+      coverStudioGetOverride: vi.fn(),
+    })
+    await flushPromises()
+    const menu = wrapper.getComponent(FunContextMenu)
+    const spaced = wrapper.get('[data-entry-key="single-image::singleImage:: r1 "]')
+    const exact = wrapper.get('[data-entry-key="single-image::singleImage::r1"]')
+
+    await spaced.trigger('contextmenu')
+    const actions = menu.props('menuItems')
+    expect(actions.map(item => item.key)).toEqual(['openDetail', 'dossier'])
+    menu.vm.$emit('item-click', actions[1])
+    expect(dossierStudioRequest.value?.entities).toEqual([
+      { entityKind: 'resource', resourceType: 'singleImage', resourceId: ' r1 ' },
+    ])
+    expect(unifiedCoverStudioRequest.value).toBeNull()
+    await spaced.trigger('click')
+    expect(push).toHaveBeenLastCalledWith({
+      name: 'single-image', query: { resourceId: ' r1 ', resourceType: 'singleImage', pageId: 'single-image' },
+    })
+
+    await exact.trigger('contextmenu')
+    const cover = menu.props('menuItems').find(item => item.key === 'change-cover')
+    expect(cover).toBeDefined()
+    menu.vm.$emit('item-click', cover!)
+    expect(unifiedCoverStudioRequest.value?.target?.targetId).toBe('r1')
+  })
+
+  it('hides studio actions in disguise mode and rejects cover actions from before the switch', async () => {
+    const { wrapper } = await render({
+      ...apiFor(),
+      dossiers: {},
+      coverStudioGetOverride: vi.fn(),
+    })
+    await flushPromises()
+    const menu = wrapper.getComponent(FunContextMenu)
+    const card = wrapper.get('button.resource-card')
+
+    await card.trigger('contextmenu')
+    const items = menu.props('menuItems')
+    localStorage.setItem('butter-manager-settings', JSON.stringify({ disguiseMode: true }))
+    menu.vm.$emit('item-click', items[2])
+    expect(unifiedCoverStudioRequest.value).toBeNull()
+
+    await card.trigger('contextmenu')
+    expect(menu.props('menuItems').map(item => item.key)).toEqual(['openDetail'])
   })
 
   it('keeps native keyboard button semantics without duplicate Enter/Space handlers', async () => {

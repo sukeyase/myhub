@@ -38,7 +38,6 @@ const fixtures = vi.hoisted(() => {
     notificationSuccess: vi.fn(),
     notificationError: vi.fn(),
     notificationInfo: vi.fn(),
-    testNotifications: vi.fn(),
   }
 })
 
@@ -59,7 +58,6 @@ vi.mock('../utils/NotificationService.ts', () => ({
     success: fixtures.notificationSuccess,
     error: fixtures.notificationError,
     info: fixtures.notificationInfo,
-    testNotifications: fixtures.testNotifications,
   },
 }))
 
@@ -241,14 +239,13 @@ describe('B message reading module cohesion', () => {
     expect(filterBar.hasAttribute(pageScopeId)).toBe(true)
     expect(filterBar.hasAttribute(filterBarScopeId)).toBe(true)
     expect(finalDeclaration(module.element, pageCss, 'display')).toBe('flex')
-    expect(finalDeclaration(module.element, pageCss, 'padding')).toBe('var(--spacing-lg)')
+    expect(finalDeclaration(module.element, pageCss, 'padding')).toBeUndefined()
     expect(finalDeclaration(module.element, pageCss, 'border-radius')).toBe('var(--radius-xl)')
     expect(hasMatchingDeclaration(module.element, surfaceMaterialCss, 'background', 'var(--bg-card)')).toBe(true)
     expect(hasMatchingDeclaration(module.element, surfaceMaterialCss, 'background', 'color-mix(in srgb, var(--bg-card) 86%, transparent)')).toBe(true)
     expect(finalDeclaration(module.element, pageCss, 'background')).toBeUndefined()
 
-    expect(finalDeclaration(toolbar, pageCss, 'background')).toBe('transparent')
-    expect(finalDeclaration(toolbar, pageCss, 'box-shadow')).toBe('none')
+    expect(toolbar.classList.contains('app-page-header--page')).toBe(true)
     expect(finalDeclaration(filterBar, filterBarCss, 'background')).toBe('transparent')
     expect(finalDeclaration(filterBar, filterBarCss, 'padding')).toBe('0')
     expect(finalDeclaration(container, pageCss, 'background')).toBe('transparent')
@@ -323,23 +320,18 @@ describe('B message reading module cohesion', () => {
     const wrapper = mountComponent(MessageCenterView)
     await nextTick()
 
-    const toolbarButton = wrapper.get('.grm-desktop-message-toolbar__button')
-    const tabButton = wrapper.get('.filter-tabs .tab-btn')
+    const toolbarButton = wrapper.get('.message-clear')
+    const tabButton = wrapper.get('.app-segmented__option')
     const pageButton = wrapper.get('.pagination .page-btn:disabled')
     const bubble = wrapper.get('.message-item').element
     const statusIcon = wrapper.get('.message-status-icon').element
     const statusLabel = wrapper.get('.message-status-label').element
 
-    const toolbarFocus = stateRule(toolbarButton.element, pageCss, ':focus-visible')
-    const tabFocus = stateRule(tabButton.element, filterBarCss, ':focus-visible')
-    const disabledToolbar = stateRule(toolbarButton.element, pageCss, ':disabled')
     const disabledPage = stateRule(pageButton.element, pageCss, ':disabled')
     const bubbleTail = stateRule(bubble, pageCss, '::before')
 
-    expect(declaration(toolbarFocus!, 'outline')).toBe('2px solid var(--color-primary)')
-    expect(declaration(tabFocus!, 'outline')).toBe('2px solid var(--accent-color)')
-    expect(declaration(disabledToolbar!, 'opacity')).toBe('0.56')
-    expect(declaration(disabledToolbar!, 'cursor')).toBe('not-allowed')
+    expect(toolbarButton.classes()).toContain('fun-button--danger')
+    expect(tabButton.attributes('tabindex')).toBe('0')
     expect(declaration(disabledPage!, 'opacity')).toBe('0.5')
     expect(declaration(disabledPage!, 'cursor')).toBe('not-allowed')
     expect(declaration(bubbleTail!, 'background')).toBe('inherit')

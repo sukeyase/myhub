@@ -13,5 +13,16 @@
   "operationFailed": "操作を完了できませんでした",
   "autoSaveSuccess": "設定を自動保存しました",
   "autoSaveFailed": "設定を自動保存できませんでした",
-  "error": "エラーが発生しました"
+  "error": "エラーが発生しました",
+  "center": {
+    "toolbar": "メッセージセンターの操作",
+    "clear": "すべて消去",
+    "refresh": "更新",
+    "rowActions": "メッセージの操作",
+    "markRead": "既読にする",
+    "copy": "メッセージをコピー",
+    "delete": "メッセージを削除",
+    "filter": "メッセージの種類で絞り込む",
+    "filterOption": "{label}（{count}）"
+  }
 }

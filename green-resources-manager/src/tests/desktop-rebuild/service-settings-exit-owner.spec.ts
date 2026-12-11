@@ -12,7 +12,7 @@ import { EventEmitter } from 'node:events'
 import PetSettings from '../../components/settings/PetSettings.vue'
 
 vi.mock('../../utils/NotificationService', () => ({ default: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), autoSaveSettings: vi.fn() } }))
-vi.mock('../../utils/SaveManager', () => ({ default: { saveSettings: vi.fn(), loadSettings: vi.fn(), setDataDirectory: vi.fn() } }))
+vi.mock('../../utils/SaveManager', () => ({ default: { saveSettingsDiff: vi.fn(), loadSettingsResult: vi.fn(), setDataDirectory: vi.fn() } }))
 const wrappers: VueWrapper[] = []
 const originalApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
 function deferred() {
@@ -130,8 +130,8 @@ describe('preload update subscriptions', () => {
 
 describe('real SettingsView Pet service integration', () => {
   async function parentFixture() {
-    vi.mocked(saveManager.loadSettings).mockResolvedValue({ autoCheckUpdates: false } as never)
-    vi.mocked(saveManager.saveSettings).mockReset().mockResolvedValue(true)
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({ ok: true, source: 'stored', settings: { autoCheckUpdates: false } })
+    vi.mocked(saveManager.saveSettingsDiff).mockReset().mockResolvedValue(true)
     const api: any = {
       isPetWindowVisible: vi.fn().mockResolvedValue({ visible: false }),
       togglePetWindow: vi.fn().mockResolvedValue({ success: true, visible: true })
@@ -146,32 +146,33 @@ describe('real SettingsView Pet service integration', () => {
     parent.selectCategory('pet')
     await nextTick(); await flushPromises()
     const child = wrapper.findComponent(PetSettings).vm as any
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsDiff).mockClear()
     return { parent, child, api }
   }
-  it('waits for accepted native completion before the sole parent final write, including abort/retry', async () => {
+  it('waits for accepted native completion before the unchanged parent can exit, including abort/retry', async () => {
     const f = await parentFixture()
     const native = deferred()
     f.api.togglePetWindow.mockReturnValue(native.promise)
     f.child.onPetWindowToggle(true)
     const old = f.parent.prepareExit('old-parent')
     await flushPromises()
-    expect(saveManager.saveSettings).not.toHaveBeenCalled()
+    expect(saveManager.saveSettingsDiff).not.toHaveBeenCalled()
     expect(await f.parent.abortExit('old-parent')).toEqual({ ok: true })
     expect(await old).toEqual({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
     const retry = f.parent.prepareExit('new-parent')
     await flushPromises()
-    expect(saveManager.saveSettings).not.toHaveBeenCalled()
+    expect(saveManager.saveSettingsDiff).not.toHaveBeenCalled()
     native.resolve({ success: true, visible: true })
     expect(await retry).toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.saveSettingsDiff).not.toHaveBeenCalled()
     expect(f.child.petWindowVisible).toBe(true)
     expect(await f.parent.commitExit('new-parent')).toEqual({ ok: true })
     expect(await f.child.prepareExit('ended-child')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
   })
   it('preserves failed parent final-save blocking and unlocks child for a successful retry', async () => {
     const f = await parentFixture()
-    vi.mocked(saveManager.saveSettings).mockResolvedValueOnce(false)
+    f.parent.settings.autoCheckUpdates = true
+    vi.mocked(saveManager.saveSettingsDiff).mockResolvedValueOnce(false)
     expect((await f.parent.prepareExit('failed-parent')).ok).toBe(false)
     expect(f.child.exitLocked).toBe(true)
     expect((await f.parent.commitExit('failed-parent')).ok).toBe(false)
@@ -180,7 +181,11 @@ describe('real SettingsView Pet service integration', () => {
     await f.child.onPetWindowToggle(true)
     expect(f.api.togglePetWindow).toHaveBeenCalledTimes(1)
     expect(await f.parent.prepareExit('retry-parent')).toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)
+    expect(saveManager.saveSettingsDiff).toHaveBeenCalledTimes(2)
+    expect(saveManager.saveSettingsDiff).toHaveBeenLastCalledWith(
+      expect.objectContaining({ autoCheckUpdates: true }),
+      expect.objectContaining({ autoCheckUpdates: false }),
+    )
     expect(await f.parent.commitExit('retry-parent')).toEqual({ ok: true })
   })
 })

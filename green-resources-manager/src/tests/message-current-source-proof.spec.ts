@@ -173,8 +173,8 @@ describe('Message Center current source proof API', () => {
   it('rejects missing or unguarded mark-read behavior and shadowed message bubbles at source admission', () => {
     const source = readCurrentPageSource()
     const invalidSources = [
-      source.replace('class="action-btn action-mark-read"', 'class="action-btn action-mark-read-removed"'),
-      source.replace(/v-if="!message\.read"\r?\n\s*class="action-btn action-mark-read"/u, 'class="action-btn action-mark-read"'),
+      source.replace('class="action-mark-read"', 'class="action-mark-read-removed"'),
+      source.replace(/v-if="!message\.read"\r?\n\s*class="action-mark-read"/u, 'class="action-mark-read"'),
       source.replace(/(\.message-item \{\r?\n)/u, '$1  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);\n'),
     ]
 

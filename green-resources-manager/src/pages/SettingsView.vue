@@ -16,6 +16,7 @@
           :title="$t('views.settings.name')"
           :description="$t('views.settings.description')"
           icon="settings"
+          layout="page"
         />
       </template>
 
@@ -2026,6 +2027,9 @@ export default defineComponent({
 
 .settings-workspace {
   --workspace-left-width: clamp(13.25rem, 17vw, 15rem);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   --settings-rail-surface: color-mix(in srgb, var(--bg-card) 88%, var(--bg-page));
   --settings-rail-shadow: var(--shadow-xs);
   --settings-rail-blur: 0.55rem;
@@ -2063,6 +2067,10 @@ export default defineComponent({
   --settings-rail-blur: 0.45rem;
 }
 
+.settings-workspace :deep(.adaptive-workspace-shell__header) {
+  padding: 0 var(--page-gutter-x, 20px);
+}
+
 .settings-workspace :deep(.adaptive-workspace-shell__panel--left) {
   padding: 0;
   border-color: var(--border-color);
@@ -2097,7 +2105,6 @@ export default defineComponent({
   column-gap: 0.75rem;
   padding: 0.55rem 0.7rem;
   border: 1px solid transparent;
-  border-inline-start-width: 3px;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
@@ -2105,7 +2112,7 @@ export default defineComponent({
   line-height: 1.35;
   text-align: start;
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition: color 140ms ease, background-color 140ms ease;
 }
 
 .settings-category:hover {
@@ -2120,11 +2127,8 @@ export default defineComponent({
 }
 
 .settings-category--active {
-  border-color: color-mix(in srgb, var(--border-color) 70%, transparent);
-  border-inline-start-color: var(--color-primary);
   background: var(--color-primary-soft);
   color: var(--text-primary);
-  box-shadow: var(--shadow-xs);
   font-weight: 600;
 }
 

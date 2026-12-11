@@ -18,19 +18,20 @@
           :aria-describedby="pickerType === 'saveData' ? `${inputId}-relocation-notice` : undefined"
           readonly
         >
-        <button
+        <AppButton type="secondary"
           class="btn-browse"
           :disabled="(pickerType === 'saveData' || pickerType === 'screenshots' || pickerType === 'executable' || pickerType === 'image') && isSaveDataBrowseBlocked"
           @click="handleBrowse"
         >
           {{ browseButtonText }}
-        </button>
+        </AppButton>
       </div>
     </div>
   </div>
 </template>
 
 <script lang="ts">
+import AppButton from '../common/AppButton.vue'
 import { getCurrentInstance, nextTick, onBeforeUnmount, ref, type Ref } from 'vue'
 import { readSaveDataPickerReply, selectedSettingsPath } from '../../utils/settingsPickerReply'
 
@@ -127,6 +128,7 @@ let nextSettingFileControlId = 0
 
 export default {
   name: 'SettingFilePicker',
+  components: { AppButton },
   data() {
     return {
       inputId: `setting-file-control-${++nextSettingFileControlId}`
@@ -421,8 +423,7 @@ export default {
   border-color: var(--color-primary);
 }
 
-.setting-input:focus-visible,
-.btn-browse:focus-visible {
+.setting-input:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
   border-color: var(--color-primary);
@@ -433,37 +434,11 @@ export default {
   background: var(--bg-tertiary);
 }
 
-.btn-browse {
-  box-sizing: border-box;
-  min-block-size: var(--control-min-block-size);
-  padding: var(--control-padding-block) var(--control-padding-inline);
-  background: var(--action-secondary-bg);
-  color: var(--action-secondary-fg);
-  border: 1px solid var(--action-secondary-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: var(--control-font-size);
-  font-weight: var(--control-action-font-weight);
-  line-height: var(--control-line-height);
-  transition:
-    color var(--duration-fast, 120ms) ease,
-    background-color var(--duration-fast, 120ms) ease,
-    border-color var(--duration-fast, 120ms) ease,
-    transform var(--duration-fast, 120ms) var(--ease-out, ease-out);
-  white-space: nowrap;
-}
-
-.btn-browse:hover {
-  background: var(--action-secondary-hover);
-  transform: translateY(-1px);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .setting-item,
   .setting-title,
   .setting-desc,
-  .setting-input,
-  .btn-browse {
+  .setting-input {
     transition: none;
   }
 }

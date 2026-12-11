@@ -449,10 +449,11 @@ function installElectronApi(): void {
 }
 
 function installSaveManagerBoundaries(): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
-    return cloneReactiveSnapshot(nextSettingsFixture)
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
+    return { ok: true, source: 'stored', settings: cloneReactiveSnapshot(nextSettingsFixture) }
   })
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => recordExternalSave(settings))
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(recordExternalSave)
+  vi.spyOn(saveManager, 'saveSettings').mockImplementation(recordExternalSave)
   vi.spyOn(saveManager, 'setDataDirectory').mockImplementation(() => true)
 }
 
@@ -818,7 +819,7 @@ function expectNoFlattenedNovelFields(snapshot: unknown): void {
   }
 }
 
-function expectPreservedCustomSnapshot(snapshot: unknown, owner: string): void {
+function expectPreservedCustomSnapshot(snapshot: unknown, owner: string, autoCheckUpdates = false): void {
   expect(snapshot).toMatchObject({
     theme: 'dark',
     backgroundImagePath: SYNTHETIC_BACKGROUND_PATH,
@@ -874,7 +875,7 @@ function expectPreservedCustomSnapshot(snapshot: unknown, owner: string): void {
         showProgress: false,
       },
     },
-    autoCheckUpdates: false,
+    autoCheckUpdates,
     autoDownloadUpdates: true,
   })
   expectNoFlattenedNovelFields(snapshot)
@@ -1165,6 +1166,8 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
     let mounted: MountedSettingsHost | undefined
     try {
       mounted = await mountSettingsHost('cancel')
+      const parent = mounted.publicInstance as { settings: { autoCheckUpdates: boolean } }
+      parent.settings.autoCheckUpdates = true
       const resetButton = requireResetButton(mounted.settingsOwned.host)
       const initialAppearance = appearanceManager.getAppearance()
       if (!initialAppearance) throw new Error('The real SettingsView did not apply its synthetic appearance.')
@@ -1205,7 +1208,7 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
       expect(saveRecordsFor(mounted)).toHaveLength(1)
       const finalRecord = saveRecordsFor(mounted)[0]
       if (!finalRecord) throw new Error('The canceled reset did not reach the final exit save.')
-      expectPreservedCustomSnapshot(finalRecord.startedSnapshot, mounted.owner)
+      expectPreservedCustomSnapshot(finalRecord.startedSnapshot, mounted.owner, true)
       expect(finalRecord.startedSnapshot.appearance).toEqual(createSettingsFixture(mounted.owner).appearance)
       expectSavePending(finalRecord)
       expectObservedPending(prepareProbe)
@@ -1241,13 +1244,12 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
     }
   })
 
-  it('确认真实重置时先完成原自动保存，再等待唯一默认退出快照并分别发出成功反馈', async () => {
+  it('确认真实重置后等待替换保存完成，退出不重复写入未改动的默认设置', async () => {
     let mounted: MountedSettingsHost | undefined
     try {
       mounted = await mountSettingsHost('confirm')
       const resetSave = createDeferred<boolean>('confirmed reset autosave', () => false)
-      const finalSave = createDeferred<boolean>('confirmed reset final exit save', () => false)
-      queuedSaveResponses.push(resetSave, finalSave)
+      queuedSaveResponses.push(resetSave)
 
       const resetButton = requireResetButton(mounted.settingsOwned.host)
       resetButton.click()
@@ -1276,6 +1278,8 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
       const resetRecord = saveRecordsFor(mounted)[0]
       if (!resetRecord) throw new Error('The confirmed reset did not start its original autoSave.')
       expectCanonicalResetSnapshot(resetRecord.startedSnapshot)
+      expect(saveManager.saveSettings).toHaveBeenCalledWith(resetRecord.startedSnapshot)
+      expect(saveManager.saveSettingsDiff).not.toHaveBeenCalled()
       expectSavePending(resetRecord)
       expectObservedPending(prepareProbe)
       expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toEqual([])
@@ -1285,32 +1289,20 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
       resetSave.resolve(true)
       await flushBoundedUiWork()
       expectSaveSucceeded(resetRecord)
-      expect(saveRecordsFor(mounted)).toHaveLength(2)
-      const finalRecord = saveRecordsFor(mounted)[1]
-      if (!finalRecord) throw new Error('The final exit snapshot was not started after reset autoSave.')
-      expectCanonicalResetSnapshot(finalRecord.startedSnapshot)
-      expect(finalRecord.startedSnapshot).toEqual(resetRecord.startedSnapshot)
-      expectSavePending(finalRecord)
-      expectObservedPending(prepareProbe)
+      expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+      expect(saveManager.saveSettingsDiff).not.toHaveBeenCalled()
+      expect(saveRecordsFor(mounted)).toHaveLength(1)
+      expectObservedExit(prepareProbe, { ok: true })
       expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toEqual([
         resetRecord.startedSnapshot,
+        resetRecord.startedSnapshot,
       ])
-      expect(feedbackFor(mounted)).toEqual([{ success: true }])
+      expect(feedbackFor(mounted)).toEqual([{ success: true }, { success: true }])
       expect(resetSuccessCallsFor(mounted)).toEqual([{
         method: 'success',
         args: ['设置已重置', '所有设置已恢复为默认值'],
       }])
       expect(appearanceManager.getAppearance()).toEqual(DEFAULT_APPEARANCE)
-
-      finalSave.resolve(true)
-      await flushBoundedUiWork()
-      expectSaveSucceeded(finalRecord)
-      expectObservedExit(prepareProbe, { ok: true })
-      expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toEqual([
-        resetRecord.startedSnapshot,
-        finalRecord.startedSnapshot,
-      ])
-      expect(feedbackFor(mounted)).toEqual([{ success: true }, { success: true }])
       expect(notificationCalls.slice(mounted.notificationStart)).toEqual([
         { method: 'autoSaveSettings', args: [true] },
         { method: 'success', args: ['设置已重置', '所有设置已恢复为默认值'] },
@@ -1323,7 +1315,7 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
       )
       await flushBoundedUiWork()
       expectObservedExit(commitProbe, { ok: true })
-      expect(saveRecordsFor(mounted)).toHaveLength(2)
+      expect(saveRecordsFor(mounted)).toHaveLength(1)
       expect(nativeWriteCalls.slice(mounted.nativeStart)).toEqual([])
     } finally {
       if (mounted) await unmountSettingsHost(mounted)
@@ -1363,6 +1355,8 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
 
       await resetPresentationBetweenHosts()
       hostB = await mountSettingsHost('owner-b')
+      const parentB = hostB.publicInstance as { settings: { autoCheckUpdates: boolean } }
+      parentB.settings.autoCheckUpdates = true
       const finalSaveB = createDeferred<boolean>('reset owner B final save', () => false)
       queuedSaveResponses.push(finalSaveB)
       const bSaveStart = hostB.saveStart
@@ -1376,7 +1370,7 @@ describe('SettingsView 真实重置确认与退出保存交接', () => {
       expect(saveRecordsFor(hostB)).toHaveLength(1)
       const finalRecordB = saveRecordsFor(hostB)[0]
       if (!finalRecordB) throw new Error('The independent B owner did not start its final save.')
-      expectPreservedCustomSnapshot(finalRecordB.startedSnapshot, hostB.owner)
+      expectPreservedCustomSnapshot(finalRecordB.startedSnapshot, hostB.owner, true)
       expectSavePending(finalRecordB)
       expectObservedExit(prepareAProbe, { ok: false, code: 'EXIT_OWNER_ENDED' })
       expect(externalSaveRecords.slice(bSaveStart)).toEqual([finalRecordB])

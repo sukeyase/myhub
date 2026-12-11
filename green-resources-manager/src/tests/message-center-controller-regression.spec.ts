@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import AppConfirmDialog from '../components/common/AppConfirmDialog.vue'
+import i18n from '../locales'
 import MessageCenterView from '../pages/MessageCenterView.vue'
 
 const fixtures = vi.hoisted(() => {
@@ -47,7 +49,6 @@ const fixtures = vi.hoisted(() => {
     notificationSuccess: vi.fn(),
     notificationError: vi.fn(),
     notificationInfo: vi.fn(),
-    testNotifications: vi.fn(),
   }
 })
 
@@ -70,7 +71,6 @@ vi.mock('../utils/NotificationService.ts', () => ({
     success: fixtures.notificationSuccess,
     error: fixtures.notificationError,
     info: fixtures.notificationInfo,
-    testNotifications: fixtures.testNotifications,
   },
 }))
 
@@ -100,6 +100,7 @@ function makeMessage(index: number, type: MessageType = 'success', title = `消�
 
 function mountPage(): VueWrapper {
   const wrapper = mount(MessageCenterView, {
+    attachTo: document.body,
     global: {
       stubs: {
         AppIcon: {
@@ -140,7 +141,6 @@ beforeEach(() => {
   fixtures.notificationSuccess.mockClear()
   fixtures.notificationError.mockClear()
   fixtures.notificationInfo.mockClear()
-  fixtures.testNotifications.mockClear()
   clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 })
 
@@ -157,6 +157,86 @@ afterEach(() => {
 })
 
 describe('MessageCenterView controller lifecycle', () => {
+  it('moves focus to copy when the focused mark-read action disappears', async () => {
+    fixtures.state.messages = [makeMessage(1)]
+    const wrapper = mountPage()
+    await nextTick()
+
+    const markRead = wrapper.get<HTMLButtonElement>('.action-mark-read')
+    markRead.element.focus()
+    await markRead.trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(wrapper.get('.action-copy').element)
+  })
+
+  it('moves focus to the next row delete action and then refresh after the final deletion', async () => {
+    fixtures.state.messages = [makeMessage(1), makeMessage(2)]
+    const wrapper = mountPage()
+    await nextTick()
+
+    const confirmation = mount(AppConfirmDialog, { attachTo: document.body })
+    wrappers.push(confirmation)
+    fixtures.confirm.mockImplementation(() => new Promise(resolve => {
+      confirmation.vm.showConfirm('删除这条通知？', '从信息中心移除。', resolve)
+    }))
+
+    const firstDelete = wrapper.get<HTMLButtonElement>('.action-delete')
+    firstDelete.element.focus()
+    await firstDelete.trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(confirmation.get('.fun-confirm__button--cancel').element)
+    await confirmation.get('.fun-confirm__button--confirm').trigger('click')
+    await flushPromises()
+
+    const finalDelete = wrapper.get<HTMLButtonElement>('.action-delete')
+    expect(document.activeElement).toBe(finalDelete.element)
+    await finalDelete.trigger('click')
+    await nextTick()
+    await confirmation.get('.fun-confirm__button--confirm').trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(wrapper.get('.message-refresh').element)
+  })
+
+  it('localizes accessible names and tooltips for all message row actions', async () => {
+    fixtures.state.messages = [makeMessage(1)]
+    const wrapper = mountPage()
+    const originalLocale = i18n.global.locale.value
+    const cases = [
+      ['zh-CN', '标为已读', '复制消息', '删除消息'],
+      ['zh-TW', '標為已讀', '複製訊息', '刪除訊息'],
+      ['en', 'Mark as read', 'Copy message', 'Delete message'],
+      ['ja', '既読にする', 'メッセージをコピー', 'メッセージを削除'],
+    ] as const
+
+    try {
+      for (const [locale, ...labels] of cases) {
+        i18n.global.locale.value = locale
+        await nextTick()
+        const actions = wrapper.findAll('.message-actions button')
+        expect(actions.map(action => action.attributes('aria-label'))).toEqual(labels)
+        expect(actions.map(action => action.attributes('title'))).toEqual(labels)
+      }
+    } finally {
+      i18n.global.locale.value = originalLocale
+    }
+  })
+
+  it('moves focus to refresh when the focused clear-all button becomes disabled', async () => {
+    fixtures.state.messages = [makeMessage(1)]
+    const wrapper = mountPage()
+    await nextTick()
+
+    const clear = wrapper.get<HTMLButtonElement>('.message-clear')
+    clear.element.focus()
+    await clear.trigger('click')
+    await flushPromises()
+
+    expect(clear.element.disabled).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('.message-refresh').element)
+  })
+
   it('clamps the current page after deleting the only message on the last page', async () => {
     fixtures.state.messages = Array.from({ length: 21 }, (_, index) => makeMessage(index))
     const wrapper = mountPage()
@@ -187,8 +267,8 @@ describe('MessageCenterView controller lifecycle', () => {
     const wrapper = mountPage()
     await nextTick()
 
-    const successTab = wrapper.findAll('.filter-tabs .tab-btn')
-      .find(button => button.get('.tab-label').text() === '成功')!
+    const successTab = wrapper.findAll('.app-segmented__option')
+      .find(button => button.attributes('aria-label')?.startsWith('成功'))!
     await successTab.trigger('click')
     await wrapper.get('.search-input').setValue('needle')
     expect(wrapper.findAll('.message-title').map(title => title.text())).toEqual(['needle existing'])

@@ -55,7 +55,6 @@ const fixtures = vi.hoisted(() => {
     notificationSuccess: vi.fn(),
     notificationError: vi.fn(),
     notificationInfo: vi.fn(),
-    testNotifications: vi.fn(),
   }
 })
 
@@ -78,7 +77,6 @@ vi.mock('../utils/NotificationService.ts', () => ({
     success: fixtures.notificationSuccess,
     error: fixtures.notificationError,
     info: fixtures.notificationInfo,
-    testNotifications: fixtures.testNotifications,
   },
 }))
 
@@ -248,11 +246,6 @@ function responsiveStyleRulesFor(element: Element, maxWidth: number): CSSStyleRu
       }
     })
   })
-}
-
-function hasResponsiveDeclaration(element: Element, maxWidth: number, property: string, value: string): boolean {
-  return responsiveStyleRulesFor(element, maxWidth)
-    .some((rule) => rule.style.getPropertyValue(property).trim() === value)
 }
 
 function finalColorRuleFor(element: Element): CSSStyleRule | undefined {
@@ -430,7 +423,6 @@ beforeEach(() => {
   fixtures.notificationSuccess.mockClear()
   fixtures.notificationError.mockClear()
   fixtures.notificationInfo.mockClear()
-  fixtures.testNotifications.mockClear()
 })
 
 afterEach(() => {
@@ -476,51 +468,14 @@ describe('MessageCenterView single-sided bubble layout', () => {
     expect(actionGroup.attributes('role')).toBe('group')
     expect(actionGroup.attributes('aria-label')).toBe('信息中心操作')
     const actions = actionGroup.findAll('button')
-    expect(actions.map((button) => button.get('.grm-desktop-message-toolbar__label').text().trim())).toEqual([
-      '测试通知',
-      '清空所有',
-      '刷新',
-    ])
-    const actionLabels = actions.map((button) => button.get('.grm-desktop-message-toolbar__label'))
-    expect(actions.every((button) => button.attributes('type') === 'button')).toBe(true)
-    expect(actions.every((button) => button.classes().includes('grm-desktop-message-toolbar__button'))).toBe(true)
-    expect(actions.every((button) => hasDeclaration(button.element, 'min-height', '44px'))).toBe(true)
-    expect(actions.every((button) => hasDeclaration(button.element, 'white-space', 'normal'))).toBe(true)
-    expect(actionLabels.every((label) => hasDeclaration(label.element, 'overflow-wrap', 'anywhere'))).toBe(true)
-    expect(hasDeclaration(toolbar.element, 'background', 'var(--bg-card)')).toBe(true)
-    expect(hasDeclaration(toolbar.element, 'box-shadow', 'var(--shadow-xs)')).toBe(true)
-    expect(hasDeclaration(toolbar.element, 'flex', '0 0 auto')).toBe(true)
-    expect(hasDeclaration(toolbar.element, 'margin-block', '0')).toBe(true)
+    expect(actions.map(button => button.text())).toEqual(['清空所有', '刷新'])
+    expect(actions.every(button => button.attributes('type') === 'button')).toBe(true)
+    expect(actions.every(button => button.classes().includes('fun-button--sm'))).toBe(true)
+    expect(actions.every(button => button.classes().includes('fun-button--soft'))).toBe(true)
+    expect(actions[0].classes()).toContain('fun-button--danger')
+    expect(toolbar.classes()).toContain('app-page-header--page')
+    expect(hasDeclaration(region.element, 'padding-inline', 'var(--page-gutter-x)')).toBe(true)
     expect(hasDeclaration(actionGroup.element, 'flex-wrap', 'wrap')).toBe(true)
-    expect(hasResponsiveDeclaration(actionGroup.element, 768, 'width', '100%')).toBe(true)
-    expect(hasResponsiveDeclaration(actionGroup.element, 768, 'justify-content', 'flex-start')).toBe(true)
-    expect(hasResponsiveDeclaration(toolbar.get('.app-page-header__actions').element, 768, 'width', '100%')).toBe(true)
-    expect(actions.every((button) => hasResponsiveDeclaration(button.element, 768, 'flex', '1 1 9rem'))).toBe(true)
-
-    const primaryAction = actions[2].element
-    expect(hasDeclaration(primaryAction, 'background', 'var(--color-primary-soft)')).toBe(true)
-    expect(hasDeclaration(primaryAction, 'border-color', 'var(--color-primary)')).toBe(true)
-    const focusRule = Array.from(injectedStyle!.sheet!.cssRules).find((rule) => {
-      if (rule.type !== 1) return false
-      const styleRule = rule as CSSStyleRule
-      return styleRule.selectorText.split(',').some((selector) => {
-        const buttonClassIndex = selector.indexOf('.grm-desktop-message-toolbar__button')
-        const focusVisibleIndex = selector.indexOf(':focus-visible')
-        return buttonClassIndex >= 0 && focusVisibleIndex > buttonClassIndex
-      })
-    }) as CSSStyleRule | undefined
-    expect(focusRule).toBeDefined()
-
-    // happy-dom rewrites the variable-bearing outline shorthand in its CSSOM getter.
-    const compiledFocusRule = compiledPageStyle.code.match(
-      /\.grm-desktop-message-toolbar__button(?:\[[^\]]+\])+:focus-visible\s*\{([^{}]*)\}/,
-    )
-    expect(compiledFocusRule).not.toBeNull()
-    const focusDeclarations = compiledFocusRule?.[1] ?? ''
-    const outline = focusDeclarations.match(/(?:^|;)\s*outline\s*:\s*([^;]+)\s*(?:;|$)/)?.[1]?.trim()
-    const outlineOffset = focusDeclarations.match(/(?:^|;)\s*outline-offset\s*:\s*([^;]+)\s*(?:;|$)/)?.[1]?.trim()
-    expect(outline).toBe('2px solid var(--color-primary)')
-    expect(outlineOffset).toBe('2px')
   })
 
   it('uses a local time color that clears the text contrast threshold for A, B, and D tokens', async () => {
@@ -724,8 +679,8 @@ describe('MessageCenterView single-sided bubble layout', () => {
     await nextTick()
 
     const filterContainer = wrapper.get('.filter-container').element
-    const filterTabs = wrapper.get('.filter-tabs').element
-    const tabButtons = wrapper.findAll('.filter-tabs .tab-btn')
+    const filterTabs = wrapper.get('.app-segmented').element
+    const tabButtons = wrapper.findAll('.app-segmented__option')
     const searchContainer = wrapper.get('.search-container').element
     const searchIcon = wrapper.get('.search-icon').element
     const searchInput = wrapper.get('.search-input').element
@@ -744,11 +699,8 @@ describe('MessageCenterView single-sided bubble layout', () => {
     expect(searchInput.classList.contains('app-search-field__input')).toBe(true)
     expect(hasDeclaration(filterContainer, 'display', 'flex')).toBe(true)
     expect(hasDeclaration(filterContainer, 'flex-wrap', 'wrap')).toBe(true)
-    expect(hasDeclaration(filterTabs, 'display', 'flex')).toBe(true)
-    expect(hasDeclaration(filterTabs, 'flex-wrap', 'wrap')).toBe(true)
-    expect(tabButtons.every((button) => hasDeclaration(button.element, 'flex-shrink', '0'))).toBe(true)
-    expect(tabButtons.every((button) => hasDeclaration(button.get('.tab-label').element, 'white-space', 'nowrap'))).toBe(true)
-    expect(tabButtons.every((button) => hasDeclaration(button.get('.tab-count').element, 'white-space', 'nowrap'))).toBe(true)
+    expect(filterTabs.classList.contains('app-segmented--sm')).toBe(true)
+    expect(tabButtons.every(button => button.attributes('aria-pressed') !== undefined)).toBe(true)
     expect(hasDeclaration(searchContainer, 'flex-grow', '1')).toBe(true)
     expect(hasDeclaration(searchContainer, 'flex-basis', '18rem')).toBe(true)
     expect(hasDeclaration(searchContainer, '--app-search-field-control-size', 'var(--control-min-block-size)')).toBe(true)
@@ -790,7 +742,7 @@ describe('MessageCenterView single-sided bubble layout', () => {
       expect(markReadButton.attributes('title')).toBe('标为已读')
       expect(markReadButton.get('.test-icon').attributes()).toMatchObject({
         'data-icon': 'check-circle',
-        'data-size': '16',
+        'data-size': '14',
       })
     }
 
@@ -822,19 +774,12 @@ describe('MessageCenterView single-sided bubble layout', () => {
       title: '标为已读',
       'aria-label': '标为已读',
     })
-    expect(markReadButton.text()).toContain('标为已读')
+    expect(markReadButton.classes()).toContain('app-icon-button--sm')
+    expect(markReadButton.classes()).toContain('app-icon-button--ghost')
     expect(unreadBubble!.findAll('.message-actions button')).toHaveLength(3)
     expect(readBubble!.findAll('.message-actions button')).toHaveLength(2)
     expect(readBubble!.find('.action-mark-read').exists()).toBe(false)
 
-    const markReadFocusRuleExists = Array.from(injectedStyle!.sheet!.cssRules).some((rule) => {
-      if (rule.type !== 1) return false
-      const styleRule = rule as CSSStyleRule
-      return styleRule.selectorText.includes('.action-btn')
-        && styleRule.selectorText.includes(':focus-visible')
-        && Boolean(styleRule.style.getPropertyValue('outline'))
-    })
-    expect(markReadFocusRuleExists).toBe(true)
 
     const writeText = vi.fn(async (_value: string) => undefined)
     clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -873,8 +818,7 @@ describe('MessageCenterView single-sided bubble layout', () => {
     const markReadButton = wrapper.get('.action-mark-read')
     expect(hasDeclaration(actions.element, 'max-width', '100%')).toBe(true)
     expect(hasDeclaration(actions.element, 'flex-wrap', 'wrap')).toBe(true)
-    expect(hasDeclaration(markReadButton.element, 'min-width', '76px')).toBe(true)
-    expect(hasDeclaration(markReadButton.element, 'min-height', '34px')).toBe(true)
+    expect(markReadButton.classes()).toContain('app-icon-button--sm')
     expect(pageSource).not.toMatch(/overflow-x\s*:\s*(?:auto|scroll)/i)
   })
 
@@ -970,7 +914,7 @@ describe('MessageCenterView single-sided bubble layout', () => {
     expect(wrapper.findAll('.message-item')).toHaveLength(5)
     expect(wrapper.get('.page-info').text()).toBe('第 2 页，共 2 页')
 
-    await wrapper.findAll('.filter-tabs .tab-btn').find((button) => button.text().includes('成功'))!.trigger('click')
+    await wrapper.findAll('.app-segmented__option').find((button) => button.text().includes('成功'))!.trigger('click')
     expect(wrapper.findAll('.message-item')).toHaveLength(13)
     expect(wrapper.find('.page-info').exists()).toBe(false)
     expect(wrapper.findAll('.message-item').every((item) => item.classes().includes('message-success'))).toBe(true)
@@ -1031,24 +975,14 @@ describe('MessageCenterView single-sided bubble layout', () => {
     )
 
     await buttonWithText(wrapper, '刷新').trigger('click')
-    await buttonWithText(wrapper, '测试通知').trigger('click')
     await flushPromises()
     expect(notificationService.info).toHaveBeenCalledWith('刷新完成', '消息列表已更新', { silent: true })
-    expect(notificationService.testNotifications).toHaveBeenCalledTimes(1)
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.find('.message-avatar, .message-composer, textarea').exists()).toBe(false)
     expect(wrapper.findAll('input')).toHaveLength(1)
     expect(pageSource).not.toMatch(/\bwindow\.confirm\s*\(/)
 
-    const focusRuleExists = Array.from(injectedStyle!.sheet!.cssRules).some((rule) => {
-      if (rule.type !== 1) return false
-      const styleRule = rule as CSSStyleRule
-      return styleRule.selectorText.includes('.action-btn')
-        && styleRule.selectorText.includes(':focus-visible')
-        && Boolean(styleRule.style.getPropertyValue('outline'))
-    })
-    expect(focusRuleExists).toBe(true)
   })
 
   it('releases its listener on real unmount and resubscribes once after reopening', async () => {

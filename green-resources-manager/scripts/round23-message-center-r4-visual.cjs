@@ -512,7 +512,7 @@ function cssDeclarationValues(rule, property) {
   return values
 }
 
-function assertMessageCenterSourceInventory(sourceText) {
+function assertMessageCenterSourceInventory(sourceText, historical = false) {
   if (typeof sourceText !== 'string' || !sourceText.trim()) throw new Error('R20 source inventory requires MessageCenterView.vue text')
   const source = sourceText.replace(/\r\n/gu, '\n')
   const templateStart = source.indexOf('<template')
@@ -536,25 +536,31 @@ function assertMessageCenterSourceInventory(sourceText) {
     ['message title', /class="message-title"/u],
     ['message body', /class="message-text"/u],
     ['message actions', /class="message-actions"/u],
-    ['mark-read action', /class="action-btn action-mark-read"/u],
-    ['copy action', /class="action-btn action-copy"/u],
-    ['delete action', /class="action-btn action-delete"/u],
+    ['mark-read action', historical ? /class="action-btn action-mark-read"/u : /<AppIconButton\b[^>]*\bclass="action-mark-read"[^>]*\/>/u],
+    ['copy action', historical ? /class="action-btn action-copy"/u : /<AppIconButton\b[^>]*\bclass="action-copy"[^>]*\/>/u],
+    ['delete action', historical ? /class="action-btn action-delete"/u : /<AppIconButton\b[^>]*\bclass="action-delete"[^>]*\/>/u],
   ]
   const markupFailures = requiredMarkup.filter(([, pattern]) => !pattern.test(listMarkup)).map(([name]) => name)
   if (markupFailures.length) throw new Error('R20 source inventory is missing ' + markupFailures.join(', '))
-  const markReadButtonMatches = listMarkup.match(/<button\b[^>]*\bclass="[^"]*\baction-mark-read\b[^"]*"[^>]*>[\s\S]*?<\/button>/giu) || []
+  const markReadPattern = historical ? /<button\b[^>]*\bclass="[^"]*\baction-mark-read\b[^"]*"[^>]*>[\s\S]*?<\/button>/giu : /<AppIconButton\b[^>]*\bclass="action-mark-read"[^>]*\/>/gu
+  const markReadButtonMatches = listMarkup.match(markReadPattern) || []
   if (markReadButtonMatches.length !== 1) throw new Error('R20 message list must contain exactly one mark-read action')
   const markReadButton = markReadButtonMatches[0]
   const markReadOpeningTag = markReadButton.slice(0, markReadButton.indexOf('>') + 1)
   if (!/\bv-if="!message\.read"/u.test(markReadOpeningTag)) {
     throw new Error('R20 mark-read action must render only for unread messages')
   }
-  const requiredMarkReadAttributes = [
+  const requiredMarkReadAttributes = historical ? [
     ['button type', /\btype="button"/u],
     ['click handler', /@click="markMessageAsRead\(message\.id\)"/u],
     ['tooltip', /\btitle="标为已读"/u],
     ['accessible name', /\baria-label="标为已读"/u],
     ['16px AppIcon', /<AppIcon\b[^>]*\bsize="16"/u],
+  ] : [
+    ['shared small icon button', /\bsize="sm"/u],
+    ['mark-read icon', /\bicon="check-circle"/u],
+    ['click handler', /@click="markMessageAsRead\(message\.id\)"/u],
+    ['localized accessible name and tooltip', /:label="messageControls\.markRead"/u],
   ]
   const markReadAttributeFailures = requiredMarkReadAttributes
     .filter(([, pattern]) => !pattern.test(markReadButton))
@@ -598,12 +604,12 @@ function assertMessageCenterSourceInventory(sourceText) {
       cssDeclarationValues(actionsRule, 'max-width').slice(-1)[0] !== '100%') {
     throw new Error('R20 message actions must wrap within the bubble width')
   }
-  if (!actionButtonRule || cssDeclarationValues(actionButtonRule, 'min-width').slice(-1)[0] !== '76px' ||
-      cssDeclarationValues(actionButtonRule, 'min-height').slice(-1)[0] !== '34px') {
+  if (historical && (!actionButtonRule || cssDeclarationValues(actionButtonRule, 'min-width').slice(-1)[0] !== '76px' ||
+      cssDeclarationValues(actionButtonRule, 'min-height').slice(-1)[0] !== '34px')) {
     throw new Error('R20 message actions must retain the 76px by 34px control target')
   }
   const focusOutline = cssDeclarationValues(focusRule, 'outline').slice(-1)[0] || ''
-  if (!focusOutline.includes('var(--accent-color)') || cssDeclarationValues(focusRule, 'outline-offset').slice(-1)[0] !== '2px') {
+  if (historical && (!focusOutline.includes('var(--accent-color)') || cssDeclarationValues(focusRule, 'outline-offset').slice(-1)[0] !== '2px')) {
     throw new Error('R20 message actions require a focus-visible accent outline')
   }
 
@@ -1762,7 +1768,7 @@ function verifyOwnedSourceRoot(options = {}) {
     const contents = fsApi.readFileSync(filePath)
     const actual = crypto.createHash('sha256').update(contents).digest('hex').toUpperCase()
     if (actual !== anchor.sha256) throw new Error('owned source anchor changed: ' + anchor.file)
-    if (anchor.file === MESSAGE_CENTER_SOURCE_CONTRACT.pageFile) assertMessageCenterSourceInventory(contents.toString('utf8'))
+    if (anchor.file === MESSAGE_CENTER_SOURCE_CONTRACT.pageFile) assertMessageCenterSourceInventory(contents.toString('utf8'), true)
     verified.push({ file: anchor.file, sha256: actual })
   }
   return { appRoot, verified }

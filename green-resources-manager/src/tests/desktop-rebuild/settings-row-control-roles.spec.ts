@@ -5,6 +5,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as postcss from 'postcss'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import AppButton from '../../components/common/AppButton.vue'
 import SettingColorPicker from '../../components/settings/SettingColorPicker.vue'
 import SettingFilePicker from '../../components/settings/SettingFilePicker.vue'
 import SettingInput from '../../components/settings/SettingInput.vue'
@@ -61,6 +62,9 @@ const filePickerStyle = compileScopedSfcStyle(
   'components/settings/SettingFilePicker.vue',
   'data-v-settings-row-file-picker-roles',
 )
+const browseButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', 'data-v-browse-button-roles')
+const generalStyle = compileScopedSfcStyle('components/settings/GeneralSettings.vue', 'data-v-general-browse-roles')
+const gameStyle = compileScopedSfcStyle('components/settings/GameSettings.vue', 'data-v-game-browse-roles')
 const colorPickerStyle = compileScopedSfcStyle(
   'components/settings/SettingColorPicker.vue',
   'data-v-settings-row-color-picker-roles',
@@ -261,20 +265,38 @@ describe('settings row control roles (compiled production SFC styles)', () => {
     expect(declaration(readOnly, 'cursor')).toBe('default')
     expect(declaration(readOnly, 'background')).toBe('var(--bg-tertiary)')
 
-    const browse = unconditionalRule(filePickerStyle, '.btn-browse', 'min-block-size')
-    expect(declaration(browse, 'min-block-size')).toBe('var(--control-min-block-size)')
-    expect(declaration(browse, 'font-size')).toBe('var(--control-font-size)')
-    expect(declaration(browse, 'font-weight')).toBe('var(--control-action-font-weight)')
+    const browse = unconditionalRule(browseButtonStyle, '.fun-button', 'height')
+    expect(declaration(browse, 'height')).toBe('var(--button-height)')
+    expect(declaration(browse, '--button-height')).toBe('36px')
+    expect(declaration(browse, 'font-size')).toBe('var(--button-font-size)')
     expect(declaration(browse, 'line-height')).toBe('var(--control-line-height)')
-    expect(declaration(browse, 'white-space')).toBe('nowrap')
-    expect(declaration(browse, 'background')).toBe('var(--action-secondary-bg)')
-    expect(declaration(browse, 'color')).toBe('var(--action-secondary-fg)')
-    expect(declaration(browse, 'border')).toBe('1px solid var(--action-secondary-border)')
-    expect(declaration(browse, 'border-radius')).toBe('var(--radius-md)')
-    expect(declaration(browse, 'transition')).toContain('transform')
-    const browseHover = unconditionalRule(filePickerStyle, '.btn-browse:hover', 'transform')
-    expect(declaration(browseHover, 'background')).toBe('var(--action-secondary-hover)')
-    expect(declaration(browseHover, 'transform')).toBe('translateY(-1px)')
+    expect(declaration(browse, 'font-weight')).toBe('var(--control-action-font-weight)')
+    expect(declaration(browse, 'transition-property')).toContain('background-color')
+    expect(declaration(browse, 'transition-property')).toContain('transform')
+    const browseHover = unconditionalRule(browseButtonStyle, '.fun-button--soft:hover:not(:disabled)', 'background')
+    expect(declaration(browseHover, 'background')).toBe('color-mix(in srgb, var(--button-tint) 10%, transparent)')
+    expect(reducedMotionTransitions(browseButtonStyle)).toEqual(['none'])
+
+    const coarseTargets: string[] = []
+    browseButtonStyle.root.walkAtRules('media', media => {
+      if (media.params !== '(pointer: coarse)') return
+      media.walkRules(rule => {
+        if (!rule.selectors.some(selector => matchesScopedSelector(browseButtonStyle, selector, '.fun-button'))) return
+        coarseTargets.push(declaration(rule, 'min-height'))
+      })
+    })
+    expect(coarseTargets).toEqual(['44px'])
+
+    for (const [style, selector] of [
+      [generalStyle, '.grm-desktop-general-settings__rows .btn-browse'],
+      [gameStyle, '.grm-desktop-game-settings-page .grm-desktop-game-settings-control .btn-browse'],
+    ] as const) {
+      expect(declaration(unconditionalRule(style, selector, 'min-height'), 'min-height')).toBe('44px')
+      const typography = unconditionalRule(style, selector, 'font-size')
+      expect(declaration(typography, 'font-size')).toBe('0.875rem')
+      expect(declaration(typography, 'font-weight')).toBe('600')
+      expect(declaration(typography, 'line-height')).toBe('1.5')
+    }
 
     const color = unconditionalRule(colorPickerStyle, '.color-input', 'inline-size')
     expect(declaration(color, 'inline-size')).toBe('var(--control-min-block-size)')
@@ -291,12 +313,14 @@ describe('settings row control roles (compiled production SFC styles)', () => {
       'outline',
     )
     const fileBrowseFocus = unconditionalRule(
-      filePickerStyle,
-      '.btn-browse:focus-visible',
+      browseButtonStyle,
+      '.fun-button:focus-visible',
       'outline',
     )
+    expect(declaration(fileBrowseFocus, 'outline')).toBe('2px solid var(--color-primary)')
+    expect(declaration(fileBrowseFocus, 'outline-offset')).toBe('2px')
     const colorFocus = unconditionalRule(colorPickerStyle, '.color-input:focus-visible', 'outline')
-    for (const focus of [inputFocus, fileInputFocus, fileBrowseFocus, colorFocus]) {
+    for (const focus of [inputFocus, fileInputFocus, colorFocus]) {
       expect(declaration(focus, 'outline')).toBe('2px solid var(--color-primary)')
       expect(declaration(focus, 'outline-offset')).toBe('2px')
       expect(declaration(focus, 'border-color')).toBe('var(--color-primary)')
@@ -321,7 +345,7 @@ describe('settings row control roles (compiled production SFC styles)', () => {
   it('preserves the rem token chain at 100, 125, and 150 percent without asserting rendered geometry', () => {
     const inputControl = unconditionalRule(inputStyle, '.setting-input', 'font-size')
     const fileControl = unconditionalRule(filePickerStyle, '.setting-input', 'font-size')
-    const browseControl = unconditionalRule(filePickerStyle, '.btn-browse', 'font-size')
+    const browseControl = unconditionalRule(browseButtonStyle, '.fun-button', '--button-font-size')
     const colorControl = unconditionalRule(colorPickerStyle, '.color-input', 'inline-size')
     const expected = [
       { scale: 1, title: 14, description: 12, controlFont: 14, controlSize: 44 },
@@ -340,9 +364,10 @@ describe('settings row control roles (compiled production SFC styles)', () => {
         expect(remAtScale(resolveTokenChain(declaration(title, 'font-size')), size.scale)).toBe(size.title)
         expect(remAtScale(resolveTokenChain(declaration(description, 'font-size')), size.scale)).toBe(size.description)
       }
-      for (const control of [inputControl, fileControl, browseControl]) {
+      for (const control of [inputControl, fileControl]) {
         expect(remAtScale(resolveTokenChain(declaration(control, 'font-size')), size.scale)).toBe(size.controlFont)
       }
+      expect(remAtScale(resolveTokenChain(declaration(browseControl, '--button-font-size')), size.scale)).toBe(size.controlFont)
       expect(remAtScale(resolveTokenChain(declaration(colorControl, 'inline-size')), size.scale)).toBe(size.controlSize)
     }
   })
@@ -549,6 +574,12 @@ describe('settings row control wrappers keep their native behavior', () => {
 
     expect(input.readOnly).toBe(true)
     expect(input.value).toBe('C:/synthetic/original')
+    const sharedBrowse = mounted.wrapper.getComponent(AppButton)
+    expect(sharedBrowse.element).toBe(browse.element)
+    expect(sharedBrowse.props('type')).toBe('secondary')
+    expect(sharedBrowse.props('size')).toBe('md')
+    expect(browse.classes()).toContain('fun-button--soft')
+    expect(browse.element.type).toBe('button')
     expect(browse.element.disabled).toBe(false)
     await browse.trigger('click')
     await flushPromises()

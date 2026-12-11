@@ -54,7 +54,6 @@ vi.mock('../../utils/NotificationService.ts', () => ({
     error: vi.fn(),
     warning: vi.fn(),
     info: vi.fn(),
-    testNotifications: vi.fn(),
   },
 }))
 
@@ -303,7 +302,6 @@ describe('消息与资料页头所有权', () => {
     const actionGroup = wrapper.get('.grm-desktop-message-toolbar__actions')
     expect(actionGroup.attributes('role')).toBe('group')
     expect(actionGroup.findAll('button').map(button => button.text().trim())).toEqual([
-      '测试通知',
       '清空所有',
       '刷新',
     ])

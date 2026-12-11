@@ -361,11 +361,11 @@ function installElectronApi(): void {
 }
 
 function installSaveManagerBoundaries(): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
     externalReadCalls += 1
-    return createSettingsFixture()
+    return { ok: true, source: 'stored', settings: createSettingsFixture() }
   })
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => recordExternalSave(settings))
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation((settings) => recordExternalSave(settings))
   vi.spyOn(saveManager, 'setDataDirectory').mockImplementation((path) => {
     setDataDirectoryCalls.push(path)
     return true
@@ -940,6 +940,8 @@ describe('SettingsView 父退出终止与取消边界', () => {
           resourceOpenWith: expect.objectContaining({ defaults: expect.objectContaining({ video: { mode: 'system' } }) }),
         })
       }
+      const parent = mounted.publicInstance as { settings: { autoCheckUpdates: boolean } }
+      parent.settings.autoCheckUpdates = false
       const previousSaveCount = saveCallsFor(mounted).length
       const heldSave = createDeferred<boolean>('basic final snapshot', () => false)
       queuedSaveResponses.push(heldSave)
@@ -1099,6 +1101,8 @@ describe('SettingsView 父退出终止与取消边界', () => {
       )
       if (!gamesButton) throw new Error('The real Games category button was not rendered.')
 
+      const parent = mounted.publicInstance as { settings: { autoCheckUpdates: boolean } }
+      parent.settings.autoCheckUpdates = false
       const finalSave = createDeferred<boolean>('held committed-owner final save', () => false)
       queuedSaveResponses.push(finalSave)
       const attemptId = 'terminal-committed-owner-attempt'
@@ -1193,6 +1197,8 @@ describe('SettingsView 父退出终止与取消边界', () => {
     try {
       mounted = await mountSettingsView('terminal-abort-drain')
       const backupToggle = requireSettingsToggle(mounted.host, 'settings.autoBackup.title')
+      const parent = mounted.publicInstance as { settings: { autoCheckUpdates: boolean } }
+      parent.settings.autoCheckUpdates = false
       const oldFinalSave = createDeferred<boolean>('aborted attempt final save', () => false)
       queuedSaveResponses.push(oldFinalSave)
 
@@ -1205,7 +1211,7 @@ describe('SettingsView 父退出终止与取消边界', () => {
       expectObservedPending(oldPrepare)
       expect(saveCallsFor(mounted)).toHaveLength(1)
       const oldSnapshot = saveCallsFor(mounted)[0]
-      expectSaveSnapshot(oldSnapshot, { autoBackupEnabled: false })
+      expectSaveSnapshot(oldSnapshot, { autoBackupEnabled: false, autoCheckUpdates: false })
       expect(oldFinalSave.isSettled()).toBe(false)
       expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toEqual([])
       expect(autoSaveFeedback.slice(mounted.autoSaveStart)).toEqual([])

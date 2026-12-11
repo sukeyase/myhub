@@ -187,7 +187,7 @@ describe('game launch tools typography roles (compiled production SFC style)', (
       { selector: '.game-launch-tools__notice', fontSize: '0.875rem', lineHeight: '1.5' },
       { selector: '.game-launch-tools__field', fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5' },
       { selector: '.game-launch-tools__field input', fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5' },
-      { selector: '.game-launch-tools__field select', fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5' },
+      { selector: '.game-launch-tools__field .fun-select', fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5' },
       { selector: '.game-launch-tools__button', fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5' },
     ]
     for (const role of bodyRoles) {

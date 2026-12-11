@@ -46,10 +46,9 @@
           <span class="setting-desc">{{ $t('settings.personalization.clearBackgroundDesc') }}</span>
         </label>
         <div class="setting-control">
-          <button class="btn-clear-background" @click="clearBackgroundImage">
-            <span class="btn-icon"><AppIcon name="trash" decorative size="16" /></span>
+          <AppButton type="danger" variant="ghost" icon="trash" class="btn-clear-background" @click="clearBackgroundImage">
             {{ $t('settings.personalization.clearButton') }}
-          </button>
+          </AppButton>
         </div>
       </div>
     </fieldset>
@@ -59,7 +58,7 @@
 <script lang="ts">
 import { markRaw, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AppIcon from '../common/AppIcon.vue'
+import AppButton from '../common/AppButton.vue'
 import notify from '../../utils/NotificationService'
 import SettingFilePicker from './SettingFilePicker.vue'
 import SettingInput from './SettingInput.vue'
@@ -90,7 +89,7 @@ export default {
     SettingFilePicker,
     SettingInput,
     SettingSelect,
-    AppIcon
+    AppButton
   },
   props: {
     updateBackground: { type: Function, required: true },
@@ -404,28 +403,5 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.btn-clear-background {
-  background: #ef4444;
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.9rem;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.3s ease;
-}
-
-.btn-clear-background:hover {
-  background: #dc2626;
-  transform: translateY(-1px);
-}
-
-.btn-icon {
-  font-size: 1rem;
-}
 </style>
 

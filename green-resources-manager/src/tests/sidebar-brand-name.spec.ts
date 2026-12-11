@@ -254,8 +254,12 @@ beforeEach(() => {
     isInitialized: notify.isInitialized,
   }
   installElectronApiMocks()
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (settings: any) => store.save(settings))
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    source: 'stored',
+    settings: store.load(),
+  }))
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(async (settings: any) => store.save(settings))
   vi.spyOn(saveManager, 'loadUserProfile').mockResolvedValue({
     name: '', joinDate: '', loginHistory: [], checkInDays: [], totalUsageTime: 0,
   } as any)

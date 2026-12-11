@@ -436,16 +436,16 @@ function installElectronApi() {
 }
 
 function installSaveManagerBoundaries(): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
     externalReadCalls += 1
-    return createSettingsFixture()
+    return { ok: true, source: 'stored', settings: createSettingsFixture() }
   })
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => {
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation((settings) => {
     externalSaveSnapshots.push(cloneValue(settings))
     notifySaveCallWaiters()
     const response = queuedSaveResponses.shift()
     if (!response) {
-      return Promise.reject(new Error('Unexpected SaveManager.saveSettings call without a queued Boolean result.'))
+      return Promise.reject(new Error('Unexpected SaveManager.saveSettingsDiff call without a queued Boolean result.'))
     }
     return response.promise
   })
@@ -849,18 +849,13 @@ async function runEditSaveScenario(
       () => false,
     )
     queuedSaveResponses.push(childSave)
-    let finalSave: Deferred<boolean> | null = null
-    if (scenario.outcome === 'true') {
-      finalSave = createDeferred<boolean>('parent final save ' + scenario.name, () => false)
-      queuedSaveResponses.push(finalSave)
-    }
 
     const saveButton = requireElement<HTMLButtonElement>(
       requireLaunchToolsDialog(),
       '[data-testid="launch-tool-save"]',
     )
     saveButton.click()
-    await withRealDeadline(waitForSaveCallCount(saveStart + 1, 'child SaveManager.saveSettings'), 'child save admission')
+    await withRealDeadline(waitForSaveCallCount(saveStart + 1, 'child SaveManager.saveSettingsDiff'), 'child save admission')
     await withRealDeadline(flushBoundedUiWork(), 'child save held state')
 
     expect(saveCallsSince(saveStart)).toEqual([cloneValue(EXPECTED_CANONICAL_WITH_EDIT)])
@@ -883,21 +878,8 @@ async function runEditSaveScenario(
     if (scenario.outcome === 'true') {
       childSave.resolve(true)
       await withRealDeadline(childSave.drained, 'drain successful child SaveManager Boolean')
-      await withRealDeadline(waitForSaveCallCount(saveStart + 2, 'parent final SaveManager.saveSettings'), 'parent final save admission')
-      await withRealDeadline(flushBoundedUiWork(), 'parent final save held state')
-
-      expect(saveCallsSince(saveStart)).toEqual([
-        cloneValue(EXPECTED_CANONICAL_WITH_EDIT),
-        cloneValue(EXPECTED_CANONICAL_WITH_EDIT),
-      ])
-      expect(finalSave?.isSettled()).toBe(false)
-      expectPending(prepareProbe)
-      expect(mounted.settingsSavedSnapshots.slice(eventStart))
-        .toEqual([cloneValue(EXPECTED_CANONICAL_WITH_EDIT)])
-
-      finalSave?.resolve(true)
-      await withRealDeadline(finalSave?.drained ?? Promise.resolve(), 'drain independent final SaveManager Boolean')
-      await expectExitResult(preparePromise, { ok: true }, 'complete parent prepare after final Boolean true')
+      await expectExitResult(preparePromise, { ok: true }, 'complete parent prepare after successful tool save')
+      expect(saveCallsSince(saveStart)).toEqual([cloneValue(EXPECTED_CANONICAL_WITH_EDIT)])
       expect(mounted.settingsSavedSnapshots.slice(eventStart)).toEqual([
         cloneValue(EXPECTED_CANONICAL_WITH_EDIT),
         cloneValue(EXPECTED_CANONICAL_WITH_EDIT),
@@ -908,7 +890,7 @@ async function runEditSaveScenario(
         { ok: true },
         'commit prepared Settings exit',
       )
-      expect(saveCallsSince(saveStart)).toHaveLength(2)
+      expect(saveCallsSince(saveStart)).toHaveLength(1)
       expectNoNativeOrSQLiteCalls()
       return
     }
@@ -1016,12 +998,6 @@ async function runRemovalConfirmationScenario(
     )
     expect(saveCallsSince(saveStart)).toEqual([])
 
-    let finalSave: Deferred<boolean> | null = null
-    if (scenario.outcome !== 'true') {
-      finalSave = createDeferred<boolean>('parent final save after canceled removal ' + scenario.name, () => false)
-      queuedSaveResponses.push(finalSave)
-    }
-
     if (scenario.outcome === 'false') confirmation.resolve(false)
     else if (scenario.outcome === 'reject') {
       confirmation.reject(new Error('synthetic removal confirmation rejection'))
@@ -1073,17 +1049,9 @@ async function runRemovalConfirmationScenario(
       return
     }
 
-    await withRealDeadline(waitForSaveCallCount(saveStart + 1, 'canceled removal parent final save'), 'parent final save after cancellation')
-    await withRealDeadline(flushBoundedUiWork(), 'parent final Boolean held after canceled removal')
-    expect(saveCallsSince(saveStart)).toEqual([cloneValue(EXPECTED_CANONICAL_WITH_SEED)])
-    expect(finalSave?.isSettled()).toBe(false)
-    expectPending(prepareProbe)
-    expect(mounted.settingsSavedSnapshots.slice(eventStart)).toEqual([])
+    await expectExitResult(preparePromise, { ok: true }, 'complete unchanged parent prepare after canceled removal')
+    expect(saveCallsSince(saveStart)).toEqual([])
     expectOriginalProfilePresent(mounted)
-
-    finalSave?.resolve(true)
-    await withRealDeadline(finalSave?.drained ?? Promise.resolve(), 'drain parent final Boolean after canceled removal')
-    await expectExitResult(preparePromise, { ok: true }, 'complete parent prepare after canceled removal')
     expect(mounted.settingsSavedSnapshots.slice(eventStart))
       .toEqual([cloneValue(EXPECTED_CANONICAL_WITH_SEED)])
 
@@ -1092,7 +1060,7 @@ async function runRemovalConfirmationScenario(
       { ok: true },
       'commit exit after canceled removal',
     )
-    expect(saveCallsSince(saveStart)).toHaveLength(1)
+    expect(saveCallsSince(saveStart)).toEqual([])
     expectNoNativeOrSQLiteCalls()
   } finally {
     await unmountSettingsView(mounted)
@@ -1260,7 +1228,7 @@ afterEach(async () => {
 })
 
 describe('真实设置启动工具保存与父页面退出交接', () => {
-  it('等待已接纳的工具保存及独立最终设置 Boolean 后才允许提交', async () => {
+  it('等待已接纳的工具保存确认后允许提交，不重复写入未改动设置', async () => {
     const scenarios: Array<{ name: string; outcome: 'true' | 'false' | 'reject' }> = [
       { name: 'save-true', outcome: 'true' },
       { name: 'save-false', outcome: 'false' },

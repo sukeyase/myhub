@@ -143,8 +143,8 @@
                   class="setting-input"
                   readonly
                 >
-                <button class="btn-browse" :disabled="!gameSettingsCanAcceptInput" @click="handleLocaleEmulatorBrowse">浏览</button>
-                <button class="btn-detect" :disabled="!gameSettingsCanAcceptInput" @click="handleLocaleEmulatorDetect">自动识别</button>
+                <AppButton type="secondary" class="btn-browse" :disabled="!gameSettingsCanAcceptInput" @click="handleLocaleEmulatorBrowse">浏览</AppButton>
+                <AppButton type="secondary" class="btn-detect" :disabled="!gameSettingsCanAcceptInput" @click="handleLocaleEmulatorDetect">自动识别</AppButton>
               </div>
             </div>
           </div>
@@ -155,10 +155,9 @@
               <span class="grm-desktop-game-settings-description">在文件管理器中打开截图保存文件夹</span>
             </div>
             <div class="grm-desktop-game-settings-row__control">
-              <button class="btn-open-screenshot-folder" :disabled="!gameSettingsCanAcceptInput" @click="openScreenshotFolder">
-                <span class="btn-icon"><AppIcon name="camera" decorative size="16" /></span>
+              <AppButton type="secondary" icon="camera" class="btn-open-screenshot-folder" :disabled="!gameSettingsCanAcceptInput" @click="openScreenshotFolder">
                 打开文件夹
-              </button>
+              </AppButton>
             </div>
           </div>
         </div>
@@ -175,7 +174,7 @@
 
 <script lang="ts">
 import { defineComponent, markRaw, type PropType } from 'vue'
-import AppIcon from '../common/AppIcon.vue'
+import AppButton from '../common/AppButton.vue'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService.ts'
 import SettingToggle from './SettingToggle.vue'
@@ -308,7 +307,7 @@ export default defineComponent({
     SettingSlider,
     SettingFilePicker,
     FunShortcutInput,
-    AppIcon,
+    AppButton,
     GameLaunchToolsSettings
   },
   props: {
@@ -1064,41 +1063,21 @@ export default defineComponent({
 
 .grm-desktop-game-settings-page :deep(.grm-desktop-game-settings-control .btn-browse),
 .grm-desktop-game-settings-custom-row--locale .btn-browse {
-  padding: 0.55rem 1rem;
-  border: 1px solid var(--color-primary-active);
-  border-radius: 0.55rem;
-  background: var(--color-primary-active);
-  color: var(--action-primary-fg);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
-  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.grm-desktop-game-settings-page :deep(.grm-desktop-game-settings-control .btn-browse:hover),
-.grm-desktop-game-settings-custom-row--locale .btn-browse:hover {
-  border-color: var(--color-primary-hover);
-  background: var(--color-primary-hover);
-}
 
 .grm-desktop-game-settings-custom-row--locale .btn-detect {
-  padding: 0.55rem 0.9rem;
-  border: 1px solid var(--grm-desktop-game-settings-divider);
-  border-radius: 0.55rem;
-  background: color-mix(in srgb, var(--bg-card) 78%, var(--color-primary-soft));
-  color: var(--text-primary);
   font: inherit;
   font-size: 0.875rem;
   line-height: 1.5;
   white-space: nowrap;
-  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.grm-desktop-game-settings-custom-row--locale .btn-detect:hover {
-  background: var(--color-primary-soft);
-}
 
 .grm-desktop-game-settings-page :deep(.grm-desktop-game-settings-control .fun-switch) {
   width: 52px;
@@ -1155,27 +1134,15 @@ export default defineComponent({
   align-items: center;
   justify-content: center;
   gap: 0.6rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 38%, var(--border-color));
-  border-radius: 0.6rem;
-  background: color-mix(in srgb, var(--bg-card) 76%, var(--color-primary-soft));
-  color: var(--text-primary);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.5;
-  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.grm-desktop-game-settings-row__control .btn-open-screenshot-folder:hover {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-}
 
-.grm-desktop-game-settings-row__control .btn-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+
+.grm-desktop-game-settings-row__control :deep(.btn-open-screenshot-folder .fun-button__icon) {
   line-height: 1;
 }
 

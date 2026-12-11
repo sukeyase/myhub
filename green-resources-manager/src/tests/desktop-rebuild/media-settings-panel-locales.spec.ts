@@ -79,10 +79,10 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
     }
     expect(wrapper.text()).not.toContain(`settings.${namespace}.`)
     if (locale === 'en') expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/)
-    for (const input of wrapper.findAll('input, select')) {
+    for (const input of wrapper.findAll<HTMLInputElement | HTMLButtonElement>('input, button[role="combobox"]')) {
       const id = input.attributes('id')
       expect(id).toBeTruthy()
-      expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
+      expect(wrapper.get<HTMLLabelElement>(`label[for="${id}"]`).element.control).toBe(input.element)
     }
     expect(wrapper.text()).toContain(i18n.global.t(`settings.${namespace}.${unit}`))
     if (namespace === 'novels') {
@@ -112,7 +112,9 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
     const selector = namespace === 'images' ? 'section[aria-labelledby="image-settings-render-title"] select' : 'select'
     const select = f.wrapper.get<HTMLSelectElement>(selector)
     await select.setValue(namespace === 'images' ? 'low' : 'internal')
-    ;(select.element as HTMLSelectElement).focus()
+    const triggerSelector = selector.replace(/select$/, 'button[role="combobox"]')
+    const trigger = f.wrapper.get<HTMLButtonElement>(triggerSelector)
+    trigger.element.focus()
     const snapshot = JSON.stringify(f.settings)
     const emitCount = f.wrapper.emitted('update:settings')?.length
     const options = f.wrapper.findAll('option').map(option => option.attributes('value'))
@@ -121,7 +123,8 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
       await nextTick()
       expect(f.wrapper.vm).toBe(instance)
       expect(f.wrapper.get(selector).element).toBe(select.element)
-      expect(document.activeElement).toBe(select.element)
+      expect(f.wrapper.get(triggerSelector).element).toBe(trigger.element)
+      expect(document.activeElement).toBe(trigger.element)
       expect(JSON.stringify(f.settings)).toBe(snapshot)
       expect(f.wrapper.emitted('update:settings')?.length).toBe(emitCount)
       expect(f.wrapper.findAll('option').map(option => option.attributes('value'))).toEqual(options)

@@ -47,8 +47,12 @@ beforeEach(async () => {
     recommendations: { enabled: true },
     appearance: JSON.parse(JSON.stringify(DEFAULT_APPEARANCE)),
   })
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    source: 'stored',
+    settings: store.load(),
+  }))
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(async (s: any) => store.save(s))
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
   ;(window as any).electronAPI = {
@@ -192,7 +196,7 @@ describe('背景立即应用（事件恰好一次）', () => {
 
 describe('非法更新零副作用', () => {
   it('非法值不修改 DOM / settings / 不触发保存与事件', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     const w = await mountSettings()
     const vm = w.vm as any
     saveSpy.mockClear()

@@ -58,13 +58,6 @@ async function setField(testId: string, value: string): Promise<void> {
   await flushPromises()
 }
 
-async function setSelect(testId: string, value: string): Promise<void> {
-  const field = find<HTMLSelectElement>('[data-testid="' + testId + '"]')
-  field.value = value
-  field.dispatchEvent(new Event('change', { bubbles: true }))
-  await flushPromises()
-}
-
 function deferred<T>(fallback: T): { promise: Promise<T>; resolve(value: T): void } {
   let resolvePromise!: (value: T) => void
   let settled = false
@@ -132,7 +125,16 @@ describe('GameLaunchToolsSettings', () => {
 
     await click('[data-testid=\"launch-tools-add\"]')
     await setField('launch-tool-name', '同名工具')
-    await setSelect('launch-tool-kind', 'ons')
+    const kindSelect = find<HTMLSelectElement>('[data-testid="launch-tool-kind"]')
+    const kindTrigger = find<HTMLButtonElement>('button[role="combobox"]')
+    const label = find<HTMLLabelElement>('label[for="' + kindTrigger.id + '"]')
+    expect(label.control).toBe(kindTrigger)
+    kindTrigger.focus()
+    for (const key of ['Home', 'ArrowDown', 'Enter']) {
+      kindTrigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await nextTick()
+    }
+    expect(kindSelect.value).toBe('ons')
     await setField('launch-tool-path', ' D:\\Demo Tools\\runner.exe ')
     await click('[data-testid=\"launch-tool-save\"]')
 

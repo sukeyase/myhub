@@ -542,11 +542,11 @@ function installElectronApi(scope: OwnedScope): void {
 }
 
 function installSaveManagerBoundaries(scope: OwnedScope): void {
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => {
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => {
     const actor = requireActiveActor(scope, 'settings read')
-    return cloneValue(actor.fixture) as Awaited<ReturnType<SaveManagerInstance['loadSettings']>>
+    return { ok: true, source: 'stored', settings: cloneValue(actor.fixture) }
   })
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation((settings) => {
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation((settings) => {
     const snapshot = cloneValue(settings) as Record<string, unknown>
     const context = snapshot.context
     const fixtureId = typeof context === 'object' && context !== null

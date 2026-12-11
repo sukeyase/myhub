@@ -266,8 +266,12 @@ beforeEach(async () => {
     customAppTitle: '旧标题',
     minimizeToTray: true,
   })
-  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
+  vi.spyOn(saveManager, 'loadSettingsResult').mockImplementation(async () => ({
+    ok: true,
+    source: 'stored',
+    settings: store.load(),
+  }))
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockImplementation(async (s: any) => store.save(s))
   vi.spyOn(saveManager, 'loadUserProfile').mockResolvedValue({
     name: '', joinDate: '', loginHistory: [], checkInDays: [], totalUsageTime: 0,
   } as any)
@@ -308,7 +312,7 @@ describe('主窗口真实启动链', () => {
   })
 
   it('SaveManager 初始化后调用唯一 appearance 入口：应用 + 迁移保存一次', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     const router = await makeRouter('home')
     const w = await mountApp(router)
 
@@ -351,7 +355,7 @@ describe('主窗口真实启动链', () => {
       },
       customAppTitle: '保留设置',
     })
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     saveSpy.mockClear()
 
     const w = await mountApp(await makeRouter('home'))
@@ -386,7 +390,7 @@ describe('主窗口真实启动链', () => {
   })
 
   it('无迁移需求（已含完整 appearance）→ 不重复保存', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     saveSpy.mockClear()
     store.save({
       theme: 'auto',
@@ -412,10 +416,14 @@ describe('主窗口真实启动链', () => {
   })
 
   it('appearance 初始化失败 → 回退 auto，不丢失原设置（不保存）', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     saveSpy.mockClear()
-    // loadSettings 始终失败（loadLastView 等前置调用也会消费；init 捕获 → 回退 auto）
-    vi.spyOn(saveManager, 'loadSettings').mockRejectedValue(new Error('boom'))
+    // 读取持续失败，启动回退到 auto
+    vi.mocked(saveManager.loadSettingsResult).mockResolvedValue({
+      ok: false,
+      code: 'SETTINGS_READ_FAILED',
+      settings: {},
+    })
     const router = await makeRouter('home')
     const w = await mountApp(router)
     await vi.waitFor(() => {
@@ -458,7 +466,7 @@ describe('主窗口真实启动链', () => {
 
 describe('folder window 启动链', () => {
   it('folder window 也初始化 appearance（每个 renderer 一套监听）', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     const router = await makeRouter('folder-window')
     const w = await mountApp(router)
     await waitAppearance()

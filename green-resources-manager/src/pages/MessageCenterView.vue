@@ -3,37 +3,31 @@
     <div class="message-reading-surface" data-reading-surface="module">
       <AppPageHeader
         class="grm-desktop-message-toolbar"
+        layout="page"
         :title="messagePageTitle"
         :description="messagePageDescription"
         icon="messages"
         :scene-readable="true"
       >
         <template #actions>
-          <div class="grm-desktop-message-toolbar__actions" role="group" aria-label="信息中心操作">
-          <button
-            type="button"
-            class="grm-desktop-message-toolbar__button grm-desktop-message-toolbar__button--secondary"
-            @click="testNotifications"
-          >
-            <span class="grm-desktop-message-toolbar__label">测试通知</span>
-          </button>
-          <button
-            type="button"
-            class="grm-desktop-message-toolbar__button grm-desktop-message-toolbar__button--secondary"
-            @click="clearAllMessages"
-            :disabled="messages.length === 0"
-          >
-            <span class="grm-desktop-message-toolbar__icon"><AppIcon name="trash" decorative size="16" /></span>
-            <span class="grm-desktop-message-toolbar__label">清空所有</span>
-          </button>
-          <button
-            type="button"
-            class="grm-desktop-message-toolbar__button grm-desktop-message-toolbar__button--primary"
-            @click="refreshMessages"
-          >
-            <span class="grm-desktop-message-toolbar__icon"><AppIcon name="refresh" decorative size="16" /></span>
-            <span class="grm-desktop-message-toolbar__label">刷新</span>
-          </button>
+          <div class="grm-desktop-message-toolbar__actions" role="group" :aria-label="messageControls.toolbar">
+            <AppButton
+              class="message-clear"
+              type="danger"
+              variant="soft"
+              size="sm"
+              icon="trash"
+              :disabled="messages.length === 0"
+              @click="clearAllMessages"
+            >{{ messageControls.clear }}</AppButton>
+            <AppButton
+              class="message-refresh"
+              type="secondary"
+              variant="soft"
+              size="sm"
+              icon="refresh"
+              @click="refreshMessages"
+            >{{ messageControls.refresh }}</AppButton>
           </div>
         </template>
       </AppPageHeader>
@@ -71,38 +65,30 @@
             <h4 class="message-title">{{ message.title }}</h4>
             <p class="message-text" v-if="message.content">{{ message.content }}</p>
 
-            <div class="message-actions">
-              <button
+            <div class="message-actions" role="group" :aria-label="messageControls.rowActions">
+              <AppIconButton
                 v-if="!message.read"
-                class="action-btn action-mark-read"
-                type="button"
+                class="action-mark-read"
+                icon="check-circle"
+                size="sm"
+                :label="messageControls.markRead"
                 @click="markMessageAsRead(message.id)"
-                title="标为已读"
-                aria-label="标为已读"
-              >
-                <span class="action-icon"><AppIcon name="check-circle" decorative size="16" /></span>
-                <span>标为已读</span>
-              </button>
-              <button
-                class="action-btn action-copy"
-                type="button"
+              />
+              <AppIconButton
+                class="action-copy"
+                icon="clipboard"
+                size="sm"
+                :label="messageControls.copy"
                 @click="copyMessage(message)"
-                title="复制消息"
-                aria-label="复制消息"
-              >
-                <span class="action-icon"><AppIcon name="clipboard" decorative size="16" /></span>
-                <span>复制</span>
-              </button>
-              <button
-                class="action-btn action-delete"
-                type="button"
+              />
+              <AppIconButton
+                class="action-delete"
+                icon="trash"
+                size="sm"
+                danger
+                :label="messageControls.delete"
                 @click="removeMessage(message.id)"
-                title="删除消息"
-                aria-label="删除消息"
-              >
-                <span class="action-icon"><AppIcon name="trash" decorative size="16" /></span>
-                <span>删除</span>
-              </button>
+              />
             </div>
           </div>
         </div>
@@ -154,6 +140,8 @@ import type { NotificationMessage } from '../fun-ui/feedback/Notification/Notifi
 import notificationService from '../utils/NotificationService.ts'
 import notificationStore from '../fun-ui/feedback/Notification/NotificationStore'
 import confirmService from '../utils/ConfirmService'
+import AppButton from '../components/common/AppButton.vue'
+import AppIconButton from '../components/common/AppIconButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import MessageFilterBar from '../components/message-center/MessageFilterBar.vue'
@@ -168,6 +156,8 @@ type MessageTab = {
 }
 
 type ReadMessages = () => NotificationMessage[] | Promise<NotificationMessage[]>
+
+const focusedActions = new WeakMap<Element, { button: HTMLButtonElement; row: Element | null; index: number }>()
 
 const messageTabs: Omit<MessageTab, 'count'>[] = [
   { type: 'all', label: '全部', icon: 'clipboard' },
@@ -195,7 +185,7 @@ function messageIdentityWitness(message: NotificationMessage): string {
 
 export default defineComponent({
   name: 'MessageCenterView',
-  components: { AppIcon, AppPageHeader, MessageFilterBar },
+  components: { AppButton, AppIconButton, AppIcon, AppPageHeader, MessageFilterBar },
   data() {
     return {
       activeTab: 'all',
@@ -210,6 +200,18 @@ export default defineComponent({
     }
   },
   computed: {
+    messageControls() {
+      const t = (key: string) => i18n.global.t('messages.center.' + key)
+      return {
+        toolbar: t('toolbar'),
+        clear: t('clear'),
+        refresh: t('refresh'),
+        rowActions: t('rowActions'),
+        markRead: t('markRead'),
+        copy: t('copy'),
+        delete: t('delete'),
+      }
+    },
     messagePageTitle(): string {
       return i18n.global.t('views.messages.name')
     },
@@ -398,10 +400,6 @@ export default defineComponent({
         }
       })
     },
-    testNotifications(): void {
-      if (!this.viewIsActive) return
-      notifySafely(() => notificationService.testNotifications())
-    },
   },
   watch: {
     searchQuery(): void {
@@ -422,6 +420,34 @@ export default defineComponent({
     })
     this.loadMessages()
   },
+  beforeUpdate() {
+    const root = this.$el as HTMLElement
+    const button = root.ownerDocument.activeElement
+    if (!(button instanceof HTMLButtonElement) || !root.contains(button)) return
+    if (!button.matches('.message-actions button, .message-clear')) return
+    const row = button.closest('.message-item')
+    const index = row ? Array.from(root.querySelectorAll('.message-item')).indexOf(row) : -1
+    focusedActions.set(root, { button, row, index })
+  },
+  updated() {
+    const root = this.$el as HTMLElement
+    const previous = focusedActions.get(root)
+    if (!previous) return
+    focusedActions.delete(root)
+
+    const active = root.ownerDocument.activeElement
+    if (active === previous.button && !previous.button.disabled && root.contains(previous.button)) return
+    if (active !== previous.button && active !== root.ownerDocument.body) return
+
+    const rows = root.querySelectorAll('.message-item')
+    const row = previous.row && root.contains(previous.row)
+      ? previous.row
+      : rows[Math.min(previous.index, rows.length - 1)]
+    const action = previous.button.matches('.action-delete') ? '.action-delete' : '.action-copy'
+    const target = row?.querySelector<HTMLButtonElement>(action)
+      ?? root.querySelector<HTMLButtonElement>('.message-refresh')
+    target?.focus()
+  },
   beforeUnmount() {
     this.viewIsActive = false
     this.loadRequest += 1
@@ -433,32 +459,17 @@ export default defineComponent({
 
 <style scoped>
 .message-center-view {
-  padding: 20px;
+  box-sizing: border-box;
+  padding-inline: var(--page-gutter-x);
+  padding-block-end: var(--spacing-lg);
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--spacing-lg);
 }
 
 .message-reading-surface {
   display: contents;
-}
-
-/* 信息中心工具栏 */
-.grm-desktop-message-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-  min-width: 0;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-xs);
-  flex: 0 0 auto;
-  margin-block: 0;
 }
 
 .grm-desktop-message-toolbar__actions {
@@ -471,67 +482,6 @@ export default defineComponent({
   max-width: 100%;
 }
 
-.grm-desktop-message-toolbar__button {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
-  min-width: 44px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  transition: background-color 160ms ease, border-color 160ms ease;
-}
-
-.grm-desktop-message-toolbar__button:hover:not(:disabled) {
-  background: var(--bg-popover);
-  border-color: var(--color-primary);
-}
-
-.grm-desktop-message-toolbar__button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.grm-desktop-message-toolbar__button:disabled {
-  opacity: 0.56;
-  cursor: not-allowed;
-}
-
-.grm-desktop-message-toolbar__button--primary {
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
-}
-
-.grm-desktop-message-toolbar__button--primary:hover:not(:disabled) {
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary-hover);
-}
-
-.grm-desktop-message-toolbar__icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-}
-
-.grm-desktop-message-toolbar__label {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-/* 筛选和搜索 */
 /* 消息列表 */
 .messages-container {
   flex: 1;
@@ -690,38 +640,9 @@ export default defineComponent({
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--spacing-xs);
   max-width: 100%;
-  margin-top: 12px;
-}
-
-.action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 76px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.action-btn:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-}
-
-.action-btn:focus-visible {
-  outline: 2px solid var(--accent-color);
-  outline-offset: 2px;
+  margin-top: var(--spacing-sm);
 }
 
 /* 分页 */
@@ -774,52 +695,24 @@ export default defineComponent({
   gap: var(--spacing-lg);
   min-height: 0;
   min-width: 0;
-  padding: var(--spacing-lg);
+  border-width: 0;
+  outline: 1px solid var(--border-color);
+  outline-offset: -1px;
   border-radius: var(--radius-xl);
 }
 
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar) {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--secondary),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--secondary),
 :global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .page-btn),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .page-btn),
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-btn),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-btn) {
+:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .page-btn) {
   background: var(--action-secondary-bg);
   border-color: var(--action-secondary-border);
   color: var(--action-secondary-fg);
 }
 
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--secondary:hover:not(:disabled)),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--secondary:hover:not(:disabled)),
 :global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .page-btn:hover:not(:disabled)),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .page-btn:hover:not(:disabled)),
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-btn:hover),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-btn:hover) {
+:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .page-btn:hover:not(:disabled)) {
   background: var(--action-secondary-hover);
   border-color: var(--action-secondary-border);
   color: var(--action-secondary-fg);
-}
-
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--primary),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--primary) {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--action-primary-fg);
-}
-
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--primary:hover:not(:disabled)),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .grm-desktop-message-toolbar__button--primary:hover:not(:disabled)) {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
 }
 
 :global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .messages-container),
@@ -847,15 +740,6 @@ export default defineComponent({
   color: var(--text-primary);
 }
 
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-delete),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-delete),
-:global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-btn.action-delete:hover),
-:global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .action-btn.action-delete:hover) {
-  background: var(--status-error-soft);
-  border-color: var(--status-error);
-  color: var(--status-error);
-}
-
 :global([data-theme="b"][data-color-scheme="light"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .pagination),
 :global([data-theme="b"][data-color-scheme="dark"] .message-center-view > .message-reading-surface[data-reading-surface="module"] .pagination) {
   padding: var(--spacing-lg) 0 0;
@@ -867,28 +751,6 @@ export default defineComponent({
 
 /* 响应式 */
 @media (max-width: 768px) {
-  .message-center-view {
-    padding: 12px;
-  }
-  
-  .grm-desktop-message-toolbar {
-    padding: var(--spacing-sm);
-  }
-  
-  .grm-desktop-message-toolbar__actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .grm-desktop-message-toolbar :deep(.app-page-header__actions) {
-    flex-basis: 100%;
-    width: 100%;
-  }
-
-  .grm-desktop-message-toolbar__button {
-    flex: 1 1 9rem;
-  }
-  
   .message-list {
     padding: 12px;
     gap: 12px;
@@ -913,9 +775,4 @@ export default defineComponent({
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .grm-desktop-message-toolbar__button {
-    transition: none;
-  }
-}
 </style>

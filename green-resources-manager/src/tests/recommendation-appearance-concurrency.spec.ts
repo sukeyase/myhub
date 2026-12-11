@@ -24,8 +24,13 @@ const originalLanguage = getCurrentLanguage()
 
 beforeEach(async () => {
   setLanguage('zh-CN')
-  vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({ recommendations: { enabled: true }, theme: 'auto' } as any)
-  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (_s: any) => true)
+  vi.spyOn(saveManager, 'loadSettingsResult').mockResolvedValue({
+    ok: true,
+    source: 'stored',
+    settings: { recommendations: { enabled: true }, theme: 'auto' },
+  })
+  vi.spyOn(saveManager, 'saveSettingsDiff').mockResolvedValue(true)
+  vi.spyOn(saveManager, 'saveSettingsPatch').mockResolvedValue(true)
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
   ;(window as any).electronAPI = {
@@ -97,14 +102,15 @@ function changeAppearance(vm: any, mutate: (settings: any) => any) {
 describe('① toggle 成功期间修改 appearance', () => {
   it('pending 中修改 appearance → 进入 deferred、无普通保存；finalize 持久化最新 appearance + committed 推荐', async () => {
     let resolveToggleSave: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
 
     const { w } = await mountSettings()
     const vm = w.vm as any
     const oldRevision = vm.recDeferredRevision
     // 挂载期迁移保存已消费；挂起 mock 在此之后设置
     saveSpy.mockClear()
-    saveSpy.mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))
+    const patchSpy = vi.mocked(saveManager.saveSettingsPatch)
+    patchSpy.mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))
 
     // 推荐开关请求进入 pending（saveSettings 挂起）
     const togglePromise = vm.handleRecommendationsToggleRequest(false)
@@ -121,7 +127,8 @@ describe('① toggle 成功期间修改 appearance', () => {
     expect(vm.recDeferredRevision).toBe(oldRevision + 1)
     expect(vm.settings.appearance.density).toBe('compact')
     // 挂起期间没有发生第二次普通保存（只有 toggle 自身的那一次调用）
-    expect(saveSpy).toHaveBeenCalledTimes(1)
+    expect(patchSpy).toHaveBeenCalledExactlyOnceWith({ recommendations: { enabled: false } })
+    expect(saveSpy).not.toHaveBeenCalled()
 
     // pending 结束 → finalize
     resolveToggleSave(true)
@@ -143,16 +150,16 @@ describe('② toggle 失败/回滚期间修改 appearance', () => {
   it('toggle 保存失败回滚 → appearance 仍在 deferred 快照中、不被回滚覆盖', async () => {
     let resolveToggleSave: (v: boolean) => void = () => {}
     let resolveDeferredSave: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
 
     const { w } = await mountSettings()
     const vm = w.vm as any
     vm.recCommittedEnabled = true
     // 挂载期迁移保存已消费；挂起 mock 在此之后设置
     saveSpy.mockClear()
-    saveSpy
-      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))   // toggle 自身保存（挂起）
-      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveDeferredSave = r })) // deferred 保存（挂起）
+    vi.mocked(saveManager.saveSettingsPatch)
+      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))
+    saveSpy.mockImplementationOnce(() => new Promise<boolean>(r => { resolveDeferredSave = r }))
 
     const togglePromise = vm.handleRecommendationsToggleRequest(false)
     await flushPromises()
@@ -190,12 +197,12 @@ describe('③ 连续两个 toggle 与 appearance 交错', () => {
   it('最终值 = 最后一次 committed 推荐 + 最新 appearance', async () => {
     let resolveFirst: (v: boolean) => void = () => {}
     let resolveSecond: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
 
     const { w } = await mountSettings()
     const vm = w.vm as any
     saveSpy.mockClear()
-    saveSpy
+    vi.mocked(saveManager.saveSettingsPatch)
       .mockImplementationOnce(() => new Promise<boolean>(r => { resolveFirst = r }))
       .mockImplementationOnce(() => new Promise<boolean>(r => { resolveSecond = r }))
 
@@ -233,15 +240,15 @@ describe('③ 连续两个 toggle 与 appearance 交错', () => {
 describe('④ deferred 保存失败有界重试', () => {
   it('首次 deferred 保存失败 → 重试（≤2 次）→ 成功', async () => {
     let resolveToggleSave: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
 
     const { w } = await mountSettings()
     const vm = w.vm as any
     saveSpy.mockClear()
     // toggle 自身保存挂起（1 次），deferred 第 1 次失败、第 2 次成功（有界重试上限 2）
-    saveSpy
-      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))
-      .mockResolvedValueOnce(false)
+    const patchSpy = vi.mocked(saveManager.saveSettingsPatch)
+    patchSpy.mockImplementationOnce(() => new Promise<boolean>(r => { resolveToggleSave = r }))
+    saveSpy.mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true)
 
     const togglePromise = vm.handleRecommendationsToggleRequest(false)
@@ -261,17 +268,20 @@ describe('④ deferred 保存失败有界重试', () => {
 
     expect(vm.recDeferredDirty).toBe(false)
     expect(vm.recDeferredAttempts).toBe(0)
-    expect(saveSpy).toHaveBeenCalledTimes(3) // 1 toggle + 2 deferred（失败 → 重试成功）
+    expect(patchSpy).toHaveBeenCalledExactlyOnceWith({ recommendations: { enabled: false } })
+    expect(saveSpy).toHaveBeenCalledTimes(2)
     w.unmount()
   })
 
   it('deferred 全部失败 → 有界重试（≤2）且只通知一次', async () => {
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
     // deferred 保存全部失败（本用例不触发 toggle 自身保存）
     saveSpy.mockRejectedValue(new Error('deferred save failed'))
 
     const { w } = await mountSettings()
     const vm = w.vm as any
+    changeAppearance(vm, s => applyAppearancePath(s, 'appearance.density', 'compact').settings)
+    await vm.$nextTick()
     // 手动构造 deferred 状态（对应 pending 中修改 appearance 后的状态）
     vm.recDeferredDirty = true
     vm.recDeferredRevision = 5
@@ -310,8 +320,9 @@ describe('⑤ 不丢其他 settings 字段', () => {
 
     // pending toggle + appearance 修改 → deferred → finalize
     let resolveSave: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
-    saveSpy.mockImplementationOnce(() => new Promise<boolean>(r => { resolveSave = r }))
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
+    vi.mocked(saveManager.saveSettingsPatch)
+      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveSave = r }))
     const togglePromise = vm.handleRecommendationsToggleRequest(false)
     await flushPromises()
     changeAppearance(vm, s => applyAppearancePath(s, 'appearance.fontScale', 1.125).settings)
@@ -336,14 +347,17 @@ describe('⑥ 旧异步结果不得覆盖新状态', () => {
   it('旧 finalize 晚到（revision 不匹配）不清理新 dirty、不覆盖新 appearance', async () => {
     let oldResolve: (v: boolean) => void = () => {}
     let resolveNewToggle: (v: boolean) => void = () => {}
-    const saveSpy = vi.mocked(saveManager.saveSettings)
+    const saveSpy = vi.mocked(saveManager.saveSettingsDiff)
 
     const { w } = await mountSettings()
     const vm = w.vm as any
     saveSpy.mockClear()
-    saveSpy
-      .mockImplementationOnce(() => new Promise<boolean>(r => { oldResolve = r }))       // 旧 finalize 的 deferred 保存
-      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveNewToggle = r })) // 新 toggle 自身保存
+    saveSpy.mockImplementationOnce(() => new Promise<boolean>(r => { oldResolve = r }))
+    vi.mocked(saveManager.saveSettingsPatch)
+      .mockImplementationOnce(() => new Promise<boolean>(r => { resolveNewToggle = r }))
+
+    changeAppearance(vm, s => applyAppearancePath(s, 'appearance.density', 'compact').settings)
+    await vm.$nextTick()
 
     vm.recDeferredDirty = true
     vm.recDeferredRevision = 1

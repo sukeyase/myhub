@@ -114,7 +114,9 @@
       <div v-if="noticeText" class="favorites-notice">{{ noticeText }}</div>
       <div v-if="reloadFailed" class="favorites-notice favorites-notice-error">
         {{ $t('common.favorites.reloadFailed') }}
-        <button class="favorites-retry-inline" @click="retry">{{ $t('common.favorites.retry') }}</button>
+        <AppButton type="danger" size="sm" variant="soft" class="favorites-retry-inline" @click="retry">
+          {{ $t('common.favorites.retry') }}
+        </AppButton>
       </div>
 
       <p
@@ -130,14 +132,12 @@
       <AppStateBlock v-if="loading" state="loading" :description="$t('common.favorites.loading')" />
 
       <!-- 数据库失败状态（AppStateBlock） -->
-      <AppStateBlock
-        v-else-if="loadError"
-        state="error"
-        :title="$t('common.favorites.loadErrorTitle')"
-        icon="warning"
-        :action-label="$t('common.favorites.retry')"
-        @action="retry"
-      />
+      <div v-else-if="loadError" class="favorites-load-error">
+        <AppStateBlock state="error" :title="$t('common.favorites.loadErrorTitle')" icon="warning" />
+        <AppButton type="danger" size="sm" variant="soft" class="app-state-block__action" @click="retry">
+          {{ $t('common.favorites.retry') }}
+        </AppButton>
+      </div>
 
       <!-- 空状态：区分"无任何收藏"与"筛选无结果" -->
       <AppStateBlock
@@ -592,15 +592,16 @@ export default defineComponent({
   max-width: 100%;
 }
 
-.favorites-retry-inline {
-  padding: 4px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
+.favorites-load-error {
+  display: grid;
+  justify-items: center;
+  gap: var(--spacing-md);
+  padding-block: var(--spacing-2xl);
 }
 
+.favorites-load-error :deep(.app-state-block) {
+  padding-block: 0;
+}
 
 .favorites-filters {
   display: flex;
@@ -638,11 +639,29 @@ export default defineComponent({
 }
 
 .favorites-type-chip,
-.favorites-tag-chip {
-  min-height: 2.75rem;
+.favorites-tag-chip,
+.favorites-selected-tag {
+  min-height: 32px;
   max-width: 100%;
   text-align: left;
   white-space: normal;
+}
+
+.favorites-filters .app-chip,
+.favorites-selected-tags .app-chip {
+  border-color: transparent;
+  font-size: var(--font-size-compact, 13px);
+}
+
+.favorites-filters .app-chip:hover:not(:disabled),
+.favorites-selected-tags .app-chip:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-primary-soft);
+}
+
+.favorites-filters .app-chip--active,
+.favorites-selected-tags .app-chip {
+  background: var(--color-primary-soft);
 }
 
 .favorites-type-content,
@@ -687,11 +706,21 @@ export default defineComponent({
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  min-height: 2.75rem;
+  min-height: 32px;
+  box-sizing: border-box;
   padding-block: var(--spacing-xs);
   color: var(--text-primary);
   cursor: pointer;
   list-style: none;
+}
+
+@media (pointer: coarse) {
+  .favorites-type-chip,
+  .favorites-tag-chip,
+  .favorites-selected-tag,
+  .favorites-tag-summary {
+    min-height: 44px;
+  }
 }
 
 .favorites-tag-summary::-webkit-details-marker {
@@ -745,13 +774,6 @@ export default defineComponent({
   align-items: center;
   gap: var(--spacing-sm);
   min-width: 0;
-}
-
-.favorites-selected-tag {
-  min-height: 2.75rem;
-  max-width: 100%;
-  text-align: left;
-  white-space: normal;
 }
 
 .favorites-selected-tag-content {
