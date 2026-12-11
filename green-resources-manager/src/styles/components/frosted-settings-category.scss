@@ -52,6 +52,7 @@
 :root[data-surface-material="frosted"] .settings-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__header {
   background: var(--surface-chrome-background, var(--bg-card));
   background-image: var(--surface-sheet-highlight, none);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
   border-block-end-color: var(--surface-border-color, var(--border-color));
   backdrop-filter: var(--surface-sheet-filter, none);
   -webkit-backdrop-filter: var(--surface-sheet-filter, none);
@@ -65,7 +66,7 @@
 
 /* One readable main sheet for settings, rather than a card around every option. */
 :root[data-surface-material="frosted"] .settings-view .settings-main {
-  background: var(--surface-card-background, var(--bg-card));
+  background: var(--surface-sheet-background, var(--bg-card));
   background-image: var(--surface-sheet-highlight, none);
   backdrop-filter: var(--surface-sheet-filter, none);
   -webkit-backdrop-filter: var(--surface-sheet-filter, none);
@@ -81,9 +82,11 @@
   box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
 }
 
-/* Drawers overlap content, so use the denser popover role. Keep their scrims. */
+/* Open drawers retain the sheet material and their existing scrims. */
 :root[data-surface-material="frosted"] :is(.settings-workspace, .category-center-workspace__shell) > .adaptive-workspace-shell__panel.adaptive-workspace-shell__panel--overlay {
-  background-color: var(--surface-popover-background, var(--bg-popover));
+  background-color: var(--surface-sheet-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight, none);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
   backdrop-filter: var(--surface-sheet-filter, none);
   -webkit-backdrop-filter: var(--surface-sheet-filter, none);
 }
@@ -179,8 +182,9 @@
    guidance stays compact/clear, and overlays retain their denser owner. */
 :root[data-surface-material="frosted"] .category-center
 .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay):not(:has(.category-center-workspace__guide)) {
-  background: var(--surface-card-background, var(--bg-card));
+  background: var(--surface-sheet-background, var(--bg-card));
   background-image: var(--surface-sheet-highlight, none);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
   backdrop-filter: var(--surface-sheet-filter, none);
   -webkit-backdrop-filter: var(--surface-sheet-filter, none);
 }

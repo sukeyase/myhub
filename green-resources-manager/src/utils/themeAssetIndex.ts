@@ -249,7 +249,7 @@ export const APP_MARK_BY_PACK: Readonly<Record<BuiltinThemePack, string>> = Obje
 })
 
 // ---------------------------------------------------------------------------
-// 全量冻结索引（561 个运行时文件：A146/B147/D268）
+// 全量冻结索引（573 个运行时文件：A149/B150/D274）
 // ---------------------------------------------------------------------------
 
 const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])

@@ -49,6 +49,32 @@ describe('continuous category/resource workspace composition', () => {
     expect(css(shellPath, '.adaptive-workspace-shell')['box-shadow']).toBe('var(--shadow-md)')
   })
 
+  it('sizes panel toggles and right close controls for fine and coarse pointers', () => {
+    const rightClose = '.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__panel--right .adaptive-workspace-shell__overlay-close'
+    const dockedClose = '.grv-right-context-close'
+    const resourcePath = 'src/components/myhub-resource-view/MyhubResourceView.scss'
+    for (const [path, selector] of [
+      [shellPath, '.adaptive-workspace-shell__toggle'],
+      [shellPath, rightClose],
+      [resourcePath, dockedClose],
+    ] as const) {
+      expect(css(path, selector)).toMatchObject({
+        width: '36px',
+        height: '36px',
+        'border-radius': '8px',
+      })
+      const coarseSizes: string[] = []
+      rules(path).walkRules(selector, rule => {
+        if (rule.parent?.type === 'atrule' && rule.parent.params === '(pointer: coarse)') {
+          rule.walkDecls(/^(width|height)$/, declaration => {
+            coarseSizes.push(declaration.value)
+          })
+        }
+      })
+      expect(coarseSizes).toEqual(['44px', '44px'])
+    }
+  })
+
   it('category header has no phantom left control track and shares its horizontal guide with the cards', () => {
     const header = css(shellPath, '.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header')
     expect(header['grid-template-columns']).toBeUndefined()

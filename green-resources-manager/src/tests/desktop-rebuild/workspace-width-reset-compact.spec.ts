@@ -36,6 +36,8 @@ type HostOptions = Partial<{
   resizable: boolean
   showLeftWidth: boolean
   showRightWidth: boolean
+  initialLeftWidth: number
+  initialRightWidth: number
   leftLabel: string
   rightLabel: string
 }>
@@ -50,14 +52,16 @@ const WorkspaceResetHost = defineComponent({
     resizable: { type: Boolean, default: true },
     showLeftWidth: { type: Boolean, default: true },
     showRightWidth: { type: Boolean, default: true },
+    initialLeftWidth: { type: Number, default: 14 },
+    initialRightWidth: { type: Number, default: 18 },
     leftLabel: { type: String, default: LEFT_LABEL },
     rightLabel: { type: String, default: RIGHT_LABEL },
   },
   setup(props) {
     const leftOpen = ref(true)
     const rightOpen = ref(true)
-    const leftWidth = ref(14)
-    const rightWidth = ref(18)
+    const leftWidth = ref(props.initialLeftWidth)
+    const rightWidth = ref(props.initialRightWidth)
 
     return () => h(AdaptiveWorkspaceShell, {
       leftOpen: leftOpen.value,
@@ -236,7 +240,7 @@ describe('AdaptiveWorkspaceShell compact width reset controls', () => {
         expect(button.getAttribute('title')).toBe(message.title)
         expect(button.getAttribute('aria-label')).toBe(message.panel.replace('{panel}', panel))
         expect(button.textContent?.trim()).toBe('')
-        expect(button.querySelector('svg[aria-hidden="true"][focusable="false"]')).not.toBeNull()
+        expect(button.querySelector('svg[aria-hidden="true"][data-icon-key="refresh"]')).not.toBeNull()
       }
     }
 
@@ -255,6 +259,7 @@ describe('AdaptiveWorkspaceShell compact width reset controls', () => {
 
     try {
       const leftButton = requireResetButton(owner, 'left')
+      leftButton.focus()
       leftButton.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }))
       leftButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
       await nextTick()
@@ -263,11 +268,14 @@ describe('AdaptiveWorkspaceShell compact width reset controls', () => {
         { type: 'update-width', side: 'left', width: WORKSPACE_PANEL_BOUNDS.left.default },
         { type: 'commit-width', side: 'left', width: WORKSPACE_PANEL_BOUNDS.left.default },
       ])
+      expect(leftButton.isConnected).toBe(false)
+      expect(document.activeElement).toBe(shell.querySelector('.adaptive-workspace-shell__resize-handle--left'))
       expect(shell.querySelector('.adaptive-workspace-shell__panel--left')).not.toBeNull()
       expect(shell.querySelector('.adaptive-workspace-shell__panel--right')).not.toBeNull()
 
       owner.events.length = 0
       const rightButton = requireResetButton(owner, 'right')
+      rightButton.focus()
       rightButton.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }))
       rightButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
       await nextTick()
@@ -276,11 +284,21 @@ describe('AdaptiveWorkspaceShell compact width reset controls', () => {
         { type: 'update-width', side: 'right', width: WORKSPACE_PANEL_BOUNDS.right.default },
         { type: 'commit-width', side: 'right', width: WORKSPACE_PANEL_BOUNDS.right.default },
       ])
+      expect(rightButton.isConnected).toBe(false)
+      expect(document.activeElement).toBe(shell.querySelector('.adaptive-workspace-shell__resize-handle--right'))
       expect(bubbledEvents).toEqual([])
     } finally {
       shell.removeEventListener('pointerdown', recordBubble)
       shell.removeEventListener('click', recordBubble)
     }
+  })
+
+  it.each([0, 0.25, 0.26])('applies the width reset threshold at a difference of %s rem', (difference) => {
+    const owner = mountWorkspaceHost({
+      initialLeftWidth: WORKSPACE_PANEL_BOUNDS.left.default - difference,
+      initialRightWidth: WORKSPACE_PANEL_BOUNDS.right.default + difference,
+    })
+    expect(owner.root.querySelectorAll('.adaptive-workspace-shell__resize-reset')).toHaveLength(difference > 0.25 ? 2 : 0)
   })
 
   it('only renders reset controls for resizable docked panels with a width value', async () => {

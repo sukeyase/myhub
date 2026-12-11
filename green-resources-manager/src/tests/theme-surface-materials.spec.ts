@@ -43,7 +43,7 @@ function themeValue(root: postcss.Root, theme: string, property: string): string
 function ruleFor(root: postcss.Root, selector: string): postcss.Rule | undefined {
   let found: postcss.Rule | undefined
   root.walkRules(rule => {
-    if (rule.selectors.includes(selector)) found = rule
+    if (rule.selector === selector || rule.selectors.includes(selector)) found = rule
   })
   return found
 }
@@ -226,14 +226,11 @@ describe('B light/dark 阅读模块材质（真实 CSS AST）', () => {
       surfaceMaterialCss,
       ':root[data-surface-material=frosted][data-theme=b][data-color-scheme=dark] [data-reading-surface=module]',
     )
-    for (const [frostedModule, percentage] of [[frostedLight, '86%'], [frostedDark, '94%']] as const) {
-      expect(declarationValue(frostedModule, 'background')).toBe(`color-mix(in srgb, var(--bg-card) ${percentage}, transparent)`)
-      expect(declarationValue(frostedModule, 'backdrop-filter')).toBe('blur(12px)')
-      expect(declarationValue(frostedModule, '-webkit-backdrop-filter')).toBe('blur(12px)')
-      expect(frostedModule?.parent?.type).toBe('atrule')
-      expect((frostedModule?.parent as postcss.AtRule | undefined)?.name).toBe('supports')
-      expect(frostedModule?.selectors.every(selector => selector.includes('[data-surface-material=frosted]') &&
-        selector.includes('[data-theme=b][data-color-scheme=') && selector.includes('[data-reading-surface=module]'))).toBe(true)
+    for (const frostedModule of [frostedLight, frostedDark]) {
+      expect(declarationValue(frostedModule, 'background')).toBe('var(--surface-sheet-background)')
+      expect(declarationValue(frostedModule, 'backdrop-filter')).toBe('var(--surface-sheet-filter)')
+      expect(declarationValue(frostedModule, '-webkit-backdrop-filter')).toBe('var(--surface-sheet-filter)')
+      expect(declarationValue(frostedModule, 'box-shadow')).toBe('var(--surface-sheet-shadow)')
     }
 
     const nestedCards = findRule(surfaceMaterialCss, selector =>
@@ -295,24 +292,12 @@ describe('资源工作台局部材质（真实 CSS AST）', () => {
     expect(declarationValue(defaults, '--grv-workbench-background')).toBe('var(--bg-card)')
     expect(declarationValue(defaults, '--grv-workbench-filter')).toBe('none')
 
-    const expected = [
-      ['a', 'light', '72%'], ['b', 'light', '76%'], ['d', 'light', '72%'],
-      ['a', 'dark', '82%'], ['b', 'dark', '84%'], ['d', 'dark', '82%'],
-    ] as const
-    for (const [theme, scheme, percentage] of expected) {
-      const rule = findRule(surfaceMaterialCss, selector =>
-        selector.includes(':root[data-surface-material=frosted]')
-        && selector.includes(`[data-theme=${theme}][data-color-scheme=${scheme}]`)
-        && selector.includes('.generic-resource-workspace'),
-      )
-      expect(declarationValue(rule, '--grv-workbench-background')).toBe(
-        `color-mix(in srgb, var(--bg-card) ${percentage}, transparent)`,
-      )
-      expect(declarationValue(rule, '--grv-workbench-filter')).toBe('blur(16px) saturate(108%)')
-      expect(declarationValue(rule, '--grv-workbench-border')).toBe('color-mix(in srgb, var(--border-color) 70%, transparent)')
-      expect(rule?.selectors.every(selector => !selector.includes('[data-background-source='))).toBe(true)
-      expect((rule?.parent as postcss.AtRule | undefined)?.name).toBe('supports')
-    }
+    const workbench = ruleFor(surfaceMaterialCss,
+      ':root[data-surface-material=frosted]:is([data-theme=a], [data-theme=b], [data-theme=d]) .generic-resource-workspace')
+    expect(declarationValue(workbench, '--grv-workbench-background')).toBe('var(--surface-sheet-background)')
+    expect(declarationValue(workbench, '--grv-workbench-filter')).toBe('var(--surface-sheet-filter)')
+    expect(declarationValue(workbench, '--grv-workbench-border')).toBe('var(--surface-border-color)')
+
   })
 })
 
@@ -366,6 +351,56 @@ function contrastRatio(first: string, second: string): number {
   const darker = Math.min(firstLuminance, secondLuminance)
   return (lighter + 0.05) / (darker + 0.05)
 }
+
+describe('frosted A/B/D sheet and card contrast', () => {
+  const material = ruleFor(surfaceMaterialCss, ':root[data-surface-material=frosted]')
+  const sharedDark = ruleFor(abdCss,
+    ':root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"]')
+  const sampleBackdrops = {
+    a: ['#c1e6f7', '#163449'],
+    b: ['#e5d8be', '#293425'],
+    d: ['#e2eafa', '#242f49'],
+  }
+
+  function composite(tint: string, backdrop: string, alpha: number): string {
+    const a = parseOpaqueHex(tint)
+    const b = parseOpaqueHex(backdrop)
+    const channels = a.map((value, index) => Math.round(value * alpha + b[index] * (1 - alpha)))
+    return `#${channels.map(value => value.toString(16).padStart(2, '0')).join('')}`
+  }
+
+  it('keeps reading inks above 4.5 on sheets and cards over representative and extreme backdrops', () => {
+    expect(declarationValue(material, '--surface-sheet-background')).toContain('var(--frosted-sheet-opacity, 64%)')
+    expect(declarationValue(material, '--surface-sheet-filter')).toBe('blur(20px) saturate(165%)')
+    expect(declarationValue(material, '--surface-sheet-shadow')).toContain('rgb(255 255 255 / var(--frosted-edge-opacity, 55%))')
+    expect(declarationValue(sharedDark, '--frosted-edge-opacity')).toBe('14%')
+    const cardPaint = declarationValue(material, '--surface-card-background') ?? ''
+    const cardAlpha = Number(cardPaint.match(/ (\d+)%/)?.[1]) / 100
+    expect(cardAlpha).toBeGreaterThanOrEqual(0.68)
+    expect(cardAlpha).toBeLessThanOrEqual(0.76)
+
+    for (const theme of ['a', 'b', 'd'] as const) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const dark = scheme === 'dark'
+        const palette = ruleFor(abdCss, `:root[data-surface-material="frosted"][data-theme="${theme}"][data-color-scheme="${scheme}"]`)
+        const tint = declarationValue(palette, '--frosted-tint') ?? ''
+        const alpha = Number.parseFloat(declarationValue(dark ? sharedDark : palette, '--frosted-sheet-opacity') ?? '') / 100
+        expect(alpha).toBeGreaterThanOrEqual(dark ? 0.58 : 0.52)
+        expect(alpha).toBeLessThanOrEqual(dark ? 0.68 : 0.64)
+        const backdrops = [...sampleBackdrops[theme], '#000000', '#ffffff']
+        for (const backdrop of backdrops) {
+          for (const opacity of [alpha, cardAlpha]) {
+            const surface = composite(tint, backdrop, opacity)
+            for (const token of ['--text-primary', '--text-secondary']) {
+              const ink = declarationValue(palette, token) ?? ''
+              expect(contrastRatio(ink, surface), `${theme}/${scheme} ${token} at ${opacity} on ${backdrop}`).toBeGreaterThanOrEqual(4.5)
+            }
+          }
+        }
+      }
+    }
+  })
+})
 
 function compileScopedSfcStyle(relativePath: string, component: unknown) {
   const file = path.resolve(sourceRoot, relativePath)

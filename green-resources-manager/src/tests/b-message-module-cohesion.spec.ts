@@ -242,7 +242,7 @@ describe('B message reading module cohesion', () => {
     expect(finalDeclaration(module.element, pageCss, 'padding')).toBeUndefined()
     expect(finalDeclaration(module.element, pageCss, 'border-radius')).toBe('var(--radius-xl)')
     expect(hasMatchingDeclaration(module.element, surfaceMaterialCss, 'background', 'var(--bg-card)')).toBe(true)
-    expect(hasMatchingDeclaration(module.element, surfaceMaterialCss, 'background', 'color-mix(in srgb, var(--bg-card) 86%, transparent)')).toBe(true)
+    expect(hasMatchingDeclaration(module.element, surfaceMaterialCss, 'background', 'var(--surface-sheet-background)')).toBe(true)
     expect(finalDeclaration(module.element, pageCss, 'background')).toBeUndefined()
 
     expect(toolbar.classList.contains('app-page-header--page')).toBe(true)
@@ -273,13 +273,13 @@ describe('B message reading module cohesion', () => {
     expect(filterBarBSelectors.length).toBeGreaterThan(0)
     expect(filterBarBSelectors.every(selector => selector.includes('.message-center-view > .message-reading-surface[data-reading-surface="module"] .filter-container'))).toBe(true)
 
-    for (const [scheme, frostedOpacity] of [['light', '86%'], ['dark', '94%']] as const) {
+    for (const scheme of ['light', 'dark'] as const) {
       setTheme('b', scheme)
       expect(finalDeclaration(module, pageCss, 'display')).toBe('flex')
       expect(finalDeclaration(filterBar, filterBarCss, 'background')).toBe('transparent')
       expect(finalDeclaration(text, pageCss, 'color')).toBe('var(--text-primary)')
       const matchedSurfaceRules = matchingRules(module, surfaceMaterialCss)
-      const expectedFrostedBackground = `color-mix(in srgb, var(--bg-card) ${frostedOpacity}, transparent)`
+      const expectedFrostedBackground = 'var(--surface-sheet-background)'
       const frostedRule = cssRules(surfaceMaterialCss).find(rule =>
         declaration(rule, 'background') === expectedFrostedBackground
         && rule.selectors.some(selector => selector.includes(`[data-color-scheme=${scheme}]`)),

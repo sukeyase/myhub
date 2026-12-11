@@ -88,11 +88,11 @@ function registeredSaveGeometry(): string[] {
 }
 
 describe('save theme asset closure', () => {
-  it('keeps the registered 75 core + 37 future icon paths consistent across disk and index', () => {
+  it('keeps the registered 78 core + 37 future icon paths consistent across disk and index', () => {
     expect(ICON_KEYS).toEqual(expect.arrayContaining(['save', 'more']))
-    expect(ICON_KEYS).toHaveLength(75)
+    expect(ICON_KEYS).toHaveLength(78)
     expect(FUTURE_THEME_ICON_KEYS).toHaveLength(37)
-    expect(ALL_ICON_KEYS).toHaveLength(112)
+    expect(ALL_ICON_KEYS).toHaveLength(115)
 
     const differences: string[] = []
     for (const pack of ['a', 'b', 'd'] as const) {
@@ -100,10 +100,10 @@ describe('save theme asset closure', () => {
       const disk = actualIconPaths(pack)
       const indexed = indexedIconPaths(pack)
       if (JSON.stringify(disk) !== JSON.stringify(expected)) {
-        differences.push(`${pack}: disk icon paths differ from the 112-key manifest contract`)
+        differences.push(`${pack}: disk icon paths differ from the 115-key manifest contract`)
       }
       if (JSON.stringify(indexed) !== JSON.stringify(expected)) {
-        differences.push(`${pack}: resolver index differs from the 112-key manifest contract`)
+        differences.push(`${pack}: resolver index differs from the 115-key manifest contract`)
       }
       for (const path of expected) {
         if (!existsSync(resolve(THEMES_ROOT, pack, path))) differences.push(`${pack}/${path}: missing`)
@@ -181,7 +181,7 @@ describe('save theme asset closure', () => {
     }
   })
 
-  it('A manifest lists all 112 functional paths, including registered save', () => {
+  it('A manifest lists all 115 functional paths, including registered save', () => {
     const manifest = readManifest('a')
     const functional = manifest.files.functional as string[]
     expect(functional).toHaveLength(ALL_ICON_KEYS.length)
@@ -189,14 +189,14 @@ describe('save theme asset closure', () => {
     expect([...functional].sort()).toEqual(expectedIconPaths('a'))
   })
 
-  it('B manifest reports 112 functional icons without changing its heterogeneous schema', () => {
+  it('B manifest reports 115 functional icons without changing its heterogeneous schema', () => {
     const manifest = readManifest('b')
     expect(manifest.sourceIconCount).toBe(ICON_KEYS.length)
     expect(manifest.functionalIconCount).toBe(ALL_ICON_KEYS.length)
     expect(manifest.icons).toBeUndefined()
   })
 
-  it('D manifest lists all 112 logical keys for both existing variants', () => {
+  it('D manifest lists all 115 logical keys for both existing variants', () => {
     const manifest = readManifest('d')
     expect(manifest.icons.count).toBe(ALL_ICON_KEYS.length)
     expect(manifest.icons.keys).toHaveLength(ALL_ICON_KEYS.length)
@@ -206,19 +206,19 @@ describe('save theme asset closure', () => {
   })
 
   it.each([
-    ['a', 146],
-    ['b', 147],
-    ['d', 268],
+    ['a', 149],
+    ['b', 150],
+    ['d', 274],
   ] as const)('%s pack has the approved complete file count %i', (pack, count) => {
     expect(walkFiles(resolve(THEMES_ROOT, pack))).toHaveLength(count)
   })
 
-  it('keeps the complete registered theme inventory at 561 files (A146 + B147 + D268)', () => {
+  it('keeps the complete registered theme inventory at 573 files (A149 + B150 + D274)', () => {
     const total = (['a', 'b', 'd'] as const).reduce(
       (count, pack) => count + walkFiles(resolve(THEMES_ROOT, pack)).length,
       0,
     )
-    expect(total).toBe(561)
-    expect(BUILTIN_THEME_ASSETS).toHaveLength(561)
+    expect(total).toBe(573)
+    expect(BUILTIN_THEME_ASSETS).toHaveLength(573)
   })
 })

@@ -1,5 +1,7 @@
 {
   "discovery": {
+    "editCreatorAvatar": "編輯頭像",
+    "editCreatorCover": "編輯代表封面",
     "clearFilters": "清除篩選",
     "works": "{count} 部作品",
     "viewAll": "查看全部",

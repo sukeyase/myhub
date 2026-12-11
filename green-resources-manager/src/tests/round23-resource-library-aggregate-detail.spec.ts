@@ -29,7 +29,7 @@ const hosts: HTMLElement[] = []
 const hydrationClassMap = buildHydrationClassMap()
 
 function hydrateItem(
-  rawType: 'game' | 'manga',
+  rawType: 'game' | 'manga' | 'singleImage',
   pageId: string,
   row: Record<string, unknown>,
 ): ResourceLibraryAggregateItem {
@@ -109,8 +109,10 @@ describe('ResourceLibraryAggregateDetailProjection', () => {
     expect(description.split('\n')).toHaveLength(3)
     expect(wrapper.get('[data-testid="resource-name"]').text()).toBe(name)
     expect(wrapper.get('[data-testid="resource-description"]').element.textContent).toBe(description)
-    expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.find('script').exists()).toBe(false)
+    const nameRegion = wrapper.get('[data-testid="resource-name"]')
+    const descriptionRegion = wrapper.get('[data-testid="resource-description"]')
+    expect(nameRegion.find('img').exists()).toBe(false)
+    expect(descriptionRegion.find('script').exists()).toBe(false)
     expect(wrapper.text()).toContain('Game')
     expect(wrapper.text()).toContain('Games page')
     expect(wrapper.text()).not.toContain('private-resource-id')
@@ -119,6 +121,16 @@ describe('ResourceLibraryAggregateDetailProjection', () => {
     expect(wrapper.text()).not.toContain(item.resourceId)
     expect(wrapper.text()).not.toContain('fixture-secret-path')
     expect(wrapper.text()).not.toContain('fixture-secret-cover')
+  })
+
+  it('does not use a storage-bound single image original as a direct cover URL', () => {
+    const path = 'X:/synthetic-aggregate-fixture/photo.png'
+    const item = hydrateItem('singleImage', 'single-image', {
+      id: 'bound-image', name: 'Bound image', resourcePath: path,
+    })
+    item.resource.storageBinding.value = { driveId: 'synthetic-volume' }
+    const wrapper = mountDetail({ item })
+    expect(wrapper.get('img').attributes('src')).not.toContain('synthetic-aggregate-fixture')
   })
 
   it('uses the untitled label and drops invalid or canonical-duplicate tags', () => {

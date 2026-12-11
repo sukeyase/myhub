@@ -585,4 +585,25 @@ function listSummary(db, input = {}, options = {}) {
   return db.transaction(() => listSummaryTx(db, input)).immediate()
 }
 
-module.exports = { ensureFacetSchema, ensure, refresh, rebuild, listSummary, queryResources, reclassify, pin, facetsCte, attachSources, registerSearchFold, searchKey }
+function creatorFacetMembers(db, canonical, candidate = null, limit = 96) {
+  return db.prepare(`
+    WITH matches AS (
+      SELECT source,id FROM resource_facets WHERE kind='creator' AND value=@canonical
+      UNION
+      SELECT f.source,f.id FROM resource_facets f
+        JOIN resource_facet_meta p ON p.scope='promotion' AND p.kind='tag' AND p.value=f.value
+        WHERE f.kind='tag' AND p.data='creator' AND f.value=@canonical
+    )
+    SELECT m.source,m.id,json_extract(r.details,'$.resourceType') AS resourceType
+    FROM matches m JOIN resource_facets r ON r.source=m.source AND r.id=m.id AND r.kind=''
+    WHERE @id IS NULL OR (m.id=@id AND m.source=@source) OR m.source='media_groups'
+    ORDER BY CASE WHEN @representative THEN
+      CASE WHEN json_extract(r.details,'$.hasCover') THEN 0
+           WHEN m.source IN ('singleImage','manga','media_groups') THEN 1 ELSE 2 END
+      ELSE 0 END, m.source,m.id LIMIT @limit
+  `).all({
+    canonical, source: candidate?.source ?? null, id: candidate?.id ?? null, limit: candidate ? -1 : limit, representative: Number(limit < 96),
+  })
+}
+
+module.exports = { creatorFacetMembers, ensureFacetSchema, ensure, refresh, rebuild, listSummary, queryResources, reclassify, pin, facetsCte, attachSources, registerSearchFold, searchKey }

@@ -79,6 +79,22 @@ describe('one trusted category geometry owner', () => {
       expect(svg.get('path').attributes('d')).toBe(ICON_REGISTRY.website.nodes[0].attrs.d)
     }
   })
+  it('renders only the current selection indicator', async () => {
+    const wrapper = mount(CategoryIconPicker, { props: { modelValue: 'website' } })
+    const choiceCheck = '.category-icon-picker__choice-check'
+    const noneCheck = '.category-icon-picker__none-check'
+    expect(wrapper.findAll(choiceCheck)).toHaveLength(1)
+    expect(wrapper.find(`[aria-pressed="true"] ${choiceCheck}`).exists()).toBe(true)
+    expect(wrapper.find(noneCheck).exists()).toBe(false)
+
+    await wrapper.setProps({ modelValue: '' })
+    expect(wrapper.find(choiceCheck).exists()).toBe(false)
+    expect(wrapper.find(`[aria-pressed="true"] ${noneCheck}`).exists()).toBe(true)
+
+    await wrapper.setProps({ modelValue: 'unknown-icon' })
+    expect(wrapper.find(choiceCheck).exists()).toBe(false)
+    expect(wrapper.find(noneCheck).exists()).toBe(false)
+  })
   it('retains 22px shared detail and isolated 52px icon-led minimal card glyphs', () => {
     expect(readFileSync(resolve('src/components/category/center/CategoryContextContent.vue'),'utf8')).toMatch(/<AppIcon[^>]+:size="22"/)
     expect(readFileSync(resolve('src/components/category/center/CategoryCard.vue'),'utf8')).toMatch(/<CategoryGlyph[^>]+:size="52"/)

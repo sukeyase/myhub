@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   visible?: boolean
   position?: Point
   menuItems?: ContextMenuItem[]
-  focusTrigger?: HTMLButtonElement | null
+  focusTrigger?: HTMLElement | null
 }>(), {
   visible: false,
   position: () => ({ x: 0, y: 0 }),

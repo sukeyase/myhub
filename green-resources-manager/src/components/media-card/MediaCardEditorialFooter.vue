@@ -63,6 +63,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import { useCreatorAppearance } from '../../composables/useCreatorAppearance'
 import AppIcon from '../common/AppIcon.vue'
 import { useEditorialDossierAvatar } from './useEditorialDossierAvatar'
 
@@ -84,16 +85,21 @@ function activateCredit(event) {
   emit('creator-click', { field, name })
 }
 
-const { url: dossierAvatar, position, disguised } = useEditorialDossierAvatar(() => props.credit)
+const isCreator = computed(() => ['creator', 'author', 'developer'].includes(props.credit.field))
+const creator = useCreatorAppearance(() => isCreator.value ? props.credit.name : undefined)
+const { url: dossierAvatar, position: dossierPosition, disguised } = useEditorialDossierAvatar(() => props.credit)
+const position = computed(() => isCreator.value ? creator.position.value : dossierPosition.value)
 const failedDossierAvatar = ref('')
 const failedEmbeddedAvatar = ref('')
 function markAvatarFailed(event) {
+  if (isCreator.value) return creator.markFailed(event)
   const source = event.currentTarget.getAttribute('src')
   if (source === dossierAvatar.value) failedDossierAvatar.value = source
   if (source === props.credit.avatar) failedEmbeddedAvatar.value = source
 }
 const avatarUrl = computed(() => {
   if (disguised.value) return ''
+  if (isCreator.value) return creator.url.value
   if (dossierAvatar.value && dossierAvatar.value !== failedDossierAvatar.value) return dossierAvatar.value
   return props.credit.avatar !== failedEmbeddedAvatar.value ? props.credit.avatar : ''
 })

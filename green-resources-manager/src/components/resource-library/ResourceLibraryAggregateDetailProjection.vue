@@ -15,10 +15,18 @@
     </div>
 
     <article v-else class="resource-library-aggregate-detail__body" data-testid="aggregate-detail-item">
+      <div v-if="imageSource" class="resource-library-aggregate-detail__cover">
+        <img :key="imageKey" :src="imageSource" :style="{ objectPosition: coverObjectPosition(coverOverride) }"
+          alt="" @error="handleCoverError" />
+        <slot name="cover-action" />
+      </div>
       <header class="resource-library-aggregate-detail__summary">
-        <h3 class="resource-library-aggregate-detail__name" data-testid="resource-name">
-          {{ displayName }}
-        </h3>
+        <div class="resource-library-aggregate-detail__title-row">
+          <h3 class="resource-library-aggregate-detail__name" data-testid="resource-name">
+            {{ displayName }}
+          </h3>
+          <slot name="favorite-action" />
+        </div>
 
         <dl v-if="typeLabel.length > 0 || pageLabel.length > 0" class="resource-library-aggregate-detail__metadata">
           <div v-if="typeLabel.length > 0" class="resource-library-aggregate-detail__metadata-row" data-testid="resource-type-label">
@@ -31,6 +39,8 @@
           </div>
         </dl>
       </header>
+
+      <slot name="actions" />
 
       <section
         class="resource-library-aggregate-detail__section"
@@ -84,6 +94,10 @@ import {
   aggregateItemName,
   type ResourceLibraryAggregateItem,
 } from '../../composables/useResourceLibraryAggregate'
+import { coverObjectPosition, resourceCoverTarget, useCoverOverride } from '../../composables/useCoverOverride'
+import { useResolvedCoverSource } from '../../composables/useResolvedCoverSource'
+import { resolveCover } from '../../utils/themeRuntime'
+import { applyCoverFallback } from '../../utils/coverFallback'
 import { processTagsList } from '../../utils/tagCanonical'
 
 interface ResourceLibraryAggregateDetailLabels {
@@ -102,6 +116,7 @@ interface ResourceLibraryAggregateDetailLabels {
 
 const props = withDefaults(defineProps<{
   item: ResourceLibraryAggregateItem | null
+  coverTarget?: ReturnType<typeof resourceCoverTarget>
   typeLabel?: string | null
   pageLabel?: string | null
   labels: ResourceLibraryAggregateDetailLabels
@@ -125,6 +140,29 @@ const displayName = computed(() => {
   const name = aggregateItemName(props.item)
   return name.trim().length > 0 ? name : props.labels.untitled
 })
+
+const coverPath = computed(() => {
+  const item = props.item
+  if (!item) return ''
+  const resource = item.resource as unknown as Record<string, { value?: unknown } | undefined>
+  for (const key of ['coverPath', 'image', 'cover', 'thumbnail', 'favicon']) {
+    const value = resource[key]?.value
+    if (typeof value === 'string' && value.trim()) return value
+  }
+  return item.resourceType === 'singleImage' && !item.resource.storageBinding.value
+    ? item.resource.resourcePath.value : ''
+})
+const resolvedCover = useResolvedCoverSource(coverPath, { ownerKey: () => props.item })
+const coverOverride = useCoverOverride(() => props.coverTarget ?? null)
+const themeCover = computed(() => props.item ? resolveCover(props.item.resourceType) : '')
+const imageSource = computed(() => coverOverride.value?.coverUrl || resolvedCover.url.value || themeCover.value)
+const imageKey = computed(() => JSON.stringify([props.item?.resourceId, props.item?.resourceType,
+  resolvedCover.revision.value, imageSource.value]))
+function handleCoverError(event: Event): void {
+  if (event.target instanceof HTMLImageElement) {
+    applyCoverFallback(event.target, { themeCoverPath: themeCover.value })
+  }
+}
 
 const descriptionText = computed(() => {
   const value = props.item?.resource.description.value
@@ -174,6 +212,28 @@ function handleTagKeyup(event: KeyboardEvent, tagDisplay: string): void {
 </script>
 
 <style scoped>
+.resource-library-aggregate-detail__cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+
+.resource-library-aggregate-detail__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.resource-library-aggregate-detail__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+
 .resource-library-aggregate-detail {
   min-width: 0;
   text-align: start;

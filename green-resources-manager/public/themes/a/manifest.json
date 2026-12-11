@@ -34,16 +34,16 @@
     "cropGuidance": "Keep the documented normalized safe area visible; crop visual accents from the outer edges first."
   },
   "counts": {
-    "coreIcons": 75,
+    "coreIcons": 78,
     "conceptIcons": 16,
     "futureIcons": 37,
-    "functionalIcons": 112,
+    "functionalIcons": 115,
     "brand": 1,
     "emptyStates": 6,
     "covers": 10,
     "decorations": 8,
     "previews": 0,
-    "svgTotal": 137,
+    "svgTotal": 140,
     "rasterBackgrounds": 6
   },
   "source": {
@@ -98,6 +98,9 @@
       "icons/core/stop.svg",
       "icons/core/star-filled.svg",
       "icons/core/star-outline.svg",
+      "icons/core/heart.svg",
+      "icons/core/panel-left.svg",
+      "icons/core/panel-right.svg",
       "icons/core/file.svg",
       "icons/core/palette.svg",
       "icons/core/puzzle.svg",
@@ -282,5 +285,5 @@
     "category-art/game-v4.png",
     "category-art/books-v4.png"
   ],
-  "runtimeAssetCount": 146
+  "runtimeAssetCount": 149
 }

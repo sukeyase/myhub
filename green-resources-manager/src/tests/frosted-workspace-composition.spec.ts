@@ -43,7 +43,7 @@ describe('selective reading and window glass composition', () => {
     )).toBe(false)
     const overlay = blurred.find(rule => rule.selector.includes('> .adaptive-workspace-shell__panel--overlay'))!
     expect(props(overlay)).toMatchObject({
-      background: 'var(--surface-popover-background)',
+      background: 'var(--surface-sheet-background)',
       'backdrop-filter': 'var(--surface-sheet-filter)',
     })
     const leftOverlayInner = rules.find(rule =>
@@ -60,7 +60,7 @@ describe('selective reading and window glass composition', () => {
     const bars = blurred.find(rule => rule.selector.includes('.grm-desktop-folder-breadcrumb'))!
     expect(bars.selector).toContain('.adaptive-workspace-shell__header')
     expect(bars.selector).not.toMatch(/__main|__panel|resource-content|fun-pagination|library-page-frame__categories/)
-    expect(props(bars)['backdrop-filter']).toBe('var(--surface-reading-filter)')
+    expect(props(bars)['backdrop-filter']).toBe('var(--surface-sheet-filter)')
     expect(blurred.some(rule => rule.selector.includes(':root[data-surface-material=frosted]'))).toBe(true)
   })
 
@@ -69,9 +69,9 @@ describe('selective reading and window glass composition', () => {
     expect(props(fallback)).toMatchObject({ '--surface-card-background': 'var(--bg-card)', '--surface-sheet-filter': 'none', '--surface-backdrop-filter': 'none' })
     const enabled = rules.find(rule => rule.selector === ':root[data-surface-material=frosted]')!
     expect(props(enabled)['--surface-popover-background']).toContain('88%')
-    expect(props(enabled)['--surface-sheet-filter']).toContain('blur(18px)')
-    expect(props(enabled)['--surface-reading-filter']).toContain('blur(18px)')
-    expect(props(enabled)['--surface-reading-background']).toContain('44%')
+    expect(props(enabled)['--surface-sheet-filter']).toBe('blur(20px) saturate(165%)')
+    expect(props(enabled)['--surface-reading-filter']).toBe('var(--surface-backdrop-filter)')
+    expect(props(enabled)['--surface-reading-background']).toBe('var(--surface-card-background)')
     expect(props(fallback)['--surface-reading-filter']).toBe('none')
     expect(enabled.parent?.type).toBe('atrule')
   })
@@ -225,9 +225,10 @@ describe('selective reading and window glass composition', () => {
   })
 
   it('uses translucent day/night card tint with exactly one blur plane per card', () => {
-    const dark = rules.find(rule => rule.selector === ':root[data-surface-material=frosted][data-color-scheme=dark]')!
-    expect(props(dark)['--surface-reading-background']).toContain('40%')
-    expect(dark.parent?.type).toBe('atrule')
+    const material = rules.find(rule => rule.selector === ':root[data-surface-material=frosted]'
+      && '--surface-card-background' in props(rule))!
+    expect(props(material)['--surface-card-background']).toContain('72%')
+    expect(material.parent?.type).toBe('atrule')
     const nested = find('.home-package-card :is(')[0]
     expect(props(nested)).toEqual({ background: 'transparent', 'backdrop-filter': 'none', '-webkit-backdrop-filter': 'none' })
     expect(nested.selector).not.toContain('img')
@@ -260,7 +261,7 @@ describe('scene-safe footer and full-width control bars', () => {
     expect(localMaterial.selector).not.toMatch(/library-page-frame__categories|grm-desktop-toolbar|fun-pagination/)
     expect(props(localMaterial)).toMatchObject({
       background: 'var(--surface-chrome-background)',
-      'backdrop-filter': 'var(--surface-reading-filter)',
+      'backdrop-filter': 'var(--surface-sheet-filter)',
     })
     const library = readFileSync('src/styles/components/library-shell.scss', 'utf8')
     expect(library).toContain('min-height: 2.75rem')
@@ -314,8 +315,9 @@ describe('scene navigation and control-row material without material-owned geome
   it('assigns material to complete rows and leaves inner groups transparent', () => {
     expect(props(material)).toEqual({
       background: 'var(--surface-chrome-background)', 'border-color': 'var(--surface-border-color)',
-      'border-radius': '0', 'box-shadow': 'none',
-      'backdrop-filter': 'var(--surface-reading-filter)', '-webkit-backdrop-filter': 'var(--surface-reading-filter)',
+      'border-radius': '0', 'box-shadow': 'var(--surface-sheet-shadow)',
+      'background-image': 'var(--surface-sheet-highlight)',
+      'backdrop-filter': 'var(--surface-sheet-filter)', '-webkit-backdrop-filter': 'var(--surface-sheet-filter)',
     })
     expect(source).not.toContain('fit-content')
     const inner = rules.find(rule => rule.selector.includes(':is(.app-page-header__leading, .grm-desktop-toolbar__group'))!
@@ -392,7 +394,7 @@ describe('resource workbench local module composition', () => {
   )!
   const overlay = rules.find(rule =>
     rule.selector.includes('> .adaptive-workspace-shell__panel--overlay')
-    && props(rule).background === 'var(--surface-popover-background)',
+    && props(rule).background === 'var(--surface-sheet-background)',
   )!
   const contentRows = rules.find(rule =>
     rule.selector.includes('.generic-resource-workspace')
@@ -441,7 +443,7 @@ describe('resource workbench local module composition', () => {
       '-webkit-backdrop-filter': 'none',
     })
     expect(props(overlay)).toMatchObject({
-      background: 'var(--surface-popover-background)',
+      background: 'var(--surface-sheet-background)',
       'backdrop-filter': 'var(--surface-sheet-filter)',
     })
     expect(workbenchSurface.selector).toContain(':not(.adaptive-workspace-shell__panel--overlay)')
@@ -450,7 +452,7 @@ describe('resource workbench local module composition', () => {
       'backdrop-filter': 'none',
       '-webkit-backdrop-filter': 'none',
     })
-    const cardSelector = ':root[data-surface-material] .generic-resource-workspace .media-card[data-type]'
+    const cardSelector = ':root[data-surface-material=ordinary] .generic-resource-workspace .media-card[data-type]'
     const nestedCards = rules.find(rule => rule.selector === cardSelector)!
     expect(props(nestedCards)).toMatchObject({
       background: 'color-mix(in srgb, var(--bg-card) 90%, transparent)',
@@ -471,25 +473,33 @@ describe('resource workbench local module composition', () => {
     expect(rightSlot).toContain('@close="closeDetail"')
   })
 
+  it('reveals collection gutters and leaves nested filter-summary paint with its containing row', () => {
+    const collectionSheet = rules.find(rule =>
+      rule.selector.includes('.library-page-frame:has(.resource-collection__item)::before'),
+    )!
+    expect(props(collectionSheet)).toEqual({ content: 'none' })
+    const collectionControls = rules.find(rule =>
+      rule.selector.includes('.library-page-frame:has(.resource-collection__item) :is('),
+    )!
+    expect(collectionControls.selector).toContain('.library-page-frame__categories')
+    expect(collectionControls.selector).not.toContain('.resource-filter-summary')
+    expect(props(collectionControls)).toMatchObject({
+      background: 'var(--surface-sheet-background)',
+      'backdrop-filter': 'var(--surface-sheet-filter)',
+    })
+  })
+
   it('uses the reviewed A/B/D day and night values without gating them on background source', () => {
-    const expected = [
-      ['a', 'light', '72%'], ['b', 'light', '76%'], ['d', 'light', '72%'],
-      ['a', 'dark', '82%'], ['b', 'dark', '84%'], ['d', 'dark', '82%'],
-    ] as const
-    expect(localThemeRules).toHaveLength(4)
-    for (const [theme, scheme, percentage] of expected) {
-      const rule = localThemeRules.find(candidate =>
-        candidate.selector.includes(`[data-theme=${theme}][data-color-scheme=${scheme}]`),
-      )!
-      expect(props(rule)['--grv-workbench-background']).toBe(
-        `color-mix(in srgb, var(--bg-card) ${percentage}, transparent)`,
-      )
-      expect(props(rule)['--grv-workbench-filter']).toBe('blur(16px) saturate(108%)')
-      expect(props(rule)['--grv-workbench-border']).toBe('color-mix(in srgb, var(--border-color) 70%, transparent)')
-      expect(rule.selector).not.toContain('data-background-source')
-      expect(rule.parent?.type).toBe('atrule')
-      expect((rule.parent as { name?: string } | undefined)?.name).toBe('supports')
-    }
+    expect(localThemeRules).toHaveLength(1)
+    const [rule] = localThemeRules
+    expect(rule.selector).toContain(':is([data-theme=a], [data-theme=b], [data-theme=d])')
+    expect(rule.selector).not.toContain('data-background-source')
+    expect(props(rule)).toMatchObject({
+      '--grv-workbench-background': 'var(--surface-sheet-background)',
+      '--grv-workbench-filter': 'var(--surface-sheet-filter)',
+      '--grv-workbench-border': 'var(--surface-border-color)',
+      '--grv-workbench-shadow': 'var(--surface-sheet-shadow)',
+    })
     expect(props(rules.find(rule => rule.selector === ':root[data-surface-material] .generic-resource-workspace')!)).toMatchObject({
       '--grv-workbench-background': 'var(--bg-card)',
       '--grv-workbench-filter': 'none',

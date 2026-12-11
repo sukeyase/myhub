@@ -50,11 +50,15 @@ const preview = computed(() => selectedUrl.value || selectedMember.value?.src ||
   override.value?.coverUrl || props.request.defaultSrc || '')
 const position = computed(() => `${focal.value.focalX}% ${focal.value.focalY}%`)
 const canSave = computed(() => !initializing.value && !busy.value && !previewInvalid.value && !!(selectedBlob.value || selectedMember.value || preview.value))
-const previews = [
-  { label: '小红书竖卡', shape: 'portrait' },
-  { label: '组合包横卡', shape: 'wide' },
-  { label: '档案圆头像', shape: 'round' },
-]
+const previews = targetKind === 'creator_avatar'
+  ? [{ label: '创作者头像', shape: 'round' }]
+  : targetKind === 'creator_cover'
+    ? [{ label: '创作者代表封面', shape: 'round' }]
+    : [
+      { label: '小红书竖卡', shape: 'portrait' },
+      { label: '组合包横卡', shape: 'wide' },
+      { label: '档案圆头像', shape: 'round' },
+    ]
 let video: HTMLVideoElement | undefined
 let videoWork: AbortController | undefined
 let disposed = false

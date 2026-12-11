@@ -1,4 +1,4 @@
-export type CoverStudioTargetKind = 'resource' | 'media_group' | 'dossier_avatar' | 'dossier_banner' | 'folder'
+export type CoverStudioTargetKind = 'resource' | 'media_group' | 'dossier_avatar' | 'dossier_banner' | 'folder' | 'creator_avatar' | 'creator_cover' | 'creator_representative'
 
 export interface CoverStudioTarget {
   targetKind: CoverStudioTargetKind

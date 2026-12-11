@@ -159,13 +159,6 @@ function inputElement(element: Node): HTMLInputElement {
   return element
 }
 
-function selectElement(element: Node): HTMLSelectElement {
-  if (!(element instanceof HTMLSelectElement)) {
-    throw new Error('Expected FunSelect to render a native select')
-  }
-  return element
-}
-
 function requirePickers(wrapper: VueWrapper): [CategoryIconPickerWrapper, CategoryIconPickerWrapper] {
   const pickers = wrapper.findAllComponents(CategoryIconPicker)
   if (pickers.length !== 2) {
@@ -233,20 +226,34 @@ function requireSortRemoveButtons(wrapper: VueWrapper) {
   return buttons
 }
 
-function controlsLinkedToLabel(
+function labelTargets(
   wrapper: VueWrapper,
   labelText: string,
-): Array<HTMLInputElement | HTMLSelectElement> {
+): Array<HTMLInputElement | HTMLButtonElement> {
   const root = editorElement(wrapper)
   const labels = Array.from(root.querySelectorAll<HTMLLabelElement>('label'))
     .filter((label) => label.textContent?.includes(labelText))
 
   return labels.map((label) => {
     if (!label.htmlFor) throw new Error('Expected an id/for association for label: ' + labelText)
-    const control = Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))
+    const control = Array.from(root.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[id], button[role="combobox"][id]'))
       .find((candidate) => candidate.id === label.htmlFor)
     if (!control) throw new Error('Label does not target a rendered form control: ' + labelText)
     return control
+  })
+}
+
+function controlsLinkedToLabel(
+  wrapper: VueWrapper,
+  labelText: string,
+): Array<HTMLInputElement | HTMLSelectElement> {
+  return labelTargets(wrapper, labelText).map((target) => {
+    if (target instanceof HTMLInputElement) return target
+    const field = target.nextElementSibling
+    if (!(field instanceof HTMLSelectElement) || !field.matches('.fun-select__native[aria-hidden="true"]')) {
+      throw new Error('Expected the combobox to be followed by its native select')
+    }
+    return field
   })
 }
 
@@ -446,9 +453,13 @@ describe('PageConfigEditor icon picker and form contract', () => {
     expect(funInputs).toHaveLength(17)
     expect(funSelects).toHaveLength(2)
 
+    const sortTargets = labelTargets(wrapper, '排序顺序')
+    expect(sortTargets).toHaveLength(2)
+    expect(sortTargets.every((target) => target.matches('button[role="combobox"]'))).toBe(true)
+
     const funControls = [
       ...funInputs.map((component) => inputElement(component.element)),
-      ...funSelects.map((component) => selectElement(component.element)),
+      ...sortTargets,
     ]
     const controlIds = funControls.map((control) => control.id)
     expect(controlIds.every((id) => id.trim().length > 0)).toBe(true)

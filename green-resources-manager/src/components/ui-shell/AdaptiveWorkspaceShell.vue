@@ -360,6 +360,12 @@ function resizeWidthFor(side: WorkspacePanelSide): number {
   return width ?? WORKSPACE_PANEL_BOUNDS[side].default
 }
 
+function canResetResizeWidth(side: WorkspacePanelSide): boolean {
+  const width = side === 'left' ? props.leftWidthRem : props.rightWidthRem
+  const defaultWidth = clampResizeWidth(side, WORKSPACE_PANEL_BOUNDS[side].default)
+  return width !== undefined && Math.abs(width - defaultWidth) > 0.25
+}
+
 function resizeNowFor(side: WorkspacePanelSide): number {
   if (activeResizeSide === side && activeResizeWidth !== null) return activeResizeWidth
   if (keyboardResize?.side === side) return keyboardResize.last
@@ -660,10 +666,13 @@ function handleSeparatorBlur(side: WorkspacePanelSide): void {
   emitResizeCommit(side, width)
 }
 
-function resetResizeWidth(side: WorkspacePanelSide): void {
+function resetResizeWidth(side: WorkspacePanelSide, event: MouseEvent): void {
   if (activeResizeSide !== null) cancelPointerResize()
   if (keyboardResize !== null) cancelKeyboardResize()
   const width = clampResizeWidth(side, WORKSPACE_PANEL_BOUNDS[side].default)
+  if (event.currentTarget === document.activeElement) {
+    resizePanelFor(side)?.querySelector<HTMLElement>('.adaptive-workspace-shell__resize-handle')?.focus()
+  }
   emit('resize-start', side)
   emitResizeUpdate(side, width)
   emitResizeCommit(side, width)
@@ -863,7 +872,7 @@ onBeforeUnmount(() => {
           :title="leftToggleLabel"
           @click="toggleLeft"
         >
-          <AppIcon name="panel-left" decorative />
+          <AppIcon name="panel-left" size="18" decorative />
         </button>
         <button
           v-if="$slots.right && !hideRightToggle"
@@ -878,7 +887,7 @@ onBeforeUnmount(() => {
           :title="rightToggleLabel"
           @click="toggleRight"
         >
-          <AppIcon name="panel-right" decorative />
+          <AppIcon name="panel-right" size="18" decorative />
         </button>
       </div>
     </header>
@@ -900,7 +909,7 @@ onBeforeUnmount(() => {
       :aria-label="resolvedLeftLabel"
     >
       <div
-        v-if="resizable && !leftOverlay && leftWidthRem !== undefined"
+        v-if="resizable && !leftOverlay && canResetResizeWidth('left')"
         class="adaptive-workspace-shell__resize-reset-space adaptive-workspace-shell__resize-reset-space--left"
       >
         <button
@@ -909,11 +918,9 @@ onBeforeUnmount(() => {
           :aria-label="leftResizeResetLabel"
           :title="i18n.global.t('common.workspace.restoreWidth')"
           @pointerdown.stop
-          @click.stop="resetResizeWidth('left')"
+          @click.stop="resetResizeWidth('left', $event)"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M4 12h16M7 8v8M17 8v8M10 9l-3 3 3 3M14 9l3 3-3 3" />
-          </svg>
+          <AppIcon name="refresh" size="18" decorative />
         </button>
       </div>
       <template v-if="leftOverlay && overlayCloseRail">
@@ -964,7 +971,7 @@ onBeforeUnmount(() => {
       :aria-label="resolvedRightLabel"
     >
       <div
-        v-if="resizable && !rightOverlay && rightWidthRem !== undefined"
+        v-if="resizable && !rightOverlay && canResetResizeWidth('right')"
         class="adaptive-workspace-shell__resize-reset-space adaptive-workspace-shell__resize-reset-space--right"
       >
         <button
@@ -973,11 +980,9 @@ onBeforeUnmount(() => {
           :aria-label="rightResizeResetLabel"
           :title="i18n.global.t('common.workspace.restoreWidth')"
           @pointerdown.stop
-          @click.stop="resetResizeWidth('right')"
+          @click.stop="resetResizeWidth('right', $event)"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M4 12h16M7 8v8M17 8v8M10 9l-3 3 3 3M14 9l3 3-3 3" />
-          </svg>
+          <AppIcon name="refresh" size="18" decorative />
         </button>
       </div>
       <template v-if="rightOverlay && overlayCloseRail">
@@ -990,7 +995,7 @@ onBeforeUnmount(() => {
             :title="rightOverlayCloseLabel"
             @click="closeRightOverlay"
           >
-            <AppIcon name="close" decorative />
+            <AppIcon name="close" size="18" decorative />
           </button>
         </div>
         <div class="adaptive-workspace-shell__overlay-body">
@@ -1116,17 +1121,6 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: var(--font-size-sm);
   line-height: 1;
-}
-
-.adaptive-workspace-shell[data-resizable='true'] .adaptive-workspace-shell__resize-reset svg {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex: 0 0 1.125rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.75;
 }
 
 .adaptive-workspace-shell[data-resizable='true'] .adaptive-workspace-shell__resize-reset:hover {

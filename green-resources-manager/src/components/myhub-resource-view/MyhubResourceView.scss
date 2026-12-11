@@ -149,17 +149,26 @@
   appearance: none;
   display: inline-grid;
   place-items: center;
-  flex: 0 0 max(2.75rem, 44px);
-  width: max(2.75rem, 44px);
-  height: max(2.75rem, 44px);
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border-radius: 8px;
   background: var(--bg-card);
   color: var(--text-secondary);
   cursor: pointer;
   // State changes are immediate, including when reduced motion is requested.
   transition: none;
+}
+
+
+@media (pointer: coarse) {
+  .grv-right-context-close {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .grv-right-context-close:hover {

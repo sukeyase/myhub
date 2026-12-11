@@ -771,12 +771,6 @@ export default defineComponent({
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.category-field-icon-region :deep(.category-icon-picker__choice-check) {
-  position: absolute;
-  inset-block-start: var(--spacing-xs);
-  inset-inline-end: var(--spacing-xs);
-  color: var(--color-primary);
-}
 .category-field-icon-region :deep(.category-icon-picker__choice:hover:not(:disabled)),
 .category-field-icon-region :deep(.category-icon-picker__none:hover:not(:disabled)) {
   border-color: var(--action-secondary-border);
@@ -845,7 +839,7 @@ export default defineComponent({
   box-sizing: border-box;
   width: 100%;
   max-width: none;
-  min-height: var(--control-min-block-size);
+  height: 36px;
   padding: var(--control-padding-block) var(--control-padding-inline);
   border: 1px solid var(--border-color-input);
   border-radius: var(--radius-md);

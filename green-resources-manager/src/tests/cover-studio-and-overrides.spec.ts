@@ -122,11 +122,12 @@ function library() {
   let active = file
   const decoder = fixtureDecoder()
   const onChanged = vi.fn()
+  const resolveMediaPath = vi.fn(async (_binding: unknown, registeredPath: string) => ({
+    success: true, status: 'AVAILABLE', resolvedPath: registeredPath,
+  }))
   const service = createCustomCoverService({
     Database, resolveDatabasePath: () => active, readDisguiseMode, nativeImage: decoder.nativeImage, onChanged,
-    resolveMediaPath: async (_binding: unknown, registeredPath: string) => ({
-      success: true, status: 'AVAILABLE', resolvedPath: registeredPath,
-    }),
+    resolveMediaPath,
   })
   const readDb = (callback: (conn: InstanceType<typeof Database>) => unknown) => {
     const connection = new Database(active)
@@ -134,7 +135,7 @@ function library() {
   }
   const cache = (name: string) => join(ownedRoots.find(dir => join(dir, 'database.db') === active)!, 'Thumbnails', 'custom-covers', name)
   const save = (target: CoverStudioTarget) => service.imageSave(service.begin(target), pngHeader(3200, 2000), 'image/png', focal)
-  return { service, decoder, onChanged, cache, save, readDb, use: (filePath: string) => { active = filePath } }
+  return { service, decoder, onChanged, cache, save, readDb, root, resolveMediaPath, use: (filePath: string) => { active = filePath } }
 }
 
 afterEach(() => {
@@ -305,6 +306,110 @@ describe('Unified Cover Studio native storage', () => {
     const recovered = service.get(avatar).override
     expect(service.readProtocolCover(recovered.coverUrl)).toEqual(jpegFixture(1600, 1000))
     expect(readFileSync(cache(override.coverFileName))).toEqual(jpegFixture(1600, 1000))
+  })
+
+  it('keeps independent creator artwork through v8 snapshots and shared asset deletion', async () => {
+    const { service, cache, save, readDb, use } = library()
+    const creator: CoverStudioTarget = { targetKind: 'creator_avatar', targetType: '', targetId: 'creator' }
+    const representative: CoverStudioTarget = { ...creator, targetKind: 'creator_cover' }
+    readDb(db => db.exec("UPDATE singleImage SET jsonData=json_set(jsonData,'$.creator','Ｃｒｅａｔｏｒ') WHERE id='image'"))
+    const shared = save(avatar).override
+    expect(save(resource).override.coverFileName).toBe(shared.coverFileName)
+
+    const old = join(ownTemp(), 'database.db')
+    writeFileSync(old, readDb(db => db.serialize()) as Buffer)
+    use(old)
+    expect(readDb(db => inspectOpenDatabase(db))).toMatchObject({ ok: true, schemaVersion: 8 })
+    expect(service.batch([creator, representative])).toEqual({ ok: true, entries: [null, null] })
+    expect(readDb(db => db.prepare("SELECT 1 FROM sqlite_schema WHERE name='resource_creator_cover_overrides'").get())).toBeUndefined()
+    expect(service.begin({ ...creator, targetId: 'Creator' })).toEqual({ ok: false, code: 'INVALID_INPUT' })
+    expect(service.begin({ ...creator, targetId: 'missing' })).toEqual({ ok: false, code: 'TARGET_NOT_FOUND' })
+    expect((await service.listSources(creator)).sources).toMatchObject([{ resourceType: 'singleImage', resourceId: 'image', kind: 'image' }])
+    expect(await service.saveMember(creator, { resourceType: 'manga', resourceId: 'album' }, focal))
+      .toEqual({ ok: false, code: 'SOURCE_NOT_FOUND' })
+
+    const start = service.begin(creator)
+    const portrait = (await service.saveMember(creator, { resourceType: 'singleImage', resourceId: 'image' }, focal)).override
+    expect(portrait.coverFileName).toBe(shared.coverFileName)
+    expect(service.imageSave(start, pngHeader(800, 900), 'image/png', focal)).toEqual({ ok: false, code: 'TARGET_CHANGED' })
+    const art = service.imageSave(service.begin(representative), pngHeader(800, 900), 'image/png', focal).override
+    expect(art.coverFileName).not.toBe(portrait.coverFileName)
+    expect(readDb(db => inspectOpenDatabase(db))).toMatchObject({ ok: true, schemaVersion: 8 })
+
+    const restored = join(ownTemp(), 'database.db')
+    writeFileSync(restored, readDb(db => db.serialize()) as Buffer)
+    use(restored)
+    const [restoredArt, restoredAvatar, missing] = service.batch([representative, creator, { ...creator, targetId: 'missing' }]).entries
+    expect([restoredArt.coverFileName, restoredAvatar.coverFileName, missing]).toEqual([art.coverFileName, portrait.coverFileName, null])
+    expect(service.readProtocolCover(restoredArt.coverUrl)).toEqual(jpegFixture(800, 900))
+    expect(service.readProtocolCover(restoredAvatar.coverUrl)).toEqual(jpegFixture(1600, 1000))
+
+    expect(readDb(db => removeDossier(db, 'dossier'))).toMatchObject({ success: true })
+    readDb(db => db.exec("DELETE FROM singleImage WHERE id='image'"))
+    expect(existsSync(cache(shared.coverFileName))).toBe(true)
+    expect(service.readProtocolCover(restoredAvatar.coverUrl)).toEqual(jpegFixture(1600, 1000))
+    expect(service.reset(creator)).toEqual({ ok: true, override: null })
+    expect(existsSync(cache(shared.coverFileName))).toBe(false)
+    expect(await service.protocolResponse(new Request(restoredAvatar.coverUrl))).toMatchObject({ status: 404 })
+    expect(service.readProtocolCover(restoredArt.coverUrl)).toEqual(jpegFixture(800, 900))
+
+    readDb(db => db.prepare('UPDATE settings SET jsonData=? WHERE id=?').run('{"disguiseMode":true}', 'main'))
+    expect(service.batch([representative])).toEqual({ ok: false, code: 'DISGUISE_MODE' })
+    expect(service.begin(representative)).toEqual({ ok: false, code: 'DISGUISE_MODE' })
+    expect((await service.protocolResponse(new Request(restoredArt.coverUrl))).status).toBe(404)
+  })
+
+  it('crops verified creator works without creating a cover table or using a same-name character', async () => {
+    const { service, readDb } = library()
+    const automatic: CoverStudioTarget = { targetKind: 'creator_representative', targetType: '', targetId: 'artist' }
+    readDb(db => db.exec(`
+      UPDATE singleImage SET jsonData=json_set(jsonData,'$.author','Artist') WHERE id='image';
+      UPDATE manga SET jsonData=json_set(jsonData,'$.actors','Unrelated','$.coverPath','unused.png') WHERE id='album';
+    `))
+    const [first, duplicate, character] = service.batch([automatic, automatic, { ...automatic, targetId: 'unrelated' }]).entries
+    expect(first.coverUrl).toBe(duplicate.coverUrl)
+    expect(service.begin(automatic)).toEqual({ ok: false, code: 'INVALID_INPUT' })
+    const image = await service.protocolResponse(new Request(first.coverUrl))
+    expect(image.status).toBe(200)
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(jpegFixture(256, 160))
+    expect((await service.protocolResponse(new Request(character.coverUrl))).status).toBe(404)
+    expect(readDb(db => db.prepare("SELECT 1 FROM sqlite_schema WHERE name='resource_creator_cover_overrides'").get())).toBeUndefined()
+    expect(readDb(db => db.pragma('user_version', { simple: true }))).toBe(8)
+    readDb(db => db.exec("UPDATE singleImage SET jsonData=json_remove(jsonData,'$.author') WHERE id='image'"))
+    expect((await service.protocolResponse(new Request(first.coverUrl))).status).toBe(404)
+  })
+
+  it('uses profile-relative work covers and tries a same-work original or album after cover errors', async () => {
+    const { service, readDb, root, resolveMediaPath } = library()
+    for (const type of ['videos', 'novels']) {
+      mkdirSync(join(root, type, 'covers'), { recursive: true })
+      writeFileSync(join(root, type, 'covers', 'work.png'), pngHeader(256, type === 'videos' ? 90 : 120))
+    }
+    readDb(db => db.exec(`
+      UPDATE video SET jsonData=json_set(jsonData,'$.creator','Video Artist','$.coverPath','videos/covers/work.png') WHERE id='clip';
+      INSERT INTO novel(id,jsonData) VALUES ('novel-fixture','{"resourceType":"novel","creator":"Novel Artist","coverPath":"novels/covers/work.png"}');
+      UPDATE singleImage SET jsonData=json_set(jsonData,'$.creator','Image Artist','$.coverPath','images/covers/missing.png') WHERE id='image';
+      UPDATE manga SET jsonData=json_set(jsonData,'$.creator','Album Artist','$.coverPath','//invalid-host/share/image.png') WHERE id='album';
+    `))
+    const read = async (targetId: string) => {
+      const [entry] = service.batch([{ targetKind: 'creator_representative', targetType: '', targetId }]).entries
+      return service.protocolResponse(new Request(entry.coverUrl))
+    }
+    expect(Buffer.from(await (await read('video artist')).arrayBuffer())).toEqual(jpegFixture(256, 90))
+    expect(Buffer.from(await (await read('novel artist')).arrayBuffer())).toEqual(jpegFixture(256, 120))
+    expect(resolveMediaPath).not.toHaveBeenCalled()
+    expect(Buffer.from(await (await read('image artist')).arrayBuffer())).toEqual(jpegFixture(256, 160))
+    expect(Buffer.from(await (await read('album artist')).arrayBuffer())).toEqual(jpegFixture(205, 256))
+    expect(resolveMediaPath.mock.calls.map(([, file]) => file)).toEqual([join(root, 'member.png'), join(root, 'album-content')])
+
+    resolveMediaPath.mockClear()
+    readDb(db => db.exec(`
+      UPDATE singleImage SET jsonData=json_set(jsonData,'$.storageBinding',json('{}')) WHERE id='image';
+      UPDATE manga SET jsonData=json_set(jsonData,'$.resourcePath','//invalid-host/share/album') WHERE id='album';
+    `))
+    expect((await read('image artist')).status).toBe(404)
+    expect((await read('album artist')).status).toBe(404)
+    expect(resolveMediaPath).not.toHaveBeenCalled()
   })
 
   it('retires a deleted dossier URL and its unique image while preserving a shared image until the last live reset', async () => {

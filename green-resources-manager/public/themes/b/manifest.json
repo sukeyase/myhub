@@ -3,8 +3,8 @@
   "name": "柔和个人收藏馆",
   "version": 2,
   "generatedAt": "2026-08-10T20:09:45.577Z",
-  "sourceIconCount": 75,
-  "functionalIconCount": 112,
+  "sourceIconCount": 78,
+  "functionalIconCount": 115,
   "conceptKeysMerged": 16,
   "extraFutureKeys": [
     "sidebar",
@@ -162,5 +162,5 @@
     "category-art/game-v4.png",
     "category-art/books-v4.png"
   ],
-  "runtimeAssetCount": 147
+  "runtimeAssetCount": 150
 }

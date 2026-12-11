@@ -1,6 +1,7 @@
 /* Material is local to reading surfaces and opened windows, never a scene veil.
    Each surface has one owner; previews and character space stay clear. */
 :root[data-surface-material] {
+  --surface-sheet-background: var(--bg-card);
   --surface-card-background: var(--bg-card);
   --surface-popover-background: var(--bg-popover);
   --surface-backdrop-filter: none;
@@ -17,21 +18,19 @@
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
   :root[data-surface-material="frosted"] {
-    --surface-card-background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+    --surface-sheet-background: color-mix(in srgb, var(--frosted-tint, var(--bg-card)) var(--frosted-sheet-opacity, 64%), transparent);
+    --surface-card-background: color-mix(in srgb, var(--frosted-tint, var(--bg-card)) 72%, transparent);
     --surface-popover-background: color-mix(in srgb, var(--bg-popover) 88%, transparent);
     --surface-backdrop-filter: blur(12px) saturate(112%);
     --surface-border-color: color-mix(in srgb, var(--border-color) 46%, transparent);
-    --surface-chrome-background: color-mix(in srgb, var(--bg-card) 58%, transparent);
-    --surface-rail-background: color-mix(in srgb, var(--bg-card) 68%, transparent);
-    --surface-sheet-filter: blur(18px) saturate(112%);
-    --surface-sheet-highlight: linear-gradient(150deg, color-mix(in srgb, var(--bg-card) 24%, transparent), transparent 60%);
-    --surface-sheet-shadow: 0 4px 18px color-mix(in srgb, var(--text-primary) 6%, transparent), inset 0 1px 0 color-mix(in srgb, var(--bg-card) 40%, transparent);
+    --surface-chrome-background: var(--surface-sheet-background);
+    --surface-rail-background: var(--surface-sheet-background);
+    --surface-sheet-filter: blur(20px) saturate(165%);
+    --surface-sheet-highlight: var(--frosted-art-highlight, none);
+    --surface-sheet-shadow: 0 4px 18px color-mix(in srgb, var(--text-primary) 6%, transparent), inset 0 1px 0 rgb(255 255 255 / var(--frosted-edge-opacity, 55%));
     --surface-content-background: color-mix(in srgb, var(--bg-card) 36%, transparent);
-    --surface-reading-background: color-mix(in srgb, var(--bg-card) 44%, transparent);
-    --surface-reading-filter: blur(18px) saturate(108%);
-  }
-  :root[data-surface-material="frosted"][data-color-scheme="dark"] {
-    --surface-reading-background: color-mix(in srgb, var(--bg-card) 40%, transparent);
+    --surface-reading-background: var(--surface-card-background);
+    --surface-reading-filter: var(--surface-backdrop-filter);
   }
 }
 
@@ -96,7 +95,7 @@
   -webkit-backdrop-filter: none;
 }
 :root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__panel--overlay {
-  background: var(--surface-popover-background);
+  background: var(--surface-sheet-background);
   background-image: var(--surface-sheet-highlight);
   border-color: var(--surface-border-color);
   box-shadow: var(--surface-sheet-shadow);
@@ -214,9 +213,10 @@
     background: var(--surface-chrome-background);
     border-color: var(--surface-border-color);
     border-radius: 0;
-    box-shadow: none;
-    backdrop-filter: var(--surface-reading-filter);
-    -webkit-backdrop-filter: var(--surface-reading-filter);
+    background-image: var(--surface-sheet-highlight);
+    box-shadow: var(--surface-sheet-shadow);
+    backdrop-filter: var(--surface-sheet-filter);
+    -webkit-backdrop-filter: var(--surface-sheet-filter);
   }
 
   /* No inner glass: retain only real control states and field surfaces. */
@@ -255,18 +255,13 @@
   -webkit-backdrop-filter: none;
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
-  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] {
-    background: color-mix(in srgb, var(--bg-card) 86%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-
-  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] {
-    background: color-mix(in srgb, var(--bg-card) 94%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
+:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"],
+:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] {
+  background: var(--surface-sheet-background);
+  background-image: var(--surface-sheet-highlight);
+  box-shadow: var(--surface-sheet-shadow);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
 }
 
 /* Keep module headings and state copy on the shared reading plane. */
@@ -382,7 +377,7 @@
   -webkit-backdrop-filter: none;
 }
 
-:root[data-surface-material] .generic-resource-workspace .media-card[data-type] {
+:root[data-surface-material="ordinary"] .generic-resource-workspace .media-card[data-type] {
   background: var(--bg-card);
   background: color-mix(in srgb, var(--bg-card) 90%, transparent);
   backdrop-filter: none;
@@ -404,6 +399,7 @@
 :root[data-surface-material] .generic-resource-workspace :is(.library-page-frame, .grv-left-column, .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))::before {
   border: 1px solid var(--grv-workbench-border, var(--border-color));
   background: var(--grv-workbench-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight);
   box-shadow: var(--grv-workbench-shadow, none);
   backdrop-filter: var(--grv-workbench-filter, none);
   -webkit-backdrop-filter: var(--grv-workbench-filter, none);
@@ -415,34 +411,23 @@
   content: none;
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
-  :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="light"] .generic-resource-workspace,
-  :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="light"] .generic-resource-workspace {
-    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 72%, transparent);
-    --grv-workbench-filter: blur(16px) saturate(108%);
-    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
-    --grv-workbench-shadow: var(--shadow-sm);
-  }
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace {
+  --grv-workbench-background: var(--surface-sheet-background);
+  --grv-workbench-filter: var(--surface-sheet-filter);
+  --grv-workbench-border: var(--surface-border-color);
+  --grv-workbench-shadow: var(--surface-sheet-shadow);
+}
 
-  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] .generic-resource-workspace {
-    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 76%, transparent);
-    --grv-workbench-filter: blur(16px) saturate(108%);
-    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
-    --grv-workbench-shadow: var(--shadow-sm);
-  }
+/* Populated collections reveal the scene through the card gutters. The side
+   panels and control rows keep their own bounded reading surfaces. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace .library-page-frame:has(.resource-collection__item)::before {
+  content: none;
+}
 
-  :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="dark"] .generic-resource-workspace,
-  :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="dark"] .generic-resource-workspace {
-    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 82%, transparent);
-    --grv-workbench-filter: blur(16px) saturate(108%);
-    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
-    --grv-workbench-shadow: none;
-  }
-
-  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] .generic-resource-workspace {
-    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 84%, transparent);
-    --grv-workbench-filter: blur(16px) saturate(108%);
-    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
-    --grv-workbench-shadow: none;
-  }
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace .library-page-frame:has(.resource-collection__item) :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination) {
+  background: var(--surface-sheet-background);
+  background-image: var(--surface-sheet-highlight);
+  box-shadow: var(--surface-sheet-shadow);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
 }

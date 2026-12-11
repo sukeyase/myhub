@@ -56,7 +56,7 @@ describe('Frosted settings and category composition', () => {
         rule.walkDecls(decl => { sheet[decl.prop] = decl.value })
       }
     })
-    expect(sheet.background).toBe('var(--surface-card-background, var(--bg-card))')
+    expect(sheet.background).toBe('var(--surface-sheet-background, var(--bg-card))')
     expect(sheet['backdrop-filter']).toBe('var(--surface-sheet-filter, none)')
     const nested = ruleContaining('.password-editor-container')
     expect(nested.background).toBe('transparent')
@@ -64,9 +64,9 @@ describe('Frosted settings and category composition', () => {
     expect(nested['box-shadow']).toBe('none')
   })
 
-  it('uses denser overlay surfaces without altering drawer layout or scrims', () => {
+  it('uses the shared sheet material for overlays without altering drawer layout or scrims', () => {
     const overlay = ruleContaining('.adaptive-workspace-shell__panel.adaptive-workspace-shell__panel--overlay')
-    expect(overlay['background-color']).toBe('var(--surface-popover-background, var(--bg-popover))')
+    expect(overlay['background-color']).toBe('var(--surface-sheet-background, var(--bg-card))')
     expect(overlay['backdrop-filter']).toBe('var(--surface-sheet-filter, none)')
     expect(source).not.toContain('.adaptive-workspace-shell__backdrop')
   })
@@ -115,7 +115,7 @@ describe('Frosted settings and category composition', () => {
 
   it('leaves category and empty-guide geometry with their ordinary layout owners', () => {
     const detail = ruleContaining(':not(:has(.category-center-workspace__guide))')
-    expect(detail.background).toBe('var(--surface-card-background, var(--bg-card))')
+    expect(detail.background).toBe('var(--surface-sheet-background, var(--bg-card))')
     expect(detail['backdrop-filter']).toBe('var(--surface-sheet-filter, none)')
     for (const geometry of [
       'max-inline-size:', 'flex-direction:', 'align-items:', 'gap:', 'padding-block:',

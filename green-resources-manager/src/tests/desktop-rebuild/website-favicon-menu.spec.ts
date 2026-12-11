@@ -2,10 +2,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { defineComponent, nextTick, toRaw } from 'vue'
+import { nextTick, toRaw } from 'vue'
 import { Website } from '../../configs/resources/website.ts'
 import DetailPanel from '../../components/DetailPanel.vue'
 import MediaCard from '../../components/MediaCard.vue'
+import FunCard from '../../fun-ui/data-display/Card/FunCard.vue'
 import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import i18n from '../../locales'
 import notify from '../../utils/NotificationService.ts'
@@ -71,12 +72,6 @@ function simpleStub(template = '<div><slot /></div>') {
   return { template }
 }
 
-const FunCardStub = defineComponent({
-  name: 'FunCard',
-  emits: ['click', 'contextmenu'],
-  template: '<div @click="$emit(\'click\', $event)" @contextmenu="$emit(\'contextmenu\', $event)"><slot /></div>',
-})
-
 function makeWebsite(id: string, overrides: Record<string, unknown> = {}): Website {
   return Website.fromJSON({
     id,
@@ -132,7 +127,9 @@ function mountWebsiteDetail(item: Website): VueWrapper {
 }
 
 async function openMenu(wrapper: VueWrapper, resource: Website): Promise<MenuItem[]> {
+  await nextTick()
   const card = mediaCardFor(wrapper, resource)
+  expect(card.element.matches('[data-myhub-media-card]')).toBe(true)
   card.element.dispatchEvent(new MouseEvent('contextmenu', {
     bubbles: true, cancelable: true, button: 2, clientX: 110, clientY: 130,
   }))
@@ -269,7 +266,7 @@ async function mountWebsiteLibrary(options: {
       : { resourceType: 'Website' },
     global: {
       plugins: [router, i18n, createPinia()],
-      components: { 'fun-context-menu': FunContextMenu },
+      components: { 'fun-card': FunCard, 'fun-context-menu': FunContextMenu },
       stubs: {
         AdaptiveWorkspaceShell: { template: '<div><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>' },
         AppPageHeader: simpleStub(),
@@ -280,7 +277,6 @@ async function mountWebsiteLibrary(options: {
         TypeCapsuleBar: simpleStub(),
         FilterSidebar: simpleStub(),
         AppIcon: simpleStub('<span />'),
-        'fun-card': FunCardStub,
         'fun-tag': simpleStub('<span />'),
         AlbumPagesGrid: simpleStub(),
         ComicViewer: simpleStub(),
@@ -316,6 +312,10 @@ async function mountWebsiteLibrary(options: {
     attachTo: document.body,
   })
   wrappers.add(wrapper)
+  if (!options.folderWindowScope) {
+    // The page starts its folder load after its initial resource collection has settled.
+    await vi.waitFor(() => expect(api.folderList).toHaveBeenCalled())
+  }
   await flushPromises()
   await nextTick()
   requireCurrentFixture()
@@ -418,12 +418,8 @@ describe('website refresh favicon menu owner', () => {
 
     const websiteCard = mediaCardFor(mounted.wrapper, website)
     const coveredCard = mediaCardFor(mounted.wrapper, coveredWebsite)
-    const websiteDetail = mountWebsiteDetail(website)
-    const coveredDetail = mountWebsiteDetail(coveredWebsite)
     expect(websiteCard.vm.coverImagePath).toBe(website.favicon.value)
     expect(coveredCard.vm.coverImagePath).toBe(coveredWebsite.coverPath.value)
-    expect(websiteDetail.get('.detail-image img').attributes('src')).toBe(website.favicon.value)
-    expect(coveredDetail.get('.detail-image img').attributes('src')).toBe('file:///C:/Owned/selected-cover.png')
 
     const items = await openMenu(mounted.wrapper, website)
     expect(flatten(items).map(item => item.key)).toContain('refresh-favicon')
@@ -431,6 +427,12 @@ describe('website refresh favicon menu owner', () => {
     mounted.api.sqliteSavePageResources.mockImplementation(async () => pageAck.promise)
     await clickMenuKey(mounted.wrapper, 'refresh-favicon')
     expect(ControlledImage.instances).toHaveLength(1)
+
+    // Mount the independent projections after the menu has dispatched, while the write is still pending.
+    const websiteDetail = mountWebsiteDetail(website)
+    const coveredDetail = mountWebsiteDetail(coveredWebsite)
+    expect(websiteDetail.get('.detail-image img').attributes('src')).toBe(website.favicon.value)
+    expect(coveredDetail.get('.detail-image img').attributes('src')).toBe('file:///C:/Owned/selected-cover.png')
 
     const latestOpenWith = {
       mode: 'program',

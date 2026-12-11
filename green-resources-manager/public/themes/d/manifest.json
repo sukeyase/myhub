@@ -16,7 +16,7 @@
     48
   ],
   "icons": {
-    "count": 112,
+    "count": 115,
     "variants": [
       "compact",
       "decorated"
@@ -59,6 +59,7 @@
       "game",
       "gift",
       "grid-view",
+      "heart",
       "help",
       "home",
       "import",
@@ -84,8 +85,10 @@
       "package-remove",
       "palette",
       "panel",
+      "panel-left",
       "panel-left-close",
       "panel-left-open",
+      "panel-right",
       "panel-right-close",
       "panel-right-open",
       "pause",
@@ -212,5 +215,5 @@
     "category-art/novel-v3.png",
     "category-art/single-image-v3.png"
   ],
-  "runtimeAssetCount": 268
+  "runtimeAssetCount": 274
 }

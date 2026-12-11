@@ -85,7 +85,7 @@ function updateCustomValue(event: Event): void {
         <span class="category-icon-picker__choice-label">
           {{ t(`categories.iconPicker.choices.${key}`) }}
         </span>
-        <span class="category-icon-picker__choice-check" :class="{ visible: selectedKey === key }" aria-hidden="true">
+        <span class="category-icon-picker__choice-check" v-if="selectedKey === key" aria-hidden="true">
           <AppIcon name="check" :size="12" decorative />
         </span>
       </button>
@@ -99,7 +99,7 @@ function updateCustomValue(event: Event): void {
       :disabled="disabled"
       @click="emit('update:modelValue', '')"
     >
-      <span class="category-icon-picker__none-check" :class="{ visible: modelValue === '' }" aria-hidden="true">
+      <span class="category-icon-picker__none-check" v-if="modelValue === ''" aria-hidden="true">
         <AppIcon name="check" :size="12" decorative />
       </span>
       <span>{{ t('categories.iconPicker.none') }}</span>
@@ -176,6 +176,7 @@ function updateCustomValue(event: Event): void {
 }
 
 .category-icon-picker__choice {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -229,13 +230,13 @@ function updateCustomValue(event: Event): void {
   justify-content: center;
   width: 12px;
   height: 12px;
-  visibility: hidden;
   color: var(--color-primary);
 }
 
-.category-icon-picker__choice-check.visible,
-.category-icon-picker__none-check.visible {
-  visibility: visible;
+.category-icon-picker__choice-check {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
 }
 
 .category-icon-picker__none {
@@ -271,9 +272,8 @@ function updateCustomValue(event: Event): void {
 
 .category-field-icon {
   box-sizing: border-box;
-  width: min(100%, 7.5rem);
-  max-width: 120px;
-  min-height: 2.5rem;
+  width: 100%;
+  height: 36px;
   padding: var(--spacing-xs) var(--spacing-sm);
   border: 1px solid var(--border-color-input);
   border-radius: var(--radius-md);

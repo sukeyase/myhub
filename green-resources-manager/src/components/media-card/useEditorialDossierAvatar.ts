@@ -25,7 +25,7 @@ hot?.dispose(() => {
 const maxLookups = 256
 const cacheMs = 15_000
 
-function findDossier(api: DossierApi, dimension: 'character' | 'creator', canonical: string) {
+function findDossier(api: DossierApi, dimension: 'character', canonical: string) {
   const entries = cache.get(api) ?? new Map<string, Lookup>()
   cache.set(api, entries)
   const key = JSON.stringify([dimension, canonical])
@@ -69,7 +69,7 @@ export function useEditorialDossierAvatar(credit: MaybeRefOrGetter<{ field: stri
       return
     }
     if (!api?.findByFacet || !canOpenCoverStudio()) return
-    const dimension = field === 'actors' ? 'character' : ['creator', 'author', 'developer'].includes(field) ? 'creator' : undefined
+    const dimension = field === 'actors' ? 'character' : undefined
     if (!dimension) return
     const location = buildFacetLocation(dimension, name)
     if (!location) return

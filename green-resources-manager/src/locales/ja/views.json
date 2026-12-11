@@ -67,7 +67,7 @@
     "searchLabel": "検索",
     "searchPlaceholder": "リソース名を検索",
     "clearSearch": "検索をクリア",
-    "subtitle": "すべてのリソースを読み取り専用で一覧できます。",
+    "subtitle": "リソースの閲覧、お気に入りへの追加、カバーの変更ができます。",
     "categoryPagesTitle": "既存のカテゴリページ",
     "categoryPagesDescription": "カテゴリページへ移動します。下の絞り込みはこの一覧だけに適用されます。",
     "filtersTitle": "この一覧を絞り込む",

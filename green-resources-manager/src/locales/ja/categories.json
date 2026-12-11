@@ -1,5 +1,7 @@
 {
   "discovery": {
+    "editCreatorAvatar": "アバターを編集",
+    "editCreatorCover": "代表カバーを編集",
     "clearFilters": "絞り込みを解除",
     "works": "{count} 作品",
     "viewAll": "すべて表示",

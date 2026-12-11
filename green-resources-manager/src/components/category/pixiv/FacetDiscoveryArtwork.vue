@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import MediaCardCover from '../../media-card/MediaCardCover.vue'
+import { useCreatorAppearance } from '../../../composables/useCreatorAppearance'
 import coverManager from '../../../utils/CoverManager'
 import type { FacetResourceItem } from '../../../types/facets'
 
-const props = defineProps<{ sample?: FacetResourceItem; customCoverPath?: string; initial?: string }>()
+const props = defineProps<{ sample?: FacetResourceItem; customCoverPath?: string; initial?: string; creatorCanonical?: string }>()
+const creator = useCreatorAppearance(() => props.creatorCanonical)
+const { url: creatorUrl, position: creatorPosition } = creator
 const source = ref('')
 const resolving = ref(false)
 watch([() => props.customCoverPath, () => props.sample?.coverPath, () => props.sample?.id], async ([custom, cover], _old, cleanup) => {
@@ -30,8 +33,10 @@ watch([() => props.customCoverPath, () => props.sample?.coverPath, () => props.s
 
 <template>
   <span class="facet-artwork" aria-hidden="true" data-testid="facet-artwork">
+    <img v-if="creatorUrl" :key="creatorUrl" :src="creatorUrl" :style="{ objectPosition: creatorPosition }"
+      alt="" loading="lazy" decoding="async" draggable="false" @error="creator.markFailed" />
     <MediaCardCover
-      v-if="!resolving && (source || sample?.resourcePath)"
+      v-else-if="!resolving && (source || sample?.resourcePath)"
       tag="span"
       :source="source"
       :resource-path="sample?.resourcePath"
@@ -74,6 +79,9 @@ watch([() => props.customCoverPath, () => props.sample?.coverPath, () => props.s
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
+}
+.facet-artwork:has(.facet-artwork__initial) {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-card));
 }
 .facet-artwork :deep(.media-image) { display: block; position: relative; height: 100%; width: 100%; background: transparent; border-radius: 0; }
 .facet-artwork :deep(img) { display: block; height: 100%; width: 100%; object-fit: cover; }

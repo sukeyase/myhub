@@ -40,39 +40,23 @@ describe('clear app chrome and single wallpaper ownership', () => {
     }
   })
 
-  it('limits sheet material to the opened navigation overlay', () => {
-    const overlayNavigationRules = rules.filter(rule =>
-      rule.selectors.some(selector => normalizeSelector(selector) === overlayNavigationSelector),
-    )
-    expect(overlayNavigationRules).toHaveLength(1)
-    const overlayNavigationRule = overlayNavigationRules[0]!
-    expect(overlayNavigationRule.selectors.map(normalizeSelector)).toEqual([overlayNavigationSelector])
-    expect(declarations(overlayNavigationRule)).toEqual({
-      'background-color': 'var(--surface-popover-background, var(--bg-popover))',
+  it('shares one bounded sheet across docked and opened navigation', () => {
+    const baseNavigationRule = rules.find(rule =>
+      rule.selectors.some(selector => normalizeSelector(selector) === navigationSelector)
+      && declarations(rule).background,
+    )!
+    expect(declarations(baseNavigationRule)).toMatchObject({
+      background: 'var(--surface-rail-background, var(--bg-card))',
+      'background-image': 'var(--surface-sheet-highlight, none)',
       'backdrop-filter': 'var(--surface-sheet-filter, none)',
       '-webkit-backdrop-filter': 'var(--surface-sheet-filter, none)',
     })
-
-    const navigationRules = rules.filter(rule =>
-      rule.selectors.some(selector => normalizeSelector(selector) === navigationSelector),
-    )
-    expect(navigationRules.length).toBeGreaterThan(0)
-    const navigation = Object.assign({}, ...navigationRules.map(declarations))
-    expect(navigation).toMatchObject({
-      background: 'color-mix(in srgb, var(--bg-card) 38%, transparent)',
-      'background-image': 'var(--surface-sheet-highlight, none)',
-      'backdrop-filter': 'none',
-      '-webkit-backdrop-filter': 'none',
-    })
-    const baseNavigationRule = navigationRules.find(rule => declarations(rule).background)
-    expect(baseNavigationRule).toBeDefined()
-    expect(rules.indexOf(overlayNavigationRule)).toBeGreaterThan(rules.indexOf(baseNavigationRule!))
-
+    expect(rules.some(rule => rule.selector.includes(overlayNavigationSelector))).toBe(false)
     for (const rule of rules) {
       const values = declarations(rule)
-      if (rule !== overlayNavigationRule) {
-        if (Object.prototype.hasOwnProperty.call(values, 'backdrop-filter')) expect(values['backdrop-filter']).toBe('none')
-        if (Object.prototype.hasOwnProperty.call(values, '-webkit-backdrop-filter')) expect(values['-webkit-backdrop-filter']).toBe('none')
+      if (rule !== baseNavigationRule) {
+        if ('backdrop-filter' in values) expect(values['backdrop-filter']).toBe('none')
+        if ('-webkit-backdrop-filter' in values) expect(values['-webkit-backdrop-filter']).toBe('none')
       }
       if (values.opacity) expect(rule.selector).toContain('::before')
     }
@@ -128,7 +112,7 @@ describe('clear app chrome and single wallpaper ownership', () => {
     const headerRules = rules.filter(rule => rule.selector.includes('.grm-desktop-frame__titlebar'))
     const header = Object.assign({}, ...headerRules.map(declarations))
     expect(header).toMatchObject({
-      background: 'color-mix(in srgb, var(--bg-card) 38%, transparent)',
+      background: 'var(--surface-chrome-background, var(--bg-card))',
       'background-image': 'var(--surface-sheet-highlight, none)',
       'backdrop-filter': 'none',
       '-webkit-backdrop-filter': 'none',

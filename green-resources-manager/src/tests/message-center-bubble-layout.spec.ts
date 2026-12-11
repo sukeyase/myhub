@@ -325,14 +325,13 @@ function bThemeToken(
   return value
 }
 
-function bFrostedSurfaceOpacity(scheme: 'light' | 'dark'): number {
-  const selector = `:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="${scheme}"]`
-  const selectorStart = surfaceMaterialSource.indexOf(selector)
-  if (selectorStart < 0) throw new Error(`Missing B ${scheme} frosted module rule`)
-  const ruleBlock = surfaceMaterialSource.slice(selectorStart).match(/^[^{]*\{([^}]*)\}/)?.[1]
-  const percentage = ruleBlock?.match(/background:\s*color-mix\(in srgb,\s*var\(--bg-card\)\s*(\d+)%\s*,\s*transparent\)/)?.[1]
-  if (!percentage) throw new Error(`Missing B ${scheme} frosted card opacity`)
-  return Number(percentage) / 100
+function bFrostedToken(scheme: 'light' | 'dark', token: string): string {
+  const rules = scheme === 'dark' && token === 'frosted-sheet-opacity'
+    ? builtInThemeSource.match(/:root\[data-surface-material="frosted"\]:is\([^)]*\)\[data-color-scheme="dark"\]\s*\{([^}]*)\}/)?.[1]
+    : builtInThemeSource.match(new RegExp(String.raw`:root\[data-surface-material="frosted"\]\[data-theme="b"\]\[data-color-scheme="${scheme}"\]\s*\{([^}]*)\}`))?.[1]
+  const value = rules?.match(new RegExp(String.raw`--${token}:\s*([^;]+);`))?.[1]?.trim()
+  if (!value) throw new Error(`Missing B frosted ${scheme} ${token}`)
+  return value
 }
 
 type SrgbChannels = [number, number, number]
@@ -542,23 +541,29 @@ describe('MessageCenterView single-sided bubble layout', () => {
       expect(statusBackgroundRule?.style.getPropertyValue('background').trim()).toBe('var(--bg-tertiary)')
 
       // Offline source model: composite the bubble over both the solid module
-      // fallback and the actual frosted 86/94% surface at its adverse backdrop.
+      // fallback and the actual frosted sheet at its adverse backdrop.
       const foreground = hexToSrgbChannels(bThemeToken(scheme, 'text-primary'))
       const card = hexToSrgbChannels(bThemeToken(scheme, 'bg-card'))
       const bubbleToken = rgbaTokenToSrgb(bThemeToken(scheme, 'color-primary-soft'))
-      const frostedOpacity = bFrostedSurfaceOpacity(scheme)
+      expect(surfaceMaterialSource).toContain('background: var(--surface-sheet-background)')
+      const frostedOpacity = Number.parseFloat(bFrostedToken(scheme, 'frosted-sheet-opacity')) / 100
+      const frostedTint = hexToSrgbChannels(bFrostedToken(scheme, 'frosted-tint'))
       const adverseBackdrop = hexToSrgbChannels(scheme === 'light' ? '#000000' : '#ffffff')
       const moduleSurfaces = [
-        { name: 'solid fallback', color: card },
+        { name: 'solid fallback', color: card, foreground },
         {
           name: `frosted ${Math.round(frostedOpacity * 100)}% adverse backdrop`,
-          color: blendSrgb(card, adverseBackdrop, frostedOpacity),
+          color: blendSrgb(frostedTint, adverseBackdrop, frostedOpacity),
+          foreground: hexToSrgbChannels(bFrostedToken(scheme, 'text-primary')),
         },
       ]
       for (const moduleSurface of moduleSurfaces) {
-        const bubbleBackground = blendSrgb(bubbleToken.channels, moduleSurface.color, bubbleToken.alpha)
+        const tint = scheme === 'dark' && moduleSurface.name !== 'solid fallback'
+          ? rgbaTokenToSrgb(bFrostedToken(scheme, 'color-primary-soft'))
+          : bubbleToken
+        const bubbleBackground = blendSrgb(tint.channels, moduleSurface.color, tint.alpha)
         expect(
-          contrastRatioSrgb(foreground, bubbleBackground),
+          contrastRatioSrgb(moduleSurface.foreground, bubbleBackground),
           `${scheme} ${moduleSurface.name} bubble contrast`,
         ).toBeGreaterThanOrEqual(4.5)
       }

@@ -71,13 +71,18 @@ function isSavedCover(file, root) {
   )
 }
 
+function resolveSavedCoverPath(value, root) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const file = parseCoverPath(value.trim(), root)
+  return file && hasImageExtension(file) && isSavedCover(file, root) ? file : null
+}
+
 function hasSavedCoverHint(value, root) {
   if (typeof value !== 'string' || !value.trim()) return false
   const source = value.trim()
   const mime = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(source)?.[1].toLowerCase()
   if (mime) return ALLOWED_MIMES.has(mime)
-  const file = parseCoverPath(source, root)
-  return !!file && hasImageExtension(file) && isSavedCover(file, root)
+  return Boolean(resolveSavedCoverPath(source, root))
 }
 
 function hasOriginalImageHint(source) {
@@ -366,6 +371,7 @@ function createLanCoverReader({
 module.exports = {
   createLanCoverReader,
   hasSavedCoverHint,
+  resolveSavedCoverPath,
   hasOriginalImageHint,
   hasLocalPreviewHint,
   hasExplicitCoverValue,

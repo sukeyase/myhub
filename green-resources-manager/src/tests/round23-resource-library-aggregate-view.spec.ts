@@ -70,6 +70,7 @@ const pageConfigs: readonly PageConfigFixture[] = [
   { id: 'games', name: 'Games', resourceTypes: ['Game'], icon: 'game' },
   { id: 'images', name: 'Images', resourceTypes: ['Manga'], icon: 'manga' },
   { id: 'software', name: 'Software', resourceTypes: ['Software'], icon: 'software' },
+  { id: 'websites', name: 'Websites', resourceTypes: ['Website'], icon: 'website' },
 ]
 const typeCapsuleMetadata: PageConfigMeta[] = pageConfigs.map((fixture, order) => ({
   config: {
@@ -194,6 +195,7 @@ async function mountScope(
       { path: '/games', name: 'games', component: EmptyRoute },
       { path: '/images', name: 'images', component: EmptyRoute },
       { path: '/software', name: 'software', component: EmptyRoute },
+      { path: '/websites', name: 'websites', component: EmptyRoute },
     ],
   })
   await router.push({ name: 'resource-library' })
@@ -257,6 +259,138 @@ afterEach(async () => {
 })
 
 describe('ResourceLibraryAggregateScope 真实聚合页面', () => {
+  it('uses the right-clicked card identity for source navigation and invalidates stale menus', async () => {
+    const api = makeApi(async (pageId) => pageId === 'games'
+      ? ok([row('game-1', 'Game One', 'Game'), row('game-2', 'Game Two', 'Game')])
+      : ok([]))
+    const { wrapper, router } = await mountScope(api, ['games'])
+    const first = wrapper.get('[data-resource-id="game-1"]')
+    const second = wrapper.get('[data-resource-id="game-2"]')
+    await first.trigger('click')
+    await second.trigger('contextmenu')
+    await drainAsyncWork()
+    expect(detailItem(wrapper)?.resourceId).toBe('game-1')
+    const menu = document.body.querySelector('[role="menu"]')
+    expect(menu).not.toBeNull()
+    expect(document.activeElement).toBe(menu?.querySelector('[role="menuitem"]'))
+    const findDetailAction = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find(button => button.textContent?.trim() === i18n.global.t('search.actions.openDetail'))
+
+    const staleAction = findDetailAction()
+    expect(staleAction).toBeDefined()
+    await wrapper.get('[data-testid="resource-library-search"]').setValue('Game One')
+    await drainAsyncWork()
+    expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    staleAction?.click()
+    expect(router.currentRoute.value.name).toBe('resource-library')
+
+    await first.trigger('keydown', { key: 'F10', shiftKey: true })
+    await drainAsyncWork()
+    const detailAction = findDetailAction()
+    expect(detailAction).toBeDefined()
+    detailAction?.click()
+    await drainAsyncWork()
+    expect(router.currentRoute.value.query).toEqual({
+      resourceId: 'game-1', resourceType: 'games', pageId: 'games',
+    })
+  })
+
+  it('closes the reference menu and hides the detail when another window enables disguise mode', async () => {
+    const api = makeApi(async () => ok([row('game-1', 'Game One', 'Game')]))
+    const { wrapper, router } = await mountScope(api, ['games'])
+    const card = wrapper.get('[data-resource-id="game-1"]')
+    await card.trigger('click')
+    await card.trigger('contextmenu')
+    await drainAsyncWork()
+    expect(detailItem(wrapper)?.resourceId).toBe('game-1')
+    const action = document.body.querySelector<HTMLButtonElement>('[role="menuitem"]')
+    expect(action).not.toBeNull()
+
+    const key = 'butter-manager-settings'
+    const oldValue = localStorage.getItem(key)
+    const setMode = async (value: string | null) => {
+      if (value === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, value)
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
+      await drainAsyncWork()
+    }
+    try {
+      await setMode(JSON.stringify({ disguiseMode: true }))
+      expect(detailItem(wrapper)).toBeNull()
+      expect(document.body.querySelector('[role="menu"]')).toBeNull()
+      action?.click()
+      await card.trigger('contextmenu')
+      expect(document.body.querySelector('[role="menu"]')).toBeNull()
+      expect(router.currentRoute.value.name).toBe('resource-library')
+    } finally {
+      await setMode(oldValue)
+    }
+    expect(detailItem(wrapper)?.resourceId).toBe('game-1')
+  })
+
+  it.each([
+    ['resource-library-page-size', '12'],
+    ['resource-library-sort', 'name:desc'],
+  ])('clears selection when %s moves the selected card off the current page', async (control, value) => {
+    const api = makeApi(async () => ok(Array.from({ length: 30 }, (_, index) => {
+      const number = String(index + 1).padStart(2, '0')
+      return row('game-' + number, 'Game ' + number, 'Game')
+    })))
+    const { wrapper } = await mountScope(api, ['games'])
+    await wrapper.get('[data-testid="resource-library-page-size"]').setValue('24')
+    await wrapper.get('[data-resource-id="game-' + (value === '12' ? '15' : '01') + '"]').trigger('click')
+    expect(detailItem(wrapper)).not.toBeNull()
+    await wrapper.get('[data-testid="' + control + '"]').setValue(value)
+    expect(detailItem(wrapper)).toBeNull()
+    await wrapper.get('[data-testid="resource-library-page-size"]').setValue('48')
+    expect(detailItem(wrapper)).toBeNull()
+  })
+
+  it('omits filesystem actions for websites and leaves website opening to the source page', async () => {
+    const openFileFolder = vi.fn()
+    vi.stubGlobal('electronAPI', { openFileFolder })
+    try {
+      const api = makeApi(async () => ok([{ ...row('site-1', 'Example Website', 'Website'), resourcePath: 'https://example.invalid/' }]))
+      const { wrapper, router } = await mountScope(api, ['websites'])
+      await wrapper.get('[data-resource-id="site-1"]').trigger('contextmenu')
+      await drainAsyncWork()
+      const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      const labels = actions.map(button => button.textContent?.trim())
+      expect(labels).not.toContain(i18n.global.t('search.actions.showInFolder'))
+      const visitAction = actions.find(button => button.textContent?.trim() === i18n.global.t('common.resourceCard.actions.visit'))
+      expect(visitAction).toBeDefined()
+      visitAction?.click()
+      await drainAsyncWork()
+      expect(router.currentRoute.value.query).toEqual({
+        resourceId: 'site-1', resourceType: 'website', pageId: 'websites', action: 'open',
+      })
+      expect(openFileFolder).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('commits the right-panel favorite only after the bridge acknowledges the selected resource', async () => {
+    let acknowledge!: (result: { ok: boolean }) => void
+    const favoriteSet = vi.fn(() => new Promise<{ ok: boolean }>(resolve => { acknowledge = resolve }))
+    vi.stubGlobal('electronAPI', { favoriteSet })
+    try {
+      const api = makeApi(async () => ok([row('manga-1', 'Example Manga', 'Manga')]))
+      const { wrapper } = await mountScope(api, ['images'])
+      await wrapper.get('[data-resource-id="manga-1"]').trigger('click')
+      const star = () => wrapper.get('button[aria-pressed="false"][aria-label="' + i18n.global.t('home.favoriteToggleOff') + '"]')
+      await star().trigger('click')
+      await drainAsyncWork()
+      expect(favoriteSet).toHaveBeenCalledWith({ resourceId: 'manga-1', resourceType: 'Manga', isFavorite: true })
+      expect(star().attributes('disabled')).toBeDefined()
+      acknowledge({ ok: true })
+      await drainAsyncWork()
+      expect(wrapper.get('button[aria-label="' + i18n.global.t('home.favoriteToggleOn') + '"]').attributes('aria-pressed')).toBe('true')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('returns from category navigation to the same search, filters, sort, page and fresh selection', async () => {
     const api = makeApi(async (pageId) => pageId === 'games'
       ? ok(Array.from({ length: 30 }, (_, index) => row(`g${index}`, `Game ${String(index).padStart(2, '0')}`, 'game', ['Common'])))

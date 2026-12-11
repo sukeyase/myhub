@@ -5,6 +5,7 @@ const path = require('node:path')
 const { createHmac, randomBytes, randomUUID } = require('node:crypto')
 const { Readable } = require('node:stream')
 const repo = require('../database/cover-override-repository')
+const facets = require('../database/facet-index-repository')
 const groups = require('../database/media-group-repository')
 const { readCoverSourceReferences } = require('../database/dossier-repository')
 const folders = require('../database/resource-folder-repository')
@@ -12,6 +13,8 @@ const { canonicalResourceIdentity, identityToTableName, TABLE_LEGACY_DEFAULT_TYP
 const { detectImageFormat } = require('../utils/folder-cover-cache')
 const { listArchiveEntriesFast, readFirstArchiveEntryBufferBounded } = require('../utils/archive-protocol')
 const { sortComicPageNames } = require('../utils/comic-page-list')
+const { resolveSavedCoverPath } = require('../lan/lan-cover')
+const { validateRelativePath } = require('../utils/storage-path-validation')
 const { checkedStat, withFile, dimensions } = require('../lan/lan-reader')
 const { isLocalPath, comparablePath, OPEN_FLAGS } = require('../lan/lan-media')
 
@@ -73,6 +76,8 @@ const ENTITY_TABLES = {
 
 function targetExists(db, target) {
   if (target.targetKind === 'resource') return Boolean(readResource(db, target.targetType, target.targetId))
+  if (repo.isCreatorCover(target)) return repo.hasTable(db, 'resource_facets') &&
+    facets.creatorFacetMembers(db, target.targetId).length > 0
   const table = ENTITY_TABLES[target.targetKind]
   return repo.hasTable(db, table) && Boolean(db.prepare(`SELECT 1 FROM "${table}" WHERE id=?`).get(target.targetId))
 }
@@ -81,13 +86,24 @@ function groupRefs(db, id) {
   return db.prepare('SELECT id,resourceType,resourceId,role,updatedAt FROM media_group_members WHERE groupId=? ORDER BY sortOrder,id').all(id)
 }
 
-function references(db, target) {
+function references(db, target, candidate, limit) {
   const id = target.targetId
   if (target.targetKind === 'resource') return [{ resourceType: target.targetType, resourceId: id }]
   if (target.targetKind === 'media_group') return groupRefs(db, id)
   if (target.targetKind === 'folder') {
     return folders.getChildResourcesTx(db, id)
       .map(row => ({ resourceType: row.resourceType, resourceId: row.id }))
+  }
+  if (repo.isCreatorCover(target)) {
+    const filter = candidate && { id: candidate.resourceId, source: identityToTableName(candidate.resourceType) }
+    return facets.creatorFacetMembers(db, id, filter, limit).flatMap(row => {
+      if (row.source === 'media_groups') {
+        return candidate
+          ? db.prepare('SELECT resourceType,resourceId FROM media_group_members WHERE groupId=? AND resourceId=?').all(row.id, candidate.resourceId)
+          : db.prepare('SELECT resourceType,resourceId FROM media_group_members WHERE groupId=? ORDER BY sortOrder,id LIMIT 40').all(row.id)
+      }
+      return [{ resourceType: row.resourceType, resourceId: row.id }]
+    })
   }
   return readCoverSourceReferences(db, id).flatMap(row =>
     row.entityKind === 'media_group' ? groupRefs(db, row.groupId) : [row])
@@ -212,6 +228,7 @@ function projectGroupCover(db, target, memberRef) {
 function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseMode, nativeImage, resolveMediaPath, onChanged }) {
   const secret = randomBytes(32)
   const videoGrants = new Map()
+  const representativeRequests = new Map()
   function scope() {
     const file = resolveDatabasePath()
     const stat = file && fs.statSync(file, { bigint: true, throwIfNoEntry: false })
@@ -260,25 +277,49 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
     const target = repo.normalizeTarget(input)
     if (!target) return fail('INVALID_INPUT')
     return access(null, false, (db, context) =>
-      good(targetExists(db, target) ? present(repo.readCoverOverride(db, target), context) : null))
+      good((repo.isCreatorCover(target) || targetExists(db, target)) ? present(repo.readCoverOverride(db, target), context) : null))
   }
 
   function batch(inputs) {
     if (!Array.isArray(inputs) || inputs.length > 256) return fail('INVALID_INPUT')
-    const targets = inputs.map(repo.normalizeTarget)
+    const targets = inputs.map(input => {
+      if (input?.targetKind !== 'creator_representative') return repo.normalizeTarget(input)
+      const target = repo.normalizeTarget({ ...input, targetKind: 'creator_cover' })
+      return target && { ...target, targetKind: input.targetKind }
+    })
     if (targets.some(target => !target)) return fail('INVALID_INPUT')
     collect()
-    return access(null, false, (db, context) => ({
-      ok: true,
-      entries: targets.map(target => targetExists(db, target) ? present(repo.readCoverOverride(db, target), context) : null),
-    }))
+    return access(null, false, (db, context) => {
+      const creatorRows = repo.readCreatorCoverOverrides(db, targets.filter(repo.isCreatorCover))
+      const creators = new Map(creatorRows.map(row => [JSON.stringify([row.targetKind, row.targetId]), row]))
+      return {
+        ok: true,
+        entries: targets.map(target => {
+          if (target.targetKind === 'creator_representative') {
+            const identity = Buffer.from(target.targetId).toString('base64url')
+            return {
+              ...target, coverUrl: `custom-cover://${context.token}/creator/${identity}`,
+              focalX: 50, focalY: 50, coverFileName: null, sourceResourceType: null,
+              sourceResourceId: null, width: null, height: null, aspectRatio: null, updatedAtMs: 0,
+            }
+          }
+          if (repo.isCreatorCover(target)) return present(creators.get(JSON.stringify([target.targetKind, target.targetId])), context)
+          return targetExists(db, target) ? present(repo.readCoverOverride(db, target), context) : null
+        }),
+      }
+    })
   }
 
   function begin(input) {
     const target = repo.normalizeTarget(input)
     if (!target) return fail('INVALID_INPUT')
-    return access(null, false, (db, context) => targetExists(db, target)
-      ? { ok: true, target, context } : fail('TARGET_NOT_FOUND'))
+    return access(null, repo.isCreatorCover(target), (db, context) => {
+      if (repo.isCreatorCover(target) && !facets.ensure(db).ok) return fail('COVER_UNAVAILABLE')
+      const previous = repo.isCreatorCover(target) ? repo.readCoverOverride(db, target) : null
+      return targetExists(db, target) || previous
+        ? { ok: true, target, context, creatorRevision: previous?.updatedAtMs ?? null }
+        : fail('TARGET_NOT_FOUND')
+    })
   }
 
   function commit(start, mode, focal, asset, source) {
@@ -292,10 +333,14 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
       try {
         result = db.transaction(() => {
           if (readDisguiseMode(db) !== false) return fail('DISGUISE_MODE')
-          if (!targetExists(db, target)) return fail('TARGET_NOT_FOUND')
+          if (repo.isCreatorCover(target) && !facets.ensure(db).ok) return fail('COVER_UNAVAILABLE')
+          if (!targetExists(db, target) && !(repo.isCreatorCover(target) && mode === 'reset')) return fail('TARGET_NOT_FOUND')
           if (source && !sameMember(db, target, source)) return fail('SOURCE_CHANGED')
-          if (!repo.ensureCoverOverrideSchema(db)) return fail('COVER_UNAVAILABLE')
+          if (!repo.ensureCoverOverrideSchema(db, target)) return fail('COVER_UNAVAILABLE')
           const previous = repo.readCoverOverride(db, target)
+          if (repo.isCreatorCover(target) && (previous?.updatedAtMs ?? null) !== start.creatorRevision) {
+            return fail('TARGET_CHANGED')
+          }
           if (target.targetKind === 'media_group') {
             pageId = db.prepare('SELECT pageId FROM media_groups WHERE id=?').pluck().get(target.targetId)
             if (mode !== 'focal') projectGroupCover(db, target, source)
@@ -319,7 +364,7 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
           const oldName = previous?.coverFileName
           if (oldName && oldName !== row?.coverFileName) {
             for (const owner of repo.coverOwners(db, oldName)) {
-              if (!targetExists(db, owner)) repo.deleteCoverOverride(db, owner)
+              if (!repo.isCreatorCover(owner) && !targetExists(db, owner)) repo.deleteCoverOverride(db, owner)
             }
             repo.deleteUnreferencedAsset(db, oldName)
           }
@@ -345,9 +390,10 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
     return asset ? commit(start, 'save', focal, asset) : fail('INVALID_IMAGE')
   }
 
-  function scopedResources(db, target) {
+  function scopedResources(db, target, candidate, limit) {
     const seen = new Set()
-    return references(db, target).flatMap(ref => {
+    return references(db, target, candidate, limit).flatMap(ref => {
+      if (candidate && (canonicalResourceIdentity(ref.resourceType) !== candidate.resourceType || ref.resourceId !== candidate.resourceId)) return []
       const resource = readResource(db, ref.resourceType, ref.resourceId)
       if (!resource) return []
       const key = JSON.stringify([resource.resourceType, resource.resourceId])
@@ -358,7 +404,7 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
   }
 
   function sameMember(db, target, expected) {
-    const actual = scopedResources(db, target).find(ref =>
+    const actual = scopedResources(db, target, expected).find(ref =>
       ref.resourceType === expected.resourceType && ref.resourceId === expected.resourceId)
     return actual && JSON.stringify(actual.data) === JSON.stringify(expected.data)
   }
@@ -368,6 +414,12 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
     const original = field(useCover ? data.coverPath || data.thumbnail : data.resourcePath)
     if (typeof original !== 'string' || !original || original.includes('\0')) return null
     const binding = useCover ? undefined : field(data.storageBinding)
+    if (binding != null && (typeof binding !== 'object' || Array.isArray(binding) ||
+      binding.version !== 1 || typeof binding.stableId !== 'string' || !binding.stableId.trim() ||
+      binding.stableId.length > 512 || !validateRelativePath(binding.relativePath) ||
+      /[:\u0000]/.test(binding.relativePath) || binding.relativePath.length > 4096)) return null
+    if (!isLocalPath(original) &&
+      (binding == null || original.length > 4096 || /[:\u0000]/.test(original) || !validateRelativePath(original))) return null
     const resolved = await resolveMediaPath(binding, original)
     return resolved?.success && resolved.status === 'AVAILABLE' && isLocalPath(resolved.resolvedPath)
       ? resolved.resolvedPath : null
@@ -398,7 +450,7 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
       return fail('INVALID_INPUT')
     }
     const type = canonicalResourceIdentity(member.resourceType)
-    const source = access(start.context, false, db => scopedResources(db, start.target).find(ref =>
+    const source = access(start.context, false, db => scopedResources(db, start.target, { resourceType: type, resourceId: member.resourceId }).find(ref =>
       ref.resourceType === type && ref.resourceId === member.resourceId) || fail('SOURCE_NOT_FOUND'))
     if (source.ok === false) return source
     const bytes = await memberBytes(source, member.pageIndex)
@@ -463,7 +515,8 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
         }
       } catch { /* An unavailable source does not hide the remaining members. */ }
     }
-    return access(start.context, false, db => {
+    return access(start.context, repo.isCreatorCover(start.target), db => {
+      if (repo.isCreatorCover(start.target) && !facets.ensure(db).ok) return fail('COVER_UNAVAILABLE')
       if (!targetExists(db, start.target)) return fail('TARGET_NOT_FOUND')
       const identity = ref => JSON.stringify([ref.resourceType, ref.resourceId])
       const current = new Map(scopedResources(db, start.target).map(ref => [identity(ref), ref.data]))
@@ -483,7 +536,7 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
     if (!match) return null
     const [, token, name] = match
     return access({ token }, false, (db, context) => {
-      if (!repo.coverOwners(db, name).some(owner => targetExists(db, owner))) return null
+      if (!repo.coverOwners(db, name).some(owner => repo.isCreatorCover(owner) || targetExists(db, owner))) return null
       const bytes = repo.readCoverAsset(db, name)
       if (bytes) {
         try { storeFile(context.root, name, bytes) } catch { /* Snapshot-embedded image remains usable. */ }
@@ -497,8 +550,10 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
     if (!match) return null
     const grant = videoGrants.get(match[2])
     if (!grant || grant.context.token !== match[1] || grant.expires <= Date.now()) return null
-    const authorized = () => access(grant.context, false, db =>
-      targetExists(db, grant.target) && sameMember(db, grant.target, grant.resource)) === true
+    const creator = repo.isCreatorCover(grant.target)
+    const authorized = () => access(grant.context, creator, db =>
+      (!creator || facets.ensure(db).ok) &&
+      targetExists(db, grant.target) && Boolean(sameMember(db, grant.target, grant.resource))) === true
     if (!authorized()) return null
     const identity = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
     const handle = await fs.promises.open(grant.file, OPEN_FLAGS)
@@ -535,13 +590,59 @@ function createCustomCoverService({ Database, resolveDatabasePath, readDisguiseM
     }
   }
 
+  async function readRepresentativeCover(url) {
+    const match = /^custom-cover:\/\/([a-f0-9]{48})\/creator\/([A-Za-z0-9_-]{1,535})$/.exec(url)
+    if (!match) return null
+    const [, token, identity] = match
+    const targetId = Buffer.from(identity, 'base64url').toString('utf8')
+    const target = repo.normalizeTarget({ targetKind: 'creator_cover', targetType: '', targetId })
+    if (!target || Buffer.from(targetId).toString('base64url') !== identity) return null
+    const selection = access({ token }, true, (db, context) => ({
+      root: context.root,
+      candidates: facets.ensure(db).ok ? scopedResources(db, target, undefined, 4).slice(0, 8) : [],
+    }))
+    if (!selection.candidates) return null
+    for (const candidate of selection.candidates) {
+      try {
+        const { coverPath, cachedCoverPath, thumbnail } = candidate.data
+        let asset = null
+        for (const source of [coverPath, cachedCoverPath, thumbnail]) {
+          const cover = resolveSavedCoverPath(field(source), selection.root)
+          if (!cover) continue
+          try {
+            asset = encodeCover(nativeImage, await readImageFile(cover), undefined, 256)
+            if (asset) break
+          } catch { /* Fall back to another registered cover or the work's own image. */ }
+        }
+        if (!asset && ['singleImage', 'manga'].includes(candidate.resourceType)) {
+          asset = encodeCover(nativeImage, await memberBytes(candidate), undefined, 256)
+        }
+        if (!asset) continue
+        const current = access({ token }, true, db => facets.ensure(db).ok && sameMember(db, target, candidate))
+        if (current === true) return asset.jpeg
+      } catch { /* Unavailable artwork can fall through to the next indexed work. */ }
+    }
+    return null
+  }
+
+  async function representativeBytes(url) {
+    const current = representativeRequests.get(url)
+    if (current) return current
+    if (representativeRequests.size >= 64) return null
+    const result = readRepresentativeCover(url)
+    representativeRequests.set(url, result)
+    try { return await result } finally { representativeRequests.delete(url) }
+  }
+
   async function protocolResponse(request) {
     if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
     try {
       if (request.url.includes('/video/')) {
         return await readVideoRequest(request) || new Response(null, { status: 404 })
       }
-      const bytes = readProtocolCover(request.url)
+      const bytes = request.url.includes('/creator/')
+        ? await representativeBytes(request.url)
+        : readProtocolCover(request.url)
       if (Buffer.isBuffer(bytes)) return new Response(request.method === 'HEAD' ? null : bytes, {
         headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
       })

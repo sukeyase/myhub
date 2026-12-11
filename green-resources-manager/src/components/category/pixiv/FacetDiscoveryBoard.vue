@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { creatorArtworkTarget } from '../../../composables/useCreatorAppearance'
+import { canOpenCoverStudio } from '../../../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../../../composables/useUnifiedCoverStudio'
+import { useDossierDisguise } from '../../dossier/useDossierDisguise'
 import { openFacetResource } from '../../../utils/facetResourceActions'
 import i18n from '../../../locales'
 import type { FacetRef, FacetResourceItem, FacetSummaryItem } from '../../../types/facets'
@@ -23,6 +27,16 @@ const emit = defineEmits<{
   reclassify: [item: FacetSummaryItem, kind: FacetRef['dimension']]
 }>()
 const router = useRouter()
+const disguised = useDossierDisguise()
+const showCreatorArtworkActions = computed(() => !disguised.value && canOpenCoverStudio())
+const creatorArtworkActions = computed(() => [
+  { kind: 'creator_avatar' as const, label: t('editCreatorAvatar') },
+  { kind: 'creator_cover' as const, label: t('editCreatorCover') },
+])
+function editCreatorArtwork(item: FacetSummaryItem, action: typeof creatorArtworkActions.value[number]) {
+  const target = creatorArtworkTarget(action.kind, item.canonical)
+  if (target) openUnifiedCoverStudio(target, { label: item.display + ' · ' + action.label })
+}
 const t = (key: string, params: Record<string, number> = {}) => i18n.global.t('categories.discovery.' + key, params)
 const sections = computed(() => {
   const pinned = props.items.filter(item => item.pinned)
@@ -70,7 +84,8 @@ function openSample(sample: FacetResourceItem) {
           <button type="button" class="facet-identity" data-testid="facet-tile-open" @click="emit('open', item)">
             <FacetDiscoveryArtwork
               :sample="dimension === 'creators' ? undefined : item.sampleResources[0]"
-              :custom-cover-path="item.customCoverPath"
+              :custom-cover-path="dimension === 'creators' ? undefined : item.customCoverPath"
+              :creator-canonical="dimension === 'creators' ? item.canonical : undefined"
               :initial="dimension === 'creators' ? Array.from(item.display.trim())[0] : undefined"
               class="facet-main-artwork"
             />
@@ -118,6 +133,16 @@ function openSample(sample: FacetResourceItem) {
           <AppButton variant="soft" size="sm" :disabled="busy" :aria-pressed="item.pinned" @click="emit('pin', item)">
             {{ t(item.pinned ? 'unpin' : 'pin') }}
           </AppButton>
+          <template v-if="item.dimension === 'creator' && showCreatorArtworkActions">
+            <AppButton
+              v-for="action in creatorArtworkActions"
+              :key="action.kind"
+              variant="soft"
+              size="sm"
+              :aria-label="action.label + ' ' + item.display"
+              @click="editCreatorArtwork(item, action)"
+            >{{ action.label }}</AppButton>
+          </template>
           <AppSelect
             v-if="item.dimension === 'tag'"
             model-value=""

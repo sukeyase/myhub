@@ -259,7 +259,7 @@ describe('theme asset resolution — 安全矩阵（穿越 / 协议 / 绝对路�
     }
   })
 
-  it('索引与 public/themes 真实磁盘路径一致（561）', () => {
+  it('索引与 public/themes 真实磁盘路径一致（573）', () => {
     const themeRoot = resolve(process.cwd(), 'public/themes')
     let total = 0
     for (const pack of ['a', 'b', 'd'] as const) {
@@ -274,8 +274,8 @@ describe('theme asset resolution — 安全矩阵（穿越 / 协议 / 绝对路�
       expect(indexed, `themes/${pack} 索引与磁盘不一致`).toEqual(disk)
       total += disk.length
     }
-    expect(total).toBe(561)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(561)
+    expect(total).toBe(573)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(573)
   })
 
   it('COVER_KEYS 白名单全部在至少一个包存在物理文件', () => {

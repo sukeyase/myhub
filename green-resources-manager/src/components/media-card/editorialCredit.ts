@@ -3,8 +3,9 @@ import { unwrapField } from '../../utils/mediaCardPresentation'
 
 const creditAliases = {
   actors: ['actors'],
-  creator: ['creator', 'creatorName'],
-  author: ['author'],
+  creator: ['creator', 'creatorName', 'creators', 'artist', 'artists', 'publisher', 'translator',
+    'director', 'productionTeam', 'studio'],
+  author: ['author', 'authors'],
   developer: ['developer', 'developers'],
   series: ['series'],
   tags: ['tags'],

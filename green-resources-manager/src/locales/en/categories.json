@@ -1,5 +1,7 @@
 {
   "discovery": {
+    "editCreatorAvatar": "Edit avatar",
+    "editCreatorCover": "Edit representative cover",
     "clearFilters": "Clear filters",
     "works": "{count} works",
     "viewAll": "View all",

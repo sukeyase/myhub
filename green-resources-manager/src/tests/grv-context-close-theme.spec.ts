@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import postcss from 'postcss'
+import postcss, { type Declaration } from 'postcss'
 import { compileString } from 'sass'
 
 const styles = compileString(readFileSync('src/components/myhub-resource-view/MyhubResourceView.scss', 'utf8')).css
 // Exercise production declarations; Happy DOM does not load SFC styles.
-const closeRules = styles.match(/\.grv-right-context-close(?::[\w-]+)?\s*\{[^}]*\}/g) ?? []
+const coarseRule = styles.match(/@media \(pointer: coarse\)\s*\{\s*\.grv-right-context-close\s*\{([^}]+)\}/)?.[1] ?? ''
+const closeRules = styles.replace(/@media \(pointer: coarse\)\s*\{\s*\.grv-right-context-close\s*\{[^}]+\}\s*\}/, '').match(/\.grv-right-context-close(?::[\w-]+)?\s*\{[^}]*\}/g) ?? []
 const tokens = ['base/tokens.css', 'themes/abd.css', 'themes/dark.css']
   .map(path => readFileSync(`src/styles/${path}`, 'utf8')).join('\n')
 const originalScheme = document.documentElement.getAttribute('data-color-scheme')
@@ -78,6 +79,34 @@ function resolvedThemeColors(): string {
 }
 
 describe('resource context close themed control', () => {
+  it('keeps the header action minimum off the docked close button', () => {
+    const workspace = document.createElement('section')
+    workspace.className = 'generic-resource-workspace'
+    workspace.innerHTML = `
+      <aside class="grv-right-context-panel">
+        <div class="resource-context-panel__actions">
+          <button class="grv-right-context-close"></button>
+          <button></button>
+          <a href="#details"></a>
+        </div>
+      </aside>
+    `
+    const [close, action, link] = Array.from(workspace.querySelectorAll('button, a'))
+    const libraryStyles = compileString(readFileSync('src/styles/components/library-shell.scss', 'utf8')).css
+    const minimumSelectors: string[] = []
+    postcss.parse(libraryStyles).walkRules(styleRule => {
+      const minimums = styleRule.nodes
+        .filter((node): node is Declaration => node.type === 'decl' && ['min-width', 'min-height'].includes(node.prop))
+        .map(node => node.value)
+      if (minimums.length === 2 && minimums.every(value => value === '2.75rem')) {
+        minimumSelectors.push(...styleRule.selectors)
+      }
+    })
+    expect(minimumSelectors.some(selector => close?.matches(selector))).toBe(false)
+    expect(minimumSelectors.some(selector => action?.matches(selector))).toBe(true)
+    expect(minimumSelectors.some(selector => link?.matches(selector))).toBe(true)
+  })
+
   it.each([['a', 'light'], ['b', 'light'], ['d', 'light'], ['a', 'dark'], ['b', 'dark'], ['d', 'dark'], ['dark', 'dark']])('%s/%s uses the shell close tokens, geometry and accessible states', (theme, scheme) => {
     document.documentElement.dataset.theme = theme
     document.documentElement.dataset.colorScheme = scheme
@@ -89,10 +118,11 @@ describe('resource context close themed control', () => {
     document.body.append(button)
     const base = rule('.grv-right-context-close')
     expect(base.getPropertyValue('appearance')).toBe('none')
-    // Happy DOM drops max() dimensions; retain the production size contract.
-    expect(closeRules[0]).toMatch(/width:\s*max\(2\.75rem, 44px\)/)
-    expect(closeRules[0]).toMatch(/height:\s*max\(2\.75rem, 44px\)/)
-    expect(base.borderRadius).toBe('var(--radius-md)')
+    expect(base.width).toBe('36px')
+    expect(base.height).toBe('36px')
+    expect(coarseRule).toMatch(/width:\s*44px/)
+    expect(coarseRule).toMatch(/height:\s*44px/)
+    expect(base.borderRadius).toBe('8px')
     expect(base.transition).toBe('none') // Also motion-free under reduced-motion.
     expect(getComputedStyle(button).color).toBe(tokenColor('--text-secondary'))
     expect(getComputedStyle(button).backgroundColor).toBe(tokenColor('--bg-card'))

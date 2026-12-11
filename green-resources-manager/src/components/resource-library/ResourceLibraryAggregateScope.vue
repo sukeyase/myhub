@@ -230,20 +230,23 @@
             @retry="controller.load()"
           >
             <template #item="{ item }">
-              <MediaCard
-                :item="item.resource"
-                :type="mediaCardTypeForAggregateItem(item)"
-                :scale="100"
-                aggregate-read-only
-                :aggregate-type-label="resourceTypeDisplayName(item.resourceType)"
-                :is-detail-selected="selectedKey === itemKey(item)"
-                class="resource-library-scope__card"
-                :data-resource-id="item.resourceId"
-                :data-resource-type="item.resourceType"
-                @click="selectItem(item)"
-                @contextmenu="showDossierMenu($event, item)"
-                @tag-click="toggleTagFilter"
-              />
+              <div class="resource-library-scope__card-actions"
+                @contextmenu.capture="showReferenceMenu($event, item)" @keydown="handleCardMenuKey">
+                <MediaCard
+                  :item="reactive(item.resource)"
+                  :type="mediaCardTypeForAggregateItem(item)"
+                  :scale="100"
+                  aggregate-read-only
+                  :aggregate-type-label="resourceTypeDisplayName(item.resourceType)"
+                  :is-detail-selected="selectedKey === itemKey(item)"
+                  class="resource-library-scope__card"
+                  :data-resource-id="item.resourceId"
+                  :data-resource-type="item.resourceType"
+                  @click="selectItem(item)"
+                  @masonry-menu="showReferenceMenu($event, item)"
+                  @tag-click="toggleTagFilter"
+                />
+              </div>
             </template>
             <template #empty>
               <div class="resource-library-scope__empty">
@@ -304,16 +307,36 @@
 
       <template #right>
         <ResourceLibraryAggregateDetailProjection
-          :item="selectedItem"
+          :item="disguised ? null : selectedItem"
           :type-label="selectedTypeLabel"
           :page-label="selectedPageLabel"
           :labels="detailLabels"
+          :cover-target="selectedCoverTarget"
           @tag-click="handleDetailTagClick"
-        />
+        >
+          <template #cover-action>
+            <AppIconButton v-if="selectedActions.cover" icon="camera" variant="glass" size="sm" :label="selectedActions.cover.label"
+              class="resource-library-scope__cover-action" @click="runSelectedAction('change-cover')" />
+          </template>
+          <template #favorite-action>
+            <AppIconButton v-if="selectedActions.favorite" :icon="selectedActions.favorite.icon"
+              :label="selectedActions.favorite.label" :active="selectedItem !== null && isResourceFavorited(reactive(selectedItem.resource))"
+              :disabled="selectedItem !== null && favorite.pending.has(itemKey(selectedItem))"
+              @click="runSelectedAction('favorite')" />
+          </template>
+          <template #actions>
+            <div v-if="selectedActions.open || selectedActions.detail" class="resource-library-scope__detail-actions">
+              <AppButton v-if="selectedActions.open" type="primary" size="sm"
+                :icon="selectedActions.open.icon" @click="runSelectedAction('open')">{{ selectedActions.open.label }}</AppButton>
+              <AppButton v-if="selectedActions.detail" variant="soft" size="sm"
+                :icon="selectedActions.detail.icon" @click="runSelectedAction('openDetail')">{{ t('categories.detail.openSource') }}</AppButton>
+            </div>
+          </template>
+        </ResourceLibraryAggregateDetailProjection>
       </template>
     </AdaptiveWorkspaceShell>
-    <FunContextMenu :visible="dossierMenuVisible" :position="dossierMenuPosition" :menu-items="dossierMenuItems"
-      @item-click="consumeDossierMenu" />
+    <FunContextMenu :visible="menuVisible" :position="menuPosition" :menu-items="menuItems"
+      :focus-trigger="menuTrigger" @dismiss="dismissMenu" @item-click="consumeReferenceMenu" />
   </div>
 </template>
 
@@ -326,7 +349,7 @@ const browseSessions = new WeakMap<Router, ResourceLibraryBrowseState & { select
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { navigateToFacet } from '../../utils/facetRoute'
 import { useRouter } from 'vue-router'
@@ -335,7 +358,7 @@ import AdaptiveWorkspaceShell from '../ui-shell/AdaptiveWorkspaceShell.vue'
 import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
 import MediaCard from '../MediaCard.vue'
 import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
-import { useResourceReferenceMenu, type ResourceReferenceMenuItem } from '../../composables/useResourceReferenceMenu'
+import { useResourceReferenceMenu, type ResourceReferenceMenuAction, type ResourceReferenceMenuItem } from '../../composables/useResourceReferenceMenu'
 import { canOpenDossierStudio, dossierEntity, openDossierStudio, studioMenuAction } from '../dossier/dossierStudio'
 import AppSearchField from '../common/AppSearchField.vue'
 import ResourceLibraryAggregateDetailProjection from './ResourceLibraryAggregateDetailProjection.vue'
@@ -353,6 +376,17 @@ import { useWorkspacePanels } from '../../composables/useWorkspacePanels'
 import { mediaCardTypeForResource } from '../../utils/resourceTypeRegistry'
 import { canonicalizeTag } from '../../utils/tagCanonical'
 import { normalizeResourceType } from '../../utils/resourceReference'
+import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
+import { useDossierDisguise } from '../dossier/useDossierDisguise'
+import { isFavoritableResourceType, isResourceFavorited } from '../../utils/favoriteStatus'
+import { useResourceCardFavorite } from '../../composables/useResourceCardFavorite'
+import { canOpenCoverStudio, resourceCoverTarget } from '../../composables/useCoverOverride'
+import { openUnifiedCoverStudio } from '../../composables/useUnifiedCoverStudio'
+import { buildResourceDeepLink, buildResourceLaunchLink, openFolderHit, showInFolderForHit } from '../../utils/searchResultActions'
+import type { ResourceSearchHit } from '../../types/search'
+import notify from '../../utils/NotificationService'
+import AppButton from '../common/AppButton.vue'
+import AppIconButton from '../common/AppIconButton.vue'
 
 interface AggregateDetailLabels {
   title: string
@@ -438,6 +472,8 @@ const controller = useResourceLibraryAggregate({
   initialBrowseState: browseSession,
 })
 
+const disguised = useDossierDisguise()
+
 onMounted(() => {
   void controller.load()
 })
@@ -470,14 +506,14 @@ function itemKey(item: ResourceLibraryAggregateItem): string {
 const selectedItem = computed(() => {
   const key = selectedKey.value
   if (key === null) return null
-  return controller.items.value.find((item) => itemKey(item) === key) ?? null
+  return controller.paginatedItems.value.find((item) => itemKey(item) === key) ?? null
 })
 
 watch(selectedItem, (item, previous) => {
   if (previous !== null && item === null) releasePanelRequest('right')
 }, { flush: 'sync' })
 
-watch(controller.items, (items) => {
+watch(controller.paginatedItems, (items) => {
   const key = selectedKey.value
   if (key !== null && !items.some((item) => itemKey(item) === key)) selectedKey.value = null
 }, { flush: 'sync' })
@@ -486,18 +522,124 @@ watch(controller.page, (nextPage, previousPage) => {
   if (nextPage !== previousPage) selectedKey.value = null
 }, { flush: 'sync' })
 
-const dossierMenu = useResourceReferenceMenu<ResourceLibraryAggregateItem>()
-const { visible: dossierMenuVisible, position: dossierMenuPosition, menuItems: dossierMenuItems } = dossierMenu
-function showDossierMenu(event: MouseEvent, item: ResourceLibraryAggregateItem) {
-  if (!canOpenDossierStudio() || !dossierEntity(item.resourceType, item.resourceId)) return
-  event.preventDefault()
-  dossierMenu.open(event, item, [studioMenuAction()], () => controller.paginatedItems.value.includes(item))
+const menu = useResourceReferenceMenu<ResourceLibraryAggregateItem>()
+const { visible: menuVisible, position: menuPosition, menuItems } = menu
+const menuTrigger = shallowRef<HTMLElement | null>(null)
+const favorite = useResourceCardFavorite()
+
+function dismissMenu(restoreFocus: boolean): void {
+  menu.close({ restoreFocus })
 }
-function consumeDossierMenu(action: ResourceReferenceMenuItem) {
-  const consumed = dossierMenu.consume(action)
-  if (!consumed) return
-  const entity = dossierEntity(consumed.target.resourceType, consumed.target.resourceId)
-  if (entity) openDossierStudio({ entities: [entity] })
+
+watch(menuVisible, (visible) => {
+  if (!visible) menuTrigger.value = null
+}, { flush: 'sync' })
+
+watch([controller.status, controller.paginatedItems, selectedItem, disguised, () => router?.currentRoute.value.fullPath],
+  () => menu.invalidate(), { flush: 'sync' })
+
+function isActionTargetCurrent(item: ResourceLibraryAggregateItem): boolean {
+  return !disguised.value && !isDisguiseModeEnabled() &&
+    controller.status.value === 'ready' && controller.paginatedItems.value.includes(item) &&
+    TRUSTED_AGGREGATE_PAGE_IDS.includes(item.pageId) &&
+    item.resource.id.value === item.resourceId &&
+    normalizeResourceType(item.resource.resourceType.value) === item.resourceType
+}
+
+function coverTarget(item: ResourceLibraryAggregateItem) {
+  const target = resourceCoverTarget(item.resourceType, item.resourceId)
+  return target?.targetId === item.resourceId ? target : null
+}
+
+function actionsFor(item: ResourceLibraryAggregateItem) {
+  if (!isActionTargetCurrent(item)) return {}
+  const resource = item.resource as unknown as Record<string, { value?: unknown } | undefined>
+  const availability = resource.availability?.value
+  const localPath = item.resource.resourcePath.value
+  const hasLocalPath = typeof localPath === 'string' && localPath.trim().length > 0
+  const website = item.resourceType === 'website'
+  const unavailable = !website && (availability === 'missing' ||
+    (resource.fileExists?.value === false && !item.resource.storageBinding.value))
+  const bridge = typeof window === 'undefined' ? undefined : window.electronAPI
+  const canLocate = router?.hasRoute(item.pageId)
+  const favorited = isResourceFavorited(reactive(item.resource))
+  const routeOpen = canLocate && !unavailable && hasLocalPath && Boolean(bridge)
+  const primary = ({
+    manga: ['book', 'read'], novel: ['book', 'read'], video: ['play', 'play'], audio: ['play', 'play'],
+    website: ['website', 'visit'], games: ['play', 'launch'], software: ['play', 'launch'],
+  } as Record<string, [string, string]>)[item.resourceType] ?? ['folder-open', 'open']
+
+  return {
+    open: routeOpen ? { key: 'open', icon: primary[0], label: t('common.resourceCard.actions.' + primary[1]) } : undefined,
+    detail: canLocate ? { key: 'openDetail', icon: 'eye', label: t('search.actions.openDetail') } : undefined,
+    folder: !website && !unavailable && hasLocalPath && typeof bridge?.openFileFolder === 'function'
+      ? { key: 'showInFolder', icon: 'folder-open', label: t('search.actions.showInFolder') } : undefined,
+    cover: canOpenCoverStudio() && coverTarget(item)
+      ? { key: 'change-cover', icon: 'camera', label: t('recent.changeCover') } : undefined,
+    favorite: typeof bridge?.favoriteSet === 'function' && isFavoritableResourceType(item.resourceType)
+      ? { key: 'favorite', icon: favorited ? 'star-filled' : 'star-outline',
+        label: t(favorited ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff') } : undefined,
+    dossier: canOpenDossierStudio() && dossierEntity(item.resourceType, item.resourceId) ? studioMenuAction() : undefined,
+  } satisfies Record<string, ResourceReferenceMenuAction | undefined>
+}
+
+const selectedActions = computed(() => selectedItem.value ? actionsFor(selectedItem.value) : {})
+const selectedCoverTarget = computed(() => selectedItem.value && !disguised.value ? coverTarget(selectedItem.value) : null)
+
+function handleCardMenuKey(event: KeyboardEvent): void {
+  if (!(event.target instanceof HTMLElement) || !event.target.matches('[data-myhub-media-card]')) return
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+  event.preventDefault()
+  event.stopPropagation()
+  event.target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+}
+
+function showReferenceMenu(event: MouseEvent, item: ResourceLibraryAggregateItem): void {
+  event.preventDefault()
+  const capture = workspaceStartRouteNavigation.capture()
+  const isCurrent = () => isActionTargetCurrent(item) &&
+    workspaceStartRouteNavigation.isCurrent(capture)
+  const actions = Object.values(actionsFor(item)).filter((action): action is ResourceReferenceMenuAction =>
+    action !== undefined && (action.key !== 'favorite' || !favorite.pending.has(itemKey(item))))
+  if (!menu.open(event, item, actions, isCurrent)) return
+  menuTrigger.value = event.target instanceof Element
+    ? event.target.closest<HTMLElement>('button:not(:disabled), [data-myhub-media-card]')
+    : null
+}
+
+function consumeReferenceMenu(action: ResourceReferenceMenuItem): void {
+  const consumed = menu.consume(action)
+  if (consumed) runResourceAction(consumed.key, consumed.target)
+}
+
+function runSelectedAction(key: string): void {
+  if (selectedItem.value) runResourceAction(key, selectedItem.value)
+}
+
+function runResourceAction(key: string, item: ResourceLibraryAggregateItem): void {
+  if (!Object.values(actionsFor(item)).some(action => action?.key === key)) return
+  if (!workspaceStartRouteNavigation.isCurrent(workspaceStartRouteNavigation.capture())) return
+  if (key === 'openDetail') {
+    void workspaceStartRouteNavigation.push(buildResourceDeepLink(item))
+  } else if (key === 'change-cover') {
+    const target = coverTarget(item)
+    if (target) openUnifiedCoverStudio(target)
+  } else if (key === 'favorite') {
+    void favorite.toggle(itemKey(item), reactive(item.resource))
+  } else if (key === 'dossier') {
+    const entity = dossierEntity(item.resourceType, item.resourceId)
+    if (entity) openDossierStudio({ entities: [entity] })
+  } else if (key === 'open' || key === 'showInFolder') {
+    const hit: ResourceSearchHit = {
+      kind: 'resource', resourceType: item.resourceType, resourceId: item.resourceId, pageId: item.pageId,
+      reference: { resourceType: item.resourceType, resourceId: item.resourceId, pageId: item.pageId },
+      id: item.resourceId, name: aggregateItemName(item), tags: [], availability: 'unknown',
+      resourcePayload: { resourcePath: item.resource.resourcePath.value, storageBinding: item.resource.storageBinding.value },
+    }
+    if (key === 'showInFolder') void showInFolderForHit(hit, notify, window.electronAPI)
+    else if (item.resourceType === 'audioFolder') void openFolderHit(hit, notify)
+    else void workspaceStartRouteNavigation.push(buildResourceLaunchLink(hit))
+  }
 }
 
 function selectItem(item: ResourceLibraryAggregateItem): void {
@@ -1068,6 +1210,10 @@ function goNext(): void {
   box-shadow: none;
 }
 
+.resource-library-scope__card-actions {
+  display: contents;
+}
+
 .resource-library-scope__card {
   min-width: 0;
   border-radius: var(--radius-lg);
@@ -1076,6 +1222,17 @@ function goNext(): void {
 .resource-library-scope__card.media-card--aggregate-readonly-detail-selected {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+.resource-library-scope__detail-actions {
+  display: grid;
+  gap: var(--spacing-sm);
+}
+
+.resource-library-scope__cover-action {
+  position: absolute;
+  inset-inline-end: var(--spacing-sm);
+  inset-block-end: var(--spacing-sm);
 }
 
 .resource-library-scope__empty,

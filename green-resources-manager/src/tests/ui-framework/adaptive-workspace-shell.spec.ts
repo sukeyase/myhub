@@ -234,6 +234,7 @@ describe('AdaptiveWorkspaceShell', () => {
     const initialLabels = toggles.map(toggle => toggle.attributes('aria-label'))
     expect(toggles.map(toggle => toggle.attributes('title'))).toEqual(initialLabels)
     const icons = toggles.map(toggle => toggle.get('svg').element)
+    expect(icons.map(icon => icon.getAttribute('width'))).toEqual(['18', '18'])
     expect(icons.map(icon => icon.getAttribute('class'))).toEqual([
       'app-icon app-icon--panel-left',
       'app-icon app-icon--panel-right',

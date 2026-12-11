@@ -78,8 +78,8 @@
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -396,6 +396,21 @@
   background: var(--bg-card);
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__panel--right .adaptive-workspace-shell__overlay-close {
+  flex-basis: 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+@media (pointer: coarse) {
+  .adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__panel--right .adaptive-workspace-shell__overlay-close {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close:hover {

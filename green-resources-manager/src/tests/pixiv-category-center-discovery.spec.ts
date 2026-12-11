@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type LocationQueryRaw } from 'vue-router'
 import CategoryCenterView from '../pages/CategoryCenterView.vue'
+import MediaCardEditorialFooter from '../components/media-card/MediaCardEditorialFooter.vue'
+import { unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
+import type { CoverStudioTarget } from '../types/coverStudio'
 import { setLanguage } from '../locales'
 import { openFacetResource } from '../utils/facetResourceActions'
 import type { FacetResourceItem, FacetSummaryInput, FacetSummaryItem } from '../types/facets'
@@ -74,6 +77,7 @@ beforeEach(() => setLanguage('en'))
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  unifiedCoverStudioRequest.value = null
   vi.unstubAllGlobals()
   vi.useRealTimers()
   localStorage.removeItem('butter-manager-settings')
@@ -96,6 +100,73 @@ describe('Category Center discovery', () => {
     expect(view.find('[data-testid="category-search-input"]').exists()).toBe(true)
     expect(view.find('[data-testid="category-scope"]').exists()).toBe(true)
     expect(api.categoryList).toHaveBeenCalledOnce()
+  })
+
+  it('edits two canonical creator slots and shares the artwork priority with masonry credits', async () => {
+    const { view, api } = await start()
+    const portrait = 'custom-cover://' + 'a'.repeat(48) + '/' + 'b'.repeat(64) + '.jpg?v=1'
+    const representative = 'custom-cover://' + 'a'.repeat(48) + '/' + 'c'.repeat(64) + '.jpg?v=2'
+    const automatic = 'custom-cover://' + 'a'.repeat(48) + '/creator/YXJ0aXN0'
+    const nextAutomatic = 'custom-cover://' + 'a'.repeat(48) + '/creator/YW5vdGhlciBhcnRpc3Q'
+    let configured = true
+    const bulk = vi.fn(async (targets: CoverStudioTarget[]) => ({
+      ok: true,
+      entries: targets.map(target => target.targetKind === 'creator_representative'
+        ? { ...target, coverUrl: target.targetId === creator.canonical ? automatic : nextAutomatic, focalX: 50, focalY: 50 }
+        : configured
+          ? { ...target, coverUrl: target.targetKind === 'creator_avatar' ? portrait : representative, focalX: 25, focalY: 70 }
+          : null),
+    }))
+    const dossierLookup = vi.fn()
+    Object.assign(api, {
+      coverStudioGetOverride: vi.fn(), coverStudioGetOverridesBatch: bulk, dossiers: { findByFacet: dossierLookup },
+    })
+    await view.get('[data-testid="category-dimension-creators"]').trigger('click')
+    await flushPromises()
+    const masonry = mount(MediaCardEditorialFooter, { props: { title: 'An illustration', credit: { field: 'author', name: 'Ａｒｔｉｓｔ' } } })
+    try {
+      await flushPromises()
+      expect(bulk).toHaveBeenCalledExactlyOnceWith([
+        { targetKind: 'creator_avatar', targetType: '', targetId: creator.canonical },
+        { targetKind: 'creator_cover', targetType: '', targetId: creator.canonical },
+        { targetKind: 'creator_representative', targetType: '', targetId: creator.canonical },
+      ])
+      const board = view.get('[data-testid="facet-board-creators"]')
+      expect(board.get('.facet-main-artwork img').attributes('src')).toBe(portrait)
+      expect(masonry.get('.media-editorial-avatar img').attributes('src')).toBe(portrait)
+      await board.get('.facet-main-artwork img').trigger('error')
+      await masonry.get('.media-editorial-avatar img').trigger('error')
+      expect(board.get('.facet-main-artwork img').attributes('src')).toBe(representative)
+      expect(masonry.get('.media-editorial-avatar img').attributes('src')).toBe(representative)
+      await board.get('.facet-main-artwork img').trigger('error')
+      await masonry.get('.media-editorial-avatar img').trigger('error')
+      expect(board.get('.facet-main-artwork img').attributes('src')).toBe(automatic)
+      expect(masonry.get('.media-editorial-avatar img').attributes('src')).toBe(automatic)
+      await board.get('.facet-main-artwork img').trigger('error')
+      await masonry.get('.media-editorial-avatar img').trigger('error')
+      expect(board.get('.facet-main-artwork').text()).toBe('A')
+      expect(masonry.get('.media-editorial-avatar').text()).toBe('Ａ')
+      expect(dossierLookup).not.toHaveBeenCalled()
+
+      await board.get('button[aria-label="Edit avatar Artist"]').trigger('click')
+      expect(unifiedCoverStudioRequest.value?.target).toEqual({ targetKind: 'creator_avatar', targetType: '', targetId: creator.canonical })
+      await board.get('button[aria-label="Edit representative cover Artist"]').trigger('click')
+      expect(unifiedCoverStudioRequest.value?.target).toEqual({ targetKind: 'creator_cover', targetType: '', targetId: creator.canonical })
+      configured = false
+      bulk.mockClear()
+      await masonry.setProps({ credit: { field: 'creator', name: 'Another artist' } })
+      const second = mount(MediaCardEditorialFooter, { props: { title: 'Second work', credit: { field: 'developer', name: 'Another artist' } } })
+      try {
+        await flushPromises()
+        expect(masonry.get('.media-editorial-avatar img').attributes('src')).toBe(nextAutomatic)
+        expect(second.get('.media-editorial-avatar img').attributes('src')).toBe(nextAutomatic)
+        expect(bulk).toHaveBeenCalledTimes(1)
+      } finally {
+        second.unmount()
+      }
+    } finally {
+      masonry.unmount()
+    }
   })
 
   it('combines debounced board search, server sorting and summary pagination', async () => {

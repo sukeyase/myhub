@@ -608,7 +608,7 @@
   align-items: center;
 }
 
-.generic-resource-workspace .grv-right-context-panel .resource-context-panel__actions :is(button, a) {
+.generic-resource-workspace .grv-right-context-panel .resource-context-panel__actions :is(button, a):not(.grv-right-context-close) {
   min-width: 2.75rem;
   min-height: 2.75rem;
 }

@@ -333,3 +333,68 @@
   --text-secondary: #51594b;
   --text-tertiary: #51594b;
 }
+
+/* Frosted reading inks are paired with the translucent sheet tint. */
+:root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="light"] {
+  --frosted-tint: #f4fbff;
+  --frosted-sheet-opacity: 63%;
+  --text-primary: #152f40;
+  --text-secondary: #203644;
+}
+
+:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] {
+  --frosted-tint: #fff6e9;
+  --frosted-sheet-opacity: 64%;
+  --text-primary: #272d22;
+  --text-secondary: #2d362a;
+}
+
+:root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="light"] {
+  --frosted-tint: #f0f7ff;
+  --frosted-sheet-opacity: 63%;
+  --text-primary: #17253d;
+  --text-secondary: #24334b;
+}
+
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"] {
+  --frosted-sheet-opacity: 68%;
+  --frosted-edge-opacity: 14%;
+}
+
+:root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="dark"] {
+  --frosted-tint: #10212c;
+  --text-primary: #e8f3f9;
+  --text-secondary: #e0edf5;
+}
+
+:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] {
+  --frosted-tint: #1d251a;
+  --text-primary: #eef2e6;
+  --text-secondary: #eaf0e2;
+  --color-primary-soft: rgba(183, 195, 164, 0.04);
+}
+
+:root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="dark"] {
+  --frosted-tint: #172137;
+  --text-primary: #edf0fb;
+  --text-secondary: #e7edf8;
+}
+
+/* Color accents live on the sheets while the scene keeps its single owner. */
+:root[data-surface-material="frosted"][data-color-scheme="light"][data-background-source="theme"][data-theme="a"] {
+  --frosted-art-highlight: linear-gradient(150deg, rgb(230 250 255 / 14%), transparent 58%);
+}
+
+:root[data-surface-material="frosted"][data-color-scheme="light"][data-background-source="theme"][data-theme="b"] {
+  --frosted-art-highlight: radial-gradient(ellipse at top right, rgb(222 209 240 / 12%), transparent 52%), linear-gradient(152deg, rgb(222 236 206 / 8%), transparent 61%);
+}
+
+:root[data-surface-material="frosted"][data-color-scheme="light"][data-background-source="theme"][data-theme="d"] {
+  --frosted-art-highlight: radial-gradient(ellipse at top right, rgb(255 211 233 / 15%), transparent 48%), linear-gradient(148deg, rgb(215 242 255 / 12%), transparent 60%);
+}
+
+@media (max-width: 1000px) {
+  :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] #app::before {
+    background-position: right center;
+  }
+}
