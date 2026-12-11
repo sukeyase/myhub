@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <dialog ref="dialog" class="cover-studio" aria-labelledby="cover-studio-title"
-      @cancel.prevent="confirmReset ? confirmReset = false : dismiss()" @paste="paste">
+      @keydown.esc.stop @cancel.prevent="confirmReset ? confirmReset = false : dismiss()" @paste="paste">
       <header class="cover-studio__header">
         <div>
           <h2 id="cover-studio-title">统一封面工坊</h2>

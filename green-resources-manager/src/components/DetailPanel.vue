@@ -2,6 +2,9 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { canOpenDossierStudio, dossierEntity, openDossierEntity, studioText } from './dossier/dossierStudio'
 import AppIcon from './common/AppIcon.vue'
+import AppButton from './common/AppButton.vue'
+import AppIconButton from './common/AppIconButton.vue'
+import HomeAvailabilityBadge from './home/HomeAvailabilityBadge.vue'
 import i18n from '../locales'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
 import { resolveCover } from '../utils/themeRuntime'
@@ -80,6 +83,46 @@ const emit = defineEmits<{
   'open-group': [id: any]
 }>()
 const t = i18n.global.t
+const modalElement = ref<HTMLElement | null>(null)
+const closeButton = ref<InstanceType<typeof AppIconButton> | null>(null)
+let modalOpener: HTMLElement | null = null
+
+function restoreModalFocus(): void {
+  if (modalOpener?.isConnected && (document.activeElement === document.body
+    || modalElement.value?.contains(document.activeElement))) {
+    modalOpener.focus()
+  }
+  modalOpener = null
+}
+
+watch(() => props.visible && !props.embedded, (open, _, onCleanup) => {
+  if (!open) return
+  modalOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  onCleanup(restoreModalFocus)
+}, { flush: 'sync', immediate: true })
+watch(closeButton, button => button?.focus(), { flush: 'post' })
+
+function handleModalKeydown(event: KeyboardEvent): void {
+  if (props.embedded || event.defaultPrevented) return
+  if (event.key === 'Escape') {
+    event.stopPropagation()
+    emit('close')
+    return
+  }
+  if (event.key !== 'Tab') return
+  const focusable = Array.from(modalElement.value?.querySelectorAll<HTMLElement>(
+    'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]',
+  ) ?? []).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0)
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last?.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first?.focus()
+  }
+}
 const releaseThemeAssets = acquireThemeAssets()
 const themePack = computed(() => getThemePack())
 const config = computed<PanelConfig>(() => props.item?.constructor?.detailPanelConfig ?? {})
@@ -139,7 +182,12 @@ const typeLabel = computed(() => {
   const key = `categories.types.${aliases[rawType.value] ?? rawType.value}`
   return i18n.global.te(key) ? t(key) : rawType.value
 })
-const missingFile = computed(() => config.value.checkFileExists !== false && fieldValue('fileExists') === false)
+const availabilityWarning = computed(() => {
+  const status = fieldValue('availability')
+  return status === 'missing' || status === 'drive-offline' || status === 'binding-required' ? status : null
+})
+const missingFile = computed(() => fieldValue('availability') !== 'available'
+  && config.value.checkFileExists !== false && fieldValue('fileExists') === false)
 const favoriteVisible = computed(() => isFavoritableResourceType(rawType.value))
 const favorited = computed(() => isResourceFavorited(props.item))
 const favoriteLabel = computed(() => t(favorited.value ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff'))
@@ -160,9 +208,15 @@ const metadataId = useId()
 const metadataElement = ref<HTMLElement | null>(null)
 const overflowingFields = ref(new Set<string>())
 const expandedFields = ref(new Set<string>())
+const copyStatus = ref('')
+let copyRequest = 0
+
+function isPathField(field: string): boolean {
+  return /(?:path|url)$/i.test(field)
+}
 
 function canExpandField(field: string): boolean {
-  return props.embedded && /(?:path|url)$/i.test(field)
+  return props.embedded && isPathField(field)
 }
 function measureMetadata(element: HTMLElement): void {
   const next = new Set<string>()
@@ -208,7 +262,11 @@ const displayStats = computed<DetailStat[]>(() => {
     const value = raw === undefined || raw === null || raw === ''
       ? isAccessTime ? format(raw, descriptor) : descriptor.defaultValue ?? format(raw, descriptor)
       : format(raw, descriptor)
-    return { label: descriptor.label ?? descriptor.field, value }
+    return {
+      label: descriptor.label ?? descriptor.field,
+      value,
+      class: isAccessTime || descriptor.formatter === 'formatDate' ? 'stat-item--wide' : undefined,
+    }
   })
   if (props.isRunning && config.value.showRunningStatus !== false) {
     records.unshift({ label: '运行状态', value: '正在运行', class: 'stat-running' })
@@ -223,8 +281,22 @@ const displayActions = computed(() => (props.actions.length ? props.actions : co
   return [{ ...active, label: isRemoval(active) ? t('common.resourceTrash.removeRecord') : active.label }]
 }))
 function isRemoval(action: DetailAction): boolean { return action.key === 'remove' || action.key === 'delete' }
-const primaryActions = computed(() => props.embedded ? displayActions.value.filter(action => !isRemoval(action)) : displayActions.value)
-const removalActions = computed(() => props.embedded ? displayActions.value.filter(isRemoval) : [])
+function actionPresentation(action: DetailAction) {
+  if (action.key === 'terminate' || /^btn-stop(?:-|$)/.test(action.class ?? '')) return 'stop'
+  if (/^btn-(?:play|open|visit)$/.test(action.class ?? '')
+    || ['launch', 'play', 'open', 'visit', 'read'].includes(action.key)) return 'primary'
+  return 'secondary'
+}
+const presentedActions = computed(() => {
+  const actions = displayActions.value.filter(action => !isRemoval(action)).map(action => ({
+    ...action,
+    presentation: actionPresentation(action),
+  }))
+  const primaryIndex = actions.findIndex(action => action.presentation !== 'secondary')
+  if (primaryIndex > 0) actions.unshift(...actions.splice(primaryIndex, 1))
+  return actions
+})
+const removalActions = computed(() => displayActions.value.filter(isRemoval))
 const groupId = computed(() => getFieldValue(props.groupData?.id))
 const groupName = computed(() => text(getFieldValue(props.groupData?.displayName)) || text(groupId.value))
 
@@ -323,7 +395,6 @@ const resolvedDetailCover = useResolvedCoverSource(
   { ownerKey: () => JSON.stringify([fieldValue('id'), rawType.value, props.type]) },
 )
 const detailCoverSource = computed(() => resolvedDetailCover.url.value)
-const hasDetailCover = computed(() => Boolean(detailCoverPath.value.trim()))
 function getThemeCoverPath(): string { return resolveCover(rawType.value, { themeId: themePack.value }) }
 const overrideTarget = computed(() => !disguised.value && (props.visible || props.embedded)
   ? resourceCoverTarget(rawType.value, fieldValue('id'))
@@ -336,7 +407,9 @@ function changeCover(): void {
 }
 const imageKey = computed(() => JSON.stringify([fieldValue('id'), rawType.value, props.type, resolvedDetailCover.revision.value, imageSource.value, themePack.value]))
 function coverError(event: Event): void {
-  applyCoverFallback(event.target as HTMLImageElement, { themeCoverPath: getThemeCoverPath() })
+  const image = event.target as HTMLImageElement
+  applyCoverFallback(image, { themeCoverPath: getThemeCoverPath() })
+  image.style.objectPosition = 'center'
 }
 function actionClick(action: DetailAction): void {
   if (!action.disabled && !(action.key === 'terminate' && !props.canTerminate)) emit('action', action.key, props.item)
@@ -361,7 +434,24 @@ const revisions = { rating: 0, comment: 0 }
 watch(() => [props.item, props.visible, fieldValue('id')], () => {
   ownerEpoch += 1
   expandedFields.value.clear()
+  copyStatus.value = ''
 }, { flush: 'sync' })
+async function copyMetadataValue(field: string, value: string): Promise<void> {
+  if (!props.visible || isDisguiseModeEnabled() || !isPathField(field)
+    || !objectiveInfo.value.some(info => info.field === field && info.value === value)) return
+  const epoch = ownerEpoch
+  const request = ++copyRequest
+  copyStatus.value = ''
+  let message = 'messages.copySuccess'
+  try {
+    await navigator.clipboard.writeText(value)
+  } catch {
+    message = 'messages.copyFailed'
+  }
+  if (mounted && ownerEpoch === epoch && copyRequest === request && !isDisguiseModeEnabled()) {
+    copyStatus.value = t(message)
+  }
+}
 async function updateField(field: 'rating' | 'comment', value: number | string): Promise<void> {
   const owner = props.item
   if (!mounted || !props.visible || !owner) return
@@ -402,77 +492,92 @@ onBeforeUnmount(() => {
     @mousedown.self="!embedded && emit('close')"
   >
     <section
+      ref="modalElement"
       class="detail-content"
       :class="{ 'detail-content--embedded': embedded }"
       :role="embedded ? undefined : 'dialog'"
       :aria-modal="embedded ? undefined : true"
       :aria-label="title || typeLabel"
       @mousedown.stop
+      @keydown="handleModalKeydown"
     >
       <header v-if="!embedded" class="detail-header">
-        <button
-          type="button"
-          class="detail-close"
-          :title="t('common.close')"
-          :aria-label="t('common.close')"
-          @click="emit('close')"
-        >
-          <AppIcon name="close" decorative size="20" />
-        </button>
+        <AppIconButton ref="closeButton" icon="close" class="detail-close" :label="t('common.close')" @click="emit('close')" />
       </header>
       <div class="detail-body">
         <div class="detail-identity">
           <div class="detail-hero">
-            <div class="detail-image" :class="{ 'detail-image--placeholder': !hasDetailCover && !coverOverride?.coverUrl, 'detail-image--custom': coverOverride?.coverUrl }">
-              <img :key="imageKey" :src="imageSource" :alt="title" :style="{ objectPosition: coverObjectPosition(coverOverride) }" @error="coverError" />
-              <button v-if="showCoverAction" type="button" class="detail-cover-edit" @click="changeCover"><AppIcon name="manga" decorative size="14" /> 更换封面</button>
+            <div class="detail-image" :class="{ 'detail-image--placeholder': !detailCoverSource && !coverOverride?.coverUrl, 'detail-image--custom': coverOverride?.coverUrl }">
+              <img :key="imageKey" :src="imageSource" :alt="title" :style="{ objectPosition: !detailCoverSource && !coverOverride?.coverUrl ? 'center' : coverObjectPosition(coverOverride) }" @error="coverError" />
+              <AppIconButton
+                v-if="showCoverAction"
+                icon="camera"
+                size="sm"
+                variant="glass"
+                class="detail-cover-edit"
+                :label="t('recent.changeCover')"
+                @click="changeCover"
+              />
             </div>
             <div class="detail-heading">
               <div class="detail-heading-text">
-                <h2 class="detail-title">{{ title }}</h2>
+                <h2 class="detail-title" :title="title">{{ title }}</h2>
                 <div class="detail-type">
                   <span class="resource-type-badge">{{ typeLabel }}</span>
-                  <span v-if="missingFile" class="file-error-icon" :title="t('common.detail.localFileMissing')" :aria-label="t('common.detail.localFileMissing')" role="img">
-                    <AppIcon name="warning" decorative size="18" />
-                  </span>
+                  <slot name="availability">
+                    <HomeAvailabilityBadge v-if="availabilityWarning" compact :status="availabilityWarning" class="detail-availability-warning" />
+                    <span v-else-if="missingFile" class="file-error-icon" :title="t('common.detail.localFileMissing')" :aria-label="t('common.detail.localFileMissing')" role="img">
+                      <AppIcon name="warning" decorative size="12" />
+                      {{ t('common.detail.localFileMissing') }}
+                    </span>
+                  </slot>
                 </div>
               </div>
-              <button
+              <AppIconButton
                 v-if="favoriteVisible"
-                type="button"
                 class="detail-favorite"
                 :class="{ 'detail-favorite--active': favorited }"
-                :title="favoriteLabel"
-                :aria-label="favoriteLabel"
-                :aria-pressed="favorited"
+                :icon="favorited ? 'star-filled' : 'star-outline'"
+                :label="favoriteLabel"
+                :active="favorited"
+                size="sm"
                 @click="toggleFavorite"
-              >
-                <AppIcon :name="favorited ? 'star-filled' : 'star-outline'" decorative size="20" />
-              </button>
+              />
             </div>
           </div>
-          <slot name="availability" />
-          <div v-if="primaryActions.length || (canOpenDossierStudio() && dossierEntity(fieldValue('resourceType') ?? type, fieldValue('id')))" class="detail-actions">
-            <button v-if="canOpenDossierStudio() && dossierEntity(fieldValue('resourceType') ?? type, fieldValue('id'))" type="button"
-              @click="openDossierEntity(fieldValue('resourceType') ?? type, fieldValue('id'))">{{ studioText('entry') }}</button>
-            <button
-              v-for="action in primaryActions"
+          <div v-if="presentedActions.length || (canOpenDossierStudio() && dossierEntity(fieldValue('resourceType') ?? type, fieldValue('id')))" class="detail-actions">
+            <AppButton
+              v-for="action in presentedActions"
               :key="action.key"
-              type="button"
-              :class="[action.class, { 'btn-remove': isRemoval(action) }]"
+              :class="[action.class, {
+                'detail-action--primary': action.presentation === 'primary' || action.presentation === 'stop',
+              }]"
+              :type="action.presentation === 'primary' ? 'primary' : action.presentation === 'stop' ? 'danger' : 'default'"
+              :variant="action.presentation === 'primary' ? 'solid' : 'soft'"
+              :size="action.presentation === 'primary' || action.presentation === 'stop' ? 'md' : 'sm'"
+              :block="action.presentation === 'primary' || action.presentation === 'stop'"
+              :icon="action.icon"
               :title="action.title || action.label"
               :disabled="action.disabled"
               @click="actionClick(action)"
             >
-              <AppIcon v-if="action.icon" :name="action.icon" decorative size="18" />
-              <span>{{ action.label }}</span>
-            </button>
+              <span class="detail-action-label">{{ action.label }}</span>
+            </AppButton>
+            <AppButton
+              v-if="canOpenDossierStudio() && dossierEntity(fieldValue('resourceType') ?? type, fieldValue('id'))"
+              class="detail-action--dossier"
+              size="sm"
+              variant="soft"
+              :title="studioText('entry')"
+              :aria-label="studioText('entry')"
+              @click="openDossierEntity(fieldValue('resourceType') ?? type, fieldValue('id'))"
+            ><span class="detail-action-label">{{ studioText('entryCompact') }}</span></AppButton>
           </div>
         </div>
         <div class="detail-info">
           <dl v-if="objectiveInfo.length" ref="metadataElement" class="detail-metadata">
             <div v-for="(info, index) in objectiveInfo" :key="info.field" class="detail-metadata-row" :class="objectiveClass(info.field)">
-              <dt :id="canExpandField(info.field) ? `${metadataId}-label-${index}` : undefined" class="info-label">{{ info.label || info.field }}</dt>
+              <dt :id="isPathField(info.field) ? `${metadataId}-label-${index}` : undefined" class="info-label">{{ info.label || info.field }}</dt>
               <dd class="info-body">
                 <span
                   :id="canExpandField(info.field) ? `${metadataId}-${index}` : undefined"
@@ -480,18 +585,30 @@ onBeforeUnmount(() => {
                   :class="{ 'info-value--clamped': canExpandField(info.field) && !expandedFields.has(info.field) }"
                   :data-detail-field="canExpandField(info.field) ? info.field : undefined"
                 >{{ info.value }}</span>
-                <button
-                  v-if="overflowingFields.has(info.field)"
-                  type="button"
-                  class="info-disclosure"
-                  :aria-controls="`${metadataId}-${index}`"
-                  :aria-describedby="`${metadataId}-label-${index}`"
-                  :aria-expanded="expandedFields.has(info.field)"
-                  @click="toggleMetadataField(info.field)"
-                >{{ t(expandedFields.has(info.field) ? 'common.detail.collapseValue' : 'common.detail.expandValue') }}</button>
+                <div v-if="isPathField(info.field) && (overflowingFields.has(info.field) || !disguised)" class="info-controls">
+                  <button
+                    v-if="overflowingFields.has(info.field)"
+                    type="button"
+                    class="info-disclosure"
+                    :aria-controls="`${metadataId}-${index}`"
+                    :aria-describedby="`${metadataId}-label-${index}`"
+                    :aria-expanded="expandedFields.has(info.field)"
+                    @click="toggleMetadataField(info.field)"
+                  >{{ t(expandedFields.has(info.field) ? 'common.detail.collapseValue' : 'common.detail.expandValue') }}</button>
+                  <AppIconButton
+                    v-if="!disguised"
+                    class="info-copy"
+                    icon="clipboard"
+                    size="sm"
+                    :label="t('common.copy')"
+                    :aria-describedby="`${metadataId}-label-${index}`"
+                    @click="copyMetadataValue(info.field, info.value)"
+                  />
+                </div>
               </dd>
             </div>
           </dl>
+          <span class="detail-copy-status" role="status">{{ disguised ? '' : copyStatus }}</span>
           <div v-if="displayStats.length" class="detail-stats">
             <div v-for="(stat, index) in displayStats" :key="index" class="stat-item" :class="stat.class">
               <span class="stat-label">{{ stat.label }}</span>
@@ -502,9 +619,11 @@ onBeforeUnmount(() => {
             <h3 class="description-title">视频书签</h3>
             <ul v-if="videoBookmarks.length">
               <li v-for="mark in videoBookmarks" :key="mark.id">
-                <button type="button" :disabled="bookmarkOpening" @click="openBookmark(mark.id)">
+                <AppButton variant="soft" size="sm" :title="mark.label || undefined" :disabled="bookmarkOpening" @click="openBookmark(mark.id)">
+                  <span class="detail-action-label">
                   {{ bookmarkTimestamp(mark.positionMs ?? 0) }}<template v-if="mark.label"> · {{ mark.label }}</template>
-                </button>
+                  </span>
+                </AppButton>
                 <span v-if="mark.note" class="detail-video-bookmark-note">{{ mark.note }}</span>
               </li>
             </ul>
@@ -549,23 +668,25 @@ onBeforeUnmount(() => {
               @update:comment="handleCommentChange"
             />
           </section>
-          <div v-if="removalActions.length" class="detail-actions detail-actions--removal">
-            <button
-              v-for="action in removalActions"
-              :key="action.key"
-              type="button"
-              class="btn-remove"
-              :title="action.label"
-              :disabled="action.disabled"
-              @click="actionClick(action)"
-            >
-              <AppIcon :name="action.icon || 'trash'" decorative size="16" />
-              <span>{{ action.label }}</span>
-            </button>
-          </div>
         </div>
       </div>
       <div v-if="$slots.extra" class="extra-section"><slot name="extra" /></div>
+      <div v-if="removalActions.length" class="detail-actions detail-actions--removal">
+        <AppButton
+          v-for="action in removalActions"
+          :key="action.key"
+          type="danger"
+          variant="ghost"
+          size="sm"
+          class="btn-remove"
+          :icon="action.icon || 'trash'"
+          :title="action.title || action.label"
+          :disabled="action.disabled"
+          @click="actionClick(action)"
+        >
+          <span class="detail-action-label">{{ action.label }}</span>
+        </AppButton>
+      </div>
     </section>
   </div>
   <template v-else-if="embedded">
@@ -577,18 +698,8 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .detail-video-bookmarks ul { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
 .detail-video-bookmark-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
-.detail-video-bookmarks button {
-  padding: 6px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-  text-align: start;
-  font: inherit;
-  cursor: pointer;
-}
-
+.detail-video-bookmarks li { min-width: 0; max-width: 100%; }
+.detail-video-bookmarks .fun-button { max-width: 100%; }
 .detail-overlay {
   position: fixed;
   inset: 0;
@@ -620,24 +731,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
 }
-.detail-favorite,
-.detail-close {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md, 10px);
-  background: var(--surface-card-background, var(--bg-card));
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
-}
-.detail-favorite--active { color: var(--status-warning, var(--color-primary)); }
-.detail-favorite:hover,
-.detail-close:hover { background-color: var(--bg-hover, var(--bg-tertiary)); color: var(--color-primary); border-color: var(--color-primary); }
+.detail-favorite--active { --icon-button-fg: var(--status-warning, var(--color-primary)); }
 .detail-body {
   display: grid;
   grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
@@ -652,62 +746,78 @@ onBeforeUnmount(() => {
 .detail-identity > .detail-actions,
 .detail-heading { grid-column: 2; min-width: 0; }
 .detail-image {
+  position: relative;
   grid-column: 1;
   grid-row: 1 / span 3;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   width: 100%;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 16 / 10;
+  max-height: 190px;
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg, 14px);
+  border-radius: 12px;
   background: color-mix(in srgb, var(--color-primary) 5%, var(--bg-page));
 }
-.detail-image img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.detail-image--placeholder { aspect-ratio: 1; }
-.detail-image--placeholder img { width: 74%; height: 74%; }
-.detail-info { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.detail-image img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.detail-image--placeholder img,
+.detail-image img[data-cover-fallback-step] { object-fit: contain; }
+.detail-cover-edit {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-end: 8px;
+}
+.detail-cover-edit:focus-visible { outline-color: var(--icon-button-fg, white); }
+.detail-info { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .detail-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.detail-heading-text { display: grid; gap: 6px; min-width: 0; }
-.detail-title { margin: 0; font-size: var(--font-size-2xl, 26px); line-height: 1.25; font-weight: var(--font-weight-bold, 700); overflow-wrap: anywhere; }
+.detail-heading-text { display: grid; gap: 6px; min-width: 0; flex: 1; }
+.detail-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--font-size-lg, 18px);
+  line-height: 1.3;
+  font-weight: var(--font-weight-semibold, 600);
+  overflow-wrap: anywhere;
+}
 .detail-type { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.resource-type-badge { display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 100%; padding: 4px 9px; border-radius: var(--radius-sm, 6px); background: var(--color-primary-soft); color: var(--color-primary); font-size: var(--font-size-xs, 12px); line-height: 1.4; font-weight: var(--font-weight-medium, 500); }
-.file-error-icon { display: inline-flex; color: var(--status-error); }
-.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.detail-actions button {
+.resource-type-badge { display: inline-flex; align-items: center; max-width: 100%; padding: 3px 8px; border-radius: var(--radius-sm, 6px); background: var(--color-primary-soft); color: var(--text-secondary); font-size: var(--font-size-sm, 12px); line-height: 1.4; font-weight: var(--font-weight-medium, 500); overflow-wrap: anywhere; }
+.detail-availability-warning,
+.file-error-icon {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 40px;
+  gap: 4px;
   max-width: 100%;
-  padding: 9px 13px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md, 10px);
-  background: var(--surface-card-background, var(--bg-card));
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--font-size-base, 14px);
-  font-weight: var(--font-weight-medium, 500);
+  padding: 3px 7px;
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: var(--font-size-sm, 12px);
   line-height: 1.4;
-  cursor: pointer;
   overflow-wrap: anywhere;
-  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
-.detail-actions button .app-icon { flex: 0 0 auto; }
-.detail-actions button:hover:not(:disabled) { border-color: var(--color-primary); background-color: var(--color-primary-soft); color: var(--color-primary); }
-.detail-actions button:disabled { opacity: .5; cursor: default; }
-.detail-actions :is(.btn-play, .btn-open, .btn-visit) { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
-.detail-actions :is(.btn-play, .btn-open, .btn-visit):hover:not(:disabled) { background-color: var(--color-primary-hover, var(--color-primary)); color: var(--action-primary-fg, var(--text-inverse)); }
-.detail-actions .btn-stop-game,
-.detail-actions .btn-stop-software { color: var(--status-error); border-color: currentColor; background: var(--status-error-soft); }
-.detail-actions :is(.btn-stop-game, .btn-stop-software):hover:not(:disabled) { color: var(--status-error); border-color: currentColor; background: color-mix(in srgb, var(--status-error) 18%, transparent); }
+.file-error-icon { color: var(--status-error); }
+.detail-availability-warning :deep(.home-availability-badge__label) { min-width: 0; flex-shrink: 1; }
+.detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.detail-actions .detail-action--primary { grid-column: 1 / -1; }
+// Resource action classes also style legacy buttons. Keep shared control sizing and depth here.
+.detail-actions > .fun-button { min-block-size: var(--button-height); }
+.detail-actions > :is(.fun-button--soft, .fun-button--ghost) { box-shadow: none; }
+@media (pointer: coarse) {
+  .detail-actions > .fun-button { min-block-size: 44px; }
+}
+.detail-actions :deep(.fun-button__content),
+.detail-video-bookmarks :deep(.fun-button__content) { min-width: 0; }
+.detail-action-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-metadata { display: grid; gap: 10px; margin: 0; min-width: 0; padding-block: 16px; border-block: 1px solid var(--surface-border-color, var(--border-color)); }
-.detail-metadata-row { display: grid; grid-template-columns: minmax(4.5em, 29%) minmax(0, 1fr); align-items: start; gap: 10px; font-size: var(--font-size-compact, 13px); line-height: 1.55; overflow-wrap: anywhere; }
+.detail-metadata-row { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); align-items: start; gap: 10px; font-size: var(--font-size-sm, 12px); line-height: 1.55; overflow-wrap: anywhere; }
 .info-label { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); }
-.info-body { min-width: 0; margin: 0; }
+.info-body { min-width: 0; margin: 0; font-size: var(--font-size-compact, 13px); }
 .info-value { display: block; color: var(--text-primary); }
 .info-value--clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.info-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.detail-copy-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .info-disclosure {
   display: block;
   min-height: 2rem;
@@ -727,10 +837,11 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .info-disclosure:hover { color: var(--text-primary); }
-.detail-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; min-width: 0; }
-.stat-item { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.detail-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+.stat-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.stat-item--wide { grid-column: 1 / -1; }
 .stat-label { color: var(--text-tertiary); font-size: var(--font-size-sm, 12px); line-height: 1.5; }
-.stat-value { color: var(--text-primary); font-size: var(--font-size-card-title, 15px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stat-value { color: var(--text-primary); font-size: var(--font-size-base, 14px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .stat-running .stat-value { color: var(--status-success, var(--color-primary)); }
 .detail-description,
 .detail-tags,
@@ -751,64 +862,24 @@ onBeforeUnmount(() => {
 .detail-rating :deep(.fun-rate__stars) { flex-wrap: wrap; }
 .detail-rating :deep(.fun-rate__star) { flex: 0 0 auto; }
 .detail-rating :deep(.fun-rate__text) { flex: 0 0 auto; white-space: nowrap; margin-left: 0; }
-.detail-actions--removal { padding-top: 14px; border-top: 1px solid var(--border-color); }
-.detail-actions--removal .btn-remove { min-height: 34px; padding-inline: 0; border-color: transparent; background: transparent; color: var(--text-secondary); font-size: var(--font-size-xs, 12px); font-weight: var(--font-weight-normal, 400); }
-.detail-actions--removal .btn-remove:hover:not(:disabled) { border-color: transparent; background: var(--status-error-soft); color: var(--status-error); }
+.detail-actions--removal { display: flex; flex-wrap: wrap; margin-inline: 32px; padding: 8px 0 32px; border-top: 1px solid var(--border-color); }
+.detail-actions--removal .btn-remove { max-width: 100%; }
 .extra-section { min-width: 0; padding: 0 32px 32px; }
-.detail-favorite:focus-visible,
-.detail-close:focus-visible,
-.detail-actions button:focus-visible,
 .info-disclosure:focus-visible,
 .detail-tag-clickable:focus-visible,
 .group-info:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .detail-overlay--embedded { position: static; display: block; width: 100%; min-width: 0; padding: 0; background: transparent; z-index: auto; }
 .detail-content--embedded { width: 100%; max-height: none; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; scrollbar-gutter: auto; }
 .detail-content--embedded .detail-body { display: flex; flex-direction: column; align-items: stretch; gap: 16px; padding: 0; }
-.detail-content--embedded .detail-identity {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--surface-border-color, var(--border-color));
-  border-radius: var(--radius-lg, 14px);
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
-}
-.detail-content--embedded .detail-hero {
-  display: grid;
-  grid-template-columns: clamp(3.5rem, 21%, 4.5rem) minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-}
-.detail-content--embedded .detail-heading { align-self: center; }
-.detail-content--embedded .detail-image {
-  grid-row: auto;
-  height: clamp(4.5rem, 13vh, 5.5rem);
-  aspect-ratio: auto;
-  border-radius: var(--radius-md, 10px);
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-.detail-content--embedded .detail-image--placeholder img { width: 82%; height: 82%; }
-.detail-content--embedded .detail-favorite { width: 2.75rem; height: 2.75rem; border-color: transparent; background: transparent; }
-.detail-content--embedded .detail-favorite:hover { border-color: var(--color-primary); background: var(--color-primary-soft); }
-.detail-content--embedded .detail-title { font-size: var(--font-size-xl, 20px); font-weight: var(--font-weight-semibold, 600); }
-.detail-content--embedded .resource-type-badge { color: var(--text-secondary); }
-.detail-content--embedded .detail-actions { grid-column: 1; }
-.detail-content--embedded .detail-identity > .detail-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
-  gap: 6px;
-}
-.detail-content--embedded .detail-actions button {
-  min-height: 2.75rem;
-  padding: 7px 8px;
-  gap: 5px;
-}
+.detail-content--embedded .detail-identity,
+.detail-content--embedded .detail-hero { display: grid; gap: 10px; min-width: 0; }
+.detail-content--embedded .detail-image { grid-column: auto; grid-row: auto; }
+.detail-content--embedded .detail-heading,
+.detail-content--embedded .detail-identity > .detail-actions { grid-column: auto; }
 .detail-content--embedded .detail-info { gap: 14px; }
 .detail-content--embedded .detail-metadata { padding: 0 0 12px; border-block-start: 0; }
-.detail-content--embedded .detail-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); gap: 10px 12px; }
-.detail-content--embedded .stat-item { gap: 3px; }
 .detail-content--embedded .detail-rating { padding-top: 12px; }
-.detail-content--embedded .detail-actions--removal { padding-top: 4px; }
+.detail-content--embedded .detail-actions--removal { margin: 14px 0 0; padding-bottom: 0; }
 .detail-content--embedded .extra-section { display: grid; gap: 14px; padding: 14px 0 0; }
 @media (max-width: 620px) {
   .detail-content:not(.detail-content--embedded) { max-height: calc(100dvh - 24px); }
@@ -816,22 +887,9 @@ onBeforeUnmount(() => {
   .detail-body > .detail-info,
   .detail-identity > .detail-actions,
   .detail-heading { grid-column: 1; }
-  .detail-image { grid-row: auto; aspect-ratio: auto; height: min(30vh, 220px); }
+  .detail-image { grid-row: auto; }
   .extra-section { padding: 0 20px 24px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .detail-favorite,
-  .detail-close,
-  .detail-actions button { transition: none; }
-}
-
-.detail-image { position: relative; }
-.detail-image--custom img { object-fit: cover; }
-.detail-cover-edit {
-  position: absolute; inset-inline-end: 8px; inset-block-end: 8px;
-  display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px;
-  font: inherit; color: var(--text-primary); background: var(--surface-elevated, var(--bg-primary));
-  border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); cursor: pointer;
+  .detail-actions--removal { margin-inline: 20px; padding-bottom: 24px; }
 }
 </style>
 

@@ -88,6 +88,34 @@ describe('unified cover studio', () => {
     }
   })
 
+  it('keeps Escape in the dialog and lets native cancel dismiss the active layer', async () => {
+    api.coverStudioGetOverride.mockResolvedValue({
+      ok: true, override: { coverUrl: 'custom-cover://fixture/cover.jpg', focalX: 50, focalY: 18 },
+    })
+    const wrapper = await open(group, [])
+    const dialog = wrapper.get('dialog').element
+    const workspaceEscape = vi.fn()
+    window.addEventListener('keydown', workspaceEscape)
+    try {
+      const reset = button(wrapper, '恢复默认自动封面')
+      await reset.trigger('click')
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      wrapper.get('button[aria-label="关闭"]').element.dispatchEvent(escape)
+      expect(workspaceEscape).not.toHaveBeenCalled()
+      expect(escape.defaultPrevented).toBe(false)
+
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+      await flushPromises()
+      expect(button(wrapper, '恢复默认自动封面').exists()).toBe(true)
+      expect(wrapper.emitted('close')).toBeUndefined()
+
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    } finally {
+      window.removeEventListener('keydown', workspaceEscape)
+    }
+  })
+
   it('preselects a package album page and saves through the shared member endpoint', async () => {
     const wrapper = await open(group, [member], member)
     expect(wrapper.get('.cover-studio__canvas img').attributes('src')).toBe(member.src)

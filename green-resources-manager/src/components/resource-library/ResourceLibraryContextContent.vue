@@ -43,11 +43,12 @@
     >
       <template #availability>
         <AvailabilityHint
-          :status="availabilityProbe.status.value"
+          v-if="visible && availabilityProbeInput !== null"
+          :status="fallbackMissing ? 'missing' : availabilityProbe.status.value"
           :probing="availabilityProbe.probing.value"
           :drive-hint="availabilityProbe.driveHint.value"
           :can-redetect="availabilityProbe.canRedetect.value"
-          :display-message="availabilityProbe.displayMessage.value"
+          :display-message="fallbackMissing ? null : availabilityProbe.displayMessage.value"
           @redetect="availabilityProbe.redetect()"
         />
       </template>
@@ -498,6 +499,13 @@ const availabilityProbeInput = computed<ResourceAvailabilityProbeInput | null>((
   }
 })
 
+const fallbackMissing = computed(() =>
+  availabilityProbeInput.value?.isWebsite === false
+  && !availabilityProbe.probing.value
+  && availabilityProbe.status.value === 'unknown'
+  && primitiveField(props.selectedItem, 'fileExists') === false,
+)
+
 watch(
   availabilityProbeInput,
   input => {
@@ -624,24 +632,6 @@ function handleTagClick(tag: string): void {
 <style scoped lang="scss">
 .resource-library-context {
   min-width: 0;
-}
-
-.resource-library-context :deep(.resource-library-availability) {
-  flex-wrap: wrap;
-  margin: 0;
-}
-
-.resource-library-context :deep(.home-availability-badge--normal) {
-  max-width: 100%;
-  background: transparent;
-}
-
-.resource-library-context :deep(.home-availability-badge__label),
-.resource-library-context :deep(.home-availability-badge__hint) {
-  min-width: 0;
-  flex-shrink: 1;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .resource-library-context__section {

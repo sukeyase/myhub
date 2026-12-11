@@ -90,7 +90,7 @@ describe('Round 23D resource detail availability projection', () => {
 
     expect(resolveResourcePath).toHaveBeenCalledTimes(1)
     expect(resolveResourcePath).toHaveBeenCalledWith(null, 'C:/media/a.mp4', false)
-    expect(wrapper.find('[data-testid="resource-library-availability"]').attributes('data-status')).toBe('available')
+    expect(wrapper.find('[data-testid="resource-library-availability"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -183,6 +183,64 @@ describe('Round 23D resource detail availability projection', () => {
     expect(hint.text()).toContain('移动硬盘')
     expect(hint.text()).not.toContain('C:/resolved')
     expect('resolvedPath' in selectedItem).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('preserves redetect for an unknown result without displaying an unknown badge', async () => {
+    const resolveResourcePath = vi.fn(async () => ({ success: false, status: 'UNSUPPORTED' }))
+    installApi(resolveResourcePath)
+    const wrapper = mountContext(makeProps())
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="home-availability-badge-compact"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="resource-library-availability-redetect"]').trigger('click')
+    expect(resolveResourcePath).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it.each([
+    { description: 'an unknown result', known: undefined, status: 'missing', redetect: true },
+    { description: 'explicit available', known: 'available', status: undefined, redetect: false },
+    { description: 'explicit offline', known: 'drive-offline', status: 'drive-offline', redetect: false },
+  ])('uses an explicit local missing flag without overriding $description', async ({ known, status, redetect }) => {
+    const resolveResourcePath = vi.fn(async () => ({ success: false, status: 'UNSUPPORTED' }))
+    installApi(resolveResourcePath)
+    const props = makeProps()
+    const item = props.selectedItem
+    if (typeof item !== 'object' || item === null) throw new Error('missing selected item')
+    Reflect.set(item, 'fileExists', { value: false })
+    if (known) Reflect.set(item, 'availability', known)
+    const wrapper = mountContext(props)
+    await flushPromises()
+    const hint = wrapper.find('[data-testid="resource-library-availability"]')
+    if (status) expect(hint.attributes('data-status')).toBe(status)
+    else expect(hint.exists()).toBe(false)
+    expect(wrapper.find('[data-testid="resource-library-availability-redetect"]').exists()).toBe(redetect)
+    wrapper.unmount()
+  })
+
+  it('does not use the legacy local missing flag for websites', async () => {
+    installApi(vi.fn(async () => ({ success: false, status: 'UNSUPPORTED' })))
+    const wrapper = mountContext({
+      ...makeProps(),
+      selectedItem: { id: 'web', name: 'Fixture', fileExists: false },
+      detailPanelType: 'website',
+      reference: { resourceId: 'web', resourceType: 'website', pageId: 'websites' },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="home-availability-badge-compact"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides an old warning when the selection loses its probe identity', async () => {
+    const resolveResourcePath = vi.fn(async () => ({ success: true, status: 'RESOURCE_NOT_FOUND' }))
+    installApi(resolveResourcePath)
+    const wrapper = mountContext(makeProps())
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="resource-library-availability"]').attributes('data-status')).toBe('missing')
+    await wrapper.setProps({ reference: null })
+    expect(wrapper.find('[data-testid="resource-library-availability"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

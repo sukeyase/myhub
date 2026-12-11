@@ -34,6 +34,7 @@ interface FontRole {
     | '--font-size-sm'
     | '--font-size-base'
     | '--font-size-md'
+    | '--font-size-lg'
     | '--font-size-xl'
     | '--font-size-compact'
     | '--font-size-card-title'
@@ -241,6 +242,7 @@ function expectFontRole(role: FontRole): postcss.Rule {
 const filterSidebar = compileSfc('components/FilterSidebar.vue')
 const tagSelectionPanel = compileSfc('components/TagSelectionPanel.vue')
 const detailPanel = compileSfc('components/DetailPanel.vue')
+const appButton = compileSfc('components/common/AppButton.vue')
 const folderTree = compileSfc('components/resource-library/ResourceLibraryFolderTree.vue')
 const layoutControl = compileSfc('components/LayoutControl.vue')
 const toolbar = compileSfc('components/Toolbar.vue')
@@ -347,16 +349,6 @@ const fontRoles: FontRole[] = [
     lineHeightToken: '--line-height-base',
   },
   {
-    label: 'DetailPanel primary actions',
-    style: detailPanel,
-    selector: '.detail-actions button',
-    consumer: { tag: 'button' },
-    sizeToken: '--font-size-base',
-    basePixels: 14,
-    weightToken: '--font-weight-medium',
-    lineHeightValue: '1.4',
-  },
-  {
     label: 'DetailPanel description body',
     style: detailPanel,
     selector: '.description-content',
@@ -389,8 +381,8 @@ const fontRoles: FontRole[] = [
     style: detailPanel,
     selector: '.stat-value',
     consumer: { tag: 'span', className: 'stat-value' },
-    sizeToken: '--font-size-card-title',
-    basePixels: 15,
+    sizeToken: '--font-size-base',
+    basePixels: 14,
     weightToken: '--font-weight-semibold',
     lineHeightValue: '1.5',
   },
@@ -407,18 +399,27 @@ const fontRoles: FontRole[] = [
     style: detailPanel,
     selector: '.detail-metadata-row',
     consumer: { tag: 'div', className: 'detail-metadata-row' },
-    sizeToken: '--font-size-compact',
-    basePixels: 13,
+    sizeToken: '--font-size-sm',
+    basePixels: 12,
     lineHeightValue: '1.55',
   },
   {
-    label: 'DetailPanel embedded title',
+    label: 'DetailPanel metadata value',
     style: detailPanel,
-    selector: '.detail-content--embedded .detail-title',
+    selector: '.info-body',
+    consumer: { tag: 'dd', className: 'info-body' },
+    sizeToken: '--font-size-compact',
+    basePixels: 13,
+  },
+  {
+    label: 'DetailPanel shared title',
+    style: detailPanel,
+    selector: '.detail-title',
     consumer: { tag: 'h2', className: 'detail-title' },
-    sizeToken: '--font-size-xl',
-    basePixels: 20,
+    sizeToken: '--font-size-lg',
+    basePixels: 18,
     weightToken: '--font-weight-semibold',
+    lineHeightValue: '1.3',
   },
   {
     label: 'ResourceLibraryFolderTree row name',
@@ -673,6 +674,19 @@ describe('tag controls typography roles', () => {
     expectNoRule(tagSelectionPanel.styles, '.tag-search-input')
   })
 
+  it('uses shared scalable button text and keeps DetailPanel action labels on one line', () => {
+    expectTemplateConsumer(detailPanel.template, { tag: 'AppButton', ancestorClass: 'detail-actions' }, 'DetailPanel actions')
+    const buttonBase = findRule(appButton.styles, '.fun-button', 'font-size')
+    const buttonSmall = findRule(appButton.styles, '.fun-button--sm', '--button-font-size')
+    expect(declaration(buttonBase, 'font-size')).toBe('var(--button-font-size)')
+    expect(declaration(buttonBase, '--button-font-size')).toMatch(/^var\(--font-size-base[,)]/)
+    expect(declaration(buttonSmall, '--button-font-size')).toMatch(/^var\(--font-size-compact[,)]/)
+    const actionLabel = findRule(detailPanel.styles, '.detail-action-label', 'white-space')
+    expect(declaration(actionLabel, 'white-space')).toBe('nowrap')
+    expect(declaration(actionLabel, 'text-overflow')).toBe('ellipsis')
+    expect(declaration(findRule(detailPanel.styles, '.detail-actions .detail-action--primary'), 'grid-column')).toMatch(/^1\s*\/\s*-1$/)
+  })
+
   it('lets the root rem size apply 100%, 125%, and 150% scaling once', () => {
     expect(appearanceSource.match(/root\.style\.fontSize\s*=/g)).toHaveLength(1)
     expect(appearanceSource).toMatch(/root\.style\.fontSize\s*=\s*`\$\{16 \* scale\}px`/)
@@ -703,7 +717,7 @@ describe('tag controls typography roles', () => {
 
     for (const role of fontRoles) {
       const rule = findRule(role.style.styles, role.selector, 'font-size')
-      const tokenName = /^var\((--font-size-(?:sm|base|md|xl|compact|card-title))(?:,\s*[^)]+)?\)$/.exec(
+      const tokenName = /^var\((--font-size-(?:sm|base|md|lg|xl|compact|card-title))(?:,\s*[^)]+)?\)$/.exec(
         declaration(rule, 'font-size'),
       )?.[1]
       expect(tokenName, role.label + ' rem token').toBe(role.sizeToken)

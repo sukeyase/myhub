@@ -47,10 +47,11 @@ const player = component('GlobalAudioPlayer.vue')
 const card = component('MediaCard.vue')
 const cardStyles = postcss.parse(compileString(readFileSync(resolve('src/styles/components/media-card.scss'), 'utf8')).css)
 const detail = component('DetailPanel.vue')
+const appButton = component('common/AppButton.vue', 'scss')
+const appIconButton = component('common/AppIconButton.vue')
 const settingInput = component('settings/SettingInput.vue')
 const settingSelectSource = readFileSync(resolve('src/components/settings/SettingSelect.vue'), 'utf8')
 const funSelect = component('common/AppSelect.vue', 'scss')
-const paintedColors = 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease'
 
 describe('Quiet progress and control feedback', () => {
   it.each([
@@ -73,20 +74,27 @@ describe('Quiet progress and control feedback', () => {
   })
 
   it.each([
-    ['.detail-favorite', '.detail-favorite'],
-    ['.detail-actions button', '.detail-actions'],
-  ] as const)('%s only transitions painted colors and never moves on hover', (selector, controlClass) => {
-    expect(declarations(detail.css, selector).transition).toBe(paintedColors)
-    expect(mediaDeclarations(detail.css, selector).transition).toBe('none')
+    ['AppIconButton', appIconButton.css, '.app-icon-button', '.app-icon-button:active:enabled', '.detail-favorite'],
+    ['AppButton', appButton.css, '.fun-button', '.fun-button:active:not(:disabled)', '.detail-actions'],
+  ] as const)('%s keeps DetailPanel hover stationary and disables press motion for reduced motion', (componentName, css, selector, activeSelector, detailClass) => {
+    expect(detail.source).toContain(`<${componentName}`)
+    expect(mediaDeclarations(css, selector).transition).toBe('none')
+    expect(mediaDeclarations(css, activeSelector).transform).toBe('none')
     let hoverRules = 0
-    detail.css.walkRules(rule => {
-      if (!rule.selectors.some(candidate => candidate.includes(controlClass) && candidate.includes(':hover'))) return
+    css.walkRules(rule => {
+      if (!rule.selectors.some(candidate => candidate.includes(selector) && candidate.includes(':hover') && !candidate.includes(':active'))) return
       hoverRules += 1
       rule.walkDecls(declaration => {
-        expect(declaration.prop).toMatch(/^(?:color|background(?:-color)?|border-color)$/)
+        expect(declaration.prop).toMatch(/^(?:color|background(?:-color)?|border-color|box-shadow|opacity)$/)
       })
     })
     expect(hoverRules).toBeGreaterThan(0)
+    detail.css.walkRules(rule => {
+      if (!rule.selectors.some(candidate => candidate.includes(detailClass))) return
+      rule.walkDecls(declaration => {
+        expect(declaration.prop).not.toMatch(/^(?:animation|transform|transition)(?:-|$)/)
+      })
+    })
   })
 
   it('SettingInput keeps tokenized color feedback and visible theme focus immediate', () => {

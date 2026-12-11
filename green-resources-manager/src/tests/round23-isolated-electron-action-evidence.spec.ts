@@ -183,8 +183,9 @@ describe('Round 23 isolated Electron action evidence predicate', () => {
       expect(wrapper.get('.detail-title').text()).toContain(EXPECTED.name)
       expect(wrapper.get('.resource-type-badge').text()).toBeTruthy()
       expect(wrapper.findAll('.detail-actions button')).toHaveLength(4)
-      expect(wrapper.findAll('.detail-actions:not(.detail-actions--removal) button')).toHaveLength(embedded ? 3 : 4)
-      expect(wrapper.findAll('.detail-actions--removal button')).toHaveLength(embedded ? 1 : 0)
+      expect(wrapper.findAll('.detail-actions:not(.detail-actions--removal) button')).toHaveLength(3)
+      expect(wrapper.findAll('.detail-actions--removal button')).toHaveLength(1)
+      expect(wrapper.get('.detail-content').element.lastElementChild).toBe(wrapper.get('.detail-actions--removal').element)
       const expectedActions = [
         ['btn-play', 'launch'], ['btn-open-folder', 'folder'], ['btn-edit', 'edit'], ['btn-remove', 'remove'],
       ]
@@ -218,7 +219,8 @@ describe('Round 23 isolated Electron action evidence predicate', () => {
     const wrapper = mount(DetailPanel, { props: { visible: true, embedded, item, actions, type: 'game' } })
     try {
       expect(wrapper.findAll('.detail-actions button')).toHaveLength(4)
-      expect(wrapper.findAll('.detail-actions:not(.detail-actions--removal) button')).toHaveLength(embedded ? 3 : 4)
+      expect(wrapper.findAll('.detail-actions:not(.detail-actions--removal) button')).toHaveLength(3)
+      expect(wrapper.get('.detail-actions--removal button').classes()).toContain('btn-remove')
       for (const action of actions) {
         const buttons = wrapper.findAll(`button.${action.class}`)
         expect(buttons).toHaveLength(1)

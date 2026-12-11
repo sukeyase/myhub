@@ -419,15 +419,22 @@ describe('Part A｜ResourceLibraryContextContent 表现层适配器', () => {
     expect(script).not.toContain('@ts-ignore')
     expect(script).not.toContain('@ts-nocheck')
   })
-  it('A15 内嵌详情只使用资源库材质，外层右栏保持唯一纵向滚动 owner，操作目标不小于 44px', () => {
+  it('A15 内嵌详情沿用资源库材质、右栏统一滚动与共享粗指针命中区', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceLibraryContextContent.vue'), 'utf8')
     const detail = readFileSync(resolve(process.cwd(), 'src/components/DetailPanel.vue'), 'utf8')
+    const shell = readFileSync(resolve(process.cwd(), 'src/styles/components/library-shell.scss'), 'utf8')
+    const button = readFileSync(resolve(process.cwd(), 'src/components/common/AppButton.vue'), 'utf8')
+    const iconButton = readFileSync(resolve(process.cwd(), 'src/components/common/AppIconButton.vue'), 'utf8')
+
     expect(src).toContain(':embedded="true"')
     expect(src).not.toContain('overflow-y: auto')
     expect(detail).toMatch(/\.detail-content--embedded\s*\{[^}]*overflow: visible;[^}]*background: transparent;/)
-    expect(detail).toMatch(/\.detail-content--embedded \.detail-favorite\s*\{[^}]*width: 2.75rem;[^}]*height: 2.75rem;/)
-    expect(detail).toMatch(/\.detail-content--embedded \.detail-actions button\s*\{[^}]*min-height: 2.75rem;/)
-    expect(detail).toContain('object-fit: contain;')
+    expect(shell).toMatch(/\.grv-right-context-panel \.resource-context-panel__content\s*\{[^}]*overflow-x: hidden;[^}]*overflow-y: auto;/)
+    expect(detail).toMatch(/<AppIconButton[^>]*class="detail-favorite"/)
+    expect(detail).toMatch(/class="detail-actions">\s*<AppButton/)
+    expect(button).toMatch(/@media \(pointer: coarse\)\s*\{\s*\.fun-button \{\s*min-height: 44px;/)
+    expect(iconButton).toMatch(/@media \(pointer: coarse\)\s*\{\s*\.app-icon-button \{ --icon-button-size: 44px;/)
+    expect(detail).toMatch(/\.detail-image--placeholder img(?:,\s*\.detail-image img\[data-cover-fallback-step\])?\s*\{[^}]*object-fit: contain;/)
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { nextTick, toRaw } from 'vue'
+import { defineComponent, nextTick, toRaw } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { transpileModule } from 'typescript'
 import { readFileSync } from 'node:fs'
@@ -8,6 +8,7 @@ import { SingleImage } from '../configs/resources/singleImage'
 import { Video } from '../configs/resources/video'
 import { Website } from '../configs/resources/website'
 import i18n from '../locales'
+import { unifiedCoverStudioRequest } from '../composables/useUnifiedCoverStudio'
 const originalElectronApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
 
 function installElectronApi(value: unknown) {
@@ -19,14 +20,28 @@ function restoreElectronApi() {
   else Reflect.deleteProperty(window, 'electronAPI')
 }
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
-const stubs = { 'fun-rate': { template: '<div class="rate-stub"/>', props: ['commentRows'] }, 'fun-tag': true }
-function panel(item: any, type = 'image', attachTo?: HTMLElement) {
-  return mount(DetailPanel as any, { attachTo, props: { item, type, visible: true, embedded: true }, global: { stubs } })
+const RateStub = defineComponent({
+  template: '<div class="rate-stub"/>',
+  props: ['commentRows'],
+  emits: {
+    'update:model-value': (value: number) => Number.isFinite(value),
+    'update:comment': (value: string) => typeof value === 'string',
+  },
+})
+const stubs = { 'fun-rate': RateStub, 'fun-tag': true }
+function panel(item: any, type = 'image', attachTo?: HTMLElement, slots?: Record<string, string>) {
+  return mount(DetailPanel as any, { attachTo, slots, props: { item, type, visible: true, embedded: true }, global: { plugins: [i18n], stubs } })
 }
 function picture() {
   return SingleImage.fromJSON({ id: 'qa', name: '蓝色收藏', resourcePath: '/tmp/蓝色 图.svg', resourceType: 'single-image', tags: ['插画'] })
 }
 describe('resource detail editorial hierarchy', () => {
+  it('keeps shared button sizing and depth within detail actions carrying legacy classes', () => {
+    const source = readFileSync('src/components/DetailPanel.vue', 'utf8')
+    expect(source).toMatch(/\.detail-actions > \.fun-button \{ min-block-size: var\(--button-height\); \}/)
+    expect(source).toMatch(/\.detail-actions > :is\(\.fun-button--soft, \.fun-button--ghost\) \{ box-shadow: none; \}/)
+    expect(source).toMatch(/@media \(pointer: coarse\) \{\s*\.detail-actions > \.fun-button \{ min-block-size: 44px; \}/)
+  })
   it('shows original single image through the existing file URL resolver', () => {
     const w = panel(picture())
     expect(w.find('.detail-image img').attributes('src')).toBe('file:///tmp/%E8%93%9D%E8%89%B2%20%E5%9B%BE.svg')
@@ -92,12 +107,163 @@ describe('resource detail editorial hierarchy', () => {
     await w.find('.detail-tag-clickable').trigger('keydown', { key: 'Enter' })
     expect(w.emitted('tag-click')?.[0]).toEqual(['插画'])
   })
+  it.each([
+    ['available', false], ['unknown', false], ['missing', true],
+    ['drive-offline', true], ['binding-required', true],
+  ])('shows availability %s in the type row only when attention is needed', (availability, visible) => {
+    const w = panel({ id: 'status-picture', name: 'Picture', resourceType: 'single-image', availability })
+    try {
+      const indicator = w.find('.detail-type .home-availability-badge')
+      expect(indicator.exists()).toBe(visible)
+      expect(w.findAll('.home-availability-badge')).toHaveLength(visible ? 1 : 0)
+      if (visible) {
+        expect(indicator.attributes('data-status')).toBe(availability)
+        expect(indicator.attributes('aria-label')).toBeTruthy()
+      }
+    } finally {
+      w.unmount()
+    }
+  })
+  it.each([true, false])('puts the primary control first and keeps secondary actions distinct (embedded %s)', async embedded => {
+    const item = picture()
+    const w = mount(DetailPanel, {
+      props: {
+        item, type: 'image', visible: true, embedded,
+        actions: [
+          { key: 'open', label: 'Open resource', class: 'btn-open' },
+          { key: 'open-folder', label: 'Show the original resource folder', class: 'btn-folder' },
+        ],
+      },
+      global: { stubs },
+    })
+    try {
+      const actions = w.get('.detail-identity .detail-actions').findAll('button')
+      expect(actions).toHaveLength(2)
+      expect(actions[0]?.classes()).toEqual(expect.arrayContaining([
+        'btn-open', 'detail-action--primary', 'fun-button--block', 'fun-button--solid',
+      ]))
+      expect(actions[1]?.classes()).toEqual(expect.arrayContaining(['btn-folder', 'fun-button--soft']))
+      expect(actions[1]?.classes()).not.toContain('fun-button--block')
+      expect(actions[1]?.attributes('title')).toBe('Show the original resource folder')
+      await actions[0]?.trigger('click')
+      await actions[1]?.trigger('click')
+      expect(w.emitted('action')?.map(([key]) => key)).toEqual(['open', 'open-folder'])
+      expect(w.emitted('action')?.map(([, selected]) => toRaw(selected as object))).toEqual([item, item])
+    } finally {
+      w.unmount()
+    }
+  })
+  it.each([true, false])('keeps selected-resource review, like and gallery events (embedded %s)', async embedded => {
+    const item = picture()
+    const w = mount(DetailPanel, {
+      props: { item, type: 'image', visible: true, embedded, groupData: { id: 'gallery-1', displayName: 'Gallery' } },
+      global: { stubs },
+    })
+    try {
+      const review = w.getComponent(RateStub)
+      review.vm.$emit('update:model-value', 4)
+      review.vm.$emit('update:comment', 'Review')
+      for (const [event, value] of [['update-rating', 4], ['update-comment', 'Review']] as const) {
+        expect(w.emitted(event)?.[0]?.[0]).toBe(value)
+        expect(toRaw(w.emitted(event)?.[0]?.[1] as object)).toBe(item)
+      }
+      await w.get('.detail-favorite').trigger('click')
+      expect(toRaw(w.emitted('toggle-favorite')?.[0]?.[0] as object)).toBe(item)
+      await w.get('.group-info').trigger('click')
+      expect(w.emitted('open-group')).toEqual([['gallery-1']])
+    } finally {
+      w.unmount()
+    }
+  })
+  it.each([true, false])('opens the cover factory for the current resource from an icon-only button (embedded %s)', async embedded => {
+    installElectronApi({ coverStudioGetOverride: vi.fn().mockResolvedValue({ ok: true, override: null }) })
+    const w = mount(DetailPanel, { props: { item: picture(), type: 'image', visible: true, embedded }, global: { stubs } })
+    try {
+      await w.setProps({
+        item: SingleImage.fromJSON({ id: 'updated-picture', name: 'Updated', resourceType: 'single-image', resourcePath: '/tmp/updated.png' }),
+      })
+      const button = w.get<HTMLButtonElement>('.detail-cover-edit')
+      expect(button.element.tagName).toBe('BUTTON')
+      expect(button.attributes('aria-label')).toBeTruthy()
+      expect(button.attributes('title')).toBe(button.attributes('aria-label'))
+      expect(button.text()).toBe('')
+      await button.trigger('click')
+      expect(unifiedCoverStudioRequest.value).toMatchObject({
+        target: { targetKind: 'resource', targetType: 'singleImage', targetId: 'updated-picture' },
+        defaultSrc: 'file:///tmp/updated.png',
+      })
+    } finally {
+      unifiedCoverStudioRequest.value = null
+      w.unmount()
+      restoreElectronApi()
+    }
+  })
+  it('opens a listed video bookmark with the selected video and bookmark identity', async () => {
+    const listMediaBookmarks = vi.fn().mockResolvedValue({
+      ok: true, bookmarks: [{ id: 'play-here', positionMs: 93_500, label: 'Scene', note: 'Cue' }],
+    })
+    const openVideoBookmark = vi.fn().mockResolvedValue({ ok: true })
+    installElectronApi({ listMediaBookmarks, openVideoBookmark })
+    const w = panel(Video.fromJSON({ id: 'bookmark-video', name: 'Video', resourceType: 'video' }), 'video')
+    try {
+      await flushPromises()
+      expect(listMediaBookmarks).toHaveBeenCalledExactlyOnceWith({ resourceType: 'video', resourceId: 'bookmark-video' })
+      const section = w.get('.detail-video-bookmarks')
+      const control = section.get('button')
+      expect(control.text()).toBe('0:01:33 · Scene')
+      expect(section.text()).toContain('Cue')
+      await control.trigger('click')
+      await flushPromises()
+      expect(openVideoBookmark).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        resourceId: 'bookmark-video', id: 'play-here',
+      }))
+    } finally {
+      w.unmount()
+      restoreElectronApi()
+    }
+  })
+  it('focuses the standalone close control and restores the opener after Escape', async () => {
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    opener.focus()
+    const w = mount(DetailPanel, {
+      attachTo: document.body,
+      props: { item: picture(), type: 'image', visible: false },
+      global: { stubs },
+    })
+    try {
+      await w.setProps({ visible: true })
+      const dialog = w.get('[role="dialog"][aria-modal="true"]')
+      const close = dialog.get<HTMLButtonElement>('.detail-close')
+      const removal = dialog.get<HTMLButtonElement>('.detail-actions--removal button')
+      expect(document.activeElement).toBe(close.element)
+      for (const control of [close, removal]) {
+        Object.defineProperty(control.element, 'getClientRects', { value: () => [new DOMRect(0, 0, 32, 32)] })
+      }
+      await close.trigger('keydown', { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(removal.element)
+      await removal.trigger('keydown', { key: 'Tab' })
+      expect(document.activeElement).toBe(close.element)
+      await dialog.get('.detail-action--primary').trigger('click')
+      expect(w.emitted('action')?.[0]?.[0]).toBe('open')
+      await close.trigger('keydown', { key: 'Escape' })
+      expect(w.emitted('close')).toHaveLength(1)
+      await w.setProps({ visible: false })
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      w.unmount()
+      opener.remove()
+    }
+  })
   it('keeps removal quiet and last without changing the original action event', async () => {
-    const item = picture(), w = panel(item)
+    const item = picture()
+    const w = panel(item, 'image', undefined, { extra: '<button class="extra-action">Extra action</button>' })
     expect(w.find('.detail-actions:not(.detail-actions--removal) .btn-remove').exists()).toBe(false)
     const removal = w.find('.detail-actions--removal .btn-remove')
     expect(removal.attributes('title')).toBe(i18n.global.t('common.resourceTrash.removeRecord'))
-    expect(w.find('.detail-info').element.lastElementChild?.className).toContain('detail-actions--removal')
+    expect(w.find('.extra-section .extra-action').exists()).toBe(true)
+    expect(w.get('.extra-section').element.nextElementSibling?.classList.contains('detail-actions--removal')).toBe(true)
+    expect(w.get('.detail-content').element.lastElementChild?.classList.contains('detail-actions--removal')).toBe(true)
     await removal.trigger('click')
     expect(w.emitted('action')?.[0]?.[0]).toBe('remove')
     expect(toRaw(w.emitted('action')?.[0]?.[1] as object)).toBe(item)
@@ -210,6 +376,25 @@ describe('resource detail editorial hierarchy', () => {
       vi.unstubAllGlobals()
     }
     expect(disconnect).toHaveBeenCalled()
+  })
+  it('copies the rendered URL from metadata', async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const resourcePath = 'https://example.test/synthetic/url'
+    const w = panel(Website.fromJSON({ id: 'copy-url', name: 'URL', resourceType: 'website', resourcePath }), 'website')
+    try {
+      const control = w.get('.detail-metadata .info-copy')
+      expect(control.attributes('aria-label')).toBeTruthy()
+      await control.trigger('click')
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(resourcePath)
+      expect(w.get('[role="status"]').text()).toBe(i18n.global.t('messages.copySuccess'))
+    } finally {
+      w.unmount()
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 })
 

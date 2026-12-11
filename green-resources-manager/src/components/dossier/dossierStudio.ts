@@ -41,6 +41,7 @@ export const studioMenuAction = () => ({
 
 const translations = {
   entry: ['制作档案 / 归入档案','Create or add to dossier','製作檔案 / 歸入檔案','档案を作成・追加'],
+  entryCompact: ['制作档案','Dossier','製作檔案','档案作成'],
   group: ['以此包制作档案','Create dossier from this group','以此包製作檔案','このパックから档案を作成'],
   facet: ['生成专属档案 / 打开档案','Create or open dossier','生成專屬檔案 / 開啟檔案','専用档案を作成・開く'],
   studio: ['档案制作工坊','Dossier Studio','檔案製作工坊','档案制作スタジオ'],

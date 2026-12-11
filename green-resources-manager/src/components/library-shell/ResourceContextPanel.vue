@@ -30,3 +30,10 @@ withDefaults(defineProps<{
 </script>
 
 <style src="../../styles/components/library-shell.scss" lang="scss"></style>
+
+<style scoped>
+/* Keep the detail body inside the scrolling edge. The GRV shell owns the surrounding chrome. */
+.generic-resource-workspace .grv-right-context-panel > .resource-context-panel__content:has(> .resource-library-context) {
+  padding: 12px 8px;
+}
+</style>
