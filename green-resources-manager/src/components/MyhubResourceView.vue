@@ -9,8 +9,8 @@
       @update:host-width="setWorkspaceHostWidth"
       @viewport-mode="setWorkspaceViewportMode"
       :overlay-close-rail="true"
-      left-label="筛选"
-      right-label="资源详情"
+      :left-label="$t('views.resourceLibraryAggregate.leftPanelLabel')"
+      :right-label="$t('views.resourceLibraryAggregate.rightPanelLabel')"
       @update:left-open="onWorkspaceLeftToggle"
       @update:right-open="onRightPanelToggle"
     >

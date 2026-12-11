@@ -223,6 +223,31 @@ describe('AdaptiveWorkspaceShell', () => {
     wrapper.unmount()
   })
 
+  it('groups left and right panel toggles after the header content with state-specific titles', async () => {
+    const wrapper = mountShell(1280, { leftOpen: true, rightOpen: false })
+    const group = wrapper.get('.adaptive-workspace-shell__toggle-group')
+    expect(group.element.previousElementSibling?.classList.contains('adaptive-workspace-shell__header-content')).toBe(true)
+    const [left, right] = group.findAll('button')
+    expect(left!.classes()).toContain('adaptive-workspace-shell__toggle--left')
+    expect(right!.classes()).toContain('adaptive-workspace-shell__toggle--right')
+    const toggles = [left!, right!]
+    const initialLabels = toggles.map(toggle => toggle.attributes('aria-label'))
+    expect(toggles.map(toggle => toggle.attributes('title'))).toEqual(initialLabels)
+    const icons = toggles.map(toggle => toggle.get('svg').element)
+    expect(icons.map(icon => icon.getAttribute('class'))).toEqual([
+      'app-icon app-icon--panel-left',
+      'app-icon app-icon--panel-right',
+    ])
+
+    await wrapper.setProps({ leftOpen: false, rightOpen: true })
+    for (const [index, toggle] of toggles.entries()) {
+      expect(toggle.get('svg').element).toBe(icons[index])
+      expect(toggle.attributes('title')).toBe(toggle.attributes('aria-label'))
+      expect(toggle.attributes('title')).not.toBe(initialLabels[index])
+    }
+    wrapper.unmount()
+  })
+
   it('emits controlled left and right updates independently', async () => {
     const wrapper = mountShell()
     await wrapper.get('.adaptive-workspace-shell__toggle--left').trigger('click')
@@ -1069,9 +1094,10 @@ describe('AdaptiveWorkspaceShell', () => {
     expect(src).toMatch(
       /\.adaptive-workspace-shell__toggle\s*\{[\s\S]*?position:\s*relative;[\s\S]*?z-index:\s*1;/,
     )
-    expect(src).toMatch(/\.adaptive-workspace-shell__header-content\s*\{[\s\S]*?grid-column:\s*2;/)
-    expect(src).toMatch(/\.adaptive-workspace-shell__toggle--left\s*\{[\s\S]*?grid-column:\s*1;/)
-    expect(src).toMatch(/\.adaptive-workspace-shell__toggle--right\s*\{[\s\S]*?grid-column:\s*3;/)
+    expect(header).toContain('grid-template-columns: minmax(0, 1fr) auto;')
+    const group = src.match(/\.adaptive-workspace-shell__toggle-group\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(group).toContain('gap: 4px;')
+    expect(group).not.toContain('z-index:')
     expect(src).toMatch(
       /\.adaptive-workspace-shell--compact\.adaptive-workspace-shell--left-open\s+\.adaptive-workspace-shell__toggle--left,[\s\S]*?\.adaptive-workspace-shell--compact\.adaptive-workspace-shell--right-open\s+\.adaptive-workspace-shell__toggle--right,[\s\S]*?\.adaptive-workspace-shell--tablet\.adaptive-workspace-shell--right-open\s+\.adaptive-workspace-shell__toggle--right\s*\{[\s\S]*?z-index:\s*calc\(var\(--z-modal,\s*1050\)\s*\+\s*1\);/,
     )
@@ -1087,21 +1113,8 @@ describe('AdaptiveWorkspaceShell', () => {
       /\.adaptive-workspace-shell__header\s*\{[\s\S]*?z-index:\s*calc\(var\(--z-modal,\s*1050\)\s*\+\s*1\);/,
     )
 
-    // opt-in 浮层打开时旧 header toggle 必须让位：显式 display:none（不是只降 z-index），
-    // 且只作用于 overlayCloseRail + 对应浮层打开的组合。
-    const suppressionRule = src.match(
-      /\.adaptive-workspace-shell--overlay-close-rail\.adaptive-workspace-shell--compact\.adaptive-workspace-shell--left-open[\s\S]*?\{\s*display:\s*none;\s*\}/,
-    )?.[0] ?? ''
-    expect(suppressionRule).toContain('display: none;')
-    expect(suppressionRule).toContain('.adaptive-workspace-shell__toggle--left')
-    expect(suppressionRule).toContain('.adaptive-workspace-shell__toggle--right')
-    expect(suppressionRule).not.toContain('z-index:')
-    expect(src).not.toMatch(
-      /\.adaptive-workspace-shell__toggle--left\s*\{[^}]*display:\s*none/,
-    )
-    expect(src).toMatch(
-      /\.adaptive-workspace-shell--overlay-close-rail\.adaptive-workspace-shell--tablet\.adaptive-workspace-shell--right-open\s+\.adaptive-workspace-shell__toggle--right\s*\{\s*display:\s*none;\s*\}/,
-    )
+    expect(src).toMatch(/\.adaptive-workspace-shell__toggle\[hidden\]\s*\{\s*display: none;/)
+    expect(src).toMatch(/\.adaptive-workspace-shell__toggle-group:not\(:has\(\.adaptive-workspace-shell__toggle:not\(\[hidden\]\)\)\)/)
   })
 
   it('keeps overlay suppression opt-in while observing every host for width pressure', () => {

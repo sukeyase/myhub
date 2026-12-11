@@ -12,9 +12,34 @@ import { ICON_KEYS, ICON_REGISTRY, isCategoryIcon, getCategoryIconNodes, categor
 
 const keys = ICON_KEYS.filter(isCategoryIcon)
 describe('one trusted category geometry owner', () => {
-  it('marks only the ten existing category keys without adding registry keys', () => {
+  it('marks only the ten existing category keys in the registry', () => {
     expect(keys.slice().sort()).toEqual(['anime','audio','game','manga','novel','other','single-image','software','video','website'])
-    expect(ICON_KEYS).toHaveLength(76)
+    expect(ICON_KEYS).toHaveLength(78)
+  })
+  it.each([16, 18])('renders mirrored panel outlines at %d px', (size) => {
+    for (const { name, label, divider } of [
+      { name: 'panel-left', label: '左侧面板', divider: '9' },
+      { name: 'panel-right', label: '右侧面板', divider: '15' },
+    ] as const) {
+      expect(ICON_REGISTRY[name].aria).toBe(label)
+      const wrapper = mount(AppIcon, { props: { name, size, label: ICON_REGISTRY[name].aria } })
+      const svg = wrapper.get('svg')
+      expect(svg.attributes()).toMatchObject({
+        width: String(size),
+        height: String(size),
+        viewBox: '0 0 24 24',
+        stroke: 'currentColor',
+        'aria-label': label,
+      })
+      expect(svg.get('rect').attributes()).toMatchObject({
+        x: '3', y: '4', width: '18', height: '16', rx: '2',
+      })
+      expect(svg.get('line').attributes()).toMatchObject({
+        x1: divider, x2: divider, y1: '4', y2: '20',
+      })
+      expect(Array.from(svg.element.children, (child) => child.tagName)).toEqual(['rect', 'line'])
+      wrapper.unmount()
+    }
   })
   for (const name of keys) for (const size of [16,20,22,24,32,48]) {
     it(`${name}/${size} preserves identity and exact optical size across renderers`, () => {

@@ -51,9 +51,10 @@ describe('continuous category/resource workspace composition', () => {
 
   it('category header has no phantom left control track and shares its horizontal guide with the cards', () => {
     const header = css(shellPath, '.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header')
-    // The consumer has one general header rule and one explicit track override.
-    expect(header['grid-template-columns']).toBe('minmax(0, 1fr) var(--workspace-control-size)')
-    expect(css(shellPath, '.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header-content')['grid-column']).toBe('1')
+    expect(header['grid-template-columns']).toBeUndefined()
+    const sharedHeader = css(shellPath, '.adaptive-workspace-shell__header')
+    expect(sharedHeader['grid-template-columns']).toBe('minmax(0, 1fr) auto')
+    expect(css(shellPath, '.adaptive-workspace-shell__toggle-group').gap).toBe('4px')
     const main = css(shellPath, '.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__main')
     expect(main.padding).toBe('var(--spacing-lg) var(--workspace-gutter)')
   })

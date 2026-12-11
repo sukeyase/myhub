@@ -832,20 +832,6 @@ onBeforeUnmount(() => {
     :data-layout-pressure="layoutPressure ? 'true' : undefined"
   >
     <header class="adaptive-workspace-shell__header">
-      <button
-        v-if="$slots.left && !hideLeftToggle"
-        ref="leftToggle"
-        class="adaptive-workspace-shell__toggle adaptive-workspace-shell__toggle--left"
-        type="button"
-        :hidden="leftToggleSuppressed"
-        :inert="leftToggleSuppressed"
-        :aria-expanded="leftOpen"
-        :aria-controls="leftPanelId"
-        :aria-label="leftToggleLabel"
-        @click="toggleLeft"
-      >
-        <AppIcon :name="leftOpen ? 'chevron-left' : 'chevron-right'" decorative />
-      </button>
       <div class="adaptive-workspace-shell__header-content">
         <slot name="header" :toggle-left="toggleLeft" :toggle-right="toggleRight" />
         <div v-if="resizable && persistenceError" class="adaptive-workspace-shell__persistence-error">
@@ -860,20 +846,41 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <button
-        v-if="$slots.right && !hideRightToggle"
-        ref="rightToggle"
-        class="adaptive-workspace-shell__toggle adaptive-workspace-shell__toggle--right"
-        type="button"
-        :hidden="rightToggleSuppressed"
-        :inert="rightToggleSuppressed"
-        :aria-expanded="rightOpen"
-        :aria-controls="rightPanelId"
-        :aria-label="rightToggleLabel"
-        @click="toggleRight"
+      <div
+        v-if="($slots.left && !hideLeftToggle) || ($slots.right && !hideRightToggle)"
+        class="adaptive-workspace-shell__toggle-group"
       >
-        <AppIcon :name="rightOpen ? 'chevron-right' : 'chevron-left'" decorative />
-      </button>
+        <button
+          v-if="$slots.left && !hideLeftToggle"
+          ref="leftToggle"
+          class="adaptive-workspace-shell__toggle adaptive-workspace-shell__toggle--left"
+          type="button"
+          :hidden="leftToggleSuppressed"
+          :inert="leftToggleSuppressed"
+          :aria-expanded="leftOpen"
+          :aria-controls="leftPanelId"
+          :aria-label="leftToggleLabel"
+          :title="leftToggleLabel"
+          @click="toggleLeft"
+        >
+          <AppIcon name="panel-left" decorative />
+        </button>
+        <button
+          v-if="$slots.right && !hideRightToggle"
+          ref="rightToggle"
+          class="adaptive-workspace-shell__toggle adaptive-workspace-shell__toggle--right"
+          type="button"
+          :hidden="rightToggleSuppressed"
+          :inert="rightToggleSuppressed"
+          :aria-expanded="rightOpen"
+          :aria-controls="rightPanelId"
+          :aria-label="rightToggleLabel"
+          :title="rightToggleLabel"
+          @click="toggleRight"
+        >
+          <AppIcon name="panel-right" decorative />
+        </button>
+      </div>
     </header>
 
     <button
@@ -1014,9 +1021,6 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 /* A desktop-sized window can still have a narrow workspace beside navigation. */
-.adaptive-workspace-shell__toggle[hidden] {
-  display: none;
-}
 /* Fixed-width panels belong to their workspace, not under the app navigation.
  * Keeping both panel and scrim local avoids crossing the shell's isolation boundary. */
 .adaptive-workspace-shell:not([data-resizable]) > .adaptive-workspace-shell__backdrop {

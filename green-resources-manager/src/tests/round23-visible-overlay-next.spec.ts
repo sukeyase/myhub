@@ -51,6 +51,7 @@ import { nextTick } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import AdaptiveWorkspaceShell from '../components/ui-shell/AdaptiveWorkspaceShell.vue'
+import enViews from '../locales/en/views.json'
 
 // ---------------------------------------------------------------------------
 // 复用既有安全测试设施：viewport 由 matchMedia 替身驱动（与 ui-framework/
@@ -298,7 +299,12 @@ async function mountGrvAt(width: number, options: { pageData?: unknown[]; apiOve
   const { default: GRV } = await import('../components/MyhubResourceView.vue')
   const pinia = createPinia()
   setActivePinia(pinia)
-  const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
+  const { leftPanelLabel, rightPanelLabel } = enViews.resourceLibraryAggregate
+  const i18nTest = createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { views: { resourceLibraryAggregate: { leftPanelLabel, rightPanelLabel } } } },
+  })
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -414,7 +420,7 @@ describe('800 浮层内部右关闭按钮（真实 GRV + 真实 AdaptiveWorkspac
     expect(w.get('.grv-right-context-panel').attributes('aria-label')).toBeTruthy()
     expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(false)
     const closeControl = w.get(RIGHT_OVERLAY_CLOSE)
-    expect(closeControl.attributes('aria-label')).toBe('Close 资源详情')
+    expect(closeControl.attributes('aria-label')).toBe('Close Resource details')
     ;(closeControl.element as HTMLButtonElement).focus()
     await closeControl.trigger('click')
     await flushPromises()

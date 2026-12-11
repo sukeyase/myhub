@@ -30,9 +30,8 @@
   position: relative;
   grid-area: header;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--spacing-xs);
   min-width: 0;
   padding: var(--spacing-xs) var(--workspace-panel-padding);
   border-block-end: 1px solid var(--workspace-glass-border);
@@ -55,7 +54,6 @@
 
 .adaptive-workspace-shell__header-content {
   position: relative;
-  grid-column: 2;
   z-index: 1;
   min-width: 0;
 }
@@ -64,36 +62,42 @@
   min-width: 0;
 }
 
+.adaptive-workspace-shell__toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: var(--spacing-xs);
+}
+
+.adaptive-workspace-shell__toggle-group:not(:has(.adaptive-workspace-shell__toggle:not([hidden]))),
+.adaptive-workspace-shell__toggle[hidden] {
+  display: none;
+}
+
 .adaptive-workspace-shell__toggle {
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: max(2.75rem, 44px);
-  min-width: max(2.75rem, 44px);
-  height: max(2.75rem, 44px);
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  border: 0;
+  border-radius: 8px;
   color: var(--text-secondary);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-xs);
+  background: transparent;
   cursor: pointer;
   transition:
     color var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
   z-index: 1;
 }
 
-.adaptive-workspace-shell__toggle--left {
-  grid-column: 1;
-  justify-self: start;
-}
-
-.adaptive-workspace-shell__toggle--right {
-  grid-column: 3;
-  justify-self: end;
+@media (pointer: coarse) {
+  .adaptive-workspace-shell__toggle {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .adaptive-workspace-shell--compact.adaptive-workspace-shell--left-open
@@ -105,28 +109,18 @@
   z-index: calc(var(--z-modal, 1050) + 1);
 }
 
-/* opt-in 浮层（overlayCloseRail）打开时，header 旧 toggle 必须让位：
- * 它会在浮层坐标下浮到面板与树首节点之上，形成重复的关闭入口。
- * 用 display:none 移除布局与绘制（模板已同时加 [hidden]/[inert] 移除可聚焦性与可访问树），
- * 而不是只降低 z-index——降层只解决视觉，键盘仍可访问。
- * 注意：当前资源/分类消费者在 header 用 minmax(var(--workspace-control-size), auto)
- * 保留两侧控制轨道，header-content 固定第 2 列；本规则只让该按钮自身让位，
- * 不是“删除列占位”，也不需要为未启用消费者新建布局框架。
- * 面板关闭或回到 desktop 后该 class 组合不再成立，随即恢复。
- * 只作用于 opt-in 消费者；未 opt-in 的共享消费者默认结构不变。 */
-.adaptive-workspace-shell--overlay-close-rail.adaptive-workspace-shell--compact.adaptive-workspace-shell--left-open
-  .adaptive-workspace-shell__toggle--left,
-.adaptive-workspace-shell--overlay-close-rail.adaptive-workspace-shell--compact.adaptive-workspace-shell--right-open
-  .adaptive-workspace-shell__toggle--right,
-.adaptive-workspace-shell--overlay-close-rail.adaptive-workspace-shell--tablet.adaptive-workspace-shell--right-open
-  .adaptive-workspace-shell__toggle--right {
-  display: none;
+.adaptive-workspace-shell__toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-input-hover);
 }
 
-.adaptive-workspace-shell__toggle:hover {
-  color: var(--color-accent);
-  border-color: var(--border-color-strong);
-  background: var(--bg-input-hover);
+.adaptive-workspace-shell__toggle[aria-expanded='true'] {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.adaptive-workspace-shell__toggle[aria-expanded='true']:hover {
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
 }
 
 .adaptive-workspace-shell__toggle:active {
@@ -280,7 +274,6 @@
  * the existing app canvas; content cards remain solid and only chrome can blur. */
 .adaptive-workspace-shell.generic-resource-workspace,
 .adaptive-workspace-shell.category-center-workspace__shell {
-  --workspace-control-size: max(2.75rem, 44px);
   --workspace-gutter: 1.25rem;
   --workspace-gap: 0;
   --workspace-panel-padding: 1rem;
@@ -296,8 +289,6 @@
 
 .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__header,
 .adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header {
-  grid-template-columns: minmax(var(--workspace-control-size), auto) minmax(0, 1fr) minmax(var(--workspace-control-size), auto);
-  column-gap: var(--spacing-sm);
   padding: var(--spacing-md) var(--workspace-gutter);
   background: var(--bg-card);
   border-block-end-color: var(--workspace-glass-border);
@@ -309,33 +300,13 @@
   backdrop-filter: blur(0.75rem);
 }
 
-/* This consumer never owns a left slot: remove its empty control track only.
- * Resource overlays still reserve the existing tracks for safe focus return. */
 .adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header {
-  grid-template-columns: minmax(0, 1fr) var(--workspace-control-size);
   align-items: start;
 }
-.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header-content {
-  grid-column: 1;
-}
-.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle--right {
-  grid-column: 2;
-}
 
-.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__toggle,
-.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle {
-  width: var(--workspace-control-size);
-  min-width: var(--workspace-control-size);
-  height: var(--workspace-control-size);
-  border-color: transparent;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  box-shadow: none;
-}
-.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__toggle:hover,
-.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle:hover {
-  background: var(--bg-input-hover);
-  color: var(--text-primary);
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__toggle-group,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle-group {
+  margin-inline-start: var(--spacing-sm);
 }
 
 .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel,

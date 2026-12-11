@@ -169,7 +169,9 @@ describe('D 主题资源库三栏工作区', () => {
     expect(root.classes()).toContain('generic-resource-workspace')
     expect(root.classes()).toContain('adaptive-workspace-shell--overlay-close-rail')
     expect(panel.classes()).toContain('adaptive-workspace-shell__panel--overlay')
-    expect(toggle.element.parentElement).toBe(header.element)
+    const group = header.get('.adaptive-workspace-shell__toggle-group')
+    expect(group.element.parentElement).toBe(header.element)
+    expect(toggle.element.parentElement).toBe(group.element)
     expect(panel.element.parentElement).toBe(root.element)
     expect(toggle.element.parentElement).not.toBe(panel.element)
     expect(closeRow.element.parentElement).toBe(panel.element)
@@ -182,7 +184,7 @@ describe('D 主题资源库三栏工作区', () => {
     expect(wrapper.emitted('update:rightOpen')).toBeUndefined()
 
     const shellStyles = readFileSync(resolve(process.cwd(), 'src/styles/components/adaptive-workspace-shell.scss'), 'utf8')
-    expect(shellStyles).toContain('--workspace-control-size: max(2.75rem, 44px);')
+    expect(shellStyles).toMatch(/@media \(pointer: coarse\)\s*\{\s*\.adaptive-workspace-shell__toggle\s*\{\s*width: 44px;\s*height: 44px;/)
     expect(shellStyles).toContain('.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close-row')
     expect(shellStyles).toContain('.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-body')
     expect(shellStyles).not.toContain('--workspace-overlay-top')
@@ -233,12 +235,7 @@ describe('D 主题资源库三栏工作区', () => {
 
     // 顶部右上原 X（新关闭行）与旧 header toggle 互斥：同一时刻只有一个是可用关闭入口
     const shellStyles = readFileSync(resolve(process.cwd(), 'src/styles/components/adaptive-workspace-shell.scss'), 'utf8')
-    const suppressionRule = shellStyles.match(
-      /\.adaptive-workspace-shell--overlay-close-rail\.adaptive-workspace-shell--compact\.adaptive-workspace-shell--left-open[\s\S]*?\{\s*display:\s*none;\s*\}/,
-    )?.[0] ?? ''
-    expect(suppressionRule).toContain('display: none;')
-    expect(suppressionRule).toContain('.adaptive-workspace-shell__toggle--left')
-    expect(suppressionRule).not.toContain('z-index:')
+    expect(shellStyles).toMatch(/\.adaptive-workspace-shell__toggle\[hidden\]\s*\{\s*display: none;/)
   })
 
   it('LibraryPageFrame 保留标题、搜索、categories、主体与详情的展示槽位', () => {

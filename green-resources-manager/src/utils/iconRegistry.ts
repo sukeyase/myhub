@@ -20,6 +20,7 @@ export type IconKey =
   | 'home' | 'search' | 'favorites' | 'category-center' | 'recent'
   | 'resource-view' | 'database' | 'messages' | 'help' | 'changelog'
   | 'user' | 'settings' | 'import'
+  | 'panel-left' | 'panel-right'
   // 10 个资源分类
   | 'game' | 'software' | 'manga' | 'single-image' | 'video' | 'anime'
   | 'novel' | 'website' | 'audio' | 'other'
