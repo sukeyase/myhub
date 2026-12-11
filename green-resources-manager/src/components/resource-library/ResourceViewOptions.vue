@@ -1,7 +1,7 @@
 <template>
   <div class="resource-view-options">
     <AppSegmentedControl
-      v-if="coverFit && modelValue === 'masonry'"
+      v-if="coverFit && modelValue !== 'list'"
       :model-value="coverFit"
       :options="fitOptions"
       :aria-label="t('common.mediaCoverFit.label')"

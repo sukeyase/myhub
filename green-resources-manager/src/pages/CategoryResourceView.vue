@@ -147,6 +147,7 @@
             :resource-library-presentation="itemViewMode === 'list'"
             :masonry="itemViewMode === 'masonry'"
             :masonry-cover-fit="coverFit"
+            :data-library-cover-fit="itemViewMode !== 'list' ? coverFit : undefined"
             :cover-identity="coverIdentity(member)"
             :masonry-favorite="canFavoriteCard(member)"
             :favorite-pending="cardFavorite.pending.has(coverIdentity(member))"

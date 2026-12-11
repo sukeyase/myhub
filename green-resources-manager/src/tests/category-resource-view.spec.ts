@@ -151,6 +151,17 @@ it('分类布局偏好使用各自分类 ID，离开后恢复原选择', async (
 
 
     await mode('grid').trigger('click')
+    const fitSelector = '[role="group"][aria-label="' + i18n.global.t('common.mediaCoverFit.label') + '"]'
+    const contain = w.get(fitSelector).findAll('button')
+      .find(button => button.text() === i18n.global.t('common.mediaCoverFit.contain'))!
+    await contain.trigger('click')
+    expect(w.get('[data-myhub-media-card]').attributes('data-library-cover-fit')).toBe('contain')
+    await mode('masonry').trigger('click')
+    expect(w.get('.resource-masonry-feed [data-myhub-media-card]').attributes('data-library-cover-fit')).toBe('contain')
+    await mode('list').trigger('click')
+    expect(w.find(fitSelector).exists()).toBe(false)
+    expect(w.get('[data-myhub-media-card]').attributes('data-library-cover-fit')).toBeUndefined()
+    await mode('grid').trigger('click')
     await w.setProps({ categoryId: nextId })
     await flushPromises()
     expect(mode('masonry').attributes('aria-pressed')).toBe('true')

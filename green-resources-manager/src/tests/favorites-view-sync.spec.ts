@@ -151,9 +151,23 @@ it('收藏布局默认瀑布流，并在重新进入时独立恢复', async () =
   favoritesList.mockResolvedValue(okList([makeRow('games', 'g1')]))
   const first = mountView()
   await flushPromises()
-  expect(first.find('.resource-masonry-feed .media-card--masonry').exists()).toBe(true)
-  await first.get('[data-testid="resource-view-list"]').trigger('click')
-  expect(first.find('.resource-collection__items--list').exists()).toBe(true)
+  const mode = (name: string) => first.get('[data-testid="resource-view-' + name + '"]')
+  const fitSelector = '[role="group"][aria-label="' + i18n.global.t('common.mediaCoverFit.label') + '"]'
+  expect(first.get('.resource-masonry-feed .media-card--masonry').attributes('data-library-cover-fit')).toBe('cover')
+  await mode('grid').trigger('click')
+  const contain = first.get(fitSelector).findAll('button')
+    .find(button => button.text() === i18n.global.t('common.mediaCoverFit.contain'))!
+  await contain.trigger('click')
+  expect(first.get('[data-myhub-media-card]').attributes('data-library-cover-fit')).toBe('contain')
+
+  await mode('list').trigger('click')
+  expect(first.find(fitSelector).exists()).toBe(false)
+  expect(first.get('.resource-collection__items--list [data-myhub-media-card]').attributes('data-library-cover-fit')).toBeUndefined()
+
+  await mode('masonry').trigger('click')
+  expect(first.find(fitSelector).exists()).toBe(true)
+  expect(first.get('.resource-masonry-feed .media-card--masonry').attributes('data-library-cover-fit')).toBe('contain')
+  await mode('list').trigger('click')
   first.unmount()
   const restored = mountView()
   await flushPromises()

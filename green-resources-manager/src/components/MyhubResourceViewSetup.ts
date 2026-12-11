@@ -1176,7 +1176,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const libraryCoverFits = ['cover', 'contain'] as const
     const libraryCoverFit = ref<(typeof libraryCoverFits)[number]>('cover')
     const showLibraryCoverFit = computed(() =>
-      !isFolderWindow.value && viewMode.value !== 'groups'
+      !isFolderWindow.value && viewMode.value !== 'groups' && viewMode.value !== 'list'
         && (currentPageId.value === 'images' || currentPageId.value === 'single-image'),
     )
     function getLibraryCoverShape(cardType: string) {

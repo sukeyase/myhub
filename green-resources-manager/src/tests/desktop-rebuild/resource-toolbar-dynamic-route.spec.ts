@@ -141,6 +141,15 @@ describe('resource toolbar on actual dynamic routes', () => {
       expect(wrapper.findComponent(MyhubResourceView).vm.items).toHaveLength(populated ? 1 : 0)
     })
   }
+  it.each(['images', 'single-image'])('hides the cover fit control only in the compact list on %s', async id => {
+    await pageConfigLoader.ready()
+    const wrapper = await openPage(id)
+    for (const mode of ['grid', 'list', 'masonry'] as const) {
+      await wrapper.get('[data-testid="resource-view-' + mode + '"]').trigger('click')
+      expect(wrapper.find('[data-testid="resource-cover-fit-cover"]').exists()).toBe(mode !== 'list')
+    }
+  })
+
   it.each(['novels', 'single-image'])('opens and cancels Add, searches and sorts in %s without saving', async id => {
     await pageConfigLoader.ready()
     const resourceType = pageConfigLoader.getPageConfig(id)!.resourceTypes[0]

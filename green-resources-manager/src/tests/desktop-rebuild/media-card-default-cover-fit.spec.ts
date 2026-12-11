@@ -254,7 +254,7 @@ function specificity(selector: string): [number, number, number] {
   const ids = selector.match(/#[\w-]+/g)?.length ?? 0
   const classes = selector.match(/\.[\w-]+/g)?.length ?? 0
   const attributes = selector.match(/\[[^\]]+\]/g)?.length ?? 0
-  const pseudoClasses = selector.match(/:(?!:)[\w-]+/g)?.length ?? 0
+  const pseudoClasses = selector.replace(/:not\(/g, '(').match(/:(?!:)[\w-]+/g)?.length ?? 0
   const elements = selector.match(/(?:^|\s|>)([a-z][\w-]*)/gi)?.length ?? 0
   return [ids, classes + attributes + pseudoClasses, elements]
 }
@@ -385,6 +385,37 @@ describe('MediaCard default cover fit', () => {
 
     expect(empty.find('.media-image').classes()).toContain('media-image--default-cover')
     expect(real.find('.media-image').classes()).not.toContain('media-image--default-cover')
+  })
+
+  it('applies the selected fit to real grid and masonry covers and keeps fallback art contained', () => {
+    const rules = compileObjectFitRules()
+    const card = document.createElement('div')
+    card.setAttribute('data-myhub-media-card', '')
+    card.setAttribute('data-type', 'video')
+    card.innerHTML = '<div class="media-image"><img></div>'
+    const image = card.querySelector('img')!
+    const mediaImage = image.parentElement!
+    const fitAtImage = () => {
+      const matching = rules.flatMap(rule => rule.selectors
+        .filter(selector => image.matches(selector))
+        .map(stripScopeAttribute))
+      const value = declaration(cascadeWinner(rules, matching).rule, 'object-fit')
+      return value === 'var(--masonry-cover-fit, cover)' ? card.dataset.libraryCoverFit : value
+    }
+
+    for (const classes of ['media-card', 'media-card media-card--aggregate-readonly media-card--masonry']) {
+      card.className = classes
+      for (const fit of ['cover', 'contain']) {
+        card.dataset.libraryCoverFit = fit
+        expect(fitAtImage()).toBe(fit)
+        mediaImage.classList.add('media-image--default-cover')
+        expect(fitAtImage()).toBe('contain')
+        mediaImage.classList.remove('media-image--default-cover')
+        image.setAttribute('data-cover-fallback-step', '1')
+        expect(fitAtImage()).toBe('contain')
+        image.removeAttribute('data-cover-fallback-step')
+      }
+    }
   })
 
   it('root-scoped CSS lets only the default marker override typed cover rules', () => {

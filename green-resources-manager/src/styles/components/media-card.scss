@@ -260,7 +260,11 @@
   background: color-mix(in srgb, var(--text-primary) 4.5%, var(--bg-card));
 }
 
-[data-myhub-media-card].media-card--resource-library[data-library-cover-fit=cover][data-type] .media-image:not(.media-image--default-cover) > img {
+[data-myhub-media-card].media-card[data-library-cover-fit=contain][data-type] .media-image:not(.media-image--default-cover) > img {
+  object-fit: contain;
+}
+
+[data-myhub-media-card].media-card[data-library-cover-fit=cover][data-type] .media-image:not(.media-image--default-cover) > img {
   object-fit: cover;
   object-position: center 18%;
 }
@@ -1316,6 +1320,11 @@
 [data-myhub-media-card].media-card[data-type].media-card--masonry .media-image:not(.media-image--default-cover) > img {
   object-fit: var(--masonry-cover-fit, cover);
   object-position: var(--masonry-cover-position, center 18%);
+}
+
+[data-myhub-media-card].media-card[data-type][data-library-cover-fit] .media-image > img[data-cover-fallback-step] {
+  object-fit: contain;
+  object-position: center;
 }
 
 [data-myhub-media-card].media-card--masonry {
