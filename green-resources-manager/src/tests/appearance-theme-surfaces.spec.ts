@@ -9,12 +9,7 @@ let originalRoot: string
 let originalThemeStorage: string | null
 let systemDark = false
 
-function bundledBackgroundPath(themeId: string): string {
-  const pack = themeId === 'auto' ? 'a' : themeId
-  if (pack === 'd') return 'raster/widescreen-integrated-day-v3.png'
-  if (pack === 'a' || pack === 'b') return 'raster/widescreen-character-day-v5.png'
-  return 'raster/widescreen-character-day-v5.png'
-}
+const bundledBackgroundPath = 'raster/widescreen-hd-light.webp'
 
 beforeEach(() => {
   originalRoot = root.outerHTML.slice(0, root.outerHTML.indexOf('>') + 1)
@@ -67,7 +62,7 @@ function apply(themeId: string, source: BackgroundSource = 'theme', enabled = tr
       ...DEFAULT_BACKGROUND,
       source,
       enabled,
-      path: source === 'user' ? '/abd-test-fixture/custom.png' : source === 'theme' ? bundledBackgroundPath(themeId) : '',
+      path: source === 'user' ? '/abd-test-fixture/custom.png' : source === 'theme' ? bundledBackgroundPath : '',
     },
   })
 }
@@ -94,13 +89,13 @@ describe('desktop theme artwork consumption', () => {
     expect(root.getAttribute('data-theme')).toBe(pack)
     expect(root.getAttribute('data-background-source')).toBe('theme')
     expect(useCharacterSceneContext().value).toMatchObject({ pack, available: false, enabled: false })
-    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'integrated-day-v3' : 'character-day-v5'}.png`)
+    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-hd-light.webp`)
     changeSystem(true)
     expect(root.getAttribute('data-theme')).toBe(pack)
     expect(root.getAttribute('data-color-scheme')).toBe('dark')
-    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'integrated-night-v3' : 'character-night-v5'}.png`)
+    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-hd-dark.webp`)
     changeSystem(false)
-    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'integrated-day-v3' : 'character-day-v5'}.png`)
+    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-hd-light.webp`)
     expect(listenerCount()).toBe(1)
   })
 
@@ -205,7 +200,7 @@ describe('surface material and static theme backgrounds stay independent', () =>
       for (const enabled of [true, false]) {
         for (const material of ['frosted', 'ordinary', 'frosted'] as const) {
           expect(apply(pack, source, enabled, material, true)).toBe(true)
-          const expected = { ...DEFAULT_BACKGROUND, source, enabled, path: source === 'user' ? '/abd-test-fixture/custom.png' : source === 'theme' ? bundledBackgroundPath(pack) : '' }
+          const expected = { ...DEFAULT_BACKGROUND, source, enabled, path: source === 'user' ? '/abd-test-fixture/custom.png' : source === 'theme' ? bundledBackgroundPath : '' }
           expect(appearanceManager.getAppearance()?.background).toEqual(expected)
           expect(appearanceManager.getAppearance()?.characterMotionEnabled).toBe(true)
           expect(root.getAttribute('data-background-source')).toBe(enabled ? source : 'none')
@@ -215,9 +210,7 @@ describe('surface material and static theme backgrounds stay independent', () =>
           for (const dark of [false, true, false]) {
             changeSystem(dark)
             const cachedBackgroundUrl = root.style.getPropertyValue('--theme-background-image')
-            const dayPhase = dark ? 'night' : 'day'
-            const asset = pack === 'd' ? `integrated-${dayPhase}-v3` : `character-${dayPhase}-v5`
-            expect(cachedBackgroundUrl).toContain(`/themes/${pack}/raster/widescreen-${asset}.png`)
+            expect(cachedBackgroundUrl).toContain(`/themes/${pack}/raster/widescreen-hd-${dark ? 'dark' : 'light'}.webp`)
             expect(appearanceManager.getAppearance()?.background).toEqual(expected)
             expect(appearanceManager.getAppearance()?.characterMotionEnabled).toBe(true)
             expect(root.getAttribute('data-background-source')).toBe(enabled ? source : 'none')

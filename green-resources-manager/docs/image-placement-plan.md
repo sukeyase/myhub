@@ -6,7 +6,7 @@
 
 **09:26当前实现覆盖说明**：A/B规范人物身份已恢复为v5，D仍v3；下表较早A/B无人物v3构图作为历史计划保留，不是当前生效资产。当前库存561项、分类图8项；分类minimal/illustrated对两种卡片有效、独立于ordinary/frosted，illustrated使用104px art strip；分类插画不能挪作资源封面。ordinary详情/选中卡片不透明度已修正。B minimal普通/玻璃、A资源和D分类已有Linux配对图，新修正仍待原生复验。main-D0UANwce的tsc/Vite通过，当前portable运行中。首个blob审批已解决，其余上传处于设计暂停，当前无待确认审批；尚未发布。
 
-当前精确文件：A/B分别使用`public/themes/{a,b}/raster/widescreen-character-day-v5.png`与`widescreen-character-night-v5.png`；D沿第2节v3。分类专用图为A/B各自`category-art/game-v4.png`、`books-v4.png`，D为`category-art/video-v3.png`、`single-image-v3.png`、`novel-v3.png`、`game-v3.png`。这8图仅供对应分类illustrated条带，不承担场景/用户资源封面职责；缺专用图保留现有语义fallback，不把其他分类插画冒充真实封面。
+当前 A/B/D 内置场景使用对应主题目录内的 `raster/widescreen-hd-light.webp` 和 `raster/widescreen-hd-dark.webp`。ImageGen 修图的原生尺寸为 1672×941，发行文件经 Lanczos 缩放为 2560×1440 并以 WebP 质量 92 编码。下文的既有 PNG 场景仍保留在资产库存。分类专用图为A/B各自`category-art/game-v4.png`、`books-v4.png`，D为`category-art/video-v3.png`、`single-image-v3.png`、`novel-v3.png`、`game-v3.png`。这8图仅供对应分类illustrated条带，不承担场景/用户资源封面职责；缺专用图保留现有语义fallback，不把其他分类插画冒充真实封面。
 
 **10:39验收状态覆盖**：main-D0UANwce runtime未再改；普通选中卡/详情不透明、快速材质/illustrated切换后侧栏跳转及重开、重启持久化、800px两列已有Linux原生验证，D夜间普通/玻璃对照已交付。首轮745文件中6文件/13项失败为旧测试期待，修正6测试文件与harness后249项聚焦通过，全量重跑进行中；详见[发布状态](release-status.md)。后续GitHub审批10:34转交后待确认，分支未更新，较早“无待确认审批”仅为当时状态；新备份检查点早于最新测试修正。
 

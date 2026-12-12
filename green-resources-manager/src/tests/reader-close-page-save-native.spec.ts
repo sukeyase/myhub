@@ -55,7 +55,8 @@ describe('reader close and page persistence native composition', () => {
       expect((await reading.open()).ok).toBe(true)
       expect((await reading.flushProgress()).ok).toBe(true)
       hold = true
-      await reading.jumpToPercent(54)
+      await reading.nextPage()
+      expect(reading.pageIndex.value).toBe(2)
       const expectedText = reading.pageText.value
       const session = reading.sessionId.value!
       const prepared = reading.prepareExit('close-one')
@@ -72,11 +73,18 @@ describe('reader close and page persistence native composition', () => {
       reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'synthetic-reader' }, maxChars: 100 })
       expect((await reading.open()).ok).toBe(true)
       expect(reading.pageText.value).toBe(expectedText)
+      expect(reading.pageIndex.value).toBe(2)
+      await reading.nextPage()
+      expect(reading.pageIndex.value).toBe(3)
+      await reading.previousPage()
+      expect(reading.pageIndex.value).toBe(2)
+      expect(reading.pageText.value).toBe(expectedText)
       expect(await reading.prepareExit('close-two')).toEqual({ ok: true })
       expect(await reading.commitExit('close-two')).toEqual({ ok: true })
 
       const persisted = await sqlite.getResourceById('novel', 'synthetic-reader')
       expect(persisted.textFileFingerprint).not.toBeNull()
+      expect(persisted.currentPage).toBe(2)
       const model = reactive(Novel.fromJSON(persisted))
       model.visitedSessions.value = ['synthetic-reopened']
       const persistPage = async () => {

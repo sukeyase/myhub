@@ -487,9 +487,12 @@ describe('explicit EPUB V2 resource action contract', () => {
     expect(store.getRecord('novel', 'same-reader-reference')?.currentPage).toBe(5)
   })
 
-  it('removes a closed reader session from the page exit-owner set', async () => {
+  it('closes a PDF novel with Escape, restores focus and retires its exit owner', async () => {
     const store = createSourceStore([novelRow('retired-reader-owner', 'pdf')])
     const wrapper = await mountNovelPage(store)
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
     const vm = wrapper.vm as any
     const novel = vm.items.find((item: any) => String(item.id?.value ?? item.id) === 'retired-reader-owner')
 
@@ -501,9 +504,19 @@ describe('explicit EPUB V2 resource action contract', () => {
     const ownersWhileOpen = vm.getPageExitOwners()
     expect(vm.novelReaderSession).toBeTruthy()
 
-    await vm.closeNovelReader()
+    const dialog = document.querySelector<HTMLElement>('.novel-reader-content[role="dialog"]')
+    expect(dialog?.getAttribute('aria-modal')).toBe('true')
+    expect(document.getElementById(dialog?.getAttribute('aria-labelledby') ?? '')?.textContent)
+      .toContain('retired-reader-owner')
+    expect(document.activeElement).toBe(dialog)
+    expect(opener.hasAttribute('inert')).toBe(true)
+
+    dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
 
     expect(vm.showNovelReader).toBe(false)
+    expect(document.activeElement).toBe(opener)
+    expect(opener.hasAttribute('inert')).toBe(false)
     expect(vm.getPageExitOwners()).toHaveLength(ownersWhileOpen.length - 1)
   })
 

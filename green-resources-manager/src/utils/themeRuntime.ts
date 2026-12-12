@@ -81,10 +81,8 @@ export function resolveRuntimeThemeBackground(
 ): string | null {
   // Scene artwork is independent of the material used to paint cards and sheets.
   if (!isThemePackId(themeId)) return null
-  const file = themeId === 'd'
-    ? dark ? 'widescreen-integrated-night-v3.png' : 'widescreen-integrated-day-v3.png'
-    : dark ? 'widescreen-character-night-v5.png' : 'widescreen-character-day-v5.png'
-  return appUrl(`themes/${themeId}/raster/${file}`)
+  const path = resolveThemeAssetPath(themeId, 'raster', dark ? 'widescreen-hd-dark' : 'widescreen-hd-light')
+  return path ? appUrl(path) : null
 }
 
 /** Active scenes include their character; legacy portrait assets remain indexed. */
@@ -150,9 +148,12 @@ export function resolveThemeAssetPath(
   if (kind === 'decorations' || kind === 'raster') {
     if (typeof key !== 'string' || key.length === 0) return null
     const dir = pack === 'b' && kind === 'decorations' ? 'decor' : kind
-    const ext = kind === 'raster' ? 'png' : 'svg'
-    const path = `themes/${pack}/${dir}/${key}.${ext}`
-    return hasThemeAsset(path) && isSafeThemeAssetPath(path) ? path : null
+    const extensions = kind === 'raster' ? ['png', 'webp'] : ['svg']
+    for (const extension of extensions) {
+      const path = `themes/${pack}/${dir}/${key}.${extension}`
+      if (hasThemeAsset(path) && isSafeThemeAssetPath(path)) return path
+    }
+    return null
   }
 
   return null

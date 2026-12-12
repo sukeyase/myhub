@@ -34,7 +34,7 @@ function applyAppearance(themeId: 'a' | 'b' | 'd', surfaceMaterial: 'ordinary' |
         ...DEFAULT_BACKGROUND,
         source: 'theme',
         enabled: true,
-        path: 'raster/widescreen-' + (themeId === 'd' ? 'integrated-day-v3' : 'character-day-v5') + '.png',
+        path: 'raster/widescreen-hd-light.webp',
       },
     },
   })
@@ -64,7 +64,7 @@ describe('retired layered scene runtime integration', () => {
       ...DEFAULT_BACKGROUND,
       source: 'theme',
       enabled: true,
-      path: 'raster/widescreen-' + (themeId === 'd' ? 'integrated-day-v3' : 'character-day-v5') + '.png',
+      path: 'raster/widescreen-hd-light.webp',
     }
 
     for (const surfaceMaterial of ['ordinary', 'frosted'] as const) {

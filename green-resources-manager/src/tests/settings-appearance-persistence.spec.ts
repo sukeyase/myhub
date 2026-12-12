@@ -389,7 +389,7 @@ describe('Personalization background controls use the existing appearance save p
     expect((w.get('[data-testid="background-source-control"] select').element as HTMLSelectElement).value).toBe('none')
     await w.get('[data-testid="background-source-control"] select').setValue('theme')
     const vm = w.vm as any
-    expect(vm.settings.appearance.background).toMatchObject({ source: 'theme', path: 'raster/widescreen-integrated-day-v3.png', enabled: true })
+    expect(vm.settings.appearance.background).toMatchObject({ source: 'theme', path: 'raster/widescreen-hd-light.webp', enabled: true })
     expect(document.documentElement.dataset.backgroundSource).toBe('theme')
     expect(vm.settings.backgroundImagePath).toBe('')
     await vm.autoSave()

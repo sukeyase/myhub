@@ -52,9 +52,16 @@ describe('clear app chrome and single wallpaper ownership', () => {
       '-webkit-backdrop-filter': 'var(--surface-sheet-filter, none)',
     })
     expect(rules.some(rule => rule.selector.includes(overlayNavigationSelector))).toBe(false)
+    const topBandRule = rules.find(rule =>
+      /^:root\[data-surface-material=frosted\] \.grm-desktop-frame-host :is\(\s*\.grm-desktop-frame__titlebar, \.grm-desktop-frame__header\s*\)$/.test(normalizeSelector(rule.selector)),
+    )!
+    expect(declarations(topBandRule)).toMatchObject({
+      'backdrop-filter': 'var(--surface-top-band-filter, none)',
+      '-webkit-backdrop-filter': 'var(--surface-top-band-filter, none)',
+    })
     for (const rule of rules) {
       const values = declarations(rule)
-      if (rule !== baseNavigationRule) {
+      if (rule !== baseNavigationRule && rule !== topBandRule) {
         if ('backdrop-filter' in values) expect(values['backdrop-filter']).toBe('none')
         if ('-webkit-backdrop-filter' in values) expect(values['-webkit-backdrop-filter']).toBe('none')
       }
@@ -114,8 +121,8 @@ describe('clear app chrome and single wallpaper ownership', () => {
     expect(header).toMatchObject({
       background: 'var(--surface-chrome-background, var(--bg-card))',
       'background-image': 'var(--surface-sheet-highlight, none)',
-      'backdrop-filter': 'none',
-      '-webkit-backdrop-filter': 'none',
+      'backdrop-filter': 'var(--surface-top-band-filter, none)',
+      '-webkit-backdrop-filter': 'var(--surface-top-band-filter, none)',
       'border-color': 'transparent',
       outline: '1px solid var(--surface-border-color, var(--border-color))',
       'outline-offset': '-1px',

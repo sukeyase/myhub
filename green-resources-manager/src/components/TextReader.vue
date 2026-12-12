@@ -832,6 +832,7 @@ export default {
     onMounted(async () => {
       document.addEventListener('pointerdown', dismissAppearanceOutside, true)
       await loadGlobalSettings()
+      if (!readerIsActive) return
       await reading.open()
     })
 

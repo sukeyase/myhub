@@ -28,25 +28,39 @@ function color(token: string) {
   return value
 }
 
+const bundledFrostedForeground = {
+  a: { light: ['#071e2b', '#0d2635'], dark: ['#f9fcff', '#f1f7ff'] },
+  b: { light: ['#181e13', '#1e2719'], dark: ['#fffff8', '#f5faee'] },
+  d: { light: ['#091729', '#102238'], dark: ['#fcfdff', '#f3f7ff'] },
+} as const
+
 describe('A/B/D resolved day/night palettes', () => {
-  it.each(['a', 'b', 'd'])('%s keeps its palette independent of material, categories and wallpaper', theme => {
+  it.each(['a', 'b', 'd'] as const)('%s strengthens foregrounds over frosted bundled wallpaper', theme => {
     root.dataset.theme = theme
     const palette = () => ['--bg-page', '--bg-card', '--bg-popover', '--color-primary', '--text-primary', '--text-secondary']
       .map(color)
-    root.dataset.colorScheme = 'light'
-    const day = palette()
-    root.dataset.colorScheme = 'dark'
-    const night = palette()
-    expect(night).not.toEqual(day)
     for (const material of ['ordinary', 'frosted']) {
+      root.dataset.surfaceMaterial = material
+      root.dataset.backgroundSource = 'none'
+      root.dataset.colorScheme = 'light'
+      const day = palette()
+      root.dataset.colorScheme = 'dark'
+      const night = palette()
+      expect(night).not.toEqual(day)
       for (const categories of ['minimal', 'illustrated']) {
         for (const source of ['theme', 'user', 'none']) {
-          root.dataset.surfaceMaterial = material
           root.dataset.categoryCardStyle = categories
           root.dataset.backgroundSource = source
-          for (const scheme of ['light', 'dark', 'light']) {
+          for (const scheme of ['light', 'dark', 'light'] as const) {
             root.dataset.colorScheme = scheme
-            expect(palette()).toEqual(scheme === 'light' ? day : night)
+            const canonical = scheme === 'light' ? day : night
+            const actual = palette()
+            if (material === 'frosted' && source === 'theme') {
+              expect(actual.slice(0, 4)).toEqual(canonical.slice(0, 4))
+              expect(actual.slice(4)).toEqual(bundledFrostedForeground[theme][scheme])
+            } else {
+              expect(actual).toEqual(canonical)
+            }
           }
         }
       }

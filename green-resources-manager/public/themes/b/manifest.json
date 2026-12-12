@@ -110,6 +110,20 @@
         "height": 941,
         "fit": "cover",
         "position": "center"
+      },
+      {
+        "path": "raster/widescreen-hd-light.webp",
+        "width": 2560,
+        "height": 1440,
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-hd-dark.webp",
+        "width": 2560,
+        "height": 1440,
+        "fit": "cover",
+        "position": "center"
       }
     ]
   },
@@ -145,10 +159,11 @@
     "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
   },
   "activeBackgrounds": {
-    "revision": 5,
-    "light": "raster/widescreen-character-day-v5.png",
-    "dark": "raster/widescreen-character-night-v5.png",
+    "revision": 6,
+    "light": "raster/widescreen-hd-light.webp",
+    "dark": "raster/widescreen-hd-dark.webp",
     "characterIntegrated": true,
+    "imageSource": "ImageGen retouch at 1672x941, resized with Lanczos to 2560x1440 and encoded as WebP",
     "characterName": "日代千鹤",
     "separateCharacterPanel": false,
     "referenceProvenance": {
@@ -162,5 +177,5 @@
     "category-art/game-v4.png",
     "category-art/books-v4.png"
   ],
-  "runtimeAssetCount": 150
+  "runtimeAssetCount": 152
 }

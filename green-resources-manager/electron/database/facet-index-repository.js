@@ -109,9 +109,11 @@ function sourceProjection(db, source) {
   return 'id, jsonData, timestamp, NULL AS pageId, NULL AS storedType, NULL AS displayName, NULL AS createdAt'
 }
 
+// A parent UPSERT can override INSERT OR IGNORE inside a trigger.
 function queueSql(source, id, condition = '1') {
-  return "INSERT OR IGNORE INTO resource_facet_meta (scope, kind, value, data) " +
-    "SELECT 'dirty', " + source + ", " + id + ", '' WHERE " + id + ' IS NOT NULL AND ' + condition + ';'
+  return "INSERT INTO resource_facet_meta (scope, kind, value, data) " +
+    "SELECT 'dirty', " + source + ", " + id + ", '' WHERE " + id + ' IS NOT NULL AND ' + condition +
+    ' ON CONFLICT(scope,kind,value) DO NOTHING;'
 }
 
 function setTagOriginSql(source, id, origin, condition = '1') {
@@ -260,19 +262,20 @@ function updateIndex(db, force) {
     const ready = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resource_facet_meta'").get()
     if (!ready) createSchema(db, sources)
     const revision = db.prepare("SELECT data FROM resource_facet_meta WHERE scope='system' AND kind='revision' AND value=''").get()
-    const rebuilding = force || revision?.data !== '3'
-    if (rebuilding) {
-      if (revision?.data === '1') {
-        for (const source of sources) {
-          db.exec('DROP TRIGGER IF EXISTS facet_dirty_' + source + '_INSERT; ' +
-            'DROP TRIGGER IF EXISTS facet_dirty_' + source + '_UPDATE;')
+    const upgrading = revision?.data !== '4'
+    if (upgrading && ready) {
+      for (const source of [...sources, 'tags']) {
+        for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
+          db.exec('DROP TRIGGER IF EXISTS facet_dirty_' + source + '_' + event)
         }
       }
-      createSchema(db, sources)
-      const refreshed = indexRows(db, sources, true)
-      db.exec("INSERT OR REPLACE INTO resource_facet_meta (scope,kind,value,data) VALUES ('system','revision','','3')")
-      return { ok: true, refreshed }
     }
+    const rebuilding = force || (upgrading && revision?.data !== '3')
+    if (upgrading || force) {
+      createSchema(db, sources)
+      db.exec("INSERT OR REPLACE INTO resource_facet_meta (scope,kind,value,data) VALUES ('system','revision','','4')")
+    }
+    if (rebuilding) return { ok: true, refreshed: indexRows(db, sources, true) }
     const registered = db.prepare("SELECT kind FROM resource_facet_meta WHERE scope='source'").pluck().all()
     const missing = registered.filter(source => !sources.includes(source))
     for (const source of missing) {
@@ -287,6 +290,12 @@ function updateIndex(db, force) {
 }
 
 const ensureFacetSchema = db => updateIndex(db, false)
+function upgradeExistingFacetSchema(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resource_facet_meta'").get()) return
+  const revision = db.prepare("SELECT data FROM resource_facet_meta WHERE scope='system' AND kind='revision' AND value=''").get()
+  if (revision?.data !== '4') ensureFacetSchema(db)
+}
+
 const ensure = ensureFacetSchema
 const refresh = ensure
 const rebuild = db => updateIndex(db, true)
@@ -606,4 +615,4 @@ function creatorFacetMembers(db, canonical, candidate = null, limit = 96) {
   })
 }
 
-module.exports = { creatorFacetMembers, ensureFacetSchema, ensure, refresh, rebuild, listSummary, queryResources, reclassify, pin, facetsCte, attachSources, registerSearchFold, searchKey }
+module.exports = { creatorFacetMembers, ensureFacetSchema, upgradeExistingFacetSchema, ensure, refresh, rebuild, listSummary, queryResources, reclassify, pin, facetsCte, attachSources, registerSearchFold, searchKey }

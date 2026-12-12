@@ -19,15 +19,17 @@
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
   :root[data-surface-material="frosted"] {
     --surface-sheet-background: color-mix(in srgb, var(--frosted-tint, var(--bg-card)) var(--frosted-sheet-opacity, 64%), transparent);
-    --surface-card-background: color-mix(in srgb, var(--frosted-tint, var(--bg-card)) 72%, transparent);
+    --surface-card-background: color-mix(in srgb, var(--frosted-tint, var(--bg-card)) var(--frosted-card-opacity, 72%), transparent);
     --surface-popover-background: color-mix(in srgb, var(--bg-popover) 88%, transparent);
     --surface-backdrop-filter: blur(12px) saturate(112%);
     --surface-border-color: color-mix(in srgb, var(--border-color) 46%, transparent);
     --surface-chrome-background: var(--surface-sheet-background);
     --surface-rail-background: var(--surface-sheet-background);
-    --surface-sheet-filter: blur(20px) saturate(165%);
-    --surface-sheet-highlight: var(--frosted-art-highlight, none);
-    --surface-sheet-shadow: 0 4px 18px color-mix(in srgb, var(--text-primary) 6%, transparent), inset 0 1px 0 rgb(255 255 255 / var(--frosted-edge-opacity, 55%));
+    --surface-sheet-filter: var(--frosted-sheet-filter, blur(20px) saturate(165%));
+    --surface-top-band-filter: var(--frosted-chrome-filter, none);
+    --surface-library-card-filter: var(--frosted-card-filter, var(--surface-reading-filter));
+    --surface-library-card-edge: rgb(var(--frosted-edge-rgb, 255 255 255) / var(--frosted-edge-opacity, 32%));
+    --surface-sheet-shadow: 0 4px 18px color-mix(in srgb, var(--text-primary) 6%, transparent), inset 0 1px 0 rgb(var(--frosted-edge-rgb, 255 255 255) / var(--frosted-edge-opacity, 55%));
     --surface-content-background: color-mix(in srgb, var(--bg-card) 36%, transparent);
     --surface-reading-background: var(--surface-card-background);
     --surface-reading-filter: var(--surface-backdrop-filter);
@@ -133,6 +135,13 @@
   background: var(--surface-reading-background);
   backdrop-filter: var(--surface-reading-filter);
   -webkit-backdrop-filter: var(--surface-reading-filter);
+}
+
+/* The card border carries the glass edge while selection keeps its own border and shadow. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .media-card[data-type]:is(.media-card--resource-library, .media-card--aggregate-readonly) {
+  --media-card-border: var(--surface-library-card-edge, var(--border-color));
+  backdrop-filter: var(--surface-library-card-filter, none);
+  -webkit-backdrop-filter: var(--surface-library-card-filter, none);
 }
 
 /* Clear redundant inner paint without changing real preview images or badges. */
@@ -420,11 +429,11 @@
 
 /* Populated collections reveal the scene through the card gutters. The side
    panels and control rows keep their own bounded reading surfaces. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace .library-page-frame:has(.resource-collection__item)::before {
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace .library-page-frame:has(.resource-collection__item, .resource-masonry-feed__item)::before {
   content: none;
 }
 
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace .library-page-frame:has(.resource-collection__item) :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination) {
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .generic-resource-workspace .library-page-frame:has(.resource-collection__item, .resource-masonry-feed__item) :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination) {
   background: var(--surface-sheet-background);
   background-image: var(--surface-sheet-highlight);
   box-shadow: var(--surface-sheet-shadow);

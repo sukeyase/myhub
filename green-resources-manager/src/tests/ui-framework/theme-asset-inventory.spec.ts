@@ -101,14 +101,14 @@ function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — 磁盘与冻结索引', () => {
-  it('A 必须 149 项、B 150 项、D 274 项、总计 573 项', () => {
+  it('A 必须 151 项、B 152 项、D 276 项、总计 579 项', () => {
     const a = diskThemePaths('a')
     const b = diskThemePaths('b')
     const d = diskThemePaths('d')
-    expect(a).toHaveLength(149)
-    expect(b).toHaveLength(150)
-    expect(d).toHaveLength(274)
-    expect(a.length + b.length + d.length).toBe(573)
+    expect(a).toHaveLength(151)
+    expect(b).toHaveLength(152)
+    expect(d).toHaveLength(276)
+    expect(a.length + b.length + d.length).toBe(579)
   })
 
   it('磁盘集合与 BUILTIN_THEME_ASSETS 完全相等（逐包一致）', () => {
@@ -171,10 +171,10 @@ describe('theme asset inventory — A manifest 对账', () => {
     expect(byDir('decorations')).toHaveLength(8)
   })
 
-  it('files.raster 必须 6 项且逐项 file 路径存在', () => {
+  it('files.raster 必须 8 项且逐项 file 路径存在', () => {
     const m = readManifest('a')
     const raster = m.files.raster as Array<{ file: string }>
-    expect(raster).toHaveLength(6)
+    expect(raster).toHaveLength(8)
     const files = raster.map((r) => r.file)
     expect(files.length).toBe(uniqueCount(files))
     const aDisk = new Set(packRelativeFiles('a'))
@@ -198,7 +198,7 @@ describe('theme asset inventory — A manifest 对账', () => {
     }
   })
 
-  it('A 总数：112功能 + 25 artifacts + 6 raster + 2 categoryArtwork + manifest = 149', () => {
+  it('A 总数：115功能 + 25 artifacts + 8 raster + 2 categoryArtwork + manifest = 151', () => {
     const m = readManifest('a')
     const functional = (m.files.functional as string[]).length
     const artifacts = (m.files.artifacts as string[]).length
@@ -206,10 +206,10 @@ describe('theme asset inventory — A manifest 对账', () => {
 
     expect(functional).toBe(115)
     expect(artifacts).toBe(25)
-    expect(raster).toBe(6)
+    expect(raster).toBe(8)
 
-    expect(functional + artifacts + raster + m.categoryArtwork.length + 1).toBe(149) // + manifest.json
-    expect(packRelativeFiles('a')).toHaveLength(149)
+    expect(functional + artifacts + raster + m.categoryArtwork.length + 1).toBe(151) // + manifest.json
+    expect(packRelativeFiles('a')).toHaveLength(151)
   })
 })
 
@@ -240,7 +240,7 @@ describe('theme asset inventory — B manifest 对账', () => {
     expect(readManifest('b').functionalIconCount).toBe(keys.length)
   })
 
-  it('assets.logos 2、emptyStates 6、covers 10、decor 8、rasterBackgrounds 6 均无重复且真实存在', () => {
+  it('assets.logos 2、emptyStates 6、covers 10、decor 8、rasterBackgrounds 8 均无重复且真实存在', () => {
     const m = readManifest('b')
     const assets = m.assets
     const bDisk = new Set(packRelativeFiles('b'))
@@ -257,10 +257,10 @@ describe('theme asset inventory — B manifest 对账', () => {
     check(assets.covers as string[], 10, 'covers')
     check(assets.decor as string[], 8, 'decor')
     const rasterPaths = (assets.rasterBackgrounds as Array<{ path: string }>).map((r) => r.path)
-    check(rasterPaths, 6, 'rasterBackgrounds')
+    check(rasterPaths, 8, 'rasterBackgrounds')
   })
 
-  it('B 总数：112图标 + 34非图标 + manifest = 150', () => {
+  it('B 总数：115图标 + 36非图标 + manifest = 152', () => {
     const m = readManifest('b')
     const assets = m.assets
     const iconCount = packRelativeFiles('b').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
@@ -268,10 +268,10 @@ describe('theme asset inventory — B manifest 对账', () => {
       assets.logos.length + assets.emptyStates.length + assets.covers.length + assets.decor.length +
       assets.rasterBackgrounds.length + m.categoryArtwork.length
     expect(iconCount).toBe(115)
-    expect(nonIcon).toBe(34)
+    expect(nonIcon).toBe(36)
 
-    expect(iconCount + nonIcon + 1).toBe(150) // + manifest.json
-    expect(packRelativeFiles('b')).toHaveLength(150)
+    expect(iconCount + nonIcon + 1).toBe(152) // + manifest.json
+    expect(packRelativeFiles('b')).toHaveLength(152)
   })
 })
 
@@ -307,7 +307,7 @@ describe('theme asset inventory — D manifest 对账', () => {
     }
   })
 
-  it('logo 1、emptyStates 6、covers 10、decorations 14、raster 8 均真实存在且无重复', () => {
+  it('logo 1、emptyStates 6、covers 10、decorations 14、raster 10 均真实存在且无重复', () => {
     const m = readManifest('d')
     const dDisk = new Set(packRelativeFiles('d'))
     const check = (list: string[], expectedLen: number, label: string) => {
@@ -322,7 +322,7 @@ describe('theme asset inventory — D manifest 对账', () => {
     check(m.emptyStates as string[], 6, 'emptyStates')
     check(m.covers as string[], 10, 'covers')
     check(m.decorations as string[], 14, 'decorations')
-    check(m.raster as string[], 8, 'raster')
+    check(m.raster as string[], 10, 'raster')
   })
 
   it('preferredCharacterPanel 与 preferredNightCharacterPanel 指向 manifest.raster 内真实文件', () => {
@@ -336,15 +336,15 @@ describe('theme asset inventory — D manifest 对账', () => {
     expect(new Set(packRelativeFiles('d')).has(m.preferredNightCharacterPanel)).toBe(true)
   })
 
-  it('D 总数：224图标 + 43非图标 + manifest = 274', () => {
+  it('D 总数：230图标 + 45非图标 + manifest = 276', () => {
     const m = readManifest('d')
     const iconCount = packRelativeFiles('d').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
     const nonIcon = m.logo.length + m.emptyStates.length + m.covers.length + m.decorations.length + m.raster.length + m.categoryArtwork.length
     expect(iconCount).toBe(230)
-    expect(nonIcon).toBe(43)
+    expect(nonIcon).toBe(45)
 
-    expect(iconCount + nonIcon + 1).toBe(274) // + manifest.json
-    expect(packRelativeFiles('d')).toHaveLength(274)
+    expect(iconCount + nonIcon + 1).toBe(276) // + manifest.json
+    expect(packRelativeFiles('d')).toHaveLength(276)
   })
 })
 
@@ -412,8 +412,8 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('测试只读 public/themes：索引与磁盘计数一致，不触碰 SaveData', () => {
     const total = (['a', 'b', 'd'] as const).reduce((n, pack) => n + diskThemePaths(pack).length, 0)
-    expect(total).toBe(573)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(573)
+    expect(total).toBe(579)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(579)
     // 明确不在本测试内访问 SaveData / database.db（仅磁盘对账断言）
   })
 })

@@ -1522,10 +1522,14 @@ async function initializeDatabase(options = {}) {
   try {
     const { runMigrations } = require('./migrations/migration-runner')
     // 原样透传：ok:true / CONFIG_ERROR / BACKUP_FAILED / MIGRATION_FAILED
-    return await runMigrations(db, {
+    const result = await runMigrations(db, {
       migrations: options.migrations,   // undefined → 正式 MIGRATIONS 注册表
       backupDir: options.backupDir,     // undefined → SaveData/Backups
     })
+    if (result.ok && db.pragma('user_version', { simple: true }) >= 8) {
+      require('./facet-index-repository').upgradeExistingFacetSchema(db)
+    }
+    return result
   } catch (err) {
     // 仅兜 runMigrations 之外的意外异常（如 runMigrations 读取 user_version PRAGMA 抛错）。
     // 配置类校验失败不会走到这里（runMigrations 内部已折叠为 CONFIG_ERROR）。

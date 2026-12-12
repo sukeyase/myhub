@@ -2973,7 +2973,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     watch(showNovelReader, (visible, wasVisible) => {
       const novel = currentReadingNovel.value
-      if (!visible || wasVisible || !novel || getNovelFileType(novel) !== 'text') return
+      if (!visible || wasVisible || !novel) return
       novelReaderGeneration += 1
       readerCloseError.value = null
       rememberNovelReaderOpener()
@@ -2983,7 +2983,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       if (!showNovelReader.value || !novel || novel === previousNovel) return
       novelReaderGeneration += 1
       readerCloseError.value = null
-      if (getNovelFileType(novel) === 'text' && !novelReaderFocusReturnPending) {
+      if (!novelReaderFocusReturnPending) {
         rememberNovelReaderOpener()
       }
     }, { flush: 'sync' })
@@ -2994,7 +2994,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     watch(
       () => [
-        isTextNovelReader.value || showEbookReaderV2.value,
+        showNovelReader.value || showEbookReaderV2.value,
         showEbookReaderV2.value ? ebookReaderDialog.value : novelReaderDialog.value,
         novelReaderResourceRef.value?.resourceId,
       ] as const,
@@ -4249,8 +4249,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       }
     }
 
-    const handleTextReaderEscape = (event: KeyboardEvent) => {
-      if (!isTextNovelReader.value || event.key !== 'Escape') return
+    const handleNovelReaderEscape = (event: KeyboardEvent) => {
+      if (!showNovelReader.value || event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       event.preventDefault()
       event.stopPropagation()
       const owner = textReaderRef.value as TextReaderModalOwner | null
@@ -7315,7 +7315,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       novelReaderTitleId,
       novelReaderCloseErrorId,
       readerCloseError,
-      handleTextReaderEscape,
+      handleNovelReaderEscape,
       handleEbookReaderEscape,
       showEbookReaderV2,
       ebookReaderV2FilePath,

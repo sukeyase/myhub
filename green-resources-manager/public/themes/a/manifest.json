@@ -44,7 +44,7 @@
     "decorations": 8,
     "previews": 0,
     "svgTotal": 140,
-    "rasterBackgrounds": 6
+    "rasterBackgrounds": 8
   },
   "source": {
     "core": "green-resources-manager/src/assets/icons/icon-data.json",
@@ -247,6 +247,18 @@
         "pixels": "1672x941",
         "recommendedMinimum": "1600x900",
         "fit": "cover"
+      },
+      {
+        "file": "raster/widescreen-hd-light.webp",
+        "pixels": "2560x1440",
+        "recommendedMinimum": "1600x900",
+        "fit": "cover"
+      },
+      {
+        "file": "raster/widescreen-hd-dark.webp",
+        "pixels": "2560x1440",
+        "recommendedMinimum": "1600x900",
+        "fit": "cover"
       }
     ]
   },
@@ -268,10 +280,11 @@
     "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
   },
   "activeBackgrounds": {
-    "revision": 5,
-    "light": "raster/widescreen-character-day-v5.png",
-    "dark": "raster/widescreen-character-night-v5.png",
+    "revision": 6,
+    "light": "raster/widescreen-hd-light.webp",
+    "dark": "raster/widescreen-hd-dark.webp",
     "characterIntegrated": true,
+    "imageSource": "ImageGen retouch at 1672x941, resized with Lanczos to 2560x1440 and encoded as WebP",
     "characterName": "绯雪",
     "separateCharacterPanel": false,
     "referenceProvenance": {
@@ -285,5 +298,5 @@
     "category-art/game-v4.png",
     "category-art/books-v4.png"
   ],
-  "runtimeAssetCount": 149
+  "runtimeAssetCount": 151
 }

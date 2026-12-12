@@ -69,7 +69,7 @@ describe('selective reading and window glass composition', () => {
     expect(props(fallback)).toMatchObject({ '--surface-card-background': 'var(--bg-card)', '--surface-sheet-filter': 'none', '--surface-backdrop-filter': 'none' })
     const enabled = rules.find(rule => rule.selector === ':root[data-surface-material=frosted]')!
     expect(props(enabled)['--surface-popover-background']).toContain('88%')
-    expect(props(enabled)['--surface-sheet-filter']).toBe('blur(20px) saturate(165%)')
+    expect(props(enabled)['--surface-sheet-filter']).toBe('var(--frosted-sheet-filter, blur(20px) saturate(165%))')
     expect(props(enabled)['--surface-reading-filter']).toBe('var(--surface-backdrop-filter)')
     expect(props(enabled)['--surface-reading-background']).toBe('var(--surface-card-background)')
     expect(props(fallback)['--surface-reading-filter']).toBe('none')
@@ -227,7 +227,7 @@ describe('selective reading and window glass composition', () => {
   it('uses translucent day/night card tint with exactly one blur plane per card', () => {
     const material = rules.find(rule => rule.selector === ':root[data-surface-material=frosted]'
       && '--surface-card-background' in props(rule))!
-    expect(props(material)['--surface-card-background']).toContain('72%')
+    expect(props(material)['--surface-card-background']).toContain('var(--frosted-card-opacity, 72%)')
     expect(material.parent?.type).toBe('atrule')
     const nested = find('.home-package-card :is(')[0]
     expect(props(nested)).toEqual({ background: 'transparent', 'backdrop-filter': 'none', '-webkit-backdrop-filter': 'none' })
@@ -474,13 +474,26 @@ describe('resource workbench local module composition', () => {
   })
 
   it('reveals collection gutters and leaves nested filter-summary paint with its containing row', () => {
+    const populatedFrame = '.library-page-frame:has(.resource-collection__item, .resource-masonry-feed__item)'
     const collectionSheet = rules.find(rule =>
-      rule.selector.includes('.library-page-frame:has(.resource-collection__item)::before'),
+      rule.selector.includes(populatedFrame + '::before'),
     )!
     expect(props(collectionSheet)).toEqual({ content: 'none' })
     const collectionControls = rules.find(rule =>
-      rule.selector.includes('.library-page-frame:has(.resource-collection__item) :is('),
+      rule.selector.includes(populatedFrame + ' :is('),
     )!
+    for (const [contents, populated] of [
+      ['', false],
+      ['<div class="resource-masonry-feed"></div>', false],
+      ['<div class="resource-masonry-feed"><article class="resource-masonry-feed__item"></article></div>', true],
+      ['<div class="resource-collection__items"><article class="resource-collection__item"></article></div>', true],
+    ] as const) {
+      // Happy DOM can retain a :has() result after mutating a detached frame.
+      const frame = document.createElement('div')
+      frame.className = 'library-page-frame'
+      frame.innerHTML = contents
+      expect(frame.matches(populatedFrame), contents).toBe(populated)
+    }
     expect(collectionControls.selector).toContain('.library-page-frame__categories')
     expect(collectionControls.selector).not.toContain('.resource-filter-summary')
     expect(props(collectionControls)).toMatchObject({

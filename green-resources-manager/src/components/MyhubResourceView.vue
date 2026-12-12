@@ -527,19 +527,19 @@
         ref="novelReaderDialog"
         class="novel-reader-content reader-workspace"
         :class="{ 'novel-reader-content--text': isTextNovelReader }"
-        :role="isTextNovelReader ? 'dialog' : undefined"
-        :aria-modal="isTextNovelReader ? 'true' : undefined"
-        :aria-labelledby="isTextNovelReader ? novelReaderTitleId : undefined"
-        :aria-describedby="isTextNovelReader && readerCloseError ? novelReaderCloseErrorId : undefined"
-        :tabindex="isTextNovelReader ? -1 : undefined"
-        @keydown.capture="handleTextReaderEscape"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="novelReaderTitleId"
+        :aria-describedby="readerCloseError ? novelReaderCloseErrorId : undefined"
+        tabindex="-1"
+        @keydown.capture="handleNovelReaderEscape"
         @click.stop
       >
         <div class="reader-header">
           <div class="reader-identity">
             <span class="reader-identity-mark"><AppIcon :name="isTextNovelReader ? 'novel' : 'file'" decorative size="19" /></span>
             <div class="reader-title">
-              <h3 class="reader-heading" :id="isTextNovelReader ? novelReaderTitleId : undefined" :title="getNovelName(currentReadingNovel)">{{ getNovelName(currentReadingNovel) }}</h3>
+              <h3 class="reader-heading" :id="novelReaderTitleId" :title="getNovelName(currentReadingNovel)">{{ getNovelName(currentReadingNovel) }}</h3>
               <p v-if="getNovelAuthor(currentReadingNovel)" class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
             </div>
           </div>
@@ -549,7 +549,7 @@
             </button>
           </div>
         </div>
-        <p v-if="isTextNovelReader && readerCloseError" :id="novelReaderCloseErrorId" class="reader-close-error" role="alert" aria-live="assertive">
+        <p v-if="readerCloseError" :id="novelReaderCloseErrorId" class="reader-close-error" role="alert" aria-live="assertive">
           {{ readerCloseError }}
         </p>
         <div class="reader-content" :class="{ 'reader-content--text': isTextNovelReader }" ref="readerContent">

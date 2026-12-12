@@ -454,6 +454,25 @@ describe('组件复用：resourceRef 切换（问题 4）', () => {
 })
 
 describe('卸载清理', () => {
+  it('does not create an orphan text session when settings resolve after the reader closes', async () => {
+    const api = makeApi()
+    const settings = deferred<{ ok: true; settings: Record<string, unknown> }>()
+    api.sqliteGetSettings = vi.fn(() => settings.promise)
+    installApi(api)
+    const reader = mount(TextReader, {
+      props: { resourceRef: { resourceType: 'novel', resourceId: 'n1' }, title: '测试小说' },
+      global: { plugins: [i18n] },
+    })
+
+    await vi.waitFor(() => expect(api.sqliteGetSettings).toHaveBeenCalledOnce())
+    expect(api.createTextSession).not.toHaveBeenCalled()
+    reader.unmount()
+    settings.resolve({ ok: true, settings: {} })
+    await flushPromises()
+
+    expect(api.createTextSession).not.toHaveBeenCalled()
+  })
+
   it('卸载时 flush + cancel + close cursor + close session', async () => {
     const api = makeApi()
     api.readTextChunk = pageSequence(['页1'])

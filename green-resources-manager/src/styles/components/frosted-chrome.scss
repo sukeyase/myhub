@@ -78,8 +78,8 @@
   outline: 1px solid var(--surface-border-color, var(--border-color));
   outline-offset: -1px;
   box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: var(--surface-top-band-filter, none);
+  -webkit-backdrop-filter: var(--surface-top-band-filter, none);
 }
 
 :root[data-surface-material="frosted"] .grm-desktop-frame-host :is(

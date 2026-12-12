@@ -356,6 +356,9 @@ describe('frosted A/B/D sheet and card contrast', () => {
   const material = ruleFor(surfaceMaterialCss, ':root[data-surface-material=frosted]')
   const sharedDark = ruleFor(abdCss,
     ':root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"]')
+  const bundledSelector = ':root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]'
+  const bundled = ruleFor(abdCss, bundledSelector)
+  const bundledDark = ruleFor(abdCss, bundledSelector + '[data-color-scheme="dark"]')
   const sampleBackdrops = {
     a: ['#c1e6f7', '#163449'],
     b: ['#e5d8be', '#293425'],
@@ -371,9 +374,16 @@ describe('frosted A/B/D sheet and card contrast', () => {
 
   it('keeps reading inks above 4.5 on sheets and cards over representative and extreme backdrops', () => {
     expect(declarationValue(material, '--surface-sheet-background')).toContain('var(--frosted-sheet-opacity, 64%)')
-    expect(declarationValue(material, '--surface-sheet-filter')).toBe('blur(20px) saturate(165%)')
-    expect(declarationValue(material, '--surface-sheet-shadow')).toContain('rgb(255 255 255 / var(--frosted-edge-opacity, 55%))')
+    expect(declarationValue(material, '--surface-sheet-filter')).toBe('var(--frosted-sheet-filter, blur(20px) saturate(165%))')
+    expect(declarationValue(material, '--surface-sheet-shadow')).toContain('rgb(var(--frosted-edge-rgb, 255 255 255) / var(--frosted-edge-opacity, 55%))')
     expect(declarationValue(sharedDark, '--frosted-edge-opacity')).toBe('14%')
+    expect(declarationValue(bundled, '--frosted-sheet-filter')).toBe('blur(11px) saturate(125%)')
+    expect(declarationValue(bundled, '--frosted-card-filter')).toBe('blur(8px) saturate(122%)')
+    expect(declarationValue(bundled, '--frosted-chrome-filter')).toBe('var(--surface-sheet-filter)')
+    expect(declarationValue(bundled, '--text-tertiary')).toBe('var(--text-secondary)')
+    expect(abdCss).not.toContain('--frosted-art-highlight')
+    const bundledCardAlpha = Number.parseFloat(declarationValue(bundled, '--frosted-card-opacity') ?? '') / 100
+    expect(bundledCardAlpha).toBe(0.68)
     const cardPaint = declarationValue(material, '--surface-card-background') ?? ''
     const cardAlpha = Number(cardPaint.match(/ (\d+)%/)?.[1]) / 100
     expect(cardAlpha).toBeGreaterThanOrEqual(0.68)
@@ -382,18 +392,38 @@ describe('frosted A/B/D sheet and card contrast', () => {
     for (const theme of ['a', 'b', 'd'] as const) {
       for (const scheme of ['light', 'dark'] as const) {
         const dark = scheme === 'dark'
-        const palette = ruleFor(abdCss, `:root[data-surface-material="frosted"][data-theme="${theme}"][data-color-scheme="${scheme}"]`)
+        const paletteSelector = `:root[data-surface-material="frosted"][data-theme="${theme}"][data-color-scheme="${scheme}"]`
+        const palette = ruleFor(abdCss, paletteSelector)
+        const scenePalette = ruleFor(abdCss, paletteSelector + '[data-background-source="theme"]')
         const tint = declarationValue(palette, '--frosted-tint') ?? ''
         const alpha = Number.parseFloat(declarationValue(dark ? sharedDark : palette, '--frosted-sheet-opacity') ?? '') / 100
-        expect(alpha).toBeGreaterThanOrEqual(dark ? 0.58 : 0.52)
-        expect(alpha).toBeLessThanOrEqual(dark ? 0.68 : 0.64)
+        const sceneAlpha = Number.parseFloat(
+          declarationValue(scenePalette, '--frosted-sheet-opacity')
+          ?? declarationValue(dark ? bundledDark : bundled, '--frosted-sheet-opacity')
+          ?? '',
+        ) / 100
+        expect(sceneAlpha).toBe(dark ? (theme === 'b' ? 0.66 : 0.65) : (theme === 'b' ? 0.58 : 0.56))
         const backdrops = [...sampleBackdrops[theme], '#000000', '#ffffff']
         for (const backdrop of backdrops) {
-          for (const opacity of [alpha, cardAlpha]) {
-            const surface = composite(tint, backdrop, opacity)
+          for (const [inkPalette, opacities] of [
+            [palette, [alpha, cardAlpha]],
+            [scenePalette, [sceneAlpha, bundledCardAlpha]],
+          ] as const) {
+            for (const opacity of opacities) {
+              const surface = composite(tint, backdrop, opacity)
+              for (const token of ['--text-primary', '--text-secondary']) {
+                const ink = declarationValue(inkPalette, token) ?? ''
+                expect(contrastRatio(ink, surface), `${theme}/${scheme} ${token} at ${opacity} on ${backdrop}`).toBeGreaterThanOrEqual(4.5)
+              }
+            }
+          }
+          if (theme === 'b' && dark) {
+            const soft = declarationValue(palette, '--color-primary-soft')?.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/)
+            expect(soft).toBeTruthy()
+            const softTint = '#' + soft!.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('')
+            const softSurface = composite(softTint, composite(tint, backdrop, sceneAlpha), Number(soft![4]))
             for (const token of ['--text-primary', '--text-secondary']) {
-              const ink = declarationValue(palette, token) ?? ''
-              expect(contrastRatio(ink, surface), `${theme}/${scheme} ${token} at ${opacity} on ${backdrop}`).toBeGreaterThanOrEqual(4.5)
+              expect(contrastRatio(declarationValue(scenePalette, token) ?? '', softSurface)).toBeGreaterThanOrEqual(4.5)
             }
           }
         }

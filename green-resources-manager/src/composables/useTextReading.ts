@@ -208,6 +208,7 @@ export function useTextReading(options: UseTextReadingOptions) {
   let pageStarts: PageStart[] = []
   /** 当前位置索引（历史中的当前页） */
   let currentPageIdx = -1
+  let pageNumberOffset = 0
   let reachedEof = false
   let opSeq = 0
 
@@ -221,10 +222,15 @@ export function useTextReading(options: UseTextReadingOptions) {
     indexOperationId.value = null
   }
 
-  function resetPageState() {
-    pos = 0
+  function resetPageHistory() {
     pageStarts = []
     currentPageIdx = -1
+    pageNumberOffset = 0
+  }
+
+  function resetPageState() {
+    pos = 0
+    resetPageHistory()
     reachedEof = false
     pageText.value = ''
     pageIndex.value = 0
@@ -232,9 +238,9 @@ export function useTextReading(options: UseTextReadingOptions) {
     canGoNext.value = true
   }
 
-  /** 当前页在历史中的序号（从 1 起） */
+  /** 页码沿用已验证的恢复锚点，翻页历史仍只记录本次会话。 */
   function currentPageNumber(): number {
-    return currentPageIdx + 1
+    return pageNumberOffset + currentPageIdx + 1
   }
 
   function setError(code: string, message: string) {
@@ -580,6 +586,10 @@ export function useTextReading(options: UseTextReadingOptions) {
       : startPct > 0 && totalChars && totalChars > 0
         ? Math.floor((totalChars * startPct) / 100)
         : 0
+    const savedPage = readingState?.currentPage ?? 0
+    if (hasResumeAnchor && Number.isSafeInteger(savedPage) && savedPage > 0) {
+      pageNumberOffset = savedPage - 1
+    }
     const opId = nextOpId()
     readOperationId.value = opId
     try {
@@ -748,8 +758,7 @@ export function useTextReading(options: UseTextReadingOptions) {
         return
       }
       cursorId.value = result.cursorId || cursorId.value
-      pageStarts = []
-      currentPageIdx = -1
+      resetPageHistory()
       pos = targetOffset
       applyChunkResult(result)
     } catch (e: any) {
@@ -821,8 +830,7 @@ export function useTextReading(options: UseTextReadingOptions) {
         cursorId.value = result.cursorId
         if (previousCursor) void service.closeTextCursor(sid, previousCursor).catch(() => {})
       }
-      pageStarts = []
-      currentPageIdx = -1
+      resetPageHistory()
       pos = match.charOffset || 0
       applyChunkResult(result)
     } catch (e: any) {
@@ -864,8 +872,7 @@ export function useTextReading(options: UseTextReadingOptions) {
         return
       }
       cursorId.value = result.cursorId || cursorId.value
-      pageStarts = []
-      currentPageIdx = -1
+      resetPageHistory()
       pos = 0
       applyChunkResult(result)
     } catch (e: any) {

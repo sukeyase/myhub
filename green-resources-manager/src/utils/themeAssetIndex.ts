@@ -249,7 +249,7 @@ export const APP_MARK_BY_PACK: Readonly<Record<BuiltinThemePack, string>> = Obje
 })
 
 // ---------------------------------------------------------------------------
-// 全量冻结索引（573 个运行时文件：A149/B150/D274）
+// 全量冻结索引（579 个运行时文件：A151/B152/D276）
 // ---------------------------------------------------------------------------
 
 const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])
@@ -272,6 +272,7 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'raster/sidebar-panel.png', 'raster/splash-background.png',
     'raster/widescreen-dark.png', 'raster/widescreen-light.png',
     'raster/widescreen-character-day-v5.png', 'raster/widescreen-character-night-v5.png',
+    'raster/widescreen-hd-light.webp', 'raster/widescreen-hd-dark.webp',
   ]),
   b: Object.freeze([
     'manifest.json',
@@ -289,6 +290,7 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'raster/sidebar-panel.png', 'raster/splash-background.png',
     'raster/widescreen-dark.png', 'raster/widescreen-light.png',
     'raster/widescreen-character-day-v5.png', 'raster/widescreen-character-night-v5.png',
+    'raster/widescreen-hd-light.webp', 'raster/widescreen-hd-dark.webp',
   ]),
   d: Object.freeze([
     'manifest.json',
@@ -311,6 +313,7 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'raster/sidebar-panel.png', 'raster/splash-background.png',
     'raster/widescreen-background.png', 'raster/widescreen-dark.png',
     'raster/widescreen-integrated-day-v3.png', 'raster/widescreen-integrated-night-v3.png',
+    'raster/widescreen-hd-light.webp', 'raster/widescreen-hd-dark.webp',
   ]),
 })
 

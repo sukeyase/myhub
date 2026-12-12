@@ -186,7 +186,9 @@
     "raster/splash-background.png",
     "raster/character-panel-night.png",
     "raster/widescreen-integrated-day-v3.png",
-    "raster/widescreen-integrated-night-v3.png"
+    "raster/widescreen-integrated-night-v3.png",
+    "raster/widescreen-hd-light.webp",
+    "raster/widescreen-hd-dark.webp"
   ],
   "preferredCharacterPanel": "raster/right-character-panel-v2.png",
   "preferredNightCharacterPanel": "raster/character-panel-night.png",
@@ -203,10 +205,11 @@
     "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
   },
   "activeBackgrounds": {
-    "revision": 3,
-    "light": "raster/widescreen-integrated-day-v3.png",
-    "dark": "raster/widescreen-integrated-night-v3.png",
+    "revision": 6,
+    "light": "raster/widescreen-hd-light.webp",
+    "dark": "raster/widescreen-hd-dark.webp",
     "characterIntegrated": true,
+    "imageSource": "ImageGen retouch at 1672x941, resized with Lanczos to 2560x1440 and encoded as WebP",
     "separateCharacterPanel": false
   },
   "categoryArtwork": [
@@ -215,5 +218,5 @@
     "category-art/novel-v3.png",
     "category-art/single-image-v3.png"
   ],
-  "runtimeAssetCount": 274
+  "runtimeAssetCount": 276
 }

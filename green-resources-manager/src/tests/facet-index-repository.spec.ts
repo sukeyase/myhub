@@ -36,6 +36,49 @@ function save(db: Database.Database, table: 'games' | 'audio' | 'manga', id: str
 }
 
 describe('SQLite facets', () => {
+  it('upgrades old dirty triggers at startup and accepts repeated novel saves through the native upsert', async () => {
+    const tmp = createTempDir()
+    const dbPath = join(tmp.path, 'facet-upgrade.db')
+    const sqlite = require('../../electron/database/sqlite')
+    const db = new Database(dbPath)
+    sqlite.__setTestDbPath(dbPath)
+    try {
+      initialize(db)
+      expect(facets.ensure(db).ok).toBe(true)
+      db.exec(`
+        UPDATE resource_facet_meta SET data='3' WHERE scope='system' AND kind='revision';
+        DROP TRIGGER facet_dirty_novel_UPDATE;
+        CREATE TRIGGER facet_dirty_novel_UPDATE AFTER UPDATE ON novel BEGIN
+          INSERT OR IGNORE INTO resource_facet_meta (scope,kind,value,data)
+          VALUES ('dirty','novel',OLD.id,''), ('dirty','novel',NEW.id,'');
+        END;
+      `)
+      const novel = {
+        id: 'facet-novel', resourceType: 'novel', resourcePath: 'synthetic.txt',
+        name: 'Novel', tags: ['begin'],
+      }
+      expect(await sqlite.saveResourceToTable('novel', novel)).toEqual({ ok: true })
+      expect(await sqlite.saveResourceToTable('novel', { ...novel, name: 'Before upgrade' }))
+        .toMatchObject({ ok: false, code: 'DATABASE_ERROR' })
+
+      expect((await sqlite.initializeDatabase()).ok).toBe(true)
+      expect(db.pragma('user_version', { simple: true })).toBe(8)
+      expect(await sqlite.saveResourceToTable('novel', { ...novel, visitedSessions: ['synthetic-visit'] }))
+        .toEqual({ ok: true })
+      expect(await sqlite.saveResourceToTable('novel', { ...novel, visitedSessions: ['synthetic-visit'], tags: ['after'] }))
+        .toEqual({ ok: true })
+      expect(await sqlite.getResourceById('novel', novel.id))
+        .toMatchObject({ visitedSessions: ['synthetic-visit'], tags: ['after'] })
+      expect(facets.refresh(db)).toEqual({ ok: true, refreshed: 1 })
+      expect(facets.queryResources(db, { include: [{ kind: 'tag', value: 'after' }] }, visible))
+        .toMatchObject({ items: [{ resourceId: novel.id }] })
+    } finally {
+      db.close()
+      sqlite.__resetTestDbPath()
+      tmp.cleanup()
+    }
+  })
+
   it('indexes structured and namespaced terms, deduplicates them and queries with AND and NOT', () => fixture(db => {
     save(db, 'games', 'a', { name: 'A', developers: [' Ａｌｉｃｅ ', 'Alice'], tags: ['Alice', '角色： Hero', 'cozy', 'Cozy'], series: 'Saga' })
     save(db, 'manga', 'a', { name: 'M', metadata: { author: 'Alice', series: 'Saga' }, tags: ['Cozy', 'spoiler'] })

@@ -380,20 +380,61 @@
   --text-secondary: #e7edf8;
 }
 
-/* Color accents live on the sheets while the scene keeps its single owner. */
-:root[data-surface-material="frosted"][data-color-scheme="light"][data-background-source="theme"][data-theme="a"] {
-  --frosted-art-highlight: linear-gradient(150deg, rgb(230 250 255 / 14%), transparent 58%);
+/* Bundled scenery shows through the sheet; light catches only its top edge. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  --frosted-sheet-opacity: 56%;
+  --frosted-card-opacity: 68%;
+  --frosted-sheet-filter: blur(11px) saturate(125%);
+  --frosted-card-filter: blur(8px) saturate(122%);
+  --frosted-chrome-filter: var(--surface-sheet-filter);
+  --frosted-edge-opacity: 72%;
+  --text-tertiary: var(--text-secondary);
 }
 
-:root[data-surface-material="frosted"][data-color-scheme="light"][data-background-source="theme"][data-theme="b"] {
-  --frosted-art-highlight: radial-gradient(ellipse at top right, rgb(222 209 240 / 12%), transparent 52%), linear-gradient(152deg, rgb(222 236 206 / 8%), transparent 61%);
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"][data-color-scheme="dark"] {
+  --frosted-sheet-opacity: 65%;
+  --frosted-edge-opacity: 29%;
 }
 
-:root[data-surface-material="frosted"][data-color-scheme="light"][data-background-source="theme"][data-theme="d"] {
-  --frosted-art-highlight: radial-gradient(ellipse at top right, rgb(255 211 233 / 15%), transparent 48%), linear-gradient(148deg, rgb(215 242 255 / 12%), transparent 60%);
+:root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="light"][data-background-source="theme"] {
+  --frosted-edge-rgb: 214 244 255;
+  --text-primary: #071e2b;
+  --text-secondary: #0d2635;
 }
 
-@media (max-width: 1000px) {
+:root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="dark"][data-background-source="theme"] {
+  --frosted-edge-rgb: 214 244 255;
+  --text-primary: #f9fcff;
+  --text-secondary: #f1f7ff;
+}
+
+:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"][data-background-source="theme"] {
+  --frosted-sheet-opacity: 58%;
+  --frosted-edge-rgb: 255 231 208;
+  --text-primary: #181e13;
+  --text-secondary: #1e2719;
+}
+
+:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"][data-background-source="theme"] {
+  --frosted-sheet-opacity: 66%;
+  --frosted-edge-rgb: 255 231 208;
+  --text-primary: #fffff8;
+  --text-secondary: #f5faee;
+}
+
+:root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="light"][data-background-source="theme"] {
+  --frosted-edge-rgb: 214 228 255;
+  --text-primary: #091729;
+  --text-secondary: #102238;
+}
+
+:root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="dark"][data-background-source="theme"] {
+  --frosted-edge-rgb: 214 228 255;
+  --text-primary: #fcfdff;
+  --text-secondary: #f3f7ff;
+}
+
+@media (max-width: 1000px), (max-aspect-ratio: 8/5) {
   :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] #app::before {
     background-position: right center;
   }
