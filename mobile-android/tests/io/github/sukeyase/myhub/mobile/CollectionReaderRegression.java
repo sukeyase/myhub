@@ -14,6 +14,8 @@ public final class CollectionReaderRegression {
 
     public static void main(String[] args) throws Exception {
         readsRootFolderAndGroupSummaries();
+        readsOptionalGalleryMetadataAndAlbumOrder();
+        readerRequiresNegotiatedPinnedHttpsAndOpaqueHandles();
         readsOrderedGroupMembersAndUnavailablePlaceholders();
         readsFolderChildrenAndCoverHandles();
         readsOptionalCapabilitiesWithoutBreakingOlderHosts();
@@ -39,6 +41,68 @@ public final class CollectionReaderRegression {
         assertEquals(Integer.valueOf(7), page.items.get(0).counts.resources, "folder resource count");
         assertEquals(Integer.valueOf(3), page.items.get(1).counts.members, "group member count");
         assertEquals(Integer.valueOf(2), page.items.get(1).counts.roles.get("main"), "role count map");
+    }
+
+    private static void readsOptionalGalleryMetadataAndAlbumOrder() throws Exception {
+        JSONObject legacy = summary("group", "Legacy", GROUP, null, null);
+        JSONObject gallery = summary("group", "Published work", FOLDER, null, null)
+                .put("creatorName", "作者")
+                .put("mediaCounts", new JSONObject().put("still", 4).put("gif", 1).put("video", 0));
+        JSONObject root = page(new JSONArray().put(legacy).put(gallery), 2, 1, 50)
+                .put("creators", new JSONArray().put("作者").put("作者"));
+        LanClient.CollectionPage parsed = LanClient.readCollectionsResponse(root);
+        assertEquals(1, parsed.creators.size(), "creator filters are deduplicated");
+        assertEquals("", parsed.items.get(0).creatorName, "old summary has no creator");
+        assertEquals(null, parsed.items.get(0).counts.still, "old summary has absent gallery counts");
+        assertEquals("作者", parsed.items.get(1).creatorName, "gallery creator");
+        assertEquals(Integer.valueOf(4), parsed.items.get(1).counts.still, "still count");
+        assertEquals(Integer.valueOf(1), parsed.items.get(1).counts.gif, "GIF count");
+        assertEquals(Integer.valueOf(0), parsed.items.get(1).counts.video, "known zero is retained");
+
+        JSONObject gif = new JSONObject().put("kind", "resource").put("status", "ready")
+                .put("resource", resource("Animated").put("type", "singleImage").put("mediaKind", "gif"));
+        JSONObject detail = page(new JSONArray().put(gif), 1, 1, 50)
+                .put("kind", "group").put("collectionId", GROUP);
+        assertEquals("gif", LanClient.readCollectionResponse(detail, GROUP).items.get(0).readerKind,
+                "nested group media kind");
+
+        JSONObject album = new JSONObject().put("pageCount", 2)
+                .put("pages", new JSONArray().put(new JSONObject().put("index", 0))
+                        .put(new JSONObject().put("index", 1)));
+        assertEquals(2, LanClient.readAlbumPageCount(album), "album indexes are zero-based");
+        album.put("pages", new JSONArray().put(new JSONObject().put("index", 1))
+                .put(new JSONObject().put("index", 0)));
+        try {
+            LanClient.readAlbumPageCount(album);
+            throw new AssertionError("Out-of-order album metadata was accepted");
+        } catch (JSONException expected) {
+            // Strict ordering keeps requested page numbers aligned with desktop metadata.
+        }
+
+        JSONObject novel = new JSONObject().put("name", "Novel").put("type", "novel")
+                .put("tags", new JSONArray()).put("readerKind", "text").put("readingId", RESOURCE);
+        assertEquals(RESOURCE, LanClient.readDetailResponse(novel, "").readingId, "stable novel identity");
+        novel.put("readingId", "local-file.txt");
+        assertEquals(null, LanClient.readDetailResponse(novel, "").readingId, "reject nonopaque identity");
+    }
+
+    private static void readerRequiresNegotiatedPinnedHttpsAndOpaqueHandles() throws Exception {
+        LanEndpoint insecure = LanEndpoint.parse("http://192.168.1.20:5566");
+        LanEndpoint pinned = LanEndpoint.parse("https://192.168.1.20:5566#sha256="
+                + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        LanClient.Session oldServer = new LanClient.Session(pinned, "", false);
+        LanClient.Session cleartext = new LanClient.Session(insecure, "", false, false, "library", true);
+        LanClient.Session active = new LanClient.Session(pinned, "", false, false, "library", true);
+        assertFalse(oldServer.visualReaderEnabled, "reader is hidden on old hosts");
+        assertFalse(cleartext.visualReaderEnabled, "reader requires pinned HTTPS");
+        assertTrue(active.visualReaderEnabled, "reader is enabled on capable HTTPS hosts");
+        assertEquals("library", active.libraryId, "novel progress can work independently of playback sync");
+        try {
+            LanClient.readerImage(active, "../resource", -1);
+            throw new AssertionError("Nonopaque visual handle was accepted");
+        } catch (JSONException expected) {
+            // Reader routing rejects invalid handles before the transport is invoked.
+        }
     }
 
     private static void readsOrderedGroupMembersAndUnavailablePlaceholders() throws Exception {

@@ -306,6 +306,9 @@ function evaluateActualCommonJs(
     if (filePath === FILE_HANDLERS_SOURCE && request === '../services/save-data-backup') {
       return evaluateActualCommonJs(BACKUP_SERVICE_SOURCE, memoryFs, handlers)
     }
+    if (filePath === FILE_HANDLERS_SOURCE && request === '../utils/comic-page-list') {
+      return { sortComicPageNames: () => { throw new Error('Unexpected comic page sort in backup fixture') } }
+    }
     if (filePath === FILE_HANDLERS_SOURCE && request === '../utils/data-root') {
       return { resolveAppDataPath: (value: string) => {
         // This Windows fixture uses only absolute selected backup sources.

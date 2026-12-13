@@ -22,10 +22,11 @@
  * 未知输入一律经运行时类型守卫与真实生产 hydrator 收窄。
  */
 
-import { computed, ref, shallowRef, type Ref } from 'vue'
+import { computed, reactive, ref, shallowRef, type Ref } from 'vue'
 import { normalizeResourceType } from '../utils/resourceReference'
 import { canonicalizeTag, processTagsList, type TagEntry } from '../utils/tagCanonical'
 import { createResourceClassByTypeMap, CANONICAL_LEAF_TO_RAW_TYPE } from '../utils/resourceTypeRegistry'
+import { Novel } from '../configs/resources/novel'
 import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { getAllPageConfigs, getPageConfigById } from '../configs/pages'
 
@@ -446,6 +447,27 @@ function sameStringList(a: readonly string[], b: readonly string[]): boolean {
  * 创建聚合控制器。
  * 返回的 Ref 均为只读对外（调用方不可直接改写聚合状态；仅经 load/setPage/… 更新）。
  */
+type CommittedFields = { name?: string; author?: string; isFavorite?: boolean }
+type CommittedResourcePatch = { resourceType: string; resourceId: string } & CommittedFields
+
+function committedResourceKey(resourceType: string, resourceId: string): string {
+  return JSON.stringify([resourceType, resourceId])
+}
+
+function applyCommittedFields(item: ResourceLibraryAggregateItem, fields: CommittedFields): boolean {
+  const resource = reactive(item.resource)
+  const renamed = fields.name !== undefined && fields.name !== resource.name.value
+  const favoriteChanged = fields.isFavorite !== undefined && fields.isFavorite !== resource.isFavorite.value
+  if (renamed) resource.name.value = fields.name
+  if (favoriteChanged) resource.isFavorite.value = fields.isFavorite
+  let authorChanged = false
+  if (resource instanceof Novel && fields.author !== undefined && resource.author.value !== fields.author) {
+    resource.author.value = fields.author
+    authorChanged = true
+  }
+  return renamed || favoriteChanged || authorChanged
+}
+
 export function useResourceLibraryAggregate(
   deps: ResourceLibraryAggregateDeps = {},
 ): ResourceLibraryAggregateController {
@@ -521,6 +543,26 @@ export function useResourceLibraryAggregate(
   /** 生命周期门禁：dispose 后禁写；dispose 递增 generation。 */
   let generation = 0
   let disposed = false
+  const pendingPatches = new Map<string, CommittedFields>()
+
+  function applyCommittedPatch(update: CommittedResourcePatch): void {
+    if (disposed || !update || typeof update.resourceType !== 'string' || typeof update.resourceId !== 'string') return
+    const fields: CommittedFields = {}
+    if (typeof update.name === 'string') fields.name = update.name
+    if (update.resourceType === 'novel' && typeof update.author === 'string') fields.author = update.author
+    if (typeof update.isFavorite === 'boolean') fields.isFavorite = update.isFavorite
+    if (fields.name === undefined && fields.author === undefined && fields.isFavorite === undefined) return
+    const key = committedResourceKey(update.resourceType, update.resourceId)
+    if (status.value === 'loading') pendingPatches.set(key, { ...pendingPatches.get(key), ...fields })
+    const index = rawItems.value.findIndex(item =>
+      item.resourceType === update.resourceType && item.resourceId === update.resourceId)
+    if (index < 0) return
+    const item = rawItems.value[index]
+    if (!applyCommittedFields(item, fields)) return
+    const next = [...rawItems.value]
+    next[index] = { ...item }
+    rawItems.value = next
+  }
 
   /** 每个 pageId 的“当前有效 token”：定义/请求变化即失效旧 token（ABA 门禁）。 */
   const pageTokens = new Map<string, number>()
@@ -586,6 +628,7 @@ export function useResourceLibraryAggregate(
   function load(): Promise<void> {
     if (disposed) return Promise.resolve()
     const gen = ++generation
+    pendingPatches.clear()
     status.value = 'loading'
     rawItems.value = []
     pageFailures.value = []
@@ -669,9 +712,12 @@ export function useResourceLibraryAggregate(
     }
 
     for (const entry of byKey.values()) {
+      const patch = pendingPatches.get(committedResourceKey(entry.item.resourceType, entry.item.resourceId))
+      if (patch) applyCommittedFields(entry.item, patch)
       merged.push(entry.item)
     }
 
+    pendingPatches.clear()
     const activeCount = order.reduce((count, id) => count + (pageById.has(id) ? 1 : 0), 0)
     const totalFailed = failures.length
     if (activeCount > 0 && totalFailed === activeCount) {
@@ -782,6 +828,7 @@ export function useResourceLibraryAggregate(
     if (disposed) return
     disposed = true
     generation += 1
+    pendingPatches.clear()
     status.value = 'idle'
     rawItems.value = []
     pageFailures.value = []
@@ -818,6 +865,7 @@ export function useResourceLibraryAggregate(
     setPageSize,
     setSort,
     setTrustedPages,
+    applyCommittedPatch,
     dispose,
   }
 }
@@ -842,6 +890,7 @@ export interface ResourceLibraryAggregateController {
   readonly sort: Ref<ResourceLibrarySort>
   readonly error: Ref<string | null>
   load(): Promise<void>
+  applyCommittedPatch(update: CommittedResourcePatch): void
   setTypeFilter(value: unknown): void
   setTagFilters(values: readonly unknown[]): void
   setSearchQuery(value: string): void

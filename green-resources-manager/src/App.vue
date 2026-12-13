@@ -6,7 +6,7 @@
 
     <AppBootOverlay :visible="isLoading" :app-title="appTitle" />
 
-    <ApplicationExitGuard :get-owners="getApplicationExitOwners" :flush="flushApplicationExit" @blocked="applicationExitBlocked = $event" />
+    <ApplicationExitGuard :get-owners="getApplicationExitOwners" :flush="flushApplicationExit" :flush-audio="flushAudioCheckpointForExit" @blocked="applicationExitBlocked = $event" />
     <DesktopFrame
       :inert="applicationExitBlocked ? true : undefined"
       class="grm-desktop-frame-host"
@@ -316,7 +316,7 @@ interface GlobalDialogHostApi {
   handleRebindComplete(opId: string, binding: unknown): void
 }
 interface GlobalAudioPlayerExitApi {
-  flushPlaybackProgressForExit(waitMs?: number): Promise<boolean>
+  flushPlaybackProgressForExit(waitMs?: number): Promise<boolean | 'failed'>
 }
 
 function isWorkspaceStartPageTabKind(value: unknown): value is TabKind {
@@ -956,9 +956,12 @@ export default {
       return this.isFolderWindow ? [...pageOwners, settingsWrites] : [this.navigation, this.backgroundTasks, ...pageOwners, settingsWrites]
     },
     async flushApplicationExit(): Promise<boolean> {
-      await this.globalAudioPlayerRef()?.flushPlaybackProgressForExit(400)
       return this.isFolderWindow || await this.usageTracking.checkpoint()
     },
+    async flushAudioCheckpointForExit(): Promise<boolean | 'failed'> {
+      return (await this.globalAudioPlayerRef()?.flushPlaybackProgressForExit(400)) ?? true
+    },
+
     setNotificationTarget(element: Element | null) {
       this.notificationTarget = element instanceof HTMLElement ? element : null
     },

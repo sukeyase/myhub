@@ -364,7 +364,7 @@ const emit = defineEmits<{
   /** DetailPanel 关闭（→ GRV closeDetail，保持右栏打开显示空态）。 */
   close: []
   /** 详情动作（→ GRV handleDetailAction）。 */
-  action: [actionKey: string, item: unknown]
+  action: [actionKey: string, item: unknown, opener?: HTMLElement]
   /** Tag 点击（→ GRV handleTagClick）。 */
   'tag-click': [tag: string]
   /** 资源包成员选择（→ GRV 统一选链；仅真实水合成功成员触发）。 */
@@ -620,8 +620,8 @@ function handleGroupMemberSelect(m: HomeGroupMemberEntry): void {
 // DetailPanel 事件转发（只做 typed 转发，不改造既有详情行为）
 // ==========================================================================
 
-function handleAction(actionKey: string, item: unknown): void {
-  emit('action', actionKey, item)
+function handleAction(...args: [actionKey: string, item: unknown, opener?: HTMLElement]): void {
+  emit('action', ...args)
 }
 
 function handleTagClick(tag: string): void {

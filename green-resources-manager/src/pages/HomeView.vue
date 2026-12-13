@@ -25,19 +25,31 @@
         <div class="home-content">
       <!-- 第23阶段 23A-02：首页搜索入口（只构造规范搜索路由，真正搜索由 SearchView 执行） -->
       <div class="home-search-type-surface" data-testid="home-search-type-surface" data-reading-surface="module">
-        <HomeSearchBar
-          ref="searchBarRef"
-          :max-length="homeSearchMaxLength"
-          :hint="searchHint"
-          @submit="handleSearchSubmit"
+        <CharacterThemeScene
+          v-if="characterScene.pack && !disguiseMode"
+          class="home-character-art"
+          :theme="characterScene.pack"
+          :scheme="characterScene.mode"
+          variant="hero"
         />
+        <div class="home-search-type-controls">
+          <h1 v-if="characterScene.pack && !disguiseMode" class="home-character-title">
+            {{ $t(`settings.theme.${characterScene.pack}`) }}
+          </h1>
+          <HomeSearchBar
+            ref="searchBarRef"
+            :max-length="homeSearchMaxLength"
+            :hint="searchHint"
+            @submit="handleSearchSubmit"
+          />
 
-        <!-- 第23阶段 23A-03：首页资源类型导航（单一映射事实来源 src/config/homeTypeChips.ts） -->
-        <HomeTypeChips
-          :selected-id="homeTypeSelection"
-          @update:selected-id="handleHomeTypeSelect"
-          @search-request="handleHomeTypeSearchRequest"
-        />
+          <!-- 第23阶段 23A-03：首页资源类型导航（单一映射事实来源 src/config/homeTypeChips.ts） -->
+          <HomeTypeChips
+            :selected-id="homeTypeSelection"
+            @update:selected-id="handleHomeTypeSelect"
+            @search-request="handleHomeTypeSearchRequest"
+          />
+        </div>
       </div>
 
       <div class="grm-desktop-home-recent-section recent-section" data-reading-surface="module">
@@ -230,7 +242,10 @@
 </template>
 
 <script lang="ts">
-import { onMounted, onBeforeUnmount } from 'vue'
+import { onMounted, onBeforeUnmount, ref } from 'vue'
+import CharacterThemeScene from '../components/home/CharacterThemeScene.vue'
+import { useCharacterSceneContext } from '../composables/useAppearance'
+import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { useRouter } from 'vue-router'
 import HomeRecentStrip from '../components/home/HomeRecentStrip.vue'
 import HomeContinueSection from '../components/home/HomeContinueSection.vue'
@@ -733,12 +748,24 @@ export default {
     RecommendationSection,
     HomeWorkspaceShell,
     HomeSearchBar,
+    CharacterThemeScene,
     HomeTypeChips,
     AppStateBlock,
     AppIcon,
     HomeResourceContextContent
   },
   setup() {
+    const characterScene = useCharacterSceneContext()
+    const disguiseMode = ref(isDisguiseModeEnabled())
+    const syncDisguiseMode = () => { disguiseMode.value = isDisguiseModeEnabled() }
+    onMounted(() => {
+      window.addEventListener('disguise-mode-changed', syncDisguiseMode)
+      window.addEventListener('storage', syncDisguiseMode)
+    })
+    onBeforeUnmount(() => {
+      window.removeEventListener('disguise-mode-changed', syncDisguiseMode)
+      window.removeEventListener('storage', syncDisguiseMode)
+    })
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     // 首页推荐上下文 { kind: 'home' }，limit 6（设计报告 §2）
     const recommendations = useRecommendations({
@@ -796,6 +823,8 @@ export default {
       }
     })
     return {
+      characterScene,
+      disguiseMode,
       recommendations,
       workspaceStartRouteNavigation,
       workspacePanels,
@@ -1237,6 +1266,75 @@ export default {
   border: 1px solid var(--workspace-glass-border, var(--border-color));
   border-radius: var(--radius-lg);
   background: var(--workspace-glass-soft, var(--bg-card));
+}
+
+.home-character-art,
+.home-character-title {
+  display: none;
+}
+
+/* The hero owns the character artwork while this workspace is visible. */
+:root[data-background-source='theme'] .home-view:has(.home-character-art) {
+  background: var(--bg-page);
+}
+
+:root[data-background-source='theme'] .home-search-type-surface:has(.home-character-art) {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: clamp(11.75rem, 29vh, 14.5rem);
+  background: var(--bg-card);
+}
+
+:root[data-background-source='theme'] .home-character-art {
+  display: block;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(48%, 35rem);
+  border-radius: inherit;
+}
+
+.home-search-type-controls {
+  position: relative;
+  min-width: 0;
+}
+
+:root[data-background-source='theme'] .home-search-type-surface:has(.home-character-art) .home-search-type-controls {
+  width: 59%;
+}
+
+:root[data-background-source='theme'] .home-character-title {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 var(--spacing-sm);
+  color: var(--text-primary);
+  font-family: var(--font-family-display, var(--font-family-base));
+  font-size: var(--font-size-xl, 1.25rem);
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 740px) {
+  :root[data-background-source='theme'] .home-search-type-surface:has(.home-character-art) {
+    min-height: 10rem;
+  }
+}
+
+@container home-content (max-width: 39rem) {
+  :root[data-background-source='theme'] .home-search-type-surface:has(.home-character-art) .home-search-type-controls {
+    width: 100%;
+  }
+
+  :root[data-background-source='theme'] .home-character-title {
+    max-width: 56%;
+    min-height: 2.5rem;
+  }
+
+  :root[data-background-source='theme'] .home-character-art {
+    width: 47%;
+    bottom: auto;
+    height: 4.25rem;
+  }
 }
 
 /* The frosted reading surface paints its menu as part of the same layer. */

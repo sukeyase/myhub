@@ -97,7 +97,7 @@ describe('main window startup belongs to its creating window', () => {
 
   it('registers ready, smoke and navigation listeners before normal dev navigation', () => {
     installed.controls.url = window => {
-      expect(window.webContents.listenerCount('did-finish-load')).toBe(1)
+      expect(window.webContents.listenerCount('did-finish-load')).toBe(2)
       expect(window.webContents.listenerCount('will-navigate')).toBe(1)
       window.emit('ready-to-show')
       return Promise.resolve()

@@ -28,6 +28,7 @@ import {
 } from '../composables/useAppUsageTracking'
 import type { NavigationApi } from '../composables/useNavigation'
 import type { AppShellApi } from '../composables/useAppShell'
+import type { AppExitRequest, AppExitResponse } from '../composables/useApplicationExit'
 import type { PageConfig } from '../types/page'
 
 // ============================================================================
@@ -194,7 +195,9 @@ describe('useAppUsageTracking 容错与 dispose 后行为（要求 8/9/10）', (
 // ============================================================================
 // Part B：真实 App.vue 集成（typed mock electronAPI + 内存路由 + 内存 SaveManager）
 // ============================================================================
-const audioProgressExitFlush = vi.fn(async (_waitMs?: number) => true)
+const audioProgressExitFlush = vi.fn(async (_waitMs: number): Promise<boolean> => true)
+const onAppExitRequest = vi.fn((_callback: (message: AppExitRequest) => void) => () => {})
+const respondAppExit = vi.fn(async (_response: AppExitResponse) => ({ ok: true }))
 const STUBS: Record<string, Component> = {
   GlobalAudioPlayer: {
     template: '<div class="stub" />',
@@ -282,6 +285,8 @@ interface ElectronApiMock {
   onDisplayChange: (callback: () => void) => void
   removeDisplayChangeListener: () => void
   platform: string
+  onAppExitRequest: typeof onAppExitRequest
+  respondAppExit: typeof respondAppExit
   categoryList: () => Promise<{ ok: boolean; data?: { categories: unknown[] } }>
   onCategoriesChanged: (callback: () => void) => () => void
   selectFolder: () => Promise<{ success: boolean; path?: string }>
@@ -379,6 +384,8 @@ function installElectronApi(): ElectronApiMock {
     launchGame: vi.fn().mockResolvedValue({ success: true }),
     favoritesList: vi.fn().mockResolvedValue({ ok: true, data: { items: [], total: 0, truncated: false, skippedOrphans: 0, skippedInvalidRows: 0, skippedPageIds: [] } }),
     favoritesToggle: vi.fn().mockResolvedValue({ ok: true }),
+    onAppExitRequest,
+    respondAppExit,
     onFavoritesChanged: vi.fn().mockReturnValue(() => {}),
     categoryResourceCounts: vi.fn().mockResolvedValue({ ok: true, data: { counts: {} } }),
     categoryUpdate: vi.fn().mockResolvedValue({ ok: true, data: { category: null } }),
@@ -417,7 +424,6 @@ interface AppVm {
   batchImportCoordinator: BatchImportCoordinatorTestApi
   isLoading: boolean
   activeTabIsHome: boolean
-  flushApplicationExit(): Promise<boolean>
 }
 
 function appVmForTest(wrapper: VueWrapper): AppVm {
@@ -512,6 +518,8 @@ describe('App.vue 集成：使用时长跟踪生命周期（要求 11/12/13/14�
   beforeEach(() => {
     document.body.innerHTML = ''
     audioProgressExitFlush.mockClear()
+    onAppExitRequest.mockClear()
+    respondAppExit.mockClear()
   })
 
   afterEach(() => {
@@ -532,11 +540,29 @@ describe('App.vue 集成：使用时长跟踪生命周期（要求 11/12/13/14�
     w.unmount()
   })
 
-  it('退出前先有界刷新全局音频进度，包括 folder-window', async () => {
-    const { w, vm } = await mountApp({ folderWindow: true })
-    await expect(vm.flushApplicationExit()).resolves.toBe(true)
-    expect(audioProgressExitFlush).toHaveBeenCalledExactlyOnceWith(400)
-    w.unmount()
+  it('folder-window 等待有界的全局音频进度刷新，超时后拒绝退出', async () => {
+    const checkpoint = deferred<boolean>()
+    audioProgressExitFlush.mockImplementationOnce(() => checkpoint.promise)
+    const { w } = await mountApp({ folderWindow: true })
+    try {
+      const requestExit = onAppExitRequest.mock.calls[0]?.[0]
+      expect(requestExit).toBeTypeOf('function')
+      requestExit?.({ attemptId: 'folder-audio-checkpoint', phase: 'prepare' })
+      await flushPromises()
+      expect(audioProgressExitFlush).toHaveBeenCalledExactlyOnceWith(400)
+      expect(respondAppExit).not.toHaveBeenCalled()
+      checkpoint.resolve(false)
+      await flushPromises()
+      expect(respondAppExit).toHaveBeenCalledExactlyOnceWith({
+        attemptId: 'folder-audio-checkpoint',
+        phase: 'prepare',
+        ok: false,
+        code: 'EXIT_AUDIO_CHECKPOINT_TIMEOUT',
+      })
+    } finally {
+      checkpoint.resolve(false)
+      w.unmount()
+    }
   })
 
   it('主窗口卸载结束一次（beforeUnmount dispose 薄入口）', async () => {

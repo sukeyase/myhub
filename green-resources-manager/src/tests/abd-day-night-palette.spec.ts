@@ -34,6 +34,8 @@ const bundledFrostedForeground = {
   d: { light: ['#091729', '#102238'], dark: ['#fcfdff', '#f3f7ff'] },
 } as const
 
+const bundledFrostedNightAccents = { a: '#85dcf5', b: undefined, d: '#b8bdff' } as const
+
 describe('A/B/D resolved day/night palettes', () => {
   it.each(['a', 'b', 'd'] as const)('%s strengthens foregrounds over frosted bundled wallpaper', theme => {
     root.dataset.theme = theme
@@ -56,7 +58,10 @@ describe('A/B/D resolved day/night palettes', () => {
             const canonical = scheme === 'light' ? day : night
             const actual = palette()
             if (material === 'frosted' && source === 'theme') {
-              expect(actual.slice(0, 4)).toEqual(canonical.slice(0, 4))
+              expect(actual.slice(0, 3)).toEqual(canonical.slice(0, 3))
+              expect(actual[3]).toBe(
+                (scheme === 'dark' ? bundledFrostedNightAccents[theme] : undefined) ?? canonical[3],
+              )
               expect(actual.slice(4)).toEqual(bundledFrostedForeground[theme][scheme])
             } else {
               expect(actual).toEqual(canonical)

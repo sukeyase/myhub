@@ -4,7 +4,8 @@
       <h2 id="application-exit-title">{{ phase === 'failed' ? (purpose === 'restore' ? t('settings.databaseSnapshot.restoreExitFailed') : '暂时无法退出') : (purpose === 'restore' ? t('settings.databaseSnapshot.restorePreparing') : '正在安全退出') }}</h2>
       <p role="status">{{ phase === 'failed' ? (recoveryRequired ? t('settings.databaseSnapshot.restoreRecoveryRequired') : error) : phase === 'saving' ? '正在保存更改，请稍候…' : purpose === 'restore' ? t('settings.databaseSnapshot.restorePending') : '保存完成，正在退出…' }}</p>
       <div class="application-exit-actions">
-        <button v-if="phase === 'failed' && !recoveryRequired" type="button" :disabled="cancelPending" @click="retry">{{ purpose === 'restore' ? t('settings.databaseSnapshot.restoreRetry') : '重试退出' }}</button>
+        <button v-if="phase === 'failed' && !recoveryRequired" type="button" :disabled="cancelPending" @click="retry(false)">{{ purpose === 'restore' ? t('settings.databaseSnapshot.restoreRetry') : '重试退出' }}</button>
+        <button v-if="phase === 'failed' && canSkipAudio && !recoveryRequired" type="button" :disabled="cancelPending" @click="retry(true)">继续退出，可能丢失最新音频进度</button>
         <button v-if="phase !== 'finishing' && !recoveryRequired" type="button" :disabled="cancelPending" @click="cancel">{{ phase === 'failed' ? '返回应用' : purpose === 'restore' ? t('settings.databaseSnapshot.restoreCancel') : '取消退出' }}</button>
       </div>
     </section>
@@ -14,16 +15,17 @@
 import i18n from '../../locales'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useApplicationExit, type ApplicationExitOwner } from '../../composables/useApplicationExit'
-const props = defineProps<{ getOwners: () => ApplicationExitOwner[]; flush: () => Promise<boolean> }>()
+const props = defineProps<{ getOwners: () => ApplicationExitOwner[]; flush: () => Promise<boolean>; flushAudio?: () => Promise<boolean | 'failed'> }>()
 const emit = defineEmits<{ blocked: [value: boolean] }>()
 const t = (key: string) => i18n.global.t(key)
 const cancelPending = ref(false)
 const dialog = ref<HTMLElement | null>(null)
 let restoreFocus: HTMLElement | null = null
 let unsubscribe: (() => void) | undefined
-const { phase, error, purpose, recoveryRequired, request, cancel: cancelLocal, dispose } = useApplicationExit({
+const { phase, error, purpose, recoveryRequired, canSkipAudio, armAudioSkip, request, cancel: cancelLocal, dispose } = useApplicationExit({
   getOwners: () => props.getOwners(),
   flush: () => props.flush(),
+  flushAudio: async () => (await props.flushAudio?.()) ?? true,
   respond: response => {
     if (!window.electronAPI?.respondAppExit) return Promise.reject(new Error('EXIT_BRIDGE_UNAVAILABLE'))
     return window.electronAPI.respondAppExit(response)
@@ -62,15 +64,25 @@ async function cancel() {
   } catch { phase.value = 'failed'; error.value = '无法确认取消，请重试；恢复请求尚未确认撤销' }
   finally { cancelPending.value = false }
 }
-async function retry() {
+async function retry(skipAudio: boolean) {
   if (cancelPending.value || recoveryRequired.value) return
-  cancelLocal()
+  if (skipAudio) {
+    if (!armAudioSkip()) return
+  } else {
+    cancelLocal()
+  }
+  cancelPending.value = true
   try {
     if (typeof window.electronAPI?.requestAppExit !== 'function') throw new Error('EXIT_BRIDGE_UNAVAILABLE')
     const result = await window.electronAPI.requestAppExit()
     if (result?.ok !== true) throw new Error('EXIT_RETRY_REJECTED')
   }
-  catch { phase.value = 'failed'; error.value = '无法重新发起退出，请使用应用菜单重试' }
+  catch {
+    cancelLocal()
+    phase.value = 'failed'
+    error.value = '无法重新发起退出，请使用应用菜单重试'
+  }
+  finally { cancelPending.value = false }
 }
 onMounted(() => { unsubscribe = window.electronAPI?.onAppExitRequest?.(message => { void request(message) }) })
 onBeforeUnmount(() => { unsubscribe?.(); dispose(); emit('blocked', false) })

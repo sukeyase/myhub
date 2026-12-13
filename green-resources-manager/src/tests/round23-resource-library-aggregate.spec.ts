@@ -93,6 +93,26 @@ function makePageConfigSource(configs: readonly unknown[]): ResourceLibraryPageC
 // ============================================================================
 
 describe('useResourceLibraryAggregate 聚合协调器（v3 修复）', () => {
+  it('preserves committed names and favorite reversals across an older aggregate read', async () => {
+    const { api, controller } = setup({ trustedPages: [page('games', 'games', ['Game'])] })
+    const stale = deferred<ResourceLibraryPageDataResult>()
+    api.sqliteGetPageData.mockReturnValueOnce(stale.promise)
+    const loading = controller.load()
+    controller.applyCommittedPatch({ resourceType: 'games', resourceId: 'one', name: 'Zulu' })
+    controller.applyCommittedPatch({ resourceType: 'games', resourceId: 'one', isFavorite: true })
+    controller.applyCommittedPatch({ resourceType: 'games', resourceId: 'one', isFavorite: false })
+    stale.resolve(ok([
+      { ...row('one', 'Alpha', 'game'), isFavorite: true },
+      row('two', 'Beta', 'game'),
+    ]))
+    await loading
+    expect(controller.paginatedItems.value.map(aggregateItemName)).toEqual(['Beta', 'Zulu'])
+    expect(controller.paginatedItems.value[1].resource.isFavorite.value).toBe(false)
+    controller.setSearchQuery('Zulu')
+    expect(controller.paginatedItems.value.map(item => item.resourceId)).toEqual(['one'])
+    expect(api.sqliteGetPageData).toHaveBeenCalledOnce()
+  })
+
   it('A01: 权威配置来源决定聚合页——未受信与缺失受信 pageId 均不被读取', async () => {
     const source = makePageConfigSource([
       cfg('games', ['Game']),

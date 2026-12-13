@@ -61,6 +61,7 @@ interface PublicResourcePage {
     resource: unknown,
     options?: { handlerName?: string }
   ): Promise<unknown> | unknown
+  quickLookResourceKey(item: unknown): string | null
   getTextReaderExitOwner(): TextReaderExitOwner | null
 }
 
@@ -145,7 +146,11 @@ const DISPLAY_STUBS = {
   MediaCard: { template: '<div class="media-card-stub" />' },
   ExpandableResourceFolderCard: { template: '<div class="folder-card-stub" />' },
   FolderChildrenGrid: { template: '<div class="folder-children-stub" />' },
-  DetailPanel: { template: '<div class="detail-panel-stub" />', emits: ['close', 'action'] },
+  DetailPanel: {
+    props: ['item'],
+    emits: ['close', 'action'],
+    template: '<button type="button" class="detail-reader-trigger" @click="$emit(\'action\', \'read\', item, $event.currentTarget)">开始阅读</button>',
+  },
   'fun-pagination': { template: '<div class="pagination-stub" />' },
   'fun-empty-state': { template: '<div class="empty-state-stub" />' },
   'fun-context-menu': { template: '<div class="context-menu-stub" />' },
@@ -1051,6 +1056,33 @@ describe('GRV current text-reader exit owner discovery', () => {
     }
   })
 
+  it('returns to the detail reader trigger or matching card through the workspace action', async () => {
+    const resource = makeNovel('detail-focus-owner', 'detail-focus-owner.txt')
+    const { api, view, page } = await mountResourcePage(true, true, [resource])
+    const item = currentNovel(view, resource.id)
+    const workspace = document.querySelector<HTMLElement>('.generic-resource-workspace')!
+    const key = page.quickLookResourceKey(item)
+    const card = Array.from(workspace.querySelectorAll<HTMLElement>('[data-quicklook-key]'))
+      .find(element => element.dataset.quicklookKey === key)
+    if (!card) throw new Error('Missing the current novel card')
+    card.click()
+    await nextTick()
+    const opener = workspace.querySelector<HTMLButtonElement>('.detail-reader-trigger')
+    if (!opener) throw new Error('Missing the detail reader action')
+
+    const firstRead = api.readRequests.next()
+    opener.click()
+    await withDeadline(firstRead, 'detail reader first read')
+    await flushPromises()
+    await drainExternal()
+    const dialog = document.querySelector<HTMLElement>('.novel-reader-content')!
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    await drainExternal()
+    await nextTick()
+    expect(document.querySelector('.novel-reader-overlay')).toBeNull()
+    expect(document.activeElement).toBe(opener.isConnected ? opener : card)
+  })
   it('returns null on a ready page without an open text reader and performs no discovery I/O', async () => {
     const { api, view, page } = await mountResourcePage()
     const before = apiCallSnapshot(api)

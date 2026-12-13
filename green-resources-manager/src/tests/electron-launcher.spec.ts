@@ -13,7 +13,7 @@
  *
  * 使用 GRM_ELECTRON_BIN / GRM_DEV_SERVER_BIN 指向测试用的伪二进制，不启动真实 Electron。
  */
-import { describe, it, expect, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
@@ -26,6 +26,8 @@ let tmpRoot: string | null = null
 const tmp = (name: string) => join(tmpRoot as string, name)
 
 beforeEach(() => {
+  vi.stubEnv('GRM_SMOKE_TEST', undefined)
+  vi.stubEnv('GRM_TEMP_DATA_ROOT', undefined)
   if (!existsSync(LAUNCHER)) {
     throw new Error(`启动器不存在（cwd 错误？）: ${LAUNCHER}`)
   }
@@ -33,6 +35,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   if (tmpRoot) {
     try { rmSync(tmpRoot, { recursive: true, force: true }) } catch (_) { /* 清理失败不掩盖结果 */ }
     tmpRoot = null

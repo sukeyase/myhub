@@ -407,6 +407,8 @@ type FolderChildrenFn = (input: { folderId: string }) => Promise<{ ok: boolean; 
 type SqliteGetPageDataFn = (pageId: string) => Promise<{ ok: boolean; data?: unknown[]; message?: string }>
 type OkBooleanFn = (input: unknown) => Promise<{ ok: boolean }>
 
+type SubscribeFavoriteChanged = (callback: (payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => void) => () => void
+
 interface GrvApiMock {
   readJsonFile: Mock<ReadJsonFileFn>
   writeJsonFile: Mock<(filePath: string, data: unknown) => Promise<{ success: boolean }>>
@@ -427,6 +429,7 @@ interface GrvApiMock {
   checkFileExists: Mock<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>
   getFileStats: Mock<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>
   onFoldersChanged: Mock<(callback: (payload: unknown) => void) => () => void>
+  onResourceFavoriteChanged: Mock<SubscribeFavoriteChanged>
 }
 
 /** PageConfig also accepts the renderer's legacy string fieldAccessor fixture. */
@@ -507,7 +510,8 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
     sqliteSaveResource: vi.fn<(resourceType: string, resource: unknown) => Promise<{ ok: boolean; message?: string }>>(async () => ({ ok: true })),
     checkFileExists: vi.fn<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>(async () => ({ success: true, exists: true })),
     getFileStats: vi.fn<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>(async () => ({ success: true, isFile: true, size: 1 })),
-    onFoldersChanged: vi.fn<(callback: (payload: unknown) => void) => () => void>(() => () => {}),
+    onFoldersChanged: vi.fn<(callback: (payload: unknown) => void) => () => void>(() => vi.fn()),
+    onResourceFavoriteChanged: vi.fn<SubscribeFavoriteChanged>(() => vi.fn()),
   }
   Object.assign(window, { electronAPI: api })
   vi.resetModules()
@@ -644,6 +648,35 @@ describe('真实 GRV 集成：资源集合加载走新入口（要求 16~19）',
     expect(savedPayload.name).toBe('Renamed')
     expect(savedPayload.id).toBe('r1')
     w.unmount()
+  })
+
+  it('replays a favorite commit over a pending scoped read and refreshes only affected membership', async () => {
+    const first = deferred<{ ok: boolean; data: unknown[] }>()
+    const { w, api } = await mountGrv({
+      folderWindowScope: { folderId: 'affected', pageId: 'games' },
+      folderChildrenImpl: () => first.promise,
+    })
+    try {
+      const notifyFavorite = api.onResourceFavoriteChanged.mock.calls[0][0]
+      const notifyFolders = api.onFoldersChanged.mock.lastCall![0]
+      notifyFavorite({ resourceType: 'games', resourceId: 'r1', isFavorite: true })
+      first.resolve({ ok: true, data: [gameRow('r1', 'First')] })
+      await flushPromises()
+      const vm = w.vm as ComponentPublicInstance & { items: Array<{ isFavorite: { value: boolean } }> }
+      expect(vm.items[0].isFavorite.value).toBe(true)
+
+      notifyFolders({ changeType: 'resources-moved', affectedFolderIds: ['other'] })
+      expect(api.folderChildren).toHaveBeenCalledTimes(1)
+      api.folderChildren.mockResolvedValue({ ok: true, data: [] })
+      notifyFolders({ changeType: 'resources-moved', affectedFolderIds: ['affected'] })
+      await flushPromises()
+      expect(api.folderChildren).toHaveBeenCalledTimes(2)
+      expect(vm.items).toEqual([])
+      expect(api.sqliteGetPageData).not.toHaveBeenCalled()
+    } finally {
+      w.unmount()
+    }
+    expect(api.onFoldersChanged.mock.results[api.onFoldersChanged.mock.results.length - 1].value).toHaveBeenCalledOnce()
   })
 
   it('18: normal reload 仍刷新资源、文件夹和子计数', async () => {

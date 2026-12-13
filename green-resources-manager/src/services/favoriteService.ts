@@ -97,7 +97,7 @@ export function toggleFavorite(resource: any): Promise<FavoriteToggleOutcome> {
   if (!resourceId || !rawType) {
     return Promise.reject(rejectionError('INVALID_RESOURCE'))
   }
-  // 容器本地拒绝：不发 IPC
+  // 不支持收藏的身份在本地拒绝：不发 IPC
   if (!isFavoritableResourceType(rawType)) {
     return Promise.reject(rejectionError('UNSUPPORTED_RESOURCE_TYPE'))
   }

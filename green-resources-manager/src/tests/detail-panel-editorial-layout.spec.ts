@@ -5,6 +5,7 @@ import { transpileModule } from 'typescript'
 import { readFileSync } from 'node:fs'
 import DetailPanel from '../components/DetailPanel.vue'
 import { SingleImage } from '../configs/resources/singleImage'
+import { Novel } from '../configs/resources/novel'
 import { Video } from '../configs/resources/video'
 import { Website } from '../configs/resources/website'
 import i18n from '../locales'
@@ -99,6 +100,20 @@ describe('resource detail editorial hierarchy', () => {
     expect(w.find('.detail-rating .rate-stub').exists()).toBe(true)
     expect(w.find('.detail-title').text()).not.toContain('single-image')
     w.unmount()
+  })
+  it('forwards the original detail reader button with the read action', async () => {
+    const item = Novel.fromJSON({ id: 'detail-reader', name: 'Novel', resourcePath: '/tmp/novel.txt', resourceType: 'novel' })
+    const w = panel(item, 'novel')
+    try {
+      const button = w.get<HTMLButtonElement>('.detail-actions .btn-play')
+      await button.trigger('click')
+      const [key, resource, opener] = w.emitted('action')![0]!
+      expect(key).toBe('read')
+      expect(toRaw(resource)).toBe(item)
+      expect(opener).toBe(button.element)
+    } finally {
+      w.unmount()
+    }
   })
   it('forwards original actions and keyboard tag behavior', async () => {
     const item = picture(), w = panel(item)

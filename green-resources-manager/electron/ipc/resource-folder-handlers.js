@@ -215,17 +215,18 @@ function registerFolderIpcHandlers(ipcMain, lifecycleCallbacks) {
     if (!validateSourceOpId(input.sourceOpId)) {
       return { ok: false, code: 'INVALID_INPUT', message: 'sourceOpId 无效' }
     }
+    const affectedFolderIds = new Set(input.targetFolderId ? [input.targetFolderId] : [])
     const result = await repo.moveResourcesToFolder({
       items: input.items,
       targetFolderId: input.targetFolderId,
       sourceOpId: input.sourceOpId,
-    })
+    }, affectedFolderIds)
     if (result.ok) {
       broadcastSeq++
       broadcast({
         changeType: 'resources-moved', pageId: '',
         folderId: input.targetFolderId,
-        affectedFolderIds: input.targetFolderId ? [input.targetFolderId] : [],
+        affectedFolderIds: [...affectedFolderIds],
         invalidateScope: 'nodes', sourceOpId: input.sourceOpId, seq: broadcastSeq,
       })
     }
@@ -299,15 +300,16 @@ function registerFolderIpcHandlers(ipcMain, lifecycleCallbacks) {
     if (!validateSourceOpId(input.sourceOpId)) {
       return { ok: false, code: 'INVALID_INPUT', message: 'sourceOpId 无效' }
     }
+    const affectedFolderIds = new Set([input.folderId])
     const result = await repo.assignResourceToFolder(
-      input.resourceId, input.resourceType, input.folderId
+      input.resourceId, input.resourceType, input.folderId, affectedFolderIds
     )
     if (result.ok) {
       broadcastSeq++
       broadcast({
         changeType: 'resources-moved', pageId: '',
         folderId: input.folderId,
-        affectedFolderIds: [input.folderId],
+        affectedFolderIds: [...affectedFolderIds],
         invalidateScope: 'nodes', sourceOpId: input.sourceOpId, seq: broadcastSeq,
       })
     }
@@ -323,12 +325,13 @@ function registerFolderIpcHandlers(ipcMain, lifecycleCallbacks) {
     if (!validateSourceOpId(input.sourceOpId)) {
       return { ok: false, code: 'INVALID_INPUT', message: 'sourceOpId 无效' }
     }
-    const result = await repo.unassignResourceFromFolder(input.resourceId, input.resourceType)
+    const affectedFolderIds = new Set()
+    const result = await repo.unassignResourceFromFolder(input.resourceId, input.resourceType, affectedFolderIds)
     if (result.ok) {
       broadcastSeq++
       broadcast({
         changeType: 'resources-moved', pageId: '',
-        affectedFolderIds: [],
+        affectedFolderIds: [...affectedFolderIds],
         invalidateScope: 'nodes', sourceOpId: input.sourceOpId, seq: broadcastSeq,
       })
     }

@@ -1273,7 +1273,7 @@ function analyzeCategoryCenterConsumerInventory(options = {}) {
   for (const [file, checks] of [
     [HOME_SOURCE_FILES.categoryGlyph, ['viewBox="0 0 24 24"', 'stroke="currentColor"', 'stroke-width="1.8"', 'categoryGlyphKey(props.name)', 'categoryGlyphPaths(key.value)', ':d="path"']],
     [HOME_SOURCE_FILES.categoryGlyphMap, ['Object.freeze(', 'resolveIconKey(name)', 'Object.prototype.hasOwnProperty.call(CATEGORY_GLYPHS, key)']],
-    [HOME_SOURCE_FILES.categoryArtwork, ['resolveCategoryCardArtwork(props.type, theme.value, { matchedOnly: true })', 'useThemePack()', ':src="source"', 'loading="lazy"', 'object-fit: contain']],
+    [HOME_SOURCE_FILES.categoryArtwork, ['resolveCategoryCardArtwork(props.type, theme.value, { matchedOnly: true, icon: props.icon })', 'useThemePack()', ':src="source"', 'loading="lazy"', 'object-fit: contain']],
   ]) {
     const value = sourceTexts[file]
     if (typeof value !== 'string' || !checks.every(check => value.includes(check)) || value.includes('v-html') || (file.endsWith('.vue') && !parseVueSfcAst(value, file))) blockers.push({ code: 'CATEGORY_PRESENTATION_PROVIDER_INVALID', file })

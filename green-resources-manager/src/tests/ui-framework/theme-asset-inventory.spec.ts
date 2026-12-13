@@ -101,14 +101,14 @@ function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — 磁盘与冻结索引', () => {
-  it('A 必须 151 项、B 152 项、D 276 项、总计 579 项', () => {
+  it('A 必须 155 项、B 156 项、D 276 项、总计 587 项', () => {
     const a = diskThemePaths('a')
     const b = diskThemePaths('b')
     const d = diskThemePaths('d')
-    expect(a).toHaveLength(151)
-    expect(b).toHaveLength(152)
+    expect(a).toHaveLength(155)
+    expect(b).toHaveLength(156)
     expect(d).toHaveLength(276)
-    expect(a.length + b.length + d.length).toBe(579)
+    expect(a.length + b.length + d.length).toBe(587)
   })
 
   it('磁盘集合与 BUILTIN_THEME_ASSETS 完全相等（逐包一致）', () => {
@@ -198,7 +198,7 @@ describe('theme asset inventory — A manifest 对账', () => {
     }
   })
 
-  it('A 总数：115功能 + 25 artifacts + 8 raster + 2 categoryArtwork + manifest = 151', () => {
+  it('A 总数：115功能 + 25 artifacts + 8 raster + 6 categoryArtwork + manifest = 155', () => {
     const m = readManifest('a')
     const functional = (m.files.functional as string[]).length
     const artifacts = (m.files.artifacts as string[]).length
@@ -208,8 +208,8 @@ describe('theme asset inventory — A manifest 对账', () => {
     expect(artifacts).toBe(25)
     expect(raster).toBe(8)
 
-    expect(functional + artifacts + raster + m.categoryArtwork.length + 1).toBe(151) // + manifest.json
-    expect(packRelativeFiles('a')).toHaveLength(151)
+    expect(functional + artifacts + raster + m.categoryArtwork.length + 1).toBe(155) // + manifest.json
+    expect(packRelativeFiles('a')).toHaveLength(155)
   })
 })
 
@@ -260,7 +260,7 @@ describe('theme asset inventory — B manifest 对账', () => {
     check(rasterPaths, 8, 'rasterBackgrounds')
   })
 
-  it('B 总数：115图标 + 36非图标 + manifest = 152', () => {
+  it('B 总数：115图标 + 40非图标 + manifest = 156', () => {
     const m = readManifest('b')
     const assets = m.assets
     const iconCount = packRelativeFiles('b').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
@@ -268,10 +268,10 @@ describe('theme asset inventory — B manifest 对账', () => {
       assets.logos.length + assets.emptyStates.length + assets.covers.length + assets.decor.length +
       assets.rasterBackgrounds.length + m.categoryArtwork.length
     expect(iconCount).toBe(115)
-    expect(nonIcon).toBe(36)
+    expect(nonIcon).toBe(40)
 
-    expect(iconCount + nonIcon + 1).toBe(152) // + manifest.json
-    expect(packRelativeFiles('b')).toHaveLength(152)
+    expect(iconCount + nonIcon + 1).toBe(156) // + manifest.json
+    expect(packRelativeFiles('b')).toHaveLength(156)
   })
 })
 
@@ -399,7 +399,7 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('PNG 必须具有合法 PNG 签名字节', () => {
     const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    const expected = { a: 8, b: 8, d: 12 } as const
+    const expected = { a: 12, b: 12, d: 12 } as const
     for (const pack of ['a', 'b', 'd'] as const) {
       const pngFiles = packRelativeFiles(pack).filter((p) => p.toLowerCase().endsWith('.png'))
       expect(pngFiles, `themes/${pack} PNG 数量`).toHaveLength(expected[pack])
@@ -412,8 +412,8 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('测试只读 public/themes：索引与磁盘计数一致，不触碰 SaveData', () => {
     const total = (['a', 'b', 'd'] as const).reduce((n, pack) => n + diskThemePaths(pack).length, 0)
-    expect(total).toBe(579)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(579)
+    expect(total).toBe(587)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(587)
     // 明确不在本测试内访问 SaveData / database.db（仅磁盘对账断言）
   })
 })
@@ -457,7 +457,7 @@ describe('theme icon runtime coverage and manifest counts', () => {
 
 
 describe('opt-in category artwork manifest closure', () => {
-  it.each([['a', 2], ['b', 2], ['d', 4]] as const)('%s declares exactly its bundled illustrations', (pack, count) => {
+  it.each([['a', 6], ['b', 6], ['d', 4]] as const)('%s declares exactly its bundled illustrations', (pack, count) => {
     const paths = readManifest(pack).categoryArtwork as string[]
     expect(paths).toHaveLength(count)
     expect(new Set(paths).size).toBe(count)

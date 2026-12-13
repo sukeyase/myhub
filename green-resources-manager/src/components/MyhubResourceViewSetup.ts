@@ -2,7 +2,8 @@ import AppSegmentedControl from './common/AppSegmentedControl.vue'
 import ResourceViewOptions from './resource-library/ResourceViewOptions.vue'
 import { defaultResourceViewMode, useResourceViewPreference, type ResourceViewMode } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
-import { canOpenDossierStudio, dossierEntity, openDossierEntity, openDossierStudio, studioMenuAction, studioText } from './dossier/dossierStudio'
+import { canOpenDossierStudio, dossierEntity, dossierStudioRequest, getDossierMenuFocus, openDossierEntity, openDossierStudio, studioMenuAction, studioText } from './dossier/dossierStudio'
+import type { DossierEntity } from '../types/dossiers'
 import { navigateToEditorialFacet, navigateToFacet } from '../utils/facetRoute'
 import { matchesEditorialCreator, type EditorialCreatorSelection } from './media-card/editorialCredit'
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
@@ -87,6 +88,7 @@ import { classifyNovelFile } from '../constants/novelExtensions'
 import { executeResourceFolderAction } from '../utils/genericResourceFolderAction'
 import { recordActivityFromParts } from '../services/ResourceActivityService'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
+import type { ResourceFieldEditGuard, ResourceSaveGuard } from '../types/resourceEdit'
 import {
   buildResourceFormCandidate,
   buildResourceModelCandidate,
@@ -545,7 +547,7 @@ const resourceViewMethods = {
       if (typeof prepareTrashItems === 'function') {
         dynamicItems = prepareTrashItems(item, dynamicItems)
       }
-      if (canOpenDossierStudio() && dossierEntity(rawType, item.id?.value ?? item.id)) dynamicItems.push(studioMenuAction())
+      if (canOpenDossierStudio() && dossierEntity(rawType, item.id?.value ?? item.id)) dynamicItems.push(studioMenuAction(event))
       baseView.showContextMenuHandler(event, item, dynamicItems)
     },
 
@@ -1587,6 +1589,23 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     const contextMenuCacheSaverKey = (target: ResourceMenuMutationTarget): string =>
       `${target.canonicalType}::${target.id}`
 
+    const editBaselines = new WeakMap<object, Record<string, unknown>>()
+    const buildEditGuard = (baseline: Record<string, unknown>, candidate: Record<string, unknown>): ResourceFieldEditGuard => {
+      const before: Record<string, unknown> = Object.create(null)
+      for (const key of new Set([...Object.keys(baseline), ...Object.keys(candidate)])) {
+        if (key === 'id' || key === 'resourceType') continue
+        const previous = baseline[key]
+        const next = candidate[key]
+        if (typeof previous === 'string' && typeof next === 'string' && previous.trim() === next.trim()) continue
+        if (JSON.stringify(previous) !== JSON.stringify(next)) before[key] = previous ?? null
+      }
+      return { kind: 'resource-fields', before }
+    }
+    const stableCommittedFields = (item: BaseResources, before: Record<string, unknown>, persisted: Record<string, unknown>) => {
+      const current = item.getSaveData()
+      return Object.fromEntries(Object.entries(persisted).filter(([key]) =>
+        JSON.stringify(current[key]) === JSON.stringify(before[key])))
+    }
     const getCacheOnlyResourceSaver = (target: ResourceMenuMutationTarget) => {
       if (!target.cacheOnly || !target.cacheFolderId) throw new Error('CACHE_RESOURCE_SCOPE_REQUIRED')
       const key = contextMenuCacheSaverKey(target)
@@ -1596,12 +1615,14 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       }
       const saver = createScopedResourceSaver({
         getSaveData: (item: BaseResources) => item.getSaveData(),
-        saveResource: async (resourceType: string, data: unknown) => {
+        saveResource: async (resourceType: string, data: unknown, expectedName?: ResourceSaveGuard) => {
           const api = window.electronAPI
           if (!api || typeof api.sqliteSaveResource !== 'function') {
             return { ok: false, message: '资源保存服务不可用' }
           }
-          return api.sqliteSaveResource(resourceType, data)
+          return expectedName === undefined
+            ? api.sqliteSaveResource(resourceType, data)
+            : api.sqliteSaveResource(resourceType, data, expectedName)
         },
         deleteResource: async (resourceType: string, resourceId: string) => {
           const api = window.electronAPI
@@ -1656,7 +1677,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       after: Record<string, unknown>,
     ): void => {
       for (const [key, value] of Object.entries(after)) {
-        if (key === 'id' || key === 'resourceType' || JSON.stringify(before[key]) === JSON.stringify(value)) continue
+        if (key === 'id' || key === 'resourceType' || key === 'isFavorite' || JSON.stringify(before[key]) === JSON.stringify(value)) continue
         const field = Reflect.get(target.resource, key)
         if (field !== null && typeof field === 'object' && 'value' in field) {
           field.value = value
@@ -2062,8 +2083,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     // Phase 11: scoped resource saver with serialized per-resource saves
     const scopedSaver = createScopedResourceSaver({
       getSaveData: (item: any) => (item as any).getSaveData(),
-      saveResource: async (resourceType: string, data: any) => {
-        return window.electronAPI.sqliteSaveResource(resourceType, data)
+      saveResource: async (resourceType: string, data: any, expectedName?: ResourceSaveGuard) => {
+        return expectedName === undefined
+          ? window.electronAPI.sqliteSaveResource(resourceType, data)
+          : window.electronAPI.sqliteSaveResource(resourceType, data, expectedName)
       },
       deleteResource: async (resourceType: string, resourceId: string) => {
         return window.electronAPI.sqliteDeleteResource(resourceType, resourceId)
@@ -2904,6 +2927,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     }
 
     let novelReaderOpener: HTMLElement | null = null
+    let novelReaderFocusCard: { workspace: HTMLElement; key: string } | null = null
+    let pendingNovelDetailOpener: { resource: BaseResources; opener: HTMLElement; workspace: HTMLElement | null } | null = null
     let novelReaderFocusReturnPending = false
     let novelReaderGeneration = 0
     let novelReaderFocusScope: {
@@ -2928,15 +2953,23 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       if (!novelReaderFocusReturnPending) return
       novelReaderFocusReturnPending = false
       const opener = novelReaderOpener
+      const focusCard = novelReaderFocusCard
       novelReaderOpener = null
+      novelReaderFocusCard = null
       void nextTick(() => {
         if (novelReaderFocusScope || novelReaderFocusReturnPending) return
-        if (!opener?.isConnected || opener.closest('[inert], [aria-hidden="true"]')) {
-          focusNovelReaderFallback()
-          return
+        if (opener?.isConnected && !opener.closest('[inert], [aria-hidden="true"]')) {
+          opener.focus()
+          if (document.activeElement === opener) return
         }
-        opener.focus()
-        if (document.activeElement !== opener) focusNovelReaderFallback()
+        if (focusCard?.workspace.isConnected) {
+          const card = Array.from(focusCard.workspace.querySelectorAll<HTMLElement>('[data-quicklook-key]'))
+            .find(element => element.dataset.quicklookKey === focusCard.key &&
+              !element.closest('[inert], [aria-hidden="true"]'))
+          card?.focus()
+          if (document.activeElement === card) return
+        }
+        focusNovelReaderFallback()
       })
     }
 
@@ -2967,6 +3000,14 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     const rememberNovelReaderOpener = () => {
       novelReaderFocusReturnPending = true
+      const detailOpener = pendingNovelDetailOpener
+      if (detailOpener && sameResourceObjectReference(detailOpener.resource, currentReadingNovel.value)) {
+        novelReaderOpener = detailOpener.opener
+        const workspace = detailOpener.workspace
+        const key = quickLookResourceKey(detailOpener.resource)
+        novelReaderFocusCard = workspace && key ? { workspace, key } : null
+        return
+      }
       const active = document.activeElement
       novelReaderOpener = active instanceof HTMLElement && active !== document.body ? active : null
     }
@@ -3347,12 +3388,24 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       handleCategoryApplied,
     } = bulkActions
 
+    function openResourceDossier(entities: readonly DossierEntity[], returnFocus?: () => void) {
+      if (dossierStudioRequest.value) return
+      if (!entities.length) {
+        notify.toast('warning', studioText('studio'), t('common.resourceNotFound'))
+        return
+      }
+      if (!openDossierStudio({ entities, returnFocus })) {
+        notify.toast('warning', studioText('studio'), studioText('failure'))
+      }
+    }
+
     function openBatchDossier() {
+      if (!isMultiSelectMode.value) return
       const entities = bulkActions.collectSelectedInstances().instances.flatMap(item => {
         const entity = dossierEntity(item.resourceType?.value ?? item.resourceType, item.id?.value ?? item.id)
         return entity ? [entity] : []
       })
-      if (entities.length) openDossierStudio({ entities })
+      openResourceDossier(entities)
     }
 
     // 包装 context menu click handler，先处理文件夹操作
@@ -3373,8 +3426,9 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           return
         }
         if (key === 'dossier') {
-          if (isResourceLibraryPayloadCurrent(selectedResource)) {
-            openDossierEntity(selectedResource.resourceType?.value ?? selectedResource.resourceType, selectedResource.id?.value ?? selectedResource.id)
+          if (!isMultiSelectMode.value && isResourceLibraryPayloadCurrent(selectedResource)) {
+            const entity = dossierEntity(selectedResource.resourceType?.value ?? selectedResource.resourceType, selectedResource.id?.value ?? selectedResource.id)
+            openResourceDossier(entity ? [entity] : [], getDossierMenuFocus(menuItem))
           }
           return
         }
@@ -3557,8 +3611,79 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
 
     /** 跨窗口收藏广播：规范身份 + resourceId 双条件匹配；同值幂等 */
     let disposeFavoriteChanged: (() => void) | null = null
+    let disposeResourceNameChanged: (() => void) | undefined
+    let disposeScopedFoldersChanged: (() => void) | undefined
+
+    const matchesCommittedResource = (item: BaseResources, payload: { resourceType: string; resourceId: string }) =>
+      String(item.id.value ?? '') === payload.resourceId &&
+      normalizeMediaResourceIdentity(item.resourceType.value) === payload.resourceType
+
+    const handleResourceNameCommitted = (payload: { resourceType: string; resourceId: string; name?: string; author?: string }) => {
+      if (typeof payload?.resourceType !== 'string' || typeof payload.resourceId !== 'string') return
+      const name = typeof payload.name === 'string' ? payload.name : undefined
+      const author = payload.resourceType === 'novel' && typeof payload.author === 'string' ? payload.author : undefined
+      if (name === undefined && author === undefined) return
+      const update = (model: BaseResources) => {
+        if (name !== undefined) model.name.value = name
+        if (author !== undefined && model instanceof Novel) model.author.value = author
+      }
+      const patchSnapshot = (saver: typeof scopedSaver, model: BaseResources) => {
+        if (name !== undefined) saver.applyPersistedPatch(payload.resourceId, { name }, 'resource-name')
+        if (author !== undefined && model instanceof Novel) {
+          saver.applyPersistedPatch(payload.resourceId, { author }, 'novel-author')
+        }
+      }
+      if (name !== undefined) {
+        collection.patchPending(JSON.stringify(['name', payload.resourceType, payload.resourceId]), hydrated => {
+          for (const model of hydrated) {
+            if (matchesCommittedResource(model, payload)) model.name.value = name
+          }
+        })
+      }
+      if (author !== undefined) {
+        collection.patchPending(JSON.stringify(['author', payload.resourceType, payload.resourceId]), hydrated => {
+          for (const model of hydrated) {
+            if (model instanceof Novel && matchesCommittedResource(model, payload)) model.author.value = author
+          }
+        })
+      }
+      for (const item of items.value) {
+        if (!(item instanceof BaseResources) || !matchesCommittedResource(item, payload)) continue
+        update(item)
+        patchSnapshot(scopedSaver, item)
+      }
+      for (const cache of folderTree.childrenCache.value.values()) {
+        for (const source of cache.resources) {
+          if (!source || typeof source !== 'object') continue
+          const resourceId = BaseResources.extractPrimitiveValue(Reflect.get(source, 'id'))
+          const resourceType = BaseResources.extractPrimitiveValue(Reflect.get(source, 'resourceType'))
+          if (String(resourceId ?? '') !== payload.resourceId ||
+              typeof resourceType !== 'string' || normalizeMediaResourceIdentity(resourceType) !== payload.resourceType) continue
+          const instance = source instanceof BaseResources ? source : folderTreeResourceInstances.get(source)
+          if (instance) {
+            update(instance)
+            const saver = cacheOnlyResourceSavers.get(`${payload.resourceType}::${payload.resourceId}`)
+            if (saver && sameResourceObjectReference(saver.resource, instance)) {
+              patchSnapshot(saver.saver, instance)
+            }
+          }
+          if (!(source instanceof BaseResources)) {
+            if (name !== undefined) Reflect.set(source, 'name', name)
+            if (author !== undefined) Reflect.set(source, 'author', author)
+          }
+        }
+      }
+      const selected = detailPanel.selectedItem.value
+      if (selected instanceof BaseResources && matchesCommittedResource(selected, payload)) update(selected)
+      pushFilterData()
+    }
     const handleFavoriteBroadcast = (payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => {
-      if (!payload) return
+      if (!payload || typeof payload.isFavorite !== 'boolean') return
+      collection.patchPending(JSON.stringify(['favorite', payload.resourceType, payload.resourceId]), hydrated => {
+        for (const item of hydrated) {
+          if (matchesCommittedResource(item, payload)) item.isFavorite.value = payload.isFavorite
+        }
+      })
       let changed = false
       const patchedInstances = new Set<BaseResources>()
       const applyFavorite = (item: any): void => {
@@ -4029,8 +4154,19 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         reportComicReaderProgressFailure,
         saveNovelReaderVisit,
       })
-    const handleResourceAction = (resource: any, options?: ResourceActionOptions) =>
-      handleResourceActionWithSource(resource, options)
+    const handleResourceAction = (resource: any, options?: ResourceActionOptions, novelOpener?: HTMLElement) => {
+      pendingNovelDetailOpener = null
+      if (!novelOpener || !(resource instanceof BaseResources)) return handleResourceActionWithSource(resource, options)
+      const detailOpener = {
+        resource,
+        opener: novelOpener,
+        workspace: novelOpener.closest<HTMLElement>('.generic-resource-workspace'),
+      }
+      pendingNovelDetailOpener = detailOpener
+      return handleResourceActionWithSource(resource, options).finally(() => {
+        if (pendingNovelDetailOpener === detailOpener) pendingNovelDetailOpener = null
+      })
+    }
 
     const quickLookContext = useQuickLookContext()
     const quickLookFolderScope = ref<{ folderId: string; visibleCount: number } | null>(null)
@@ -4853,6 +4989,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           }
         },
         onUpdate: async (id: string, updates: any): Promise<void | false> => {
+          const editForm = resourcePage.editForm.value
+          const editing = resourcePage.showEditDialog.value && editForm
+          const baseline = editing ? editBaselines.get(editForm) : undefined
+          if (editing && !baseline) return false
           const activeMenuTarget = menuEditTarget.value
           if (activeMenuTarget && resourcePage.showEditDialog.value && activeMenuTarget.id !== id) return false
           const menuTarget = activeMenuTarget?.id === id ? activeMenuTarget : null
@@ -4863,21 +5003,24 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
             ? menuTarget.resource
             : scope.items.find((candidate: any) => String(BaseResources.extractPrimitiveValue(candidate.id) ?? '') === id)
           if (!item) return false
+          const candidateUpdates = baseline ? { ...baseline, ...updates } : updates
+          const changedInput = (field: string) => updates[field] !== undefined &&
+            (!baseline || JSON.stringify(BaseResources.extractPrimitiveValue(updates[field])) !== JSON.stringify(baseline[field]))
 
           if (menuTarget?.cacheOnly) {
             const before = item.getSaveData()
             const descriptor = registeredResourceInstanceDescriptor(item)
             if (!descriptor || !isResourceMenuMutationTargetCurrent(menuTarget)) return false
-            const candidate = buildResourceMenuEditCandidate(menuTarget, updates)
+            const candidate = buildResourceMenuEditCandidate(menuTarget, candidateUpdates)
             const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
-              field => updates[field] !== undefined,
+              changedInput,
             )
             if (hasCoverUpdate) {
               const processedItem = await coverManager.processCoverForResource(candidate, descriptor.pageType, menuTarget.id)
               if (!isResourceMenuMutationTargetCurrent(menuTarget)) return false
               if (processedItem) Object.assign(candidate, processedItem)
             }
-            if (updates.resourcePath && isElectronEnvironment.value) {
+            if (changedInput('resourcePath') && isElectronEnvironment.value) {
               const candidateItem: any = candidate
               const cardConfig = candidateItem.constructor?.cardDisplayConfig ||
                 (typeof candidateItem.constructor?.getCardDisplayConfig === 'function'
@@ -4899,11 +5042,17 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
                 if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(menuTarget)) {
                   return { persisted: false, projected: false }
                 }
-                await saver.saveResourceCandidate(item, candidateData)
+                let persisted = candidateData
+                if (baseline) {
+                  persisted = await saver.saveGuardedEdit(item, candidateData, buildEditGuard(baseline, candidateData),
+                    committed => buildResourceModelCandidate(item, committed).getSaveData())
+                } else {
+                  await saver.saveResourceCandidate(item, candidateData)
+                }
                 if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(menuTarget)) {
                   return { persisted: true, projected: false }
                 }
-                projectSavedCandidateToCache(menuTarget, before, candidateData)
+                projectSavedCandidateToCache(menuTarget, before, baseline ? stableCommittedFields(item, before, persisted) : persisted)
                 await refreshEditedFolderChild(menuTarget)
                 return { persisted: true, projected: true }
               })
@@ -4930,9 +5079,9 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
           try {
             const result = await enqueueResourceViewWrite(scope, async currentScope => {
               if (!isBatchSaveScopeCurrent(currentScope) || !isCapturedTargetCurrent()) return false
-              let candidate = buildResourceModelCandidate(item, updates)
+              let candidate = buildResourceModelCandidate(item, candidateUpdates)
               const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
-                field => updates[field] !== undefined,
+                changedInput,
               )
               if (hasCoverUpdate) {
                 const coverPatch = await coverManager.processCoverForResource(
@@ -4944,7 +5093,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
                 if (coverPatch) candidate = buildResourceModelCandidate(candidate, coverPatch)
               }
 
-              if (updates.resourcePath && isElectronEnvironment.value) {
+              if (changedInput('resourcePath') && isElectronEnvironment.value) {
                 const candidateItem: any = candidate
                 const cardConfig = candidateItem.constructor?.cardDisplayConfig ||
                   (typeof candidateItem.constructor?.getCardDisplayConfig === 'function'
@@ -4967,16 +5116,24 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
               const before = item.getSaveData()
               const candidateData = candidate.getSaveData()
               const modelFieldPatch = menuTarget ? null : buildResourceModelFieldPatch(item, candidate, candidateData)
-              if (isFolderWindow.value) {
+              let persisted = candidateData
+              if (baseline) {
+                persisted = await scopedSaver.saveGuardedEdit(item, candidateData, buildEditGuard(baseline, candidateData),
+                  committed => buildResourceModelCandidate(item, committed).getSaveData())
+              } else if (isFolderWindow.value) {
                 await scopedSaver.saveResourceCandidate(item, candidateData)
               } else {
                 await scopedSaver.saveDirtyResources([candidate])
               }
 
               if (isCapturedTargetCurrent()) {
-                if (menuTarget) projectSavedCandidateToCache(menuTarget, before, candidateData)
+                const projection = baseline ? stableCommittedFields(item, before, persisted) : persisted
+                if (menuTarget) projectSavedCandidateToCache(menuTarget, before, projection)
                 else {
-                  for (const patch of modelFieldPatch ?? []) {
+                  const patches = baseline
+                    ? buildResourceModelFieldPatch(item, buildResourceModelCandidate(item, projection), projection)
+                    : modelFieldPatch ?? []
+                  for (const patch of patches) {
                     if (isResourceModelFieldPatchCurrent(patch)) {
                       Reflect.set(patch.target, patch.key, resourceModelFieldPatchValue(patch))
                     }
@@ -5099,6 +5256,18 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       //   ]
       // }
     })
+
+    watch(resourcePage.editForm, (form) => {
+      if (!form) return
+      const id = BaseResources.extractPrimitiveValue(form.id)
+      const type = BaseResources.extractPrimitiveValue(form.resourceType)
+      const target = menuEditTarget.value?.resource ?? items.value.find(item =>
+        item instanceof BaseResources && item.id.value === id && item.resourceType.value === type,
+      )
+      if (target instanceof BaseResources && target.id.value === id && target.resourceType.value === type) {
+        editBaselines.set(form, JSON.parse(JSON.stringify(target.getSaveData())))
+      }
+    }, { flush: 'sync' })
 
     watch(resourcePage.showEditDialog, (visible) => {
       if (visible) return
@@ -5357,7 +5526,7 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
     /**
      * 详情面板 / 右键菜单 共用操作：根据 actionKey 执行对应逻辑，便于复用。
      */
-    const handleDetailActionImpl = (actionKey: string, item: any) => {
+    const handleDetailActionImpl = (actionKey: string, item: any, opener?: HTMLElement) => {
       switch (actionKey) {
         case 'open':
         case 'play':
@@ -5365,7 +5534,11 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
         case 'read-v2':
         case 'visit':
         case 'launch':
-          if (actionKey === 'read-v2') return handleResourceAction(item, { handlerName: 'openEpubReaderV2' })
+          if (actionKey === 'read-v2') {
+            const options = { handlerName: 'openEpubReaderV2' }
+            return opener ? handleResourceAction(item, options, opener) : handleResourceAction(item, options)
+          }
+          if (actionKey === 'read' && opener) return handleResourceAction(item, undefined, opener)
           return handleResourceAction(item)
         case 'launchWithLocale':
           return handleResourceAction(item, { handlerName: 'launchWithLocale' })
@@ -6118,6 +6291,23 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       // Phase 12: 订阅跨窗口收藏广播（主窗口与文件夹窗口两种 shell 均生效；
       // 必须在 scoped 分支 return 之前注册，onBeforeUnmount 释放）
       disposeFavoriteChanged = onFavoriteChanged(handleFavoriteBroadcast)
+      disposeResourceNameChanged = window.electronAPI?.onResourceNameChanged?.(handleResourceNameCommitted)
+      if (isFolderWindow.value) {
+        disposeScopedFoldersChanged = window.electronAPI?.onFoldersChanged?.(payload => {
+          const scope = props.folderWindowScope
+          if (!scope || payload?.changeType !== 'resources-moved' ||
+              !payload.affectedFolderIds?.includes(scope.folderId)) return
+          const detailId = primitiveWorkspaceResourceId(detailPanel.selectedItem.value)
+          void collection.loadScoped(scope.folderId).then(() => {
+            if (workspaceTabDisposed || props.folderWindowScope?.folderId !== scope.folderId) return
+            if (detailId && primitiveWorkspaceResourceId(detailPanel.selectedItem.value) === detailId) {
+              const replacement = items.value.find(item => primitiveWorkspaceResourceId(item) === detailId)
+              if (replacement) detailPanel.show(replacement)
+              else detailPanel.close()
+            }
+          }).catch(() => { /* Keep the current snapshot if the scoped read fails. */ })
+        })
+      }
 
       // 1. 加载页面数据（Round 22C6：读取/水合/提交唯一实现位于 useResourceCollection）
       const pageId = pageConfig.value?.id
@@ -6203,6 +6393,8 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       folderDialogFromPicker.value = false
       workspaceTabDisposed = true
       // Round 22C6: 作废旧请求，防 dispose 后晚到写入 items/flags/回调（幂等）
+      disposeResourceNameChanged?.()
+      disposeScopedFoldersChanged?.()
       collection.dispose()
       filterFacetRevision += 1
       if (filterFacetPublishTimer !== null) {

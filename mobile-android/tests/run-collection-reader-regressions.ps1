@@ -52,6 +52,45 @@ $renderPreviews = Get-JavaMethodBody $collectionView 'void renderPreviews(CoverL
 if ($renderPreviews.IndexOf('ResourceViews.loadVisible(loader, covers, visibleBounds);', [StringComparison]::Ordinal) -lt 0) {
     throw 'Registered collection covers must flow through the existing visible-cover loader.'
 }
+$categoryView = Get-Content -Raw -Encoding UTF8 (Join-Path $packageRoot 'CategoryBrowserView.java')
+$categoryTiles = Get-JavaMethodBody $categoryView 'private void addTile('
+if ($categoryTiles -notmatch 'new EqualHeightTileRow\(ui, columns, 8\)' -or
+        $categoryTiles -notmatch 'row\.addTile\(tile\);') {
+    throw 'Both category groups must use content-sized equal-height tile rows.'
+}
+$tileRow = Get-Content -Raw -Encoding UTF8 (Join-Path $packageRoot 'EqualHeightTileRow.java')
+if ($tileRow -notmatch 'setBaselineAligned\(false\);' -or
+        $tileRow -notmatch 'new LayoutParams\(0, MATCH, 1\)' -or
+        $tileRow -notmatch 'setWeightSum\(columns\);' -or
+        $tileRow -notmatch '\(columns - getChildCount\(\)\) \* gap') {
+    throw 'Tile rows must use uniform heights without baseline offsets and reserve unused columns and gaps.'
+}
+$fittingColumns = Get-JavaMethodBody $categoryView 'private int fittingColumns('
+$measureGrid = Get-JavaMethodBody $categoryView 'protected void onMeasure('
+if ($measureGrid -notmatch 'MeasureSpec\.getSize\(widthSpec\)' -or
+        $measureGrid -notmatch 'fittingColumns\(width\)' -or
+        $fittingColumns -notmatch 'getCompoundPaddingLeft\(\) - title\.getCompoundPaddingRight\(\)' -or
+        $fittingColumns -notmatch 'StaticLayout\.Builder\.obtain\(text, 0, text\.length\(\), title\.getPaint\(\), textWidth\)' -or
+        $fittingColumns -notmatch 'getLineCount\(\) > 3' -or
+        $categoryView -match 'screenWidthDp' -or
+        $categoryView -notmatch 'categoryTile\.addView\(tile, new LayoutParams\(0, MATCH, 1\)\);' -or
+        $categoryView -notmatch 'action\.addView\(browse, new FrameLayout\.LayoutParams') {
+    throw 'The collection grid must size both actions using the measured text budget and container.'
+}
+$readerView = Get-Content -Raw -Encoding UTF8 (Join-Path $packageRoot 'ReaderActivity.java')
+$styleControl = Get-JavaMethodBody $readerView 'void styleControl('
+if ($styleControl -notmatch 'state_enabled\},\s+controls\.shape\(Color\.TRANSPARENT, Color\.TRANSPARENT' -or
+        $styleControl -notmatch 'state_selected') {
+    throw 'Reader controls must use transparent disabled surfaces and style the current chapter.'
+}
+$novelView = Get-Content -Raw -Encoding UTF8 (Join-Path $packageRoot 'NovelReaderActivity.java')
+$drawer = Get-JavaMethodBody $novelView 'private void openDrawer('
+if ($drawer -notmatch 'bookmark\.offset <= chapter\.offset' -or
+        $drawer -notmatch 'bookmark\.offset > current\.offset' -or
+        $drawer -notmatch 'option\.setSelected\(selected\)' -or
+        $drawer -notmatch 'option\.setContentDescription') {
+    throw 'The current chapter must follow the loaded offset and expose its selection to accessibility.'
+}
 $sources = @(
     (Join-Path $PSScriptRoot 'android/media/MediaDataSource.java'),
     (Join-Path $supportRoot 'org/json/JSONException.java'),
@@ -70,3 +109,4 @@ if ($LASTEXITCODE -ne 0) { throw "Collection reader regressions exited with code
 & $java -classpath $classes 'io.github.sukeyase.myhub.mobile.RecentHandleRegression'
 if ($LASTEXITCODE -ne 0) { throw "Recent-handle regressions exited with code $LASTEXITCODE" }
 Write-Output 'Collection preview wiring regression passed: ready resource covers are registered for visible loading.'
+Write-Output 'Category tile row source contract passed.'

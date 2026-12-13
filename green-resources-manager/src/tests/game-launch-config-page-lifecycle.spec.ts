@@ -199,7 +199,9 @@ function collectProductionSeams(node: ts.Node): void {
     ts.isVariableDeclaration(node) &&
     ts.isIdentifier(node.name) &&
     requiredProductionNames.includes(node.name.text as (typeof requiredProductionNames)[number]) &&
-    !productionSnippets.has(node.name.text)
+    !productionSnippets.has(node.name.text) &&
+    (node.name.text !== 'resourceType' ||
+      (node.initializer && ts.isCallExpression(node.initializer) && isNamedCall(node.initializer, 'computed')))
   ) {
     if (!node.initializer) throw new Error('GenericResourceView declaration has no initializer: ' + node.name.text)
     productionSnippets.set(node.name.text, node.initializer.getText(productionSource))

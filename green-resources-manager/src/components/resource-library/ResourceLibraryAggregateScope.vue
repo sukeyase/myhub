@@ -380,6 +380,7 @@ import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
 import { useDossierDisguise } from '../dossier/useDossierDisguise'
 import { isFavoritableResourceType, isResourceFavorited } from '../../utils/favoriteStatus'
 import { useResourceCardFavorite } from '../../composables/useResourceCardFavorite'
+import { onFavoriteChanged } from '../../services/favoriteService'
 import { canOpenCoverStudio, resourceCoverTarget } from '../../composables/useCoverOverride'
 import { openUnifiedCoverStudio } from '../../composables/useUnifiedCoverStudio'
 import { buildResourceDeepLink, buildResourceLaunchLink, openFolderHit, showInFolderForHit } from '../../utils/searchResultActions'
@@ -474,11 +475,17 @@ const controller = useResourceLibraryAggregate({
 
 const disguised = useDossierDisguise()
 
+let disposeNameChange: (() => void) | undefined
+let disposeFavoriteChange: (() => void) | undefined
 onMounted(() => {
+  disposeNameChange = window.electronAPI?.onResourceNameChanged?.(controller.applyCommittedPatch)
+  disposeFavoriteChange = onFavoriteChanged(controller.applyCommittedPatch)
   void controller.load()
 })
 
 onBeforeUnmount(() => {
+  disposeNameChange?.()
+  disposeFavoriteChange?.()
   if (router) browseSessions.set(router, {
     selectedType: controller.selectedType.value,
     selectedTags: [...controller.selectedTags.value],

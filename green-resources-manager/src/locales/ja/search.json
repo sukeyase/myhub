@@ -11,6 +11,8 @@
     "grid": "グリッド"
   },
   "noResults": "一致する結果が見つかりません",
+  "noResultsAction": "検索し直す",
+  "noResultsHint": "別のキーワードを試すか、絞り込み条件を外してください。",
   "startSearch": "キーワードを入力するかタグを選んで検索を開始...",
   "filters": {
     "resourceClasses": "リソース大分類",

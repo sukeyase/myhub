@@ -29,68 +29,51 @@
  * ============================================================================
  */
 
-const { BrowserWindow, app } = require('electron')
+const { BrowserWindow, app, dialog } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 const { resolvePreloadPath } = require('../utils/resolve-preload-path')
 const { isPageAllowedForRole } = require('../utils/validate-sender-frame')
+const { installRendererRecovery } = require('./renderer-recovery')
 const smokeHooks = require('../smoke/smoke-hooks')
 
 // 主窗口实例
 let mainWindow = null
 let applicationExit = null
+const recoveries = new WeakMap()
 
 function setApplicationExitCoordinator(coordinator) {
   applicationExit = coordinator
 }
 
-// Startup work belongs to this BrowserWindow, never to a later singleton value.
+function getRendererRecovery(window) {
+  return recoveries.get(window)
+}
+
+// Recovery always loads the same entry as initial navigation.
 function startMainWindowContent(window, isDev, indexPath) {
-  let disposed = false
-  let retryTimer = null
-  const isCurrent = () => !disposed && mainWindow === window && !window.isDestroyed()
-  window.once('closed', () => {
-    disposed = true
-    if (retryTimer !== null) clearTimeout(retryTimer)
-    retryTimer = null
-  })
   window.once('ready-to-show', () => {
-    if (!isCurrent()) return
+    if (mainWindow !== window || window.isDestroyed()) return
     window.show()
     if (isDev) window.webContents.openDevTools()
   })
 
-  async function openDevelopment(retriesLeft) {
-    if (!isCurrent()) return
-    try {
-      await window.loadURL('http://localhost:5173')
-    } catch (error) {
-      console.error('[main-window] Development entry load failed:', error)
-      if (!isCurrent() || retriesLeft === 0) return
-      retryTimer = setTimeout(() => {
-        retryTimer = null
-        void openDevelopment(retriesLeft - 1)
-      }, 2000)
-    }
-  }
-
-  async function openProduction() {
-    if (!isCurrent()) return
-    const fs = require('fs')
-    try {
-      // The existing main-page policy admits only this canonical entry.
-      if (!fs.statSync(indexPath).isFile()) {
-        console.error('[main-window] Production entry is not a file:', indexPath)
-        return
-      }
-      await window.loadFile(indexPath)
-    } catch (error) {
-      console.error('[main-window] Production entry could not be opened:', indexPath, error)
-    }
-  }
-
-  if (isDev) void openDevelopment(1)
-  else void openProduction()
+  const recovery = installRendererRecovery({
+    window,
+    dialog,
+    label: '主窗口',
+    retryStartup: true,
+    requireHandshake: true,
+    load: async () => {
+      if (isDev) return window.loadURL('http://localhost:5173')
+      if (!require('fs').statSync(indexPath).isFile()) throw new Error('MAIN_ENTRY_NOT_FILE')
+      return window.loadFile(indexPath)
+    },
+    onUnavailable: () => applicationExit?.rendererUnavailable(window),
+    onDiscard: kind => applicationExit?.discardUnavailable(window, kind),
+  })
+  recoveries.set(window, recovery)
+  void recovery.open()
 }
 
 /**
@@ -248,6 +231,10 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
   // 处理窗口关闭事件（支持最小化到托盘）
   mainWindow.on('close', (event) => {
     if (applicationExit?.isWindowClosePermitted(mainWindow)) return
+    if (!appQuitRequested && applicationExit && getRendererRecovery(mainWindow)?.isUnavailable()) {
+      applicationExit.beforeWindowClose(event)
+      return
+    }
     const minimizeToTrayEnabled = getMinimizeToTrayEnabled ? getMinimizeToTrayEnabled() : false
     const tray = getSystemTray ? getSystemTray() : null
     // Round 21A：冒烟测试模式不拦截窗口关闭，否则 app.quit() 被最小化到托盘逻辑中止，
@@ -434,6 +421,7 @@ function registerIpcHandlers(ipcMain) {
 module.exports = {
   setApplicationExitCoordinator,
   createMainWindow,
+  getRendererRecovery,
   getMainWindow,
   showAndFocusMainWindow,
   registerIpcHandlers

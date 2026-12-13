@@ -46,6 +46,28 @@ function toolbarSearchProps(subject: VueWrapper): ToolbarSearchFixtureProps {
 }
 
 describe('Toolbar shared search field', () => {
+  it('shows the compact sort value while retaining the full option labels', async () => {
+    const subject = mountToolbar()
+    await subject.setProps({
+      items: [searchItem, { type: 'sort' }],
+      sortBy: 'name-asc',
+      sortOptions: [
+        { id: 'name-asc', label: '按名称排序' },
+        { id: 'name-desc', label: '按名称排序（降序）' },
+      ],
+    })
+    const trigger = subject.get('[role="combobox"]')
+    expect(trigger.text()).toBe('名称升')
+    expect(trigger.attributes('aria-label')).toContain('按名称排序')
+    await trigger.trigger('click')
+    expect(document.body.querySelector('[role="listbox"]')?.textContent).toContain('按名称排序（降序）')
+    await trigger.trigger('keydown', { key: 'ArrowDown' })
+    await trigger.trigger('keydown', { key: 'Enter' })
+    expect(subject.emitted('update:sortBy')).toEqual([['name-desc']])
+    await subject.setProps({ sortBy: 'name-desc' })
+    expect(trigger.text()).toBe('名称降')
+  })
+
   it('lets both resource searches use the shared field and clear-button focus styles', () => {
     const toolbar = readFileSync('src/components/Toolbar.vue', 'utf8')
     const folderTree = readFileSync('src/components/resource-library/ResourceLibraryFolderTree.vue', 'utf8')

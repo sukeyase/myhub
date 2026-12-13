@@ -1,8 +1,8 @@
 package io.github.sukeyase.myhub.mobile;
 
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -16,12 +16,13 @@ import java.util.function.Consumer;
 
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
 
+import static io.github.sukeyase.myhub.mobile.MobileUi.MATCH;
 import static io.github.sukeyase.myhub.mobile.MobileUi.MEDIUM;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 final class SettingsView extends LinearLayout {
     private final MobileUi ui;
-    private final LinearLayout appearanceRow;
+    private final SettingsRow appearanceRow;
     private final TextView appearanceSummary;
     private final TextView connectionSummary;
     private final TextView playbackStatus;
@@ -38,10 +39,12 @@ final class SettingsView extends LinearLayout {
         this.ui = ui;
         this.expanded = expanded;
         setOrientation(VERTICAL);
+        Configuration configuration = getResources().getConfiguration();
+        boolean stackedLabels = configuration.screenWidthDp <= 360 || configuration.fontScale >= 1.3f;
 
         LinearLayout appearance = ui.card(4);
-        appearanceRow = row("个性化", Icon.PALETTE);
-        appearanceSummary = summary(appearanceRow);
+        appearanceRow = new SettingsRow(ui, "个性化", Icon.PALETTE, stackedLabels);
+        appearanceSummary = appearanceRow.summary;
         appearanceArrow = new IconView(ui.context, Icon.DOWN, ui.colors.muted, 17);
         appearanceRow.addView(appearanceArrow, new LayoutParams(ui.dp(23), ui.dp(26)));
         makeAction(appearanceRow, () -> onExpand.accept(!this.expanded));
@@ -51,12 +54,12 @@ final class SettingsView extends LinearLayout {
         panel.setPaddingRelative(ui.dp(10), 0, ui.dp(10), ui.dp(8));
         ui.add(panel, ui.divider(0), 0);
         ui.add(panel, ui.heading("主题", 17), 9);
+        ui.add(panel, ui.text("浅色和深色跟随手机系统。", 13, ui.colors.muted), 5);
         choices[0] = new Choice(ui, "follow", "跟随电脑", "", dark, onTheme);
-        choices[1] = new Choice(ui, "a", "主题 A", "雪景蓝", dark, onTheme);
-        choices[2] = new Choice(ui, "b", "主题 B", "浅暖绿", dark, onTheme);
-        choices[3] = new Choice(ui, "d", "主题 D", "雾蓝紫", dark, onTheme);
+        choices[1] = new Choice(ui, "a", "绯雪", "冰蓝与银白", dark, onTheme);
+        choices[2] = new Choice(ui, "b", "日代千鹤", "奶油纸感与鼠尾草", dark, onTheme);
+        choices[3] = new Choice(ui, "d", "马剃天爱星", "湖光与雾紫", dark, onTheme);
         for (Choice choice : choices) ui.add(panel, choice, 5);
-        ui.add(panel, ui.text("浅色和深色跟随手机系统。", 13, ui.colors.muted), 8);
         themeOptions = panel;
         ui.add(appearance, panel, 0);
         ui.add(this, appearance, 0);
@@ -74,48 +77,55 @@ final class SettingsView extends LinearLayout {
         ui.add(playback, playbackStatus, 6);
         ui.add(this, playback, 10);
 
-        LinearLayout connection = row("手机连接", Icon.LINK);
-        connectionSummary = summary(connection);
+        SettingsRow connection = new SettingsRow(ui, "手机连接", Icon.LINK, stackedLabels);
+        connectionSummary = connection.summary;
         connection.addView(new IconView(ui.context, Icon.NEXT, ui.colors.muted, 17),
                 new LayoutParams(ui.dp(23), ui.dp(26)));
         makeAction(connection, onConnection);
         ui.add(this, connection, 10);
 
-        LinearLayout about = row("版本信息", Icon.OTHER);
-        summary(about).setText(version);
+        SettingsRow about = new SettingsRow(ui, "版本信息", Icon.OTHER, stackedLabels);
+        about.summary.setText(version);
         about.setBackground(ui.shape(ui.colors.surface, ui.colors.border, 14));
         ui.add(this, about, 10);
     }
 
-    private LinearLayout row(String title, Icon icon) {
-        LinearLayout row = new LinearLayout(ui.context) {
-            @Override
-            public CharSequence getAccessibilityClassName() {
-                return isClickable() ? Button.class.getName() : super.getAccessibilityClassName();
-            }
-        };
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(ui.dp(56));
-        row.setPaddingRelative(ui.dp(10), ui.dp(6), ui.dp(8), ui.dp(6));
-        IconView tile = new IconView(ui.context, icon, ui.colors.editorialAccent, 21);
-        tile.setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 10));
-        row.addView(tile, new LayoutParams(ui.dp(36), ui.dp(36)));
-        TextView text = ui.text(title, 17, ui.colors.ink);
-        text.setTypeface(MEDIUM);
-        LayoutParams label = new LayoutParams(0, WRAP, 1);
-        label.setMarginStart(ui.dp(10));
-        row.addView(text, label);
-        return row;
-    }
+    private static final class SettingsRow extends LinearLayout {
+        final TextView summary;
 
-    private TextView summary(LinearLayout row) {
-        TextView label = ui.text("", 13, ui.colors.muted);
-        label.setGravity(Gravity.END);
-        label.setMaxLines(2);
-        LayoutParams params = new LayoutParams(WRAP, WRAP);
-        params.setMarginEnd(ui.dp(4));
-        row.addView(label, params);
-        return label;
+        SettingsRow(MobileUi ui, String title, Icon icon, boolean stackedLabels) {
+            super(ui.context);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(ui.dp(56));
+            setPaddingRelative(ui.dp(10), ui.dp(6), ui.dp(8), ui.dp(6));
+            IconView tile = new IconView(ui.context, icon, ui.colors.editorialAccent, 21);
+            tile.setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 10));
+            addView(tile, new LayoutParams(ui.dp(36), ui.dp(36)));
+
+            LinearLayout labels = new LinearLayout(ui.context);
+            labels.setOrientation(stackedLabels ? VERTICAL : HORIZONTAL);
+            labels.setGravity(Gravity.CENTER_VERTICAL);
+            LayoutParams group = new LayoutParams(0, WRAP, 1);
+            group.setMarginStart(ui.dp(10));
+            group.setMarginEnd(ui.dp(4));
+            addView(labels, group);
+
+            TextView text = ui.text(title, 17, ui.colors.ink);
+            text.setTypeface(MEDIUM);
+            labels.addView(text, stackedLabels ? new LayoutParams(MATCH, WRAP) : new LayoutParams(0, WRAP, 1));
+
+            summary = ui.text("", 13, ui.colors.muted);
+            summary.setGravity(stackedLabels ? Gravity.START : Gravity.END);
+            if (!stackedLabels) summary.setMaxLines(2);
+            LayoutParams summaryParams = new LayoutParams(stackedLabels ? MATCH : WRAP, WRAP);
+            if (!stackedLabels) summaryParams.setMarginStart(ui.dp(4));
+            labels.addView(summary, summaryParams);
+        }
+
+        @Override
+        public CharSequence getAccessibilityClassName() {
+            return isClickable() ? Button.class.getName() : super.getAccessibilityClassName();
+        }
     }
 
     private void makeAction(LinearLayout row, Runnable action) {
@@ -134,13 +144,17 @@ final class SettingsView extends LinearLayout {
 
     void render(MobileModel model, boolean appearanceExpanded) {
         setExpanded(appearanceExpanded);
-        boolean follows = "follow".equals(model.appearanceMode);
         String effective = themeLabel(model.themePack);
-        String appearance = follows ? "跟随电脑" : effective;
+        String appearance = "本机使用" + effective;
         if (!appearance.contentEquals(appearanceSummary.getText())) appearanceSummary.setText(appearance);
         String connected = model.session == null ? "未连接" : model.connectionUnavailable ? "暂不可用" : "已连接";
         if (!connected.contentEquals(connectionSummary.getText())) connectionSummary.setText(connected);
-        choices[0].setSubtitle("当前使用" + effective);
+        String supplied = model.suppliedDesktopTheme();
+        String followStatus = model.session == null ? "连接电脑后获取主题。"
+                : model.connectionUnavailable ? "暂时无法获取电脑主题。"
+                : supplied.isEmpty() ? "尚未收到电脑主题。"
+                : "电脑提供" + themeLabel(supplied);
+        choices[0].setSubtitle(followStatus);
         for (Choice choice : choices) choice.setChecked(choice.mode.equals(model.appearanceMode));
         for (Choice choice : playbackChoices) choice.setChecked(choice.mode.equals(model.playbackMode));
         String playbackMessage = model.playbackSyncError;
@@ -187,29 +201,30 @@ final class SettingsView extends LinearLayout {
             setBackground(ui.toggleBackground(ui.colors.surface, ui.colors.border, ui.colors.primary, 12));
             setOnClickListener(view -> onSelect.accept(mode));
 
-            View swatch;
-            if (tileIcon != null || "follow".equals(mode)) {
-                swatch = new IconView(ui.context, tileIcon == null ? Icon.DEVICE : tileIcon,
-                        ui.colors.accentText, 18);
-                swatch.setBackground(ui.shape(ui.colors.primarySoft, ui.colors.border, 8));
-            } else {
-                MobilePalette sample = MobilePalette.of(mode, dark);
-                GradientDrawable thumbnail = ui.shape(sample.surface, ui.colors.border, 8);
-                thumbnail.setOrientation(GradientDrawable.Orientation.TL_BR);
-                thumbnail.setColors(new int[] { sample.surface, sample.primarySoft, sample.primary, sample.editorialAccent });
-                swatch = new View(ui.context);
-                swatch.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-                swatch.setBackground(thumbnail);
+            boolean character = tileIcon == null && !"follow".equals(mode);
+            LinearLayout header = this;
+            if (character) {
+                setOrientation(VERTICAL);
+                header = ui.row();
+                addView(header, new LayoutParams(MATCH, WRAP));
             }
-            addView(swatch, new LayoutParams(ui.dp(36), ui.dp(32)));
-            LinearLayout labels = ui.weightedColumn(this, 1, 10);
+            View swatch = character ? ui.roleMark(24, MobilePalette.of(mode, dark))
+                    : new IconView(ui.context, tileIcon == null ? Icon.DEVICE : tileIcon,
+                            ui.colors.accentText, 18);
+            if (!character) swatch.setBackground(ui.shape(ui.colors.primarySoft, ui.colors.border, 8));
+            header.addView(swatch, new LayoutParams(ui.dp(36), ui.dp(32)));
+            LinearLayout labels = ui.weightedColumn(header, 1, 10);
             labels.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             TextView headline = ui.text(title, 16, ui.colors.ink);
             headline.setTypeface(MEDIUM);
             ui.add(labels, headline, 0);
             subtitle = ui.text(description, 13, ui.colors.muted);
             ui.add(labels, subtitle, 0);
-            setSubtitle(description);
+            if (character) {
+                setContentDescription(themeLabel(mode) + " · " + title + "，浅色与深色预览");
+            } else {
+                setSubtitle(description);
+            }
 
             indicator = new RadioButton(ui.context);
             indicator.setButtonTintList(new ColorStateList(
@@ -221,7 +236,21 @@ final class SettingsView extends LinearLayout {
             indicator.setBackground(null);
             indicator.setMinWidth(0);
             indicator.setMinimumWidth(0);
-            addView(indicator, new LayoutParams(ui.dp(30), WRAP));
+            header.addView(indicator, new LayoutParams(ui.dp(30), WRAP));
+
+            if (character) {
+                LinearLayout scenes = ui.row();
+                scenes.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                scenes.setBackground(ui.shape(ui.colors.border, Color.TRANSPARENT, 8));
+                scenes.setClipToOutline(true);
+                scenes.addView(new ThemeArtView(ui, mode, false, RoleSceneCrop.Frame.PREVIEW), new LayoutParams(0, MATCH, 1));
+                LayoutParams night = new LayoutParams(0, MATCH, 1);
+                night.setMarginStart(ui.dp(2));
+                scenes.addView(new ThemeArtView(ui, mode, true, RoleSceneCrop.Frame.PREVIEW), night);
+                LayoutParams preview = new LayoutParams(MATCH, ui.dp(108));
+                preview.topMargin = ui.dp(4);
+                addView(scenes, preview);
+            }
         }
 
         void setChecked(boolean checked) {

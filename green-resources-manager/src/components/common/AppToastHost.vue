@@ -49,9 +49,8 @@ function removeToast(id: number) {
 
 function showToast(options: NotificationOptions = {}): number {
   if (disposed) return 0
-  const id = nextId++
   const toast: Notification = {
-    id,
+    id: nextId,
     type: options.type || 'info',
     title: options.title || '通知',
     message: options.message || '',
@@ -60,6 +59,16 @@ function showToast(options: NotificationOptions = {}): number {
     persistent: options.persistent ?? false,
   }
 
+  if (toast.type === 'info' && !toast.persistent) {
+    const existing = toasts.value.find(active =>
+      active.type === toast.type && !active.persistent &&
+      active.title === toast.title && active.message === toast.message,
+    )
+    if (existing) return existing.id
+  }
+
+  nextId += 1
+  const { id } = toast
   toasts.value.push(toast)
   if (!toast.persistent) timers.set(id, setTimeout(() => removeToast(id), toast.duration))
   return id
@@ -96,6 +105,7 @@ defineExpose({
   >
     <TransitionGroup
       name="toast"
+      :css="!inline"
       tag="div"
       class="fun-notification-list"
       aria-live="polite"
@@ -163,6 +173,7 @@ defineExpose({
 
 .fun-notification-container--inline-active {
   height: auto;
+  min-height: var(--toast-rail-cap);
   max-height: var(--toast-rail-cap);
   padding: var(--toast-rail-padding) var(--spacing-md);
 }
@@ -204,7 +215,6 @@ defineExpose({
 }
 
 .fun-notification-container--inline .fun-notification-toast {
-  min-height: 4rem;
   flex: 0 0 auto;
   overflow: visible;
 }

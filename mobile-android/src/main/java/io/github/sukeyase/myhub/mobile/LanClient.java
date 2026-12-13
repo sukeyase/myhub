@@ -30,8 +30,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLException;
 
 final class LanClient {
+    private static final String VISUAL_READER_CAPABILITY = "visual-reader-v1";
+    private static final int MAX_IMAGE_BYTES = 20 * 1024 * 1024;
     private static final int MAX_BODY_BYTES = 512 * 1024;
     private static final Pattern PAIRED_HANDLE = Pattern.compile("[A-Za-z0-9_-]{22}");
     private static final String RECENT_HANDLES_CAPABILITY = "recent-handles-v1";
@@ -68,11 +71,11 @@ final class LanClient {
             throw new JSONException("Invalid playback library identity");
         }
         return new Session(endpoint, token, supportsRecentHandleAck(serverCapabilityNames),
-                playbackSyncEnabled, playbackSyncEnabled ? libraryId : "");
+                playbackSyncEnabled, libraryId, supports(serverCapabilityNames, VISUAL_READER_CAPABILITY));
     }
 
     static List<String> pairClientCapabilities() {
-        return java.util.Arrays.asList(RECENT_HANDLES_CAPABILITY, PLAYBACK_SYNC_CAPABILITY);
+        return java.util.Arrays.asList(RECENT_HANDLES_CAPABILITY, PLAYBACK_SYNC_CAPABILITY, VISUAL_READER_CAPABILITY);
     }
 
     static boolean supportsRecentHandleAck(Iterable<String> serverCapabilities) {
@@ -139,21 +142,40 @@ final class LanClient {
 
     static CollectionPage collections(Session session, String category, int page)
             throws IOException, JSONException, ApiError {
+        return collections(session, category, page, "");
+    }
+
+    static CollectionPage collections(Session session, String category, int page, String creator)
+            throws IOException, JSONException, ApiError {
         if (page < 1) throw new JSONException("Invalid collection page");
         String categoryFilter = category == null ? "" : category;
         if (categoryFilter.length() > 512) throw new JSONException("Invalid collection category");
         String path = "/api/collections?category=" + URLEncoder.encode(categoryFilter, "UTF-8")
                 + "&page=" + page;
+        if (session.visualReaderEnabled && !creator.isEmpty()) {
+            path += "&creator=" + URLEncoder.encode(creator, "UTF-8");
+        }
         return CollectionPage.readRoot(request(session.endpoint, path, "GET", session.token, null));
     }
 
     static CollectionPage collection(Session session, String collectionId, int page)
             throws IOException, JSONException, ApiError {
+        return collection(session, collectionId, page, "");
+    }
+
+    static CollectionPage collection(Session session, String collectionId, int page, String media)
+            throws IOException, JSONException, ApiError {
         if (!PAIRED_HANDLE.matcher(collectionId == null ? "" : collectionId).matches() || page < 1) {
             throw new JSONException("Invalid collection identifier");
         }
-        return CollectionPage.readDetails(request(session.endpoint,
-                "/api/collection/" + collectionId + "?page=" + page,
+        String path = "/api/collection/" + collectionId + "?page=" + page;
+        if (session.visualReaderEnabled && !media.isEmpty()) {
+            if (!java.util.Arrays.asList("images", "gif", "video").contains(media)) {
+                throw new JSONException("Invalid collection media filter");
+            }
+            path += "&media=" + media;
+        }
+        return CollectionPage.readDetails(request(session.endpoint, path,
                 "GET", session.token, null), collectionId);
     }
 
@@ -389,6 +411,164 @@ final class LanClient {
         return "/api/resources/" + resourceId + "/playback";
     }
 
+    private static String readerPath(Session session, String kind, String handle) throws JSONException {
+        if (session == null || !session.visualReaderEnabled
+                || !PAIRED_HANDLE.matcher(handle == null ? "" : handle).matches()) {
+            throw new JSONException("Invalid reader request");
+        }
+        return "/api/" + kind + "/" + handle;
+    }
+
+    static int albumPageCount(Session session, String handle) throws IOException, JSONException, ApiError {
+        String path = readerPath(session, "album", handle);
+        JSONObject response = request(session.endpoint, path, "GET", session.token, null);
+        return readAlbumPageCount(response);
+    }
+
+    static int readAlbumPageCount(JSONObject response) throws JSONException {
+        int count = readRequiredCount(response, "pageCount");
+        JSONArray pages = response.getJSONArray("pages");
+        if (count == 0 || count != pages.length()) throw new JSONException("Invalid album size");
+        for (int index = 0; index < count; index++) {
+            if (readRequiredCount(pages.getJSONObject(index), "index") != index) {
+                throw new JSONException("Invalid album order");
+            }
+        }
+        return count;
+    }
+
+    static JSONObject textChunk(Session session, String handle, int offset)
+            throws IOException, JSONException, ApiError {
+        if (offset < 0) throw new JSONException("Invalid text offset");
+        String path = readerPath(session, "text", handle) + "?offset=" + offset;
+        return request(session.endpoint, path, "GET", session.token, null);
+    }
+
+    static byte[] readerImage(Session session, String handle, int albumPage)
+            throws IOException, JSONException, ApiError {
+        try {
+            return readerImage(session, handle, albumPage, null);
+        } catch (ImageReadFailure failure) {
+            throw failure.error;
+        }
+    }
+
+    interface ImageObserver {
+        void opened();
+        void pinVerified();
+        void responseFailed(IOException error);
+        void response(int status);
+        void reading();
+        void streamOpened();
+        void read(int count);
+        void readFailed(int count);
+    }
+
+    interface ImageRequest { byte[] get() throws Exception; }
+    interface ImageResponseCode { int get() throws IOException; }
+
+    enum ImageReadStage { HEAD, BODY }
+
+    static byte[] recoverImageRead(ImageRequest first, ImageRequest retry,
+                                   java.util.function.BooleanSupplier current,
+                                   java.util.function.Consumer<ImageReadStage> retrying)
+            throws Exception {
+        try {
+            return first.get();
+        } catch (ImageReadFailure failure) {
+            if (!canRetryImageRead(failure.error) || !current.getAsBoolean()) throw failure.error;
+            if (retrying != null) retrying.accept(failure.stage);
+        }
+        try {
+            return retry.get();
+        } catch (ImageReadFailure failure) {
+            throw failure.error;
+        }
+    }
+
+    private static boolean canRetryImageRead(SSLException error) {
+        if (Thread.currentThread().isInterrupted() || LanEndpoint.isSecureVerificationFailure(error)) {
+            return false;
+        }
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedIOException || cause instanceof InterruptedException) return false;
+        }
+        return true;
+    }
+
+    private static final class ImageReadFailure extends IOException {
+        final SSLException error;
+        final ImageReadStage stage;
+        final int bytesRead;
+
+        ImageReadFailure(SSLException error, ImageReadStage stage, int bytesRead) {
+            super(error);
+            this.error = error;
+            this.stage = stage;
+            this.bytesRead = bytesRead;
+        }
+    }
+
+    static byte[] readerImage(Session session, String handle, int albumPage,
+                              ImageObserver observer)
+            throws IOException, JSONException, ApiError {
+        String path = albumPage < 0 ? readerPath(session, "image", handle)
+                : readerPath(session, "album", handle) + "/page/" + albumPage;
+        java.util.concurrent.atomic.AtomicBoolean pinVerified = new java.util.concurrent.atomic.AtomicBoolean();
+        HttpURLConnection connection = open(session.endpoint, path, "GET", session.token, () -> {
+            pinVerified.set(true);
+            if (observer != null) observer.pinVerified();
+        });
+        connection.setRequestProperty("Accept", "image/*");
+        connection.setRequestProperty("Accept-Encoding", "identity");
+        try {
+            if (observer != null) observer.opened();
+            int status = readImageResponseCode(connection::getResponseCode, pinVerified::get, observer);
+            if (observer != null) observer.response(status);
+            if (status != 200) throw new ApiError(status, "");
+            String contentType = connection.getContentType();
+            String mime = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+            if (!java.util.Arrays.asList("image/png", "image/jpeg", "image/gif", "image/webp",
+                    "image/bmp", "image/avif", "image/x-ms-bmp", "image/x-icon",
+                    "image/vnd.microsoft.icon").contains(mime)
+                    || connection.getContentLengthLong() > MAX_IMAGE_BYTES) {
+                throw new IOException("Invalid image response");
+            }
+            if (observer != null) observer.reading();
+            try (InputStream stream = connection.getInputStream()) {
+                if (observer != null) observer.streamOpened();
+                byte[] bytes = readImageBody(stream, observer);
+                if (observer != null) observer.read(bytes.length);
+                return bytes;
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    static int readImageResponseCode(ImageResponseCode responseCode,
+                                     java.util.function.BooleanSupplier pinVerified,
+                                     ImageObserver observer) throws IOException {
+        try {
+            return responseCode.get();
+        } catch (IOException error) {
+            if (observer != null) observer.responseFailed(error);
+            if (error instanceof SSLException && pinVerified.getAsBoolean()) {
+                throw new ImageReadFailure((SSLException) error, ImageReadStage.HEAD, 0);
+            }
+            throw error;
+        }
+    }
+
+    static byte[] readImageBody(InputStream stream, ImageObserver observer) throws IOException {
+        try {
+            return readBytes(stream, MAX_IMAGE_BYTES, true);
+        } catch (ImageReadFailure failure) {
+            if (observer != null) observer.readFailed(failure.bytesRead);
+            throw failure;
+        }
+    }
+
     static byte[] cover(Session session, String coverId) throws IOException {
         if (!PAIRED_HANDLE.matcher(coverId).matches()) return null;
         HttpURLConnection connection =
@@ -415,12 +595,17 @@ final class LanClient {
 
     private static HttpURLConnection open(LanEndpoint endpoint, String path, String method, String token)
             throws IOException {
+        return open(endpoint, path, method, token, null);
+    }
+
+    private static HttpURLConnection open(LanEndpoint endpoint, String path, String method, String token,
+                                          Runnable pinVerified) throws IOException {
         if (endpoint == null) throw new IOException("LAN endpoint is unavailable");
         URL url = endpoint.url(path);
         HttpURLConnection connection;
         if (endpoint.isPinnedHttps()) {
             HttpsURLConnection secure = (HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
-            secure.setSSLSocketFactory(endpoint.createPinnedSocketFactory());
+            secure.setSSLSocketFactory(endpoint.createPinnedSocketFactory(pinVerified));
             connection = secure;
         } else if (endpoint.isLegacyHttp()) {
             connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
@@ -487,13 +672,28 @@ final class LanClient {
     }
 
     private static byte[] readBytes(InputStream stream) throws IOException {
+        return readBytes(stream, MAX_BODY_BYTES);
+    }
+
+    private static byte[] readBytes(InputStream stream, int maximum) throws IOException {
+        return readBytes(stream, maximum, false);
+    }
+
+    private static byte[] readBytes(InputStream stream, int maximum, boolean imageBody) throws IOException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[4096];
-        int bytes;
-        while ((bytes = stream.read(buffer)) != -1) {
+        while (true) {
+            int bytes;
+            try {
+                bytes = stream.read(buffer);
+            } catch (SSLException error) {
+                if (imageBody) throw new ImageReadFailure(error, ImageReadStage.BODY, output.size());
+                throw error;
+            }
+            if (bytes < 0) break;
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-            if (output.size() + bytes > MAX_BODY_BYTES || System.nanoTime() > deadline) {
+            if (output.size() + bytes > maximum || System.nanoTime() > deadline) {
                 throw new IOException("Response exceeded the size or time limit");
             }
             output.write(buffer, 0, bytes);
@@ -507,6 +707,7 @@ final class LanClient {
         private final String token;
         final boolean recentHandleAckEnabled;
         final boolean playbackSyncEnabled;
+        final boolean visualReaderEnabled;
         final String libraryId;
 
         private Session(LanEndpoint endpoint, String token) {
@@ -519,13 +720,20 @@ final class LanClient {
 
         Session(LanEndpoint endpoint, String token, boolean recentHandleAckEnabled,
                 boolean playbackSyncEnabled, String libraryId) {
+            this(endpoint, token, recentHandleAckEnabled, playbackSyncEnabled, libraryId, false);
+        }
+
+        Session(LanEndpoint endpoint, String token, boolean recentHandleAckEnabled,
+                boolean playbackSyncEnabled, String libraryId, boolean visualReaderEnabled) {
             if (endpoint == null) throw new IllegalArgumentException("LAN endpoint is required");
             this.endpoint = endpoint;
             this.address = endpoint.origin();
             this.token = token;
             this.recentHandleAckEnabled = recentHandleAckEnabled;
             this.playbackSyncEnabled = playbackSyncEnabled && isPlaybackId(libraryId);
-            this.libraryId = this.playbackSyncEnabled ? libraryId : "";
+            this.visualReaderEnabled = visualReaderEnabled && endpoint.isPinnedHttps();
+            this.libraryId = (this.playbackSyncEnabled || this.visualReaderEnabled) && isPlaybackId(libraryId)
+                    ? libraryId : "";
         }
     }
 
@@ -981,15 +1189,17 @@ final class LanClient {
         final String coverId;
         final String resourceId;
         final int durationSeconds;
+        final String readerKind;
 
         private Resource(String name, String type, List<String> tags, String coverId,
-                         String resourceId, int durationSeconds) {
+                         String resourceId, int durationSeconds, String readerKind) {
             this.name = name;
             this.type = type;
             this.tags = tags;
             this.coverId = coverId;
             this.resourceId = resourceId;
             this.durationSeconds = durationSeconds;
+            this.readerKind = readerKind;
         }
 
         private static Resource read(JSONObject object) throws JSONException {
@@ -997,7 +1207,7 @@ final class LanClient {
             String resourceId = readHandle(object, "resourceId");
             return new Resource(object.getString("name"), object.getString("type"),
                     readTags(object), coverId, resourceId == null ? "" : resourceId,
-                    Math.max(0, object.optInt("durationSeconds", 0)));
+                    Math.max(0, object.optInt("durationSeconds", 0)), readReaderKind(object, "mediaKind"));
         }
     }
 
@@ -1010,10 +1220,12 @@ final class LanClient {
         final Boolean favorite;
         final String mediaKind;
         final PlaybackIdentity playbackIdentity;
+        final String readerKind;
+        final String readingId;
 
         private Detail(String name, String type, List<String> tags, String description,
                        String websiteUrl, Boolean favorite, String mediaKind,
-                       PlaybackIdentity playbackIdentity) {
+                       PlaybackIdentity playbackIdentity, String readerKind, String readingId) {
             this.name = name;
             this.type = type;
             this.tags = tags;
@@ -1022,10 +1234,12 @@ final class LanClient {
             this.favorite = favorite;
             this.mediaKind = mediaKind;
             this.playbackIdentity = playbackIdentity;
+            this.readerKind = readerKind;
+            this.readingId = readingId;
         }
 
         static Detail summary(Resource resource) {
-            return new Detail(resource.name, resource.type, resource.tags, "", "", null, "", null);
+            return new Detail(resource.name, resource.type, resource.tags, "", "", null, "", null, "", null);
         }
 
         private static Detail read(JSONObject object, String sessionLibraryId) throws JSONException {
@@ -1046,7 +1260,21 @@ final class LanClient {
             }
             return new Detail(object.getString("name"), type, readTags(object),
                     readText(object, "description"), url,
-                    favorite instanceof Boolean ? (Boolean) favorite : null, kind, identity);
+                    favorite instanceof Boolean ? (Boolean) favorite : null, kind, identity, readReaderKind(object, "readerKind"),
+                    readHandle(object, "readingId"));
+        }
+    }
+
+    private static String readReaderKind(JSONObject object, String key) {
+        String value = readText(object, key);
+        switch (value) {
+            case "image":
+            case "gif":
+            case "album":
+            case "text":
+                return value;
+            default:
+                return "";
         }
     }
 
@@ -1194,18 +1422,24 @@ final class LanClient {
         final Integer resources;
         final Integer members;
         final java.util.Map<String, Integer> roles;
+        final Integer still;
+        final Integer gif;
+        final Integer video;
 
         private CollectionCounts(Integer folders, Integer resources, Integer members,
-                                 java.util.Map<String, Integer> roles) {
+                                 java.util.Map<String, Integer> roles, JSONObject media) throws JSONException {
+            this.still = media == null ? null : readOptionalCount(media, "still");
+            this.gif = media == null ? null : readOptionalCount(media, "gif");
+            this.video = media == null ? null : readOptionalCount(media, "video");
             this.folders = folders;
             this.resources = resources;
             this.members = members;
             this.roles = Collections.unmodifiableMap(new LinkedHashMap<>(roles));
         }
 
-        private static CollectionCounts read(JSONObject object) throws JSONException {
+        private static CollectionCounts read(JSONObject object, JSONObject media) throws JSONException {
             if (object == null) return new CollectionCounts(null, null, null,
-                    Collections.<String, Integer>emptyMap());
+                    Collections.<String, Integer>emptyMap(), media);
             Integer folders = readOptionalCount(object, "folders");
             Integer resources = readOptionalCount(object, "resources");
             Integer members = readOptionalCount(object, "members");
@@ -1222,7 +1456,7 @@ final class LanClient {
                     roles.put(role, count);
                 }
             }
-            return new CollectionCounts(folders, resources, members, roles);
+            return new CollectionCounts(folders, resources, members, roles, media);
         }
     }
 
@@ -1238,10 +1472,13 @@ final class LanClient {
         final Resource resource;
         final String role;
         final Integer sortOrder;
+        final String creatorName;
+        final String readerKind;
 
         private CollectionItem(String kind, String title, String type, String pageId,
                                String collectionId, String coverId, CollectionCounts counts,
-                               String status, Resource resource, String role, Integer sortOrder) {
+                               String status, Resource resource, String role, Integer sortOrder,
+                               String creatorName, String readerKind) {
             this.kind = kind;
             this.title = title;
             this.type = type;
@@ -1253,6 +1490,8 @@ final class LanClient {
             this.resource = resource;
             this.role = role;
             this.sortOrder = sortOrder;
+            this.creatorName = creatorName;
+            this.readerKind = readerKind;
         }
 
         private static CollectionItem readSummary(JSONObject object) throws JSONException {
@@ -1266,7 +1505,8 @@ final class LanClient {
             return new CollectionItem(kind, title, readCollectionText(object, "type"),
                     readCollectionText(object, "pageId"),
                     collectionId, readOptionalHandle(object, "coverId"),
-                    readCollectionCounts(object), "", null, "", null);
+                    readCollectionCounts(object), "", null, "", null,
+                    readCollectionText(object, "creatorName"), "");
         }
 
         private static CollectionItem readChild(JSONObject object, String parentKind)
@@ -1298,8 +1538,10 @@ final class LanClient {
             }
             String type = resource == null ? "" : resource.type;
             String title = resource == null ? "" : resource.name;
+            String readerKind = readReaderKind(object, "mediaKind");
+            if (readerKind.isEmpty() && resource != null) readerKind = resource.readerKind;
             return new CollectionItem(kind, title, type, "", "", null, null,
-                    status, resource, role, sortOrder);
+                    status, resource, role, sortOrder, "", readerKind);
         }
     }
 
@@ -1316,11 +1558,12 @@ final class LanClient {
         final int number;
         final int pageSize;
         final List<CollectionItem> items;
+        final List<String> creators;
 
         private CollectionPage(String kind, String title, String type, String pageId,
                                String collectionId, String parentId, String coverId,
                                CollectionCounts counts, int total, int number, int pageSize,
-                               List<CollectionItem> items) {
+                               List<CollectionItem> items, List<String> creators) {
             this.kind = kind;
             this.title = title;
             this.type = type;
@@ -1333,6 +1576,7 @@ final class LanClient {
             this.number = number;
             this.pageSize = pageSize;
             this.items = Collections.unmodifiableList(new ArrayList<>(items));
+            this.creators = Collections.unmodifiableList(new ArrayList<>(creators));
         }
 
         private static CollectionPage readRoot(JSONObject object) throws JSONException {
@@ -1345,7 +1589,7 @@ final class LanClient {
             }
             return new CollectionPage("", "", "", "", "", "", null,
                     readCollectionCounts(object), numbers.total,
-                    numbers.page, numbers.pageSize, items);
+                    numbers.page, numbers.pageSize, items, readCreators(object));
         }
 
         private static CollectionPage readDetails(JSONObject object, String requestedId)
@@ -1373,7 +1617,7 @@ final class LanClient {
             }
             return new CollectionPage(kind, title, readCollectionText(object, "type"),
                     readCollectionText(object, "pageId"), collectionId, parentId, coverId,
-                    counts, numbers.total, numbers.page, numbers.pageSize, items);
+                    counts, numbers.total, numbers.page, numbers.pageSize, items, Collections.emptyList());
         }
     }
 
@@ -1419,11 +1663,23 @@ final class LanClient {
         return (String) value;
     }
 
+    private static List<String> readCreators(JSONObject object) throws JSONException {
+        JSONArray array = object.optJSONArray("creators");
+        if (array == null) return Collections.emptyList();
+        List<String> creators = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int index = 0; index < array.length(); index++) {
+            String creator = array.getString(index).trim();
+            if (!creator.isEmpty() && creator.length() <= 512 && seen.add(creator)) creators.add(creator);
+        }
+        return creators;
+    }
+
     private static CollectionCounts readCollectionCounts(JSONObject object) throws JSONException {
         Object value = object.opt("counts");
-        if (value == null || value == JSONObject.NULL) return CollectionCounts.read(null);
+        if (value == null || value == JSONObject.NULL) return CollectionCounts.read(null, object.optJSONObject("mediaCounts"));
         if (!(value instanceof JSONObject)) throw new JSONException("Invalid collection counts");
-        return CollectionCounts.read((JSONObject) value);
+        return CollectionCounts.read((JSONObject) value, object.optJSONObject("mediaCounts"));
     }
 
     private static String readRequiredHandle(JSONObject object, String key) throws JSONException {

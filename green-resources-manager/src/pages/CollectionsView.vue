@@ -17,7 +17,11 @@
       </template>
     </AppPageHeader>
 
-    <section class="grm-desktop-collections__media-groups" :aria-label="$t('collections.mediaGroups')">
+    <section
+      class="grm-desktop-collections__media-groups"
+      :class="{ 'grm-desktop-collections__media-groups--both-empty': showLegacyEmptyState }"
+      :aria-label="$t('collections.mediaGroups')"
+    >
       <header class="grm-desktop-collections__section-header">
         <h2>{{ $t('collections.mediaGroups') }}</h2>
         <span>{{ galleryGroups.length }} / {{ galleryTotal }}</span>
@@ -128,30 +132,52 @@
         <article
           v-for="c in collections"
           :key="c.id"
-          class="grm-desktop-collections__card"
+          class="grm-desktop-collections__legacy-tile"
+          @contextmenu.prevent="openLegacyMenu(c, $event)"
         >
-          <div v-if="c.thumbnail" class="grm-desktop-collections__thumbnail">
-            <img :src="resolveThumbnail(c.thumbnail)" :alt="c.name" loading="lazy" />
-          </div>
-          <div
-            v-else
-            class="grm-desktop-collections__thumbnail grm-desktop-collections__thumbnail-placeholder"
-            role="img"
-            :aria-label="$t('collections.noThumbnail')"
+          <button type="button"
+            class="grm-desktop-collections__card grm-desktop-collections__legacy-open"
+            :aria-label="$t('collections.openGroupDetail', { name: c.name })"
+            @click="showAddCollectionDialog($event, 'view', c)"
           >
-            <AppIcon name="video" decorative size="26" />
-            <span>{{ $t('collections.noThumbnail') }}</span>
-          </div>
-          <div class="grm-desktop-collections__meta">
-            <h3 class="grm-desktop-collections__title">{{ c.name }}</h3>
-            <p class="grm-desktop-collections__video-count">
-              <AppIcon name="video" decorative size="16" />
-              <span>{{ $t('collections.containsVideos', { count: c.videoIds?.length ?? 0 }) }}</span>
-            </p>
-          </div>
+            <span v-if="c.thumbnail" class="grm-desktop-collections__thumbnail">
+              <img :src="resolveThumbnail(c.thumbnail)" :alt="c.name" loading="lazy" />
+            </span>
+            <span
+              v-else
+              class="grm-desktop-collections__thumbnail grm-desktop-collections__thumbnail-placeholder"
+              role="img"
+              :aria-label="$t('collections.noThumbnail')"
+            >
+              <AppIcon name="video" decorative size="26" />
+              <span>{{ $t('collections.noThumbnail') }}</span>
+            </span>
+            <span class="grm-desktop-collections__meta">
+              <span class="grm-desktop-collections__title">{{ c.name }}</span>
+              <span class="grm-desktop-collections__video-count">
+                <AppIcon name="video" decorative size="16" />
+                <span>{{ $t('collections.containsVideos', { count: c.videoIds?.length ?? 0 }) }}</span>
+              </span>
+            </span>
+          </button>
+          <AppIconButton
+            icon="more" variant="glass" :label="$t('collections.legacyCollectionActions', { name: c.name })"
+            class="grm-desktop-collections__legacy-more"
+            aria-haspopup="menu" :aria-expanded="legacyMenu?.collection === c"
+            @click="openLegacyMenu(c, $event)"
+          />
         </article>
       </div>
     </div>
+
+    <AppContextMenu
+      :visible="Boolean(legacyMenu)"
+      :position="legacyMenu?.position"
+      :focus-trigger="legacyMenu?.trigger"
+      :menu-items="legacyMenuItems"
+      @item-click="selectLegacyAction"
+      @dismiss="closeLegacyMenu"
+    />
 
     <MediaGroupDetailPanel
       :visible="Boolean(selectedMediaGroup)"
@@ -179,7 +205,7 @@
           <header class="grm-desktop-collections__dialog-header">
             <div class="grm-desktop-collections__dialog-heading">
               <p class="grm-desktop-collections__dialog-context">{{ $t('views.collections.name') }}</p>
-              <h3 id="collections-dialog-title">{{ $t('collections.addCollection') }}</h3>
+              <h3 id="collections-dialog-title">{{ legacyDialogTitle }}</h3>
             </div>
             <AppIconButton icon="close" :label="$t('common.close')"
               class="grm-desktop-collections__icon-action" :disabled="isSavingCollection"
@@ -188,7 +214,20 @@
           </header>
 
           <div class="grm-desktop-collections__dialog-body">
+            <template v-if="legacyDialogMode === 'view'">
+              <p v-if="legacyCollection.description">{{ legacyCollection.description }}</p>
+              <ul v-if="legacyMembers.length" class="grm-desktop-collections__legacy-members">
+                <li v-for="(member, index) in legacyMembers" :key="index">
+                  {{ member.video?.name || $t('collections.unavailable') }}
+                </li>
+              </ul>
+              <p v-else>{{ $t('collections.noLegacyMembers') }}</p>
+            </template>
+            <p v-else-if="legacyDialogMode === 'delete'">
+              {{ $t('collections.confirmDeleteLegacyCollection', { name: legacyCollection.name }) }}
+            </p>
             <form
+              v-else
               class="grm-desktop-collections__form"
               :aria-busy="isSavingCollection ? 'true' : 'false'"
               @submit.prevent="addCollection"
@@ -223,7 +262,6 @@
                   :modelValue="actorsInput"
                   @update:modelValue="updateDraftField('actorsInput', $event)"
                   :placeholder="$t('collections.actorsPlaceholder')"
-                  @blur="parseActors"
                 />
 
                 <FormField
@@ -260,6 +298,14 @@
                     :title="$t('collections.selectVideosTitle')"
                     @update:selectedVideos="handleVideoSelection"
                   />
+                  <ul v-if="unavailableLegacyMembers.length" class="grm-desktop-collections__legacy-members">
+                    <li v-for="member in unavailableLegacyMembers" :key="member.index">
+                      {{ $t('collections.unavailable') }}
+                      <AppButton variant="soft" @click="removeUnavailableMember(member.index)">
+                        {{ $t('collections.removeLegacyMember') }}
+                      </AppButton>
+                    </li>
+                  </ul>
                 </div>
 
                 <FormField
@@ -292,13 +338,14 @@
               class="grm-desktop-collections__secondary-action"
               :disabled="isSavingCollection"
               @click="closeAddCollectionDialog"
-            >{{ $t('common.cancel') }}</AppButton>
+            >{{ $t(legacyDialogMode === 'view' ? 'common.close' : 'common.cancel') }}</AppButton>
             <AppButton
-              variant="solid" type="primary"
+              v-if="legacyDialogMode !== 'view'"
+              variant="solid" :type="legacyDialogMode === 'delete' ? 'danger' : 'primary'"
               class="grm-desktop-collections__primary-action"
               :disabled="isSavingCollection"
-              @click="addCollection"
-            >{{ $t('collections.createCollection') }}</AppButton>
+              @click="legacyDialogMode === 'delete' ? deleteLegacyCollection() : addCollection()"
+            >{{ $t(legacyDialogMode === 'delete' ? 'common.delete' : legacyDialogMode === 'edit' ? 'common.save' : 'collections.createCollection') }}</AppButton>
           </footer>
         </section>
       </div>
@@ -316,6 +363,7 @@ import AppSearchField from '../components/common/AppSearchField.vue'
 import AppButton from '../components/common/AppButton.vue'
 import AppIconButton from '../components/common/AppIconButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
+import AppContextMenu from '../components/common/AppContextMenu.vue'
 import { canOpenCoverStudio } from '../composables/useCoverOverride'
 import { openUnifiedCoverStudio } from '../composables/useUnifiedCoverStudio'
 import MediaCardCover from '../components/media-card/MediaCardCover.vue'
@@ -324,10 +372,37 @@ import coverManager from '../utils/CoverManager.ts'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { emitRendererEvent } from '../services/rendererEventBus'
 
+let pendingLegacyWrite = null
+
 export default {
   name: 'CollectionsView',
-  components: { AppPageHeader, AppSearchField, AppButton, AppIconButton, FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
+  components: { AppPageHeader, AppSearchField, AppButton, AppIconButton, AppContextMenu, FormField, VideoSelector, AppIcon, MediaCardCover, MediaGroupDetailPanel },
   computed: {
+    legacyMenuItems() {
+      return [
+        { key: 'view', icon: 'folder-open', label: this.$t('collections.openLegacyCollection') },
+        { key: 'edit', icon: 'edit', label: this.$t('collections.editLegacyCollection') },
+        { key: 'delete', icon: 'trash', label: this.$t('collections.deleteLegacyCollection') },
+      ]
+    },
+    legacyDialogTitle() {
+      if (this.legacyDialogMode === 'view') return this.legacyCollection.name
+      if (this.legacyDialogMode === 'edit') return this.$t('collections.editLegacyCollection')
+      if (this.legacyDialogMode === 'delete') return this.$t('collections.deleteLegacyCollection')
+      return this.$t('collections.addCollection')
+    },
+    videosById() {
+      return new Map(this.videos.map(video => [video.id, video]))
+    },
+    legacyMembers() {
+      return (this.legacyCollection?.videoIds ?? []).map(id => ({ video: this.videosById.get(id) }))
+    },
+    unavailableLegacyMembers() {
+      if (this.legacyDialogMode !== 'edit' || !this.legacyVideosLoaded) return []
+      return this.newCollection.videoIds
+        .map((id, index) => ({ id, index }))
+        .filter(member => !this.videosById.has(member.id))
+    },
     visibleCreators() {
       const query = this.mediaGroupSearch.trim().toLocaleLowerCase()
       const creators = [...new Set(this.galleryGroups.flatMap(group => [
@@ -382,6 +457,10 @@ export default {
       mediaGroupEventUnsubscribe: null,
       mediaGroupRefreshTimer: null,
       showAddDialog: false,
+      legacyDialogMode: 'create',
+      legacyCollection: null,
+      legacyMenu: null,
+      legacyVideosLoaded: false,
       legacyCollectionsLoadState: 'loading',
       isSavingCollection: false,
       saveFailed: false,
@@ -404,6 +483,7 @@ export default {
   async mounted() {
     this.disguiseMode = isDisguiseModeEnabled()
     window.addEventListener('disguise-mode-changed', this.syncDisguiseMode)
+    window.addEventListener('pointerdown', this.dismissLegacyMenuOutside)
     const bridge = window.electronAPI
     if (typeof bridge?.onMediaGroupsChanged === 'function') {
       this.mediaGroupEventUnsubscribe = bridge.onMediaGroupsChanged(() => {
@@ -428,10 +508,13 @@ export default {
     if (typeof this.mediaGroupEventUnsubscribe === 'function') this.mediaGroupEventUnsubscribe()
     this.mediaGroupEventUnsubscribe = null
     window.removeEventListener('disguise-mode-changed', this.syncDisguiseMode)
+    window.removeEventListener('pointerdown', this.dismissLegacyMenuOutside)
   },
   methods: {
     async loadLegacyCollections() {
       try {
+        if (pendingLegacyWrite) await pendingLegacyWrite
+        if (!this.isViewActive) return
         const collections = await saveManager.loadCollections()
         if (!this.isViewActive) return
         this.collections = collections
@@ -447,6 +530,7 @@ export default {
         await this.videoManager.loadVideos()
         if (!this.isViewActive) return
         this.videos = this.videoManager.getVideos()
+        this.legacyVideosLoaded = true
       } catch (e) {
         if (!this.isViewActive) return
         console.warn('加载视频列表失败（合集页可先不依赖）:', e)
@@ -578,8 +662,39 @@ export default {
       const group = this.galleryGroups.find(item => item.id === groupId)
       if (group) await this.openMediaGroup(group)
     },
-    showAddCollectionDialog(event) {
+    openLegacyMenu(collection, event) {
+      if (this.showAddDialog || this.isSavingCollection) return
+      const rightClick = event.type === 'contextmenu'
+      const trigger = rightClick
+        ? event.currentTarget.querySelector('.grm-desktop-collections__legacy-open')
+        : event.currentTarget
+      if (!rightClick && this.legacyMenu?.trigger === trigger) {
+        this.closeLegacyMenu(true)
+        return
+      }
+      const bounds = trigger.getBoundingClientRect()
+      const position = rightClick && (event.clientX || event.clientY)
+        ? { x: event.clientX, y: event.clientY }
+        : { x: bounds.left, y: bounds.bottom }
+      this.legacyMenu = { collection, trigger, position }
+    },
+    dismissLegacyMenuOutside(event) {
+      if (!this.legacyMenu || this.legacyMenu.trigger.contains(event.target)) return
+      if (!event.target.closest?.('.fun-context-menu')) this.closeLegacyMenu(false)
+    },
+    closeLegacyMenu(restoreFocus) {
+      const trigger = this.legacyMenu?.trigger
+      this.legacyMenu = null
+      if (restoreFocus && trigger?.isConnected) trigger.focus()
+    },
+    selectLegacyAction(item) {
+      if (!this.legacyMenu) return
+      const { collection, trigger } = this.legacyMenu
+      this.showAddCollectionDialog({ currentTarget: trigger }, item.key, collection)
+    },
+    showAddCollectionDialog(event, mode = 'create', collection = null) {
       if (this.isSavingCollection || !this.isViewActive || this.legacyCollectionsLoadState !== 'ready') return
+      this.closeLegacyMenu(false)
       this.dialogFocusToken += 1
       const focusToken = this.dialogFocusToken
       const trigger = event && event.currentTarget
@@ -587,13 +702,27 @@ export default {
         ? trigger
         : this.$refs.addCollectionButton?.$el
       this.resetNewCollection()
+      this.legacyDialogMode = mode
+      this.legacyCollection = collection
+      if (mode === 'edit') {
+        this.newCollection = {
+          name: collection.name ?? '',
+          series: collection.series ?? '',
+          description: collection.description ?? '',
+          thumbnail: collection.thumbnail ?? '',
+          actors: Array.isArray(collection.actors) ? [...collection.actors] : [],
+          tags: Array.isArray(collection.tags) ? [...collection.tags] : [],
+          videoIds: [...(collection.videoIds ?? [])],
+        }
+        this.actorsInput = this.newCollection.actors.join(', ')
+      }
       this.showAddDialog = true
       this.$nextTick(() => {
         if (!this.isViewActive || !this.showAddDialog || this.dialogFocusToken !== focusToken) return
         const dialog = this.$refs.dialogPanel
         const firstField = dialog && dialog.querySelector('input:not(:disabled), textarea:not(:disabled), select:not(:disabled)')
-        if (firstField) firstField.focus()
-        else if (dialog) dialog.focus()
+        const target = firstField || dialog?.querySelector('.grm-desktop-collections__dialog-footer .grm-desktop-collections__secondary-action') || dialog
+        target?.focus()
       })
     },
     closeAddCollectionDialog() {
@@ -601,6 +730,8 @@ export default {
       this.dialogFocusToken += 1
       const focusToken = this.dialogFocusToken
       this.showAddDialog = false
+      this.legacyDialogMode = 'create'
+      this.legacyCollection = null
       this.resetNewCollection()
       const trigger = this.dialogReturnFocus
       this.dialogReturnFocus = null
@@ -665,12 +796,6 @@ export default {
       this.tagsInput = ''
       this.saveFailed = false
     },
-    parseActors() {
-      if (this.isSavingCollection || !this.isViewActive) return
-      if (this.actorsInput.trim()) {
-        this.newCollection.actors = this.actorsInput.split(',').map(s => s.trim()).filter(Boolean)
-      }
-    },
     addTag() {
       if (this.isSavingCollection || !this.isViewActive) return
       const tag = this.tagsInput.trim()
@@ -687,6 +812,7 @@ export default {
       if (this.isSavingCollection || !this.isViewActive) return
       if (field === 'actorsInput') {
         this.actorsInput = value
+        this.newCollection.actors = value.split(',').map(actor => actor.trim()).filter(Boolean)
         return
       }
       if (field === 'tags') {
@@ -705,12 +831,17 @@ export default {
       if (this.isSavingCollection || !this.isViewActive) return
       this.newCollection.videoIds = Array.isArray(selectedVideoIds) ? [...selectedVideoIds] : []
     },
+    removeUnavailableMember(index) {
+      if (this.isSavingCollection || !this.isViewActive) return
+      this.newCollection.videoIds.splice(index, 1)
+    },
     async selectThumbnailFile() {
       if (this.isSavingCollection || !this.isViewActive) return
+      const focusToken = this.dialogFocusToken
       try {
         if (window.electronAPI && window.electronAPI.selectImageFile) {
           const filePath = await window.electronAPI.selectImageFile()
-          if (this.isSavingCollection || !this.isViewActive) return
+          if (this.isSavingCollection || !this.isViewActive || this.dialogFocusToken !== focusToken) return
           if (filePath) this.newCollection.thumbnail = filePath
         }
       } catch (e) {
@@ -718,19 +849,30 @@ export default {
       }
     },
     async addCollection() {
-      if (this.isSavingCollection || !this.isViewActive || this.legacyCollectionsLoadState !== 'ready') return
+      if (!this.showAddDialog || !['create', 'edit'].includes(this.legacyDialogMode) || this.isSavingCollection) return
       if (!this.newCollection.name || !this.newCollection.name.trim()) {
         alert('请填写合集名称')
         return
       }
       const payload = {
+        ...this.legacyCollection,
         ...this.newCollection,
         tags: [...this.newCollection.tags],
         actors: [...this.newCollection.actors],
         videoIds: [...this.newCollection.videoIds],
-        id: Date.now().toString() + Math.random().toString(36).slice(2, 8)
+        id: this.legacyCollection ? this.legacyCollection.id : Date.now().toString() + Math.random().toString(36).slice(2, 8)
       }
-      const candidateCollections = [payload, ...this.collections]
+      const candidateCollections = this.legacyCollection
+        ? this.collections.map(collection => collection === this.legacyCollection ? payload : collection)
+        : [payload, ...this.collections]
+      await this.persistLegacyCollections(candidateCollections)
+    },
+    async deleteLegacyCollection() {
+      if (!this.showAddDialog || this.legacyDialogMode !== 'delete') return
+      await this.persistLegacyCollections(this.collections.filter(collection => collection !== this.legacyCollection))
+    },
+    async persistLegacyCollections(candidateCollections) {
+      if (pendingLegacyWrite || this.isSavingCollection || !this.isViewActive || this.legacyCollectionsLoadState !== 'ready') return
       this.saveFailed = false
       this.isSavingCollection = true
       const pendingFocusToken = this.dialogFocusToken
@@ -739,14 +881,15 @@ export default {
         const dialog = this.$refs.dialogPanel
         if (dialog) dialog.focus()
       })
-      let saved = false
-      try {
-        saved = (await saveManager.saveCollections(candidateCollections)) === true
-      } catch (e) {
-        console.warn('保存合集失败:', e)
-      } finally {
-        if (this.isViewActive) this.isSavingCollection = false
-      }
+      pendingLegacyWrite = Promise.resolve()
+        .then(() => saveManager.saveCollections(candidateCollections))
+        .catch(error => {
+          console.warn('保存合集失败:', error)
+          return false
+        })
+      const saved = (await pendingLegacyWrite) === true
+      pendingLegacyWrite = null
+      if (this.isViewActive) this.isSavingCollection = false
 
       if (!this.isViewActive) return
       if (!saved) {
@@ -788,10 +931,30 @@ export default {
 }
 
 .grm-desktop-collections__media-groups { padding-block: var(--spacing-lg); border-bottom: 1px solid var(--border-color); }
+.grm-desktop-collections__media-groups--both-empty { border-bottom-color: transparent; }
 .grm-desktop-collections__section-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; margin: 0 auto 14px; }
 .grm-desktop-collections__section-header h2 { margin: 0; color: var(--text-primary); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
 .grm-desktop-collections__section-header > span { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .grm-desktop-collections__legacy-header { margin-bottom: 18px; }
+.grm-desktop-collections__legacy-tile { position: relative; min-width: 0; }
+.grm-desktop-collections__legacy-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.grm-desktop-collections__legacy-open:hover { border-color: var(--color-primary); }
+.grm-desktop-collections__legacy-open:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.grm-desktop-collections__legacy-open .grm-desktop-collections__meta { display: block; }
+.grm-desktop-collections__legacy-more { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; }
+.grm-desktop-collections__legacy-members { overflow-wrap: anywhere; }
 .grm-desktop-collections__search-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--page-toolbar-gap); width: 100%; margin: 0 auto 12px; }
 .grm-desktop-collections__search-label,.grm-desktop-collections__creator-search-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .grm-desktop-collections__creator-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; width: 100%; margin: 0 auto 16px; }
@@ -893,25 +1056,51 @@ export default {
 .grm-desktop-collections__empty-state {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: min(100%, 680px);
-  min-height: min(100%, 520px);
-  margin: 0 auto;
-  padding: 48px 24px;
-  text-align: center;
+  align-items: flex-start;
+  width: min(100%, 27rem);
+  margin: 1rem 0 0;
+  padding: clamp(1rem, 3vw, 2rem);
+  text-align: start;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
 }
 
 .grm-desktop-collections__empty-mark {
   display: grid;
   place-items: center;
-  width: 88px;
-  height: 88px;
-  margin-bottom: 24px;
-  border: 1px solid var(--border-color);
-  border-radius: 50%;
-  background: var(--bg-card);
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-bottom: 0.8rem;
   color: var(--color-primary);
+}
+
+.grm-desktop-collections__toolbar :deep(.app-page-header__leading) {
+  flex-grow: 0;
+}
+
+/* Back only the exposed labels and controls, leaving the scene visible. */
+.grm-desktop-collections__toolbar :deep(.app-page-header__leading),
+.grm-desktop-collections__section-header > :is(h2, span),
+.grm-desktop-collections__gallery-state {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.grm-desktop-collections__toolbar :deep(.grm-desktop-collections__secondary-action),
+.grm-desktop-collections__empty-state :deep(.grm-desktop-collections__empty-action) {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color-strong, var(--border-color));
+}
+
+.grm-desktop-collections__empty-mark :deep(.app-icon) {
+  display: var(--collection-empty-icon-display, block);
 }
 
 .grm-desktop-collections__empty-state h3 {
@@ -1187,7 +1376,7 @@ export default {
 }
 
 :global([data-theme="a"] .grm-desktop-collections__empty-mark) {
-  background: color-mix(in srgb, var(--bg-card) 76%, transparent);
+  --collection-empty-icon-display: none;
 }
 
 :global([data-theme="b"] .grm-desktop-collections__card) {
@@ -1198,8 +1387,7 @@ export default {
 }
 
 :global([data-theme="b"] .grm-desktop-collections__empty-mark) {
-  border-radius: 28px 28px 23px 28px;
-  box-shadow: inset 0 0 0 7px color-mix(in srgb, var(--color-accent) 10%, var(--bg-card));
+  --collection-empty-icon-display: none;
 }
 
 :global([data-theme="d"] .grm-desktop-collections__card) {
@@ -1222,9 +1410,7 @@ export default {
 }
 
 :global([data-theme="d"] .grm-desktop-collections__empty-mark) {
-  border-radius: 23px 23px 31px 23px;
-  border-color: color-mix(in srgb, var(--color-accent) 54%, var(--border-color));
-  background: color-mix(in srgb, var(--bg-card) 83%, var(--color-accent));
+  --collection-empty-icon-display: none;
 }
 
 @media (max-width: 620px) {

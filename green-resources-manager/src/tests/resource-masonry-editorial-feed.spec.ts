@@ -50,6 +50,7 @@ const wrappers: VueWrapper[] = []
 
 beforeEach(() => {
   ObservedSizes.instances = []
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
   vi.stubGlobal('ResizeObserver', ObservedSizes)
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     return { height: Number(this.firstElementChild?.getAttribute('data-height') ?? 0) } as DOMRect
@@ -58,6 +59,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -84,6 +86,7 @@ function positions(wrapper: VueWrapper) {
 
 async function resize(observer: ObservedSizes, element: Element, width: number) {
   observer.publish(element, width)
+  vi.advanceTimersToNextFrame()
   await nextTick()
   await nextTick()
 }
@@ -124,6 +127,7 @@ describe('editorial resource masonry', () => {
 
     focused.setAttribute('data-height', '240')
     observer.publish(focused.parentElement!)
+    vi.advanceTimersToNextFrame()
     await nextTick()
     expect(positions(wrapper)[4]).toEqual([468, 146])
     expect(positions(wrapper)[5]).toEqual([702, 166])
@@ -132,6 +136,41 @@ describe('editorial resource masonry', () => {
     await wrapper.setProps({ items: resources.slice(0, 5), scale: 150 })
     expect(observer.elements.size).toBe(6)
     expect((wrapper.element as HTMLElement).style.getPropertyValue('--masonry-columns')).toBe('3')
+  })
+
+  it('coalesces observer deliveries, ignores root height changes, and cancels pending work on unmount', async () => {
+    const { wrapper, observer } = mountFeed()
+    await resize(observer, wrapper.element, 922)
+    const rect = vi.mocked(HTMLElement.prototype.getBoundingClientRect)
+    rect.mockClear()
+
+    observer.publish(wrapper.element, 922)
+    expect(vi.getTimerCount()).toBe(0)
+    const firstCard = wrapper.find('button').element
+    firstCard.setAttribute('data-height', '400')
+    observer.publish(firstCard.parentElement!)
+    observer.publish(firstCard.parentElement!)
+    await nextTick()
+    expect(rect).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(1)
+    expect((wrapper.element as HTMLElement).style.height).toBe('346px')
+
+    vi.advanceTimersToNextFrame()
+    await nextTick()
+    expect(rect).toHaveBeenCalledTimes(resources.length)
+    expect((wrapper.element as HTMLElement).style.height).toBe('400px')
+
+    observer.publish(wrapper.element, 700)
+    observer.publish(wrapper.element, 922)
+    vi.advanceTimersToNextFrame()
+    await nextTick()
+    expect((wrapper.element as HTMLElement).style.getPropertyValue('--masonry-columns')).toBe('4')
+
+    observer.publish(firstCard.parentElement!)
+    expect(vi.getTimerCount()).toBe(1)
+    wrappers.pop()!.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(observer.elements.size).toBe(0)
   })
 
   it('shows folders in a separate list above masonry, with legacy grid and list item contexts', async () => {

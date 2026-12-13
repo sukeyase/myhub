@@ -15,12 +15,13 @@ export function readLocalJson(key: string): unknown {
   }
 }
 
-export function writeLocalJson(key: string, value: unknown) {
+export function writeLocalJson(key: string, value: unknown): boolean {
   try {
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch {
-    // The current reader can still use its in-memory values.
+    return false
   }
 }
 

@@ -96,10 +96,14 @@ final class LanEndpoint {
     }
 
     SSLSocketFactory createPinnedSocketFactory() throws IOException {
+        return createPinnedSocketFactory(null);
+    }
+
+    SSLSocketFactory createPinnedSocketFactory(Runnable verified) throws IOException {
         if (!isPinnedHttps()) throw new IllegalStateException("HTTPS requires a certificate pin");
         try {
             SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, new TrustManager[] { new PinnedTrustManager(host, expectedFingerprint) },
+            context.init(null, new TrustManager[] { new PinnedTrustManager(host, expectedFingerprint, verified) },
                     new SecureRandom());
             return context.getSocketFactory();
         } catch (NoSuchAlgorithmException | java.security.KeyManagementException error) {
@@ -204,10 +208,12 @@ final class LanEndpoint {
     private static final class PinnedTrustManager implements X509TrustManager {
         private final String endpointHost;
         private final byte[] expectedFingerprint;
+        private final Runnable verified;
 
-        private PinnedTrustManager(String endpointHost, byte[] expectedFingerprint) {
+        private PinnedTrustManager(String endpointHost, byte[] expectedFingerprint, Runnable verified) {
             this.endpointHost = endpointHost;
             this.expectedFingerprint = expectedFingerprint.clone();
+            this.verified = verified;
         }
 
         @Override
@@ -218,6 +224,7 @@ final class LanEndpoint {
         @Override
         public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
             validateServerCertificate(chain, endpointHost, expectedFingerprint);
+            if (verified != null) verified.run();
         }
 
         @Override

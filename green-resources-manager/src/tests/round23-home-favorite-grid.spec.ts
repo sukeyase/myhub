@@ -469,27 +469,21 @@ describe('23A-07｜收藏卡：切换、选择、可访问性', () => {
     w.unmount()
   })
 
-  it('14. 容器身份被拒绝且不会调用收藏服务或 IPC', async () => {
+  it('hydrates a legacy anime directory and unstars it using its own identity', async () => {
     installApi()
-    const entry = makeEntry({
-      key: 'videos::videoFolder::vf1',
-      resourceId: 'vf1',
-      canonicalType: 'videoFolder',
-      pageId: 'videos',
-      resource: {
-        id: { value: 'vf1' },
-        resourceType: { value: 'videoFolder' },
-        name: { value: '容器' },
-        isFavorite: { value: false },
-      },
-    })
-    const w = mount(HomeResourceCard, {
-      props: { entry, selected: false },
-      global: { plugins: [i18n] },
-    })
-    await w.find('.home-resource-card__favorite').trigger('click')
+    const legacy = makeRow('videoFolder', 'vf1', { name: 'Sample series' })
+    legacy.pageId = 'anime-series'
+    delete legacy.jsonData.resourceType
+    api.favoritesList.mockResolvedValue(okList([legacy]))
+    const w = mountGrid()
     await flushPromises()
-    expect(api.favoriteSet).not.toHaveBeenCalled()
+    const button = w.find('.home-resource-card__favorite')
+    expect(button.attributes('aria-pressed')).toBe('true')
+    await button.trigger('click')
+    await flushPromises()
+    expect(api.favoriteSet).toHaveBeenCalledExactlyOnceWith({
+      resourceType: 'animation', resourceId: 'vf1', isFavorite: false,
+    })
     w.unmount()
   })
 

@@ -77,6 +77,21 @@ describe('FunNotification：独立消费者与紧凑 inline 轨道', () => {
     expect(wrapper.findAll('.fun-notification-toast').map((toast) => toast.get('.fun-notification-toast__title').text())).toEqual(['成功', '长文'])
   })
 
+  it('coalesces repeated transient information without extending its timer', async () => {
+    const wrapper = mountNotification(true)
+    const options = { type: 'info' as const, title: 'Refresh complete', duration: 100 }
+    const id = wrapper.vm.showToast(options)
+    vi.advanceTimersByTime(75)
+    expect(wrapper.vm.showToast(options)).toBe(id)
+    expect(wrapper.vm.showToast({ ...options, type: 'error' })).not.toBe(id)
+    await nextTick()
+    expect(wrapper.findAll('.fun-notification-toast')).toHaveLength(2)
+    vi.advanceTimersByTime(25)
+    await nextTick()
+    expect(wrapper.find('.fun-notification-toast--info').exists()).toBe(false)
+    expect(wrapper.find('.fun-notification-toast--error').exists()).toBe(true)
+  })
+
   it('非 persistent Toast 保留原 timer，persistent Toast 不受 timer 清理', async () => {
     const wrapper = mountNotification(true)
     wrapper.vm.showToast({ title: '定时', message: '应自动消失', duration: 120 })

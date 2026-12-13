@@ -417,27 +417,36 @@ describe('useAppearance 初始化（应用 + 广播 + 失败回退）', () => {
     const original = JSON.parse(JSON.stringify(input))
     let persisted = JSON.parse(JSON.stringify(input))
     let failNextSave = true
-    const sqliteSaveSettings = vi.fn(async (settings: Record<string, any>) => {
+    const sqlitePatchSettings = vi.fn(async (operations: Array<{ op: string; path: string[]; value?: unknown }>) => {
       if (failNextSave) {
         failNextSave = false
         return { ok: false }
       }
-      persisted = JSON.parse(JSON.stringify(settings))
-      return { ok: true }
+      const settings = structuredClone(persisted)
+      for (const { op, path, value } of operations) {
+        const target = path.slice(0, -1).reduce((record, key) => record[key] ??= {}, settings)
+        const key = path[path.length - 1]
+        if (op === 'delete') delete target[key]
+        else target[key] = structuredClone(value)
+      }
+      persisted = settings
+      return { ok: true, settings: structuredClone(settings) }
     })
     const previousApi = (window as any).electronAPI
     ;(window as any).electronAPI = {
       themePackagesList: async () => ({ ok: true, themes: [] }),
       sqliteGetSettings: async () => ({ ok: true, settings: JSON.parse(JSON.stringify(persisted)) }),
-      sqliteSaveSettings,
+      sqlitePatchSettings,
     }
     saveManager.__resetSettingsSaveStateForTest()
     try {
       const first = await manager.init()
       expect(first.settings?.appearance.themeId).toBe('a')
       expect(first.settings?.theme).toBe('a')
-      expect(sqliteSaveSettings).toHaveBeenCalledTimes(1)
-      expect(sqliteSaveSettings.mock.calls[0][0].appearance.themeId).toBe('a')
+      expect(sqlitePatchSettings).toHaveBeenCalledTimes(1)
+      expect(sqlitePatchSettings.mock.calls[0][0]).toContainEqual({
+        op: 'set', path: ['appearance', 'themeId'], value: 'a',
+      })
       expect(persisted).toEqual(original)
       expect(input).toEqual(original)
 
@@ -445,7 +454,7 @@ describe('useAppearance 初始化（应用 + 广播 + 失败回退）', () => {
       saveManager.__resetSettingsSaveStateForTest()
       const retry = await manager.init()
       expect(retry.changed).toBe(true)
-      expect(sqliteSaveSettings).toHaveBeenCalledTimes(2)
+      expect(sqlitePatchSettings).toHaveBeenCalledTimes(2)
       expect(persisted.appearance.themeId).toBe('a')
       expect(persisted.theme).toBe('a')
       expect(input).toEqual(original)
@@ -453,8 +462,9 @@ describe('useAppearance 初始化（应用 + 广播 + 失败回退）', () => {
       manager.__resetForTest()
       saveManager.__resetSettingsSaveStateForTest()
       const third = await manager.init()
+      expect(third.settings).toEqual(retry.settings)
+      expect(sqlitePatchSettings).toHaveBeenCalledTimes(2)
       expect(third.changed).toBe(false)
-      expect(sqliteSaveSettings).toHaveBeenCalledTimes(2)
     } finally {
       manager.__resetForTest()
       saveManager.__resetSettingsSaveStateForTest()

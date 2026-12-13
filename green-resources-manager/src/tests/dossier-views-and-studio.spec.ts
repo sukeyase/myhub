@@ -57,6 +57,54 @@ afterEach(() => {
 })
 
 describe('Dossier Studio and masonry credits', () => {
+  it('sends cloneable facet rules when saving an automatic library suggestion', async () => {
+    const { wrapper, router, create } = await fixture()
+    const facet = { dimension: 'creator', canonical: 'artist', label: 'Artist' } as const
+    create.mockImplementation(async input => {
+      expect(structuredClone(input).rules).toEqual([{ ruleKind: 'facet', dimension: 'creator', canonical: 'artist' }])
+      return { success: true, item: { id: 'suggestion' } }
+    })
+    try {
+      openDossierStudio({ facet })
+      await flushPromises()
+      const submit = wrapper.get('.dossier-studio__submit')
+      await Promise.all([submit.trigger('click'), submit.trigger('click')])
+      await flushPromises()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/suggestion')
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps the whole edit draft on failure and retries one cloneable update', async () => {
+    const { wrapper, router } = await fixture()
+    const source = { resourceType: 'manga', resourceId: 'r1', cropPosition: '40% 25%' } as const
+    const editable: Dossier = {
+      ...dossier, avatarSource: source, bannerSource: { ...source, cropPosition: '55% 50%' },
+      rules: [{ ruleKind: 'facet', dimension: 'character', canonical: 'alice' }, { ruleKind: 'keyword', keyword: 'alice' }],
+    }
+    const update = vi.fn().mockResolvedValueOnce({ success: false, error: 'SOURCE_UNAVAILABLE' })
+      .mockImplementation(async (id, input) => {
+        const { createdAt, updatedAt, counts, id: originalId, ...fields } = editable
+        expect(id).toBe(originalId)
+        expect(structuredClone(input)).toEqual({ ...fields, title: 'Renamed' })
+        return { success: true, item: { id } }
+      })
+    Object.assign(window.electronAPI!.dossiers!, { update })
+    try {
+      openDossierStudio({ dossier: editable })
+      await flushPromises()
+      const name = wrapper.get('form input[required]')
+      await name.setValue('Renamed')
+      await wrapper.get('.dossier-studio__submit').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe('The library is unavailable. Please retry.')
+      expect(name.element).toHaveProperty('value', 'Renamed')
+      await wrapper.get('.dossier-studio__submit').trigger('click')
+      await flushPromises()
+      expect(update).toHaveBeenCalledTimes(2)
+      expect(router.currentRoute.value.fullPath).toBe('/dossiers/alice')
+    } finally { wrapper.unmount() }
+  })
   it('prefills the selected resource draft and commits the dossier and resource together', async () => {
     const { wrapper, router, draftFromResources, create } = await fixture()
     try {

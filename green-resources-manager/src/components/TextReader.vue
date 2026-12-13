@@ -149,7 +149,7 @@
       <aside v-if="showContents && !reading.fileChanged.value" :id="contentsId" class="reader-contents" aria-label="目录与书签">
         <div class="reader-local-controls">
           <label>筛选章节 <input v-model="chapterFilter" type="search" /></label>
-          <button type="button" class="btn-reader-local" :disabled="chapterBusy || reading.loading.value || !reading.pageText.value" @click="saveBookmark">添加书签</button>
+          <button type="button" class="btn-reader-local" :disabled="chapterBusy || reading.loading.value || (!pendingBookmark && !reading.pageText.value)" @click="saveBookmark">{{ pendingBookmark ? '重试添加书签' : '添加书签' }}</button>
         </div>
         <ul v-if="bookmarks.length" class="bookmark-list" aria-label="书签">
           <li v-for="(entry, index) in bookmarks" :key="index">
@@ -608,6 +608,7 @@ export default {
     const chapterBusy = ref(false)
     const bookmarkKey = computed(() => textBookmarkKey(props.resourceRef))
     const bookmarks = ref(readTextBookmarks(bookmarkKey.value))
+    const pendingBookmark = ref<TextBookmarkEntry | null>(null)
     let contentsSession: string | null = null
     let chapterSequence = 0
     let pendingScan: { sessionId: string; operationId: string } | null = null
@@ -629,6 +630,7 @@ export default {
       contentsSession = null
       chapters.value = []
       bookmarks.value = readTextBookmarks(bookmarkKey.value)
+      pendingBookmark.value = null
       chapterFilter.value = ''
       contentsStatus.value = ''
     }, { flush: 'sync' })
@@ -687,7 +689,36 @@ export default {
       }
     }
 
+    function persistBookmark(entry: TextBookmarkEntry) {
+      const { position } = entry
+      const duplicate = bookmarks.value.some(({ position: saved }) => saved.charOffset === position.charOffset &&
+        saved.mtimeMs === position.mtimeMs && saved.size === position.size && saved.encoding === position.encoding)
+      if (duplicate) {
+        pendingBookmark.value = null
+        contentsStatus.value = '当前位置已添加书签'
+        return
+      }
+      if (bookmarks.value.length >= TEXT_BOOKMARK_LIMIT) {
+        contentsStatus.value = '书签已达 100 条'
+        return
+      }
+      const next = [...bookmarks.value, entry]
+      if (!writeLocalJson(bookmarkKey.value, next)) {
+        pendingBookmark.value = entry
+        contentsStatus.value = '无法保存书签，请重试'
+        return
+      }
+      bookmarks.value = next
+      pendingBookmark.value = null
+      contentsStatus.value = '已保存当前页书签'
+    }
+
     async function saveBookmark() {
+      if (pendingBookmark.value) {
+        if (!chapterBusy.value && !reading.loading.value && !reading.fileChanged.value &&
+          textBookmarkKey(reading.getResourceRef()) === bookmarkKey.value) persistBookmark(pendingBookmark.value)
+        return
+      }
       const bookmarkAnchorId = reading.getPageStartAnchor()
       if (!bookmarkAnchorId) return
       const label = Array.from(reading.pageText.value.trim().split(/\r\n|\r|\n/u)[0]).slice(0, 26).join('')
@@ -695,21 +726,7 @@ export default {
       const result = await chapterRequest({ bookmarkAnchorId })
       if (!result) return
       if (result.ok && 'savedBookmark' in result && result.savedBookmark) {
-        const position = result.savedBookmark
-        const duplicate = bookmarks.value.some(entry => entry.position.charOffset === position.charOffset &&
-          entry.position.mtimeMs === position.mtimeMs && entry.position.size === position.size &&
-          entry.position.encoding === position.encoding)
-        if (duplicate) {
-          contentsStatus.value = '当前位置已添加书签'
-          return
-        }
-        if (bookmarks.value.length >= TEXT_BOOKMARK_LIMIT) {
-          contentsStatus.value = '书签已达 100 条'
-          return
-        }
-        bookmarks.value = [...bookmarks.value, { label, position }]
-        writeLocalJson(bookmarkKey.value, bookmarks.value)
-        contentsStatus.value = '已保存当前页书签'
+        persistBookmark({ label, position: result.savedBookmark })
       } else {
         contentsStatus.value = '无法保存书签'
       }
@@ -723,8 +740,12 @@ export default {
     }
 
     function removeBookmark(index: number) {
-      bookmarks.value = bookmarks.value.filter((_, bookmarkIndex) => bookmarkIndex !== index)
-      writeLocalJson(bookmarkKey.value, bookmarks.value.length ? bookmarks.value : null)
+      const next = bookmarks.value.filter((_, bookmarkIndex) => bookmarkIndex !== index)
+      if (!writeLocalJson(bookmarkKey.value, next.length ? next : null)) {
+        contentsStatus.value = '无法移除书签，请重试'
+        return
+      }
+      bookmarks.value = next
       contentsStatus.value = '已移除书签'
     }
 
@@ -903,6 +924,7 @@ export default {
       jumpToChapter,
       localAppearance,
       openBookmark,
+      pendingBookmark,
       paragraphBlocks,
       readerPaperThemes,
       readingArea,

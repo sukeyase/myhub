@@ -99,12 +99,16 @@
             />
 
             <!-- empty -->
-            <AppStateBlock
-              v-else-if="state.total === 0"
-              state="empty"
-              :title="$t('search.noResults')"
-              :illustration-semantic="emptySemantic"
-            />
+            <CharacterEmptyScene v-else-if="state.total === 0" variant="search">
+              <AppStateBlock
+                state="empty"
+                :title="$t('search.noResults')"
+                :description="$t('search.noResultsHint')"
+                :action-label="$t('search.noResultsAction')"
+                @action="refineKeyword"
+                :illustration-semantic="emptySemantic"
+              />
+            </CharacterEmptyScene>
 
             <!-- results -->
             <div v-else class="results-list" :class="`results-list--${resultLayout}`">
@@ -298,6 +302,7 @@ import AppIconButton from '../components/common/AppIconButton.vue'
 import AppButton from '../components/common/AppButton.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppIcon from '../components/common/AppIcon.vue'
+import CharacterEmptyScene from '../components/home/CharacterEmptyScene.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
@@ -317,7 +322,7 @@ function newSourceOpId(): string {
 }
 
 type SearchResourceClassOption = { key: string; resourceTypes: readonly string[] }
-type SearchInputHandle = { focus(): void }
+type SearchInputHandle = { focus(): void; getInputElement(): HTMLInputElement | null }
 type SearchHitIdentity =
   | { kind: 'resource'; pageId: string; resourceId: string; resourceType: string; reference: ResourceReference }
   | { kind: 'folder'; pageId: string; folderId: string; resourceType: string }
@@ -384,7 +389,7 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppButton, AppIconButton, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppButton, AppIconButton, AppSearchField, AppSegmentedControl, AppIcon, AppStateBlock, CharacterEmptyScene, AppChip, AppPageHeader, SearchHighlightedText, SearchResourceCover, FunContextMenu },
   setup() {
     const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     const search = useGlobalSearch()
@@ -574,6 +579,11 @@ export default defineComponent({
       if (kw !== this.conditions.keyword) {
         this.search.applyConditions({ keyword: kw })
       }
+    },
+    refineKeyword() {
+      const input = (this.$refs.searchInput as SearchInputHandle | undefined)?.getInputElement()
+      input?.focus()
+      input?.select()
     },
     clearKeyword() {
       this.keywordInput = ''
@@ -782,6 +792,8 @@ export default defineComponent({
 .search-reading-surface {
   max-width: 1440px;
   container: search-surface / inline-size;
+  padding-inline: var(--spacing-lg);
+  padding-block-end: var(--spacing-md);
   box-sizing: border-box;
   min-width: 0;
 }

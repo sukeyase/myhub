@@ -667,3 +667,29 @@ describe('T7: FavoritesView 与跨窗口同步', () => {
     }
   })
 })
+it('keeps the committed name across an older Favorites read and preserves other identities', async () => {
+  const stale = deferred<ReturnType<typeof okList>>()
+  let onNameChanged: ((event: { resourceType: string; resourceId: string; name: string }) => void) | undefined
+  const unsubscribe = vi.fn()
+  Object.assign(window.electronAPI, {
+    onResourceNameChanged: vi.fn(callback => { onNameChanged = callback; return unsubscribe }),
+  })
+  favoritesList.mockResolvedValueOnce(okList([
+    makeRow('novel', 'same', { name: 'Old' }),
+    makeRow('games', 'same', { name: 'Game' }),
+  ])).mockReturnValueOnce(stale.promise)
+
+  const favorites = useFavorites()
+  favorites.subscribe()
+  await favorites.load()
+  const selected = favorites.rawItems.value[0]
+  const pending = favorites.load()
+  await flushPromises()
+  onNameChanged?.({ resourceType: 'novel', resourceId: 'same', name: 'Committed' })
+  expect(selected.resource.name.value).toBe('Committed')
+  stale.resolve(okList([makeRow('novel', 'same', { name: 'Old' }), makeRow('games', 'same', { name: 'Game' })]))
+  await pending
+  expect(favorites.rawItems.value.map(item => item.resource.name.value)).toEqual(['Committed', 'Game'])
+  favorites.dispose()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+})

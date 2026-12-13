@@ -112,7 +112,10 @@ describe('project file cleanup build contract', () => {
       expect(existsSync(resolve(archiveRoot, relativePath)), `${relativePath} should leave the current source archive`).toBe(false)
     }
     // Recovery copies live outside this source distribution; its historical record remains.
-    expect(existsSync(resolve(projectRoot, 'deepseek-tasks/archive/project-file-optimization-20261002/README.md'))).toBe(true)
+    const archiveReadme = resolve(projectRoot, 'deepseek-tasks/archive/project-file-optimization-20261002/README.md')
+    const exportedArchiveReadme = process.env.GRM_QA_ARCHIVE_README
+    const retainedArchiveReadme = existsSync(archiveReadme) ? archiveReadme : exportedArchiveReadme ?? archiveReadme
+    expect(readFileSync(retainedArchiveReadme, 'utf8').trim().length).toBeGreaterThan(0)
     expect(readProjectFile('README.md')).not.toContain('./help-site/index.html')
     expect(readProjectFile('README_EN.md')).not.toContain('./help-site/index.html')
     expect(readProjectFile('README.md')).toContain('(green-resources-manager/docs/user-guide.md)')

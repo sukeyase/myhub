@@ -6,6 +6,7 @@
  */
 
 const path = require('path')
+const { installRendererRecovery } = require('./renderer-recovery')
 const { resolvePreloadPath } = require('../utils/resolve-preload-path')
 const { secureHandle } = require('../utils/ipc-gate')
 const { isPageAllowedForRole, sameLocalPath } = require('../utils/validate-sender-frame')
@@ -19,6 +20,7 @@ let config = null
  *   appPath: string,
  *   indexPath: string,
  *   BrowserWindow: typeof import('electron').BrowserWindow,
+ *   dialog: typeof import('electron').dialog,
  *   repo: typeof import('../database/resource-folder-repository'),
  * }} cfg
  */
@@ -40,13 +42,7 @@ function __resetConfig() { config = null }
  *   generation: number,
  *   closeRequested: boolean,
  *   closeRequestVersion: number,
- *   listeners: {
- *     closed: Function,
- *     unresponsive: Function,
- *     renderProcessGone: Function,
- *     readyToShow: Function,
- *     willNavigate: Function,
- *   } | null
+ *   recovery?: ReturnType<typeof installRendererRecovery>,
  * }} FolderWindowEntry
  */
 
@@ -176,7 +172,7 @@ async function doOpen(folderId, resolvedFolder) {
   // 3. Build entry
   const generation = (folderWindows.get(folderId)?.generation ?? 0) + 1
   /** @type {FolderWindowEntry} */
-  const entry = { folderId, win: null, generation, closeRequested: false, closeRequestVersion: 0, listeners: null }
+  const entry = { folderId, win: null, generation, closeRequested: false, closeRequestVersion: 0 }
 
   // 4. Create BrowserWindow
   let win
@@ -227,14 +223,6 @@ async function doOpen(folderId, resolvedFolder) {
     if (folderWindows.get(folderId) !== capturedEntry) return
     folderWindows.delete(folderId)
   }
-  const onUnresponsive = () => {
-    console.warn(`[folder-window] unresponsive: ${folderId}`)
-  }
-  const onRenderGone = (_event, _details) => {
-    if (folderWindows.get(folderId) !== capturedEntry) return
-    console.error(`[folder-window] render-process-gone: ${folderId}`)
-    if (!capturedEntry.win.isDestroyed()) capturedEntry.win.close()
-  }
   const onReadyToShow = () => {
     if (folderWindows.get(folderId) !== capturedEntry) return
     if (shuttingDown) return
@@ -246,17 +234,7 @@ async function doOpen(folderId, resolvedFolder) {
     }
   }
 
-  entry.listeners = {
-    closed: onClosed,
-    unresponsive: onUnresponsive,
-    renderProcessGone: onRenderGone,
-    readyToShow: onReadyToShow,
-    willNavigate: onWillNavigate,
-  }
-
   win.on('closed', onClosed)
-  win.on('unresponsive', onUnresponsive)
-  win.webContents.on('render-process-gone', onRenderGone)
   win.once('ready-to-show', onReadyToShow)
   win.webContents.on('will-navigate', onWillNavigate)
 
@@ -268,28 +246,29 @@ async function doOpen(folderId, resolvedFolder) {
   const encodedPageId = encodeURIComponent(folder.pageId)
   const hash = `/folder/${encodedId}?pageId=${encodedPageId}`
 
+  // Keep the same folder/page scope after a user-requested reload.
+  const { isDev, indexPath, dialog } = config
+  entry.recovery = installRendererRecovery({
+    window: win,
+    dialog,
+    label: '文件夹窗口',
+    load: () => isDev ? win.loadURL(`http://localhost:5173/#${hash}`) : win.loadFile(indexPath, { hash }),
+    onLoadFailure: () => {
+      if (folderWindows.get(folderId) === capturedEntry && !win.isDestroyed()) win.close()
+    },
+    onDiscard: () => {
+      if (folderWindows.get(folderId) === capturedEntry && !win.isDestroyed()) win.destroy()
+    },
+  })
+  folderWindows.set(folderId, entry)
   try {
-    if (config.isDev) {
-      win.loadURL(`http://localhost:5173/#${hash}`).catch(err => {
-        if (folderWindows.get(folderId) !== capturedEntry) return
-        console.error('[folder-window] loadURL failed:', err.message)
-        if (!capturedEntry.win.isDestroyed()) capturedEntry.win.close()
-      })
-    } else {
-      win.loadFile(config.indexPath, { hash }).catch(err => {
-        if (folderWindows.get(folderId) !== capturedEntry) return
-        console.error('[folder-window] loadFile failed:', err.message)
-        if (!capturedEntry.win.isDestroyed()) capturedEntry.win.close()
-      })
-    }
-  } catch (err) {
-    console.error('[folder-window] load call threw:', err)
-    if (!capturedEntry.win.isDestroyed()) capturedEntry.win.close()
+    void entry.recovery.open()
+  } catch (_) {
+    console.error('[folder-window] Application page load call failed')
+    if (folderWindows.get(folderId) === capturedEntry) folderWindows.delete(folderId)
+    if (!win.isDestroyed()) win.close()
     return { ok: false, code: 'WINDOW_CREATE_FAILED', message: '无法创建文件夹窗口' }
   }
-
-  // 9. Store entry
-  folderWindows.set(folderId, entry)
   return { ok: true, existed: false }
 }
 
@@ -365,7 +344,8 @@ function closeFolderWindow(folderId) {
 
   entry.closeRequested = true
   entry.closeRequestVersion += 1
-  entry.win.close()
+  if (entry.recovery?.isInterrupted()) entry.win.destroy()
+  else entry.win.close()
 }
 
 function cleanupAll() {
@@ -375,7 +355,8 @@ function cleanupAll() {
     if (entry?.win && !entry.win.isDestroyed()) {
       entry.closeRequested = true
       entry.closeRequestVersion += 1
-      entry.win.close()
+      if (entry.recovery?.isInterrupted()) entry.win.destroy()
+      else entry.win.close()
     }
   }
   folderWindows.clear()

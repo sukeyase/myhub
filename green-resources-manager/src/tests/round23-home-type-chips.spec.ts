@@ -461,11 +461,11 @@ describe('溢出菜单结构与 CSS 门禁（ACCEPT-049 修复）', () => {
     }
   })
 
-  it('CSS 门禁：滚动区保持 overflow-x:auto + flex-wrap:nowrap；导航与更多控制区不裁切菜单', () => {
+  it('CSS 门禁：主行保持 overflow:clip + flex-wrap:nowrap；导航与更多控制区不裁切菜单', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/components/home/HomeTypeChips.vue'), 'utf-8')
     // 滚动区块
     const scrollBlock = cssBlock(src, '.home-type-chips__scroll {', '.home-type-chips__chip {')
-    expect(scrollBlock).toContain('overflow-x: auto')
+    expect(scrollBlock).toContain('overflow: clip')
     expect(scrollBlock).toContain('flex-wrap: nowrap')
     expect(scrollBlock).not.toContain('flex-wrap: wrap')
     // 外层导航块：position: relative + z-index（堆叠上下文），不得设置裁切纵向浮层的 overflow
@@ -510,6 +510,106 @@ describe('响应式行为（1672px 与 900px）', () => {
       const menuItemIds = w.findAll('[role="menuitemradio"]').map((b) => b.attributes('data-chip-id'))
       expect(menuItemIds).toEqual(['software', 'audio', 'website', 'other'])
       w.unmount()
+    }
+  })
+
+  it('responds to actual chip and rail widths and keeps moved selections keyboard-accessible', async () => {
+    const box = (left: number, width: number, top = 0, height = 36) => ({
+      x: left, y: top, width, height, left, top, right: left + width, bottom: top + height,
+      toJSON: () => ({}),
+    })
+    let resize: (() => void) | undefined
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback }
+      observe() {}
+      disconnect = disconnect
+    })
+    const menuHeight = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(420)
+    const w = mountChips('manga')
+    try {
+      const rail = w.get('[data-testid="home-type-chips-scroll"]').element
+      const measure = w.get('.home-type-chips__measure').element
+      const more = w.get('[data-chip-id="overflow"]')
+      let width = 195
+      let chipWidth = 60
+      vi.spyOn(rail, 'getBoundingClientRect').mockImplementation(() => box(0, width))
+      vi.spyOn(measure, 'getBoundingClientRect').mockImplementation(() => box(0, 500))
+      vi.spyOn(more.element, 'getBoundingClientRect').mockImplementation(() => box(200, 60, window.innerHeight - 60))
+      Array.from(measure.children).forEach((probe, index) => {
+        vi.spyOn(probe, 'getBoundingClientRect').mockImplementation(() => box(index * (chipWidth + 8), chipWidth))
+      })
+      w.get<HTMLButtonElement>('[data-chip-id="manga"]').element.focus()
+      resize?.()
+      await flushPromises()
+      expect(Array.from(rail.children).map((item) => item.getAttribute('data-chip-id'))).toEqual(['all', 'games'])
+      expect(document.activeElement).toBe(more.element)
+      expect(more.attributes('aria-label')).toContain(zhCNHome.typeManga)
+
+      await more.trigger('click')
+      await flushPromises()
+      const menu = w.get('[role="menu"]')
+      expect(menu.classes()).toContain('home-type-chips__overflow-menu--above')
+      expect(menu.attributes('style')).toContain('max-block-size')
+      expect(document.activeElement?.getAttribute('data-chip-id')).toBe('manga')
+      expect(w.get('[role="menuitemradio"][data-chip-id="manga"]').attributes('aria-checked')).toBe('true')
+      await menu.trigger('keydown', { key: 'End' })
+      expect(document.activeElement?.getAttribute('data-chip-id')).toBe('mixedPackage')
+      await menu.trigger('keydown', { key: 'Escape' })
+      expect(document.activeElement).toBe(more.element)
+
+      chipWidth = 45
+      resize?.()
+      await flushPromises()
+      expect(rail.children).toHaveLength(3)
+      width = 500
+      resize?.()
+      await flushPromises()
+      expect(rail.children).toHaveLength(7)
+      expect(w.get('[data-chip-id="manga"]').attributes('aria-pressed')).toBe('true')
+    } finally {
+      w.unmount()
+      menuHeight.mockRestore()
+      vi.unstubAllGlobals()
+    }
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('limits the menu to intersecting clips and focuses the first option on open', async () => {
+    const w = mountChips()
+    const outer = document.createElement('div')
+    const scrollport = document.createElement('div')
+    outer.style.overflowY = 'hidden'
+    scrollport.style.overflowY = 'auto'
+    document.body.append(outer)
+    outer.append(scrollport)
+    scrollport.append(w.element)
+    const menuHeight = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(420)
+    const more = w.get('[data-chip-id="overflow"]')
+    try {
+      vi.spyOn(outer, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 130, height: 350 }))
+      vi.spyOn(outer, 'clientHeight', 'get').mockReturnValue(350)
+      vi.spyOn(scrollport, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 160, height: 440 }))
+      vi.spyOn(scrollport, 'clientHeight', 'get').mockReturnValue(440)
+      vi.spyOn(more.element, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: 350, height: 36 }))
+
+      await more.trigger('keydown', { key: 'ArrowDown' })
+      await flushPromises()
+      const menu = w.get('[role="menu"]')
+      expect(menu.classes()).toContain('home-type-chips__overflow-menu--above')
+      expect(menu.attributes('style')).toContain('max-block-size: 182px')
+      const items = menu.findAll('[role="menuitemradio"]')
+      expect(document.activeElement).toBe(items[0].element)
+      await menu.trigger('keydown', { key: 'End' })
+      expect(document.activeElement).toBe(items[items.length - 1].element)
+      await menu.trigger('keydown', { key: 'Home' })
+      expect(document.activeElement).toBe(items[0].element)
+      await menu.trigger('keydown', { key: 'Escape' })
+      expect(document.activeElement).toBe(more.element)
+    } finally {
+      w.unmount()
+      outer.remove()
+      menuHeight.mockRestore()
     }
   })
 

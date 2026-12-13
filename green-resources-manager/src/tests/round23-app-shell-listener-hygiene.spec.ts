@@ -17,7 +17,7 @@
  * 全部只访问 mock electronAPI / 内存路由 / 显式内存 JSON fixture，不访问真实 SaveData 或其他磁盘 JSON。
  * 新代码无 any / as any / unknown as X / @ts-ignore / @ts-nocheck / 宽泛索引签名逃逸。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type RouteRecordRaw, type Router } from 'vue-router'
 import type { App as VueApp, Component } from 'vue'
@@ -822,6 +822,10 @@ async function cleanupAppMountFixtureTest(failures: FixtureFailure[], phase: str
   if (failures.length === startFailureCount) fixtureBaseline = null
 }
 
+beforeAll(async () => {
+  await import('../App.vue')
+})
+
 async function mountApp(opts: {
   folderWindow?: boolean
   waitForStartup?: boolean
@@ -1058,7 +1062,7 @@ describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 
     }
     // Public plugin event keeps the same instance-owned listener.
     expect(addCallsFor(addSpy, 'plugin-show-custom-view')[0][1]).toBe(vm._pluginShowCustomViewHandler)
-    expect(vm.rendererEventUnsubscribers).toHaveLength(7)
+    expect(vm.rendererEventUnsubscribers).toHaveLength(8)
 
     // onSafetyKeyTriggered：恰一次，返回的退订函数被保存
     await unmountOwnedApp(w)
@@ -1460,13 +1464,18 @@ describe('既有稳定引用监听回归抽样', () => {
     const removeSpy = ownSpyOn(vi.spyOn(document, 'removeEventListener'), 'document.removeEventListener')
     const { w, vm } = await mountApp()
 
-    expect(addCallsFor(addSpy, 'keydown').length).toBe(2)
+    const registrations = addCallsFor(addSpy, 'keydown')
+    expect(registrations).toHaveLength(3)
     expect(vm._sidebarEscapeHandler).toEqual(expect.any(Function))
+    expect(registrations.filter(([, listener]) => listener === vm._sidebarEscapeHandler)).toHaveLength(1)
 
     await unmountOwnedApp(w)
     await flushPromises()
-    expect(removeCallsFor(removeSpy, 'keydown').length).toBe(2)
-    // 批量导入宿主与 App 导航层各自持有一个稳定 ESC 监听，并在卸载时成对清理。
+    const removals = removeCallsFor(removeSpy, 'keydown')
+    expect(removals).toHaveLength(registrations.length)
+    for (const [, listener] of registrations) {
+      expect(removals.filter(([, removed]) => removed === listener)).toHaveLength(1)
+    }
     expect(vm._sidebarEscapeHandler).toBeNull()
   })
 })

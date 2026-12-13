@@ -221,6 +221,21 @@ afterEach(async () => {
 })
 
 describe('BaseView bottom pagination', () => {
+  it('shows the total on a single page without navigation and restores controls when pages grow', async () => {
+    const wrapper = mountBaseView({
+      paginationConfig: makePaginationConfig({ currentPage: 1, totalPages: 1, totalItems: 2 }),
+    })
+    const summary = wrapper.get('.fun-pagination')
+    expect(summary.element.tagName).toBe('P')
+    expect(summary.text()).toBe('共 2 个资源')
+    expect(summary.find('button, input').exists()).toBe(false)
+
+    await wrapper.setProps({
+      paginationConfig: makePaginationConfig({ currentPage: 1, totalPages: 2, totalItems: 4 }),
+    })
+    expect(wrapper.get('nav.fun-pagination').find('.fun-pagination__button--next').exists()).toBe(true)
+  })
+
   it('places the real pagination after the resource slot, outside the scrollable content wrapper', () => {
     const wrapper = mountBaseView()
     const root = wrapper.get('.base-view').element

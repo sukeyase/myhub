@@ -59,6 +59,8 @@ const RESOURCE_MENU_KEYS = new Set([
   'extract-here',
   'edit',
   'change-cover',
+  'dossier',
+  'batchDossier',
   'remove',
   'delete',
   'resource-trash',

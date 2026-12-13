@@ -628,8 +628,15 @@ export default {
           : await api?.addMediaBookmark?.({ resourceType: 'manga', resourceId, pageIndex, label: '' })
         if (epoch !== this.mediaEpoch) return
         if (!result?.ok) throw new Error()
-        await this.refreshBookmarks()
-        if (epoch + 1 === this.mediaEpoch) this.showMediaStatus(existing ? '已删除书签' : '已添加书签')
+        if (existing) {
+          this.bookmarks = this.bookmarks.filter(mark => mark.id !== existing.id)
+        } else {
+          const bookmark = result.bookmark
+          if (typeof bookmark?.id !== 'string' || !bookmark.id || bookmark.pageIndex !== pageIndex) throw new Error()
+          this.bookmarks = [...this.bookmarks.filter(mark => mark.id !== bookmark.id), bookmark]
+            .sort((a, b) => a.pageIndex - b.pageIndex)
+        }
+        this.showMediaStatus(existing ? '已删除书签' : '已添加书签')
       } catch {
         if (epoch === this.mediaEpoch) this.showMediaStatus('无法保存书签')
       } finally {

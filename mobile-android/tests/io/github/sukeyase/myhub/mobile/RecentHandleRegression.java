@@ -22,7 +22,7 @@ public final class RecentHandleRegression {
     }
 
     private static void capabilityNegotiationKeepsOldDesktopsCompatible() {
-        assertEquals(Arrays.asList("recent-handles-v1", "playback-sync-v1"),
+        assertEquals(Arrays.asList("recent-handles-v1", "playback-sync-v1", "visual-reader-v1"),
                 LanClient.pairClientCapabilities(), "client advertises optional capabilities");
         assertFalse(LanClient.supportsRecentHandleAck(null), "old server without capabilities");
         assertFalse(LanClient.supportsRecentHandleAck(Collections.emptyList()),

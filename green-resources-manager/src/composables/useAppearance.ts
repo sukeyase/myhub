@@ -35,7 +35,7 @@ import {
   type AppearanceBackground,
 } from '../models/appearance'
 import { getKnownThemeIds } from '../utils/themePackage'
-import saveManager from '../utils/SaveManager'
+import saveManager, { hasSettingsDiff } from '../utils/SaveManager'
 import { resolveRuntimeCharacterPanel, resolveRuntimeThemeBackground } from '../utils/themeRuntime'
 
 // Read-only UI projection owned by the same appearance application pipeline.
@@ -380,7 +380,7 @@ class AppearanceManager {
       // 仅当迁移/归一化/投影实际改变设置才保存（复用 SaveManager 队列，不覆盖其他字段）
       let changed = false
       try {
-        changed = JSON.stringify(projected) !== JSON.stringify(raw)
+        changed = hasSettingsDiff(projected, raw)
       } catch {
         changed = true // 序列化失败视为需落盘（保守）
       }

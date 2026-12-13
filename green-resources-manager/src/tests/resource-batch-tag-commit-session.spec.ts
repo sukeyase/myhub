@@ -85,6 +85,7 @@ interface OwnedFixture {
   previousLanguage: string
   previousAppLanguage: StorageSnapshot
   previousHtmlLang: AttributeSnapshot
+  previousGameView: StorageSnapshot
   previousFeedback: StorageSnapshot
   wrapper?: VueWrapper
   app?: App
@@ -625,6 +626,7 @@ function ownFixture(): OwnedFixture {
     previousLanguage: getCurrentLanguage(),
     previousAppLanguage: captureStorageSnapshot('app-language'),
     previousHtmlLang: captureHtmlLang(),
+    previousGameView: captureStorageSnapshot('myhub.resource-view-mode.games'),
     previousFeedback: captureStorageSnapshot('grm-recommendation-feedback'),
     settleHeldPromises: [],
     pendingPromises: [],
@@ -634,6 +636,7 @@ function ownFixture(): OwnedFixture {
   fixture.root.dataset.testid = 'resource-batch-tag-owned-root'
   OWNED_FIXTURES.add(fixture)
   document.body.appendChild(fixture.root)
+  window.localStorage.setItem('myhub.resource-view-mode.games', 'grid')
   window.localStorage.setItem('grm-recommendation-feedback', JSON.stringify({
     version: 1,
     dismissedEntityKeys: [],
@@ -763,6 +766,7 @@ async function releaseFixture(fixture: OwnedFixture): Promise<void> {
   attemptCleanup('restore fixture-owned electronAPI descriptor', () => restoreElectronApi(fixture), errors)
   attemptCleanup('restore active Pinia', () => setActivePinia(fixture.previousPinia), errors)
   attemptCleanup('restore recommendation-feedback storage', () => {
+    restoreStorageSnapshot('myhub.resource-view-mode.games', fixture.previousGameView)
     restoreStorageSnapshot('grm-recommendation-feedback', fixture.previousFeedback)
   }, errors)
   attemptCleanup('restore locale', () => setLanguage(fixture.previousLanguage), errors)
@@ -931,9 +935,9 @@ async function enterTags(dialog: VueWrapper, tags: string[]): Promise<void> {
   }
 }
 
-function uniqueButtonByText(wrapper: VueWrapper, label: string) {
+function findMultiSelectButton(wrapper: VueWrapper, label: string) {
   const matches = wrapper.findAll('button').filter(
-    (button) => button.text().replace(/\s+/g, ' ').trim() === label,
+    (button) => button.attributes('aria-label') === label,
   )
   if (matches.length !== 1) {
     throw new Error('Expected one real button labeled ' + label + ', found ' + matches.length)
@@ -942,7 +946,7 @@ function uniqueButtonByText(wrapper: VueWrapper, label: string) {
 }
 
 async function enableMultiSelect(workspace: Workspace): Promise<void> {
-  const toggle = uniqueButtonByText(workspace.wrapper, '多选模式')
+  const toggle = findMultiSelectButton(workspace.wrapper, '多选模式')
   await toggle.trigger('click')
   await flushOwnedWork()
   if (toggle.attributes('aria-pressed') !== 'true') {

@@ -11,6 +11,8 @@
     "grid": "网格"
   },
   "noResults": "未找到匹配的结果",
+  "noResultsAction": "重新搜索",
+  "noResultsHint": "试试更换关键词，或移除一项筛选条件。",
   "startSearch": "输入关键词或选择标签开始搜索...",
   "filters": {
     "resourceClasses": "资源大类",

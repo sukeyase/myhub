@@ -1,6 +1,10 @@
+import { createRequire } from 'node:module'
+import packageInfo from '../../../package.json'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { App, Component, ComponentPublicInstance, Plugin, VNode } from 'vue'
 import type { RouteRecordRaw, Router, RouterHistory } from 'vue-router'
+
+const { createAchievementStateUpdater } = createRequire(import.meta.url)('../../../electron/ipc/achievement-state-handlers.js')
 
 const FIXED_NOW = new Date('2026-10-11T12:34:56.000Z')
 const FIXED_TIME = FIXED_NOW.toISOString()
@@ -187,31 +191,11 @@ function makeExpectedSavedDocument(): AchievementDocument {
         nocturne: true,
         fixture_unregistered_achievement: true,
         image_collector_50: true,
-        image_collector_100: false,
-        image_collector_500: false,
-        image_collector_1000: false,
-        game_collector_50: false,
-        game_collector_100: false,
-        game_collector_500: false,
-        game_collector_1000: false,
-        video_collector_50: false,
-        video_collector_100: false,
-        video_collector_500: false,
-        video_collector_1000: false,
-        game_time_1: false,
-        game_time_10: false,
-        game_time_20: false,
-        game_time_50: false,
-        game_time_100: false,
-        game_time_500: false,
-        game_time_1000: false,
-        serect_click: false,
-        flash_game_collector: false,
       },
       lastCheckTime: FIXED_TIME,
     },
     timestamp: FIXED_TIME,
-    version: '0.0.0',
+    version: packageInfo.version,
   }
 }
 
@@ -463,7 +447,12 @@ function installOwnedElectronApi(scope: UserViewScope): void {
       return { success: true }
     },
   }
-  const strictApi = new Proxy(api, {
+  const achievementUpdateStates = createAchievementStateUpdater(api, () => ACHIEVEMENT_FILE)
+  const strictApi = new Proxy({
+    ...api,
+    achievementUpdateStates,
+    achievementEnsureInitialized: achievementUpdateStates.ensureInitialized,
+  }, {
     get(target, property, receiver) {
       if (typeof property === 'string' && !Reflect.has(target, property)) {
         scope.unexpectedApiAccess.push(property)
@@ -890,7 +879,7 @@ describe('UserView real child exit handoff and in-flight route isolation', () =>
       await drainMicrotasks(scope)
       expect(preparing.state.settled).toBe(false)
       imageGate.resolve(imageResponse())
-      await waitFor(scope, () => scope.achievementWriteAttempts.length === 1, 'AchievementView full Map write')
+      await waitFor(scope, () => scope.achievementWriteAttempts.length === 1, 'AchievementView merged document write')
       expect(scope.achievementWriteAttempts[0]).toEqual({
         path: ACHIEVEMENT_FILE,
         payload: makeExpectedSavedDocument(),

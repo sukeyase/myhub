@@ -103,10 +103,11 @@ describe('Round 5B-Fix 9 Lite — AnimatedPetSprite 渲染与占位', () => {
 
 describe('Round 5B-Fix 9 Lite — 构建产物包含 pet.html 与角色资产', () => {
   it('dist 包含 pet.html、pet 资源包与精灵图资产', () => {
-    expect(existsSync(join(process.cwd(), 'dist', 'pet.html'))).toBe(true)
-    const petHtml = readFileSync(join(process.cwd(), 'dist', 'pet.html'), 'utf8')
+    const distRoot = process.env.GRM_QA_DIST_ROOT || join(process.cwd(), 'dist')
+    expect(existsSync(join(distRoot, 'pet.html'))).toBe(true)
+    const petHtml = readFileSync(join(distRoot, 'pet.html'), 'utf8')
     expect(petHtml).toContain('assets/pet-') // pet 构建产物入口
-    expect(existsSync(join(process.cwd(), 'dist', 'imgs', 'pets', 'tianai-xing', 'spritesheet.webp'))).toBe(true)
-    expect(existsSync(join(process.cwd(), 'dist', 'pet-placeholder.svg'))).toBe(true)
+    expect(existsSync(join(distRoot, 'imgs', 'pets', 'tianai-xing', 'spritesheet.webp'))).toBe(true)
+    expect(existsSync(join(distRoot, 'pet-placeholder.svg'))).toBe(true)
   })
 })

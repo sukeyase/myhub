@@ -99,11 +99,41 @@ describe('immersive reader', () => {
     expect(document.querySelector('.reader-resume')).toBeNull()
   })
 
+  it('keeps the loaded bookmark snapshot updated using add and delete acknowledgements', async () => {
+    const listMediaBookmarks = vi.fn()
+      .mockResolvedValueOnce({ ok: true, bookmarks: [{ id: 'old', pageIndex: 2, label: 'Old' }] })
+      .mockResolvedValue({ ok: false })
+    const addMediaBookmark = vi.fn().mockResolvedValue({
+      ok: true, bookmark: { id: 'new', pageIndex: 1, label: 'New' },
+    })
+    const deleteMediaBookmark = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('electronAPI', { listMediaBookmarks, addMediaBookmark, deleteMediaBookmark })
+    try {
+      await openReader(3, 1, { boundAlbumId: 'album-id' })
+      key('T')
+      await flushPromises()
+      const bookmarkLabels = () => Array.from(element<HTMLSelectElement>('.reader-bookmarks label:first-child select').options)
+        .slice(1).map(option => option.textContent?.trim())
+      key('B')
+      await flushPromises()
+      expect(bookmarkLabels()).toEqual(['第 2 页 · New', '第 3 页 · Old'])
+      expect(element('[role="status"]').textContent).toContain('已添加书签')
+
+      key('B')
+      await flushPromises()
+      expect(deleteMediaBookmark).toHaveBeenCalledWith({ resourceType: 'manga', resourceId: 'album-id', id: 'new' })
+      expect(bookmarkLabels()).toEqual(['第 3 页 · Old'])
+      expect(element('[role="status"]').textContent).toContain('已删除书签')
+      expect(listMediaBookmarks).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it('uses only the bound manga identity and selected page for bookmark and cover actions', async () => {
     const listMediaBookmarks = vi.fn().mockResolvedValue({
       ok: true, bookmarks: [{ id: 'one', pageIndex: 0, label: '' }, { id: 'three', pageIndex: 2, label: '' }],
     })
-    const addMediaBookmark = vi.fn().mockResolvedValue({ ok: true })
+    const addMediaBookmark = vi.fn().mockResolvedValue({ ok: true, bookmark: { id: 'two', pageIndex: 1, label: '' } })
     const setMangaPageCover = vi.fn().mockResolvedValue({ ok: true })
     vi.stubGlobal('electronAPI', { listMediaBookmarks, addMediaBookmark, setMangaPageCover })
     try {
@@ -130,7 +160,7 @@ describe('immersive reader', () => {
       expect(wrapper.emitted('page-change')).toEqual([[0]])
       await select('筛选页面', 'true')
       expect(Array.from(document.querySelectorAll('.thumbnail-item'), node => node.getAttribute('data-page-index')))
-        .toEqual(['0', '2'])
+        .toEqual(['0', '1', '2'])
       element<HTMLButtonElement>('.thumbnail-item[data-page-index="2"]').click()
       await flushPromises()
       expect(wrapper.emitted('page-change')).toEqual([[0], [2]])

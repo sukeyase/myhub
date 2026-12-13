@@ -1034,3 +1034,87 @@ describe('CollectionsView presentation rebuild', () => {
     })
   })
 })
+
+it('manages legacy collections through card actions and only publishes confirmed metadata writes', async () => {
+  const empty = { id: 'legacy-empty', name: 'Empty', videoIds: [] }
+  const populated = { id: 'legacy-full', name: 'Full', videoIds: ['video-2', 'missing'], actors: ['Actor, Jr.'], extra: 'preserve' }
+  collectionsBoundary.videos.push({ id: 'video-2', name: 'Second video' })
+  collectionsBoundary.loadCollections.mockResolvedValue([empty, populated])
+  const wrapper = await mountCollections()
+  const cards = wrapper.findAll('.grm-desktop-collections__legacy-tile')
+  const action = async (key: string) => {
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.fun-context-item'))
+      .find(candidate => candidate.textContent?.trim() === translated('collections.' + key))
+    expect(button).toBeDefined()
+    button!.click()
+    await flushPromises()
+  }
+  const dialogButton = (key: string) => ownedDialogWrapper(
+    Array.from(dialogElement()!.querySelectorAll<HTMLButtonElement>('button'))
+      .find(button => button.textContent?.trim() === translated(key)) ?? null
+  )
+
+  await cards[0].get('.grm-desktop-collections__legacy-open').trigger('click')
+  expect(dialogElement()?.textContent).toContain(translated('collections.noLegacyMembers'))
+  await dialogButton('common.close').trigger('click')
+
+  await cards[1].trigger('contextmenu', { clientX: 100, clientY: 100 })
+  await action('openLegacyCollection')
+  expect(dialogElement()?.textContent).toContain('Second video')
+  expect(dialogElement()?.textContent).toContain(translated('collections.unavailable'))
+  await dialogButton('common.close').trigger('click')
+
+  await cards[1].get('.grm-desktop-collections__legacy-more').trigger('click')
+  await action('editLegacyCollection')
+  setFieldValue(fieldControl('name'), 'Renamed')
+  const selector = Array.from(dialogElement()!.querySelectorAll<HTMLButtonElement>('button.video-item'))
+  await ownedDialogWrapper(selector[0]).trigger('click')
+  await ownedDialogWrapper(selector[1]).trigger('click')
+  collectionsBoundary.saveCollections.mockResolvedValueOnce(false)
+  await dialogButton('common.save').trigger('click')
+  await flushPromises()
+  expect(dialogElement()?.querySelector('[role="alert"]')).toBeTruthy()
+  expect(fieldControl('name').value).toBe('Renamed')
+  expect(cards[1].text()).toContain('Full')
+  await dialogButton('common.save').trigger('click')
+  await flushPromises()
+  const renamed = { ...populated, name: 'Renamed', videoIds: ['missing', 'video-1'] }
+  expect(collectionsBoundary.saveCollections.mock.lastCall?.[0]).toEqual([
+    empty, expect.objectContaining(renamed),
+  ])
+  expect(cards[1].text()).toContain('Renamed')
+
+  await cards[0].get('.grm-desktop-collections__legacy-more').trigger('click')
+  await action('deleteLegacyCollection')
+  await dialogButton('common.cancel').trigger('click')
+  expect(collectionsBoundary.saveCollections).toHaveBeenCalledTimes(2)
+
+  await cards[0].get('.grm-desktop-collections__legacy-more').trigger('click')
+  await action('deleteLegacyCollection')
+  collectionsBoundary.saveCollections.mockResolvedValueOnce(false)
+  await dialogButton('common.delete').trigger('click')
+  await flushPromises()
+  expect(dialogElement()?.querySelector('[role="alert"]')).toBeTruthy()
+  expect(cards[0].text()).toContain('Empty')
+
+  let confirmWrite!: (saved: boolean) => void
+  collectionsBoundary.saveCollections.mockImplementationOnce(candidate => new Promise(resolve => {
+    confirmWrite = saved => {
+      if (saved) collectionsBoundary.loadCollections.mockResolvedValue(candidate)
+      resolve(saved)
+    }
+  }))
+  await dialogButton('common.delete').trigger('click')
+  await dialogButton('common.delete').trigger('click')
+  expect(collectionsBoundary.saveCollections).toHaveBeenCalledTimes(4)
+  expect(cards[0].text()).toContain('Empty')
+  confirmWrite(true)
+  await flushPromises()
+  expect(collectionsBoundary.saveCollections.mock.lastCall?.[0]).toEqual([expect.objectContaining(renamed)])
+  expect(wrapper.findAll('.grm-desktop-collections__legacy-tile')).toHaveLength(1)
+  expect(dialogElement()).toBeNull()
+  expect(collectionsBoundary.videos.map(video => video.id)).toEqual(['video-1', 'video-2'])
+  const reopened = await mountCollections()
+  expect(reopened.findAll('.grm-desktop-collections__legacy-tile').map(card => card.text()))
+    .toEqual([expect.stringContaining('Renamed')])
+})

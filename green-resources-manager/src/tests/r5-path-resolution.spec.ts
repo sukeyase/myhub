@@ -41,8 +41,14 @@ function ensureDir(p: string) {
   fs.mkdirSync(p, { recursive: true })
 }
 
+beforeEach(() => {
+  vi.stubEnv('GRM_SMOKE_TEST', undefined)
+  vi.stubEnv('GRM_TEMP_DATA_ROOT', undefined)
+})
+
 afterEach(() => {
   clearPathEnv()
+  vi.unstubAllEnvs()
 })
 afterEach(() => {
   for (const d of tmpDirs.splice(0)) {

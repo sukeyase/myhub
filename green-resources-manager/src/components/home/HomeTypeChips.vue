@@ -19,10 +19,9 @@
       </button>
     </div>
 
-    <!-- “更多”位于滚动区外，菜单展开时可覆盖下方分区。 -->
-    <div class="home-type-chips__scroll" data-testid="home-type-chips-scroll">
+    <div ref="railRef" class="home-type-chips__scroll" data-testid="home-type-chips-scroll">
       <button
-        v-for="chip in mainChips"
+        v-for="chip in visibleChips"
         :key="chip.id"
         type="button"
         class="home-type-chips__chip"
@@ -69,6 +68,8 @@
         :id="overflowMenuId"
         ref="overflowMenuRef"
         class="home-type-chips__overflow-menu"
+        :class="{ 'home-type-chips__overflow-menu--above': menuAbove }"
+        :style="{ maxBlockSize: menuHeight }"
         role="menu"
         :aria-label="$t('home.typeNavLabel')"
         data-testid="home-type-chips-overflow-menu"
@@ -92,11 +93,27 @@
         </button>
       </div>
     </div>
+
+    <div class="home-type-chips__measure-clip" aria-hidden="true" inert>
+      <div ref="measureRef" class="home-type-chips__scroll home-type-chips__measure">
+        <button
+          v-for="chip in mainChips"
+          :key="chip.id"
+          type="button"
+          tabindex="-1"
+          class="home-type-chips__chip"
+          :class="{ 'home-type-chips__chip--active': isSelected(chip.id) }"
+        >
+          <AppIcon :name="chip.iconKey" decorative size="15" class="home-type-chips__chip-icon" />
+          <span class="home-type-chips__chip-label">{{ $t(chip.labelKey) }}</span>
+        </button>
+      </div>
+    </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import {
@@ -124,15 +141,75 @@ const overflowTriggerRef = ref<HTMLButtonElement | null>(null)
 const overflowMenuRef = ref<HTMLDivElement | null>(null)
 const overflowMenuId = useId()
 const overflowOpen = ref(false)
+const railRef = ref<HTMLElement | null>(null)
+const measureRef = ref<HTMLElement | null>(null)
+const menuAbove = ref(false)
+const menuHeight = ref<string>()
+let observer: ResizeObserver | undefined
 
 /** 主行胶囊：非 overflowOnly 且排除 overflow 控制项（含 all 起点与 mixedPackage 聚焦态） */
 const mainChips = computed<readonly HomeTypeChip[]>(() =>
   HOME_TYPE_CHIPS.filter((chip) => !chip.overflowOnly && chip.id !== HOME_TYPE_OVERFLOW_ID),
 )
-/** 溢出菜单胶囊：全部 overflowOnly 项 */
-const overflowChips = computed<readonly HomeTypeChip[]>(() =>
-  HOME_TYPE_CHIPS.filter((chip) => chip.overflowOnly),
-)
+const visibleCount = ref(mainChips.value.length)
+const visibleChips = computed(() => mainChips.value.slice(0, visibleCount.value))
+const overflowChips = computed(() => HOME_TYPE_CHIPS.filter((chip) =>
+  chip.id !== HOME_TYPE_OVERFLOW_ID && !visibleChips.value.includes(chip),
+))
+
+function fitChips(): void {
+  const rail = railRef.value
+  const measure = measureRef.value
+  if (!rail || !measure) return
+  const width = rail.getBoundingClientRect().width
+  const bounds = measure.getBoundingClientRect()
+  if (width <= 0 || bounds.width <= 0) return
+  const rtl = getComputedStyle(measure).direction === 'rtl'
+  let count = 0
+  for (const probe of measure.children) {
+    const rect = probe.getBoundingClientRect()
+    const occupied = rtl ? bounds.right - rect.left : rect.right - bounds.left
+    if (occupied > width) break
+    count++
+  }
+  if (count === visibleCount.value) return
+
+  const focused = document.activeElement
+  const id = focused instanceof HTMLElement ? focused.dataset.chipId : undefined
+  const inRail = rail.contains(focused)
+  const inMenu = overflowMenuRef.value?.contains(focused)
+  visibleCount.value = count
+  if (id && inRail && !visibleChips.value.some((chip) => chip.id === id)) {
+    overflowTriggerRef.value?.focus({ preventScroll: true })
+  }
+  if (id && inMenu && visibleChips.value.some((chip) => chip.id === id)) {
+    closeOverflow()
+  }
+}
+
+function fitMenu(): void {
+  const trigger = overflowTriggerRef.value
+  const menu = overflowMenuRef.value
+  const control = overflowControlRef.value
+  if (!overflowOpen.value || !trigger || !menu || !control) return
+  const anchor = trigger.getBoundingClientRect()
+  const gap = parseFloat(getComputedStyle(control).rowGap) || 0
+  let visibleTop = 0
+  let visibleBottom = window.innerHeight
+  // The workspace can clip the menu above its scrollport even when that space is in the window.
+  for (let ancestor = control.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    const { overflowY } = getComputedStyle(ancestor)
+    if (!['auto', 'scroll', 'hidden', 'clip', 'overlay'].includes(overflowY)) continue
+    const top = ancestor.getBoundingClientRect().top + ancestor.clientTop
+    visibleTop = Math.max(visibleTop, top)
+    visibleBottom = Math.min(visibleBottom, top + ancestor.clientHeight)
+  }
+  const above = Math.max(0, anchor.top - visibleTop - gap - 8)
+  const below = Math.max(0, visibleBottom - anchor.bottom - gap - 8)
+  const border = menu.offsetHeight - menu.clientHeight
+  menuAbove.value = menu.scrollHeight + border > below && above > below
+  menuHeight.value = `${Math.floor(menuAbove.value ? above : below)}px`
+}
 
 function isSelected(id: string): boolean {
   return props.selectedId === id
@@ -150,14 +227,12 @@ const selectedTypeLabel = computed(() => {
 
 /** 当前选择是否藏在“更多”菜单内。 */
 const hiddenSelectionActive = computed<boolean>(() => {
-  const chip = selectedChip.value
-  return chip !== null && chip.overflowOnly
+  return overflowChips.value.some((chip) => isSelected(chip.id))
 })
 
 /** 可访问名：当前选择在菜单内时带上选中类型名，帮助辅助技术用户定位。 */
 const overflowTriggerLabel = computed<string>(() => {
-  const chip = selectedChip.value
-  if (chip !== null && chip.overflowOnly) {
+  if (hiddenSelectionActive.value) {
     return `${t('home.typeMore')}, ${t('home.typeCurrent', { type: selectedTypeLabel.value })}`
   }
   return t('home.typeMore')
@@ -180,7 +255,7 @@ function selectChip(chip: HomeTypeChip): void {
     return
   }
   emit('update:selectedId', chip.id)
-  if (overflowOpen.value && chip.overflowOnly) {
+  if (overflowOpen.value && overflowChips.value.includes(chip)) {
     closeOverflow()
   }
 }
@@ -209,6 +284,9 @@ function overflowItems(): HTMLButtonElement[] {
 
 async function openOverflow(position: 'first' | 'last' | 'current'): Promise<void> {
   overflowOpen.value = true
+  await nextTick()
+  if (!overflowOpen.value) return
+  fitMenu()
   await nextTick()
   if (!overflowOpen.value) return
   const items = overflowItems()
@@ -274,17 +352,34 @@ function onDocumentPointerDown(event: PointerEvent): void {
   closeOutsideOverflow(event.target)
 }
 
+watch(() => props.selectedId, fitChips, { flush: 'post' })
+watch(visibleCount, fitMenu, { flush: 'post' })
+
 onMounted(() => {
+  fitChips()
+  if (typeof ResizeObserver !== 'undefined' && railRef.value && measureRef.value) {
+    observer = new ResizeObserver(() => {
+      fitChips()
+      fitMenu()
+    })
+    observer.observe(railRef.value)
+    observer.observe(measureRef.value)
+    for (const chip of measureRef.value.children) observer.observe(chip)
+  }
+  window.addEventListener('resize', fitMenu)
+  window.addEventListener('scroll', fitMenu, true)
   document.addEventListener('pointerdown', onDocumentPointerDown)
 })
 
 onBeforeUnmount(() => {
+  observer?.disconnect()
+  window.removeEventListener('resize', fitMenu)
+  window.removeEventListener('scroll', fitMenu, true)
   document.removeEventListener('pointerdown', onDocumentPointerDown)
 })
 </script>
 
 <style scoped>
-/* Only the chip rail scrolls, so the menu can expand over the next section. */
 .home-type-chips {
   position: relative;
   z-index: 5;
@@ -327,16 +422,25 @@ onBeforeUnmount(() => {
   font-weight: var(--font-weight-regular);
 }
 
-/* 胶囊滚动区：只负责主类型胶囊；可横向滚动；单行不换行 */
 .home-type-chips__scroll {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--spacing-sm);
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: clip;
   min-width: 0;
   padding-block: 2px;
+}
+
+.home-type-chips__measure-clip {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  overflow: clip;
+}
+
+.home-type-chips__measure {
+  inline-size: max-content;
 }
 
 .home-type-chips__chip {
@@ -386,11 +490,15 @@ onBeforeUnmount(() => {
   overflow-wrap: normal;
 }
 
-/* 更多控制区：与滚动区兄弟关系；菜单相对本区绝对定位（在触发器下方展开）。
-   本区不得设置任何会裁切纵向浮层的溢出属性（auto / hidden / scroll）。 */
 .home-type-chips__overflow {
   position: relative;
+  row-gap: var(--spacing-xs);
   flex-shrink: 0;
+  display: grid;
+}
+
+.home-type-chips__overflow-trigger.home-type-chips__chip {
+  font-weight: var(--font-weight-regular);
 }
 
 /* 隐藏选择指示：当前选择在“更多”菜单内时触发按钮呈现选中态（菜单项 aria-checked=true） */
@@ -412,7 +520,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
+  box-sizing: border-box;
   min-width: 168px;
+  max-inline-size: min(22rem, calc(100vw - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--spacing-sm);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-color);
@@ -420,7 +532,14 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-md);
 }
 
+.home-type-chips__overflow-menu--above {
+  top: auto;
+  bottom: calc(100% + var(--spacing-xs));
+}
+
 .home-type-chips__overflow-item {
+  flex: 0 0 auto;
+  word-break: break-word;
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);

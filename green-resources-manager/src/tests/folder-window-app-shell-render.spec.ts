@@ -5,6 +5,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 vi.mock('../utils/PageConfigManager', () => ({
   default: { init: async () => undefined, getPages: () => [] },
 }))
+import { createI18n } from 'vue-i18n'
+import i18n from '../locales'
 import App from '../App.vue'
 
 const mounts: VueWrapper[] = []
@@ -56,7 +58,9 @@ async function mountShell(mode: 'standalone' | 'managed' | 'home') {
   }
   const wrapper = mount(shell, {
     global: {
-      plugins: [router], mocks: { $t: (key: string) => key },
+      plugins: [router, createI18n({ legacy: false, locale: 'zh-CN', messages: {
+        'zh-CN': i18n.global.getLocaleMessage('zh-CN'),
+      } })],
       stubs: {
         ThemeCharacterScene: true, ApplicationExitGuard: true, AppBootOverlay: true,
         TabBar: true, AppSidebar: true, GlobalAudioPlayer: true, GlobalDialogHost: true,

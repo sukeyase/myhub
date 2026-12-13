@@ -156,6 +156,68 @@ type PlayerVM = {
 
 // ---------------------------------------------------------------------------
 describe('GlobalAudioPlayer guard', () => {
+  function checkpointPlayer() {
+    const methods = (GlobalAudioPlayer as any).methods
+    const session = {
+      lease: 'lease', resourceId: 'track', ownerGeneration: 1, sequence: 0,
+      lastPositionMs: 1000, lastDurationMs: 60000, lastWriteAtMs: 0,
+      completed: false, closed: false, tail: Promise.resolve(true),
+    }
+    const player = {
+      ...(GlobalAudioPlayer as any).data(),
+      ...methods, currentAudio: { id: 'track' }, playbackProgressSession: session,
+      playbackProgressOwner: { generation: 1 },
+      $refs: { audioElement: { currentTime: 17, duration: 60 } },
+    }
+    return { player, session }
+  }
+
+  it.each(['unsuccessful', 'rejected'])('handles a %s checkpoint and retries the exact position', async outcome => {
+    const update = vi.fn().mockImplementationOnce(() => outcome === 'rejected'
+      ? Promise.reject(new Error('disk')) : Promise.resolve({ ok: false }))
+      .mockResolvedValue({ ok: true })
+    Object.assign(window.electronAPI, { updatePlayback: update })
+    const { player, session } = checkpointPlayer()
+    const first = player.flushPlaybackProgressForExit()
+    expect(session.lastPositionMs).toBe(1000)
+    await expect(first).resolves.toBe('failed')
+    expect(session.lastPositionMs).toBe(1000)
+    await expect(player.flushPlaybackProgressForExit()).resolves.toBe(true)
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ positionMs: 17000 }))
+    expect(session.lastPositionMs).toBe(17000)
+  })
+
+  it('waits for the final seek of a retired track and reports its failure after switching tracks', async () => {
+    let resolveUpdate!: (value: { ok: boolean }) => void
+    const update = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { resolveUpdate = resolve }))
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValue({ ok: true })
+    const close = vi.fn().mockResolvedValue({ ok: true })
+    Object.assign(window.electronAPI, { updatePlayback: update, closePlayback: close })
+    const { player, session } = checkpointPlayer()
+    void player.enqueuePlaybackProgressUpdate(session, 17000, 60000, false)
+    void player.finishPlaybackProgressSession(session, 29, 60)
+    player.playbackProgressSession = null
+    player.playbackProgressOwner = null
+
+    await expect(player.flushPlaybackProgressForExit(5)).resolves.toBe(false)
+    expect(close).not.toHaveBeenCalled()
+    resolveUpdate({ ok: true })
+    await expect(player.flushPlaybackProgressForExit()).resolves.toBe('failed')
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ positionMs: 29000, sequence: 2 }))
+    expect(close).toHaveBeenCalledExactlyOnceWith({ lease: 'lease' })
+    expect(session.lastPositionMs).toBe(17000)
+
+    const newerSession = { ...session, closed: false, lease: 'new-lease', ownerGeneration: 2 }
+    player.playbackProgressSession = newerSession
+    player.playbackProgressOwner = { generation: 2 }
+    player.$refs.audioElement.currentTime = 32
+    await expect(player.flushPlaybackProgressForExit()).resolves.toBe(true)
+    expect(newerSession.lastPositionMs).toBe(32000)
+  })
+
+
   let wrapper: VueWrapper
 
   beforeEach(() => {

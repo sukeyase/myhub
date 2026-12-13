@@ -1,5 +1,7 @@
 'use strict'
 
+require('./utils/standard-log-pipe').guardStandardLogPipes(process)
+
 const { parseDatabaseRestoreLaunchRequest } = require('./services/database-restore-launch-request')
 const launchRequest = parseDatabaseRestoreLaunchRequest(process.argv)
 const ownedStartup = require('./services/database-restore-startup')

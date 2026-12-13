@@ -154,6 +154,7 @@ const TEST_DIRECTORY = nodePath.dirname(fileURLToPath(import.meta.url))
 const ELECTRON_ROOT = nodePath.resolve(TEST_DIRECTORY, '../../electron')
 const SOURCE_PATHS = {
   folderWindow: nodePath.resolve(ELECTRON_ROOT, 'window/folder-window.js'),
+  rendererRecovery: nodePath.resolve(ELECTRON_ROOT, 'window/renderer-recovery.js'),
   preloadResolver: nodePath.resolve(ELECTRON_ROOT, 'utils/resolve-preload-path.js'),
   trustedWebContents: nodePath.resolve(ELECTRON_ROOT, 'utils/trusted-webcontents.js'),
   senderValidation: nodePath.resolve(ELECTRON_ROOT, 'utils/validate-sender-frame.js'),

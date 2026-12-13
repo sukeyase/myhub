@@ -156,11 +156,9 @@ describe('T2: favorites IPC', () => {
     expect(sentMessages[0].payload.resourceType).toBe('video')
   })
 
-  it('容器请求 audioFolder/videoFolder/animation → UNSUPPORTED_RESOURCE_TYPE，无广播', () => {
-    for (const t of ['audioFolder', 'videoFolder', 'animation']) {
-      const r = ipc.invoke('favorite-set', devFrame(), { resourceType: t, resourceId: 'x', isFavorite: true })
-      expect(r.code, t).toBe('UNSUPPORTED_RESOURCE_TYPE')
-    }
+  it('容器请求 audioFolder → UNSUPPORTED_RESOURCE_TYPE，无广播', () => {
+    const r = ipc.invoke('favorite-set', devFrame(), { resourceType: 'audioFolder', resourceId: 'x', isFavorite: true })
+    expect(r.code).toBe('UNSUPPORTED_RESOURCE_TYPE')
     expect(sentMessages.length).toBe(0)
   })
 

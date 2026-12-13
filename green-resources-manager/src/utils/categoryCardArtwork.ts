@@ -1,9 +1,20 @@
+import { resolveIconKey } from './iconRegistry'
 import { resolveThemeCover } from './themeRuntime'
 
 /** Bundled, semantically matched artwork. Never derive a path from user input. */
 const ART: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
-  a: Object.freeze({ game: 'themes/a/category-art/game-v4.png', novel: 'themes/a/category-art/books-v4.png' }),
-  b: Object.freeze({ game: 'themes/b/category-art/game-v4.png', novel: 'themes/b/category-art/books-v4.png' }),
+  a: Object.freeze({
+    game: 'themes/a/category-art/game-v5.png',
+    novel: 'themes/a/category-art/novel-v5.png',
+    video: 'themes/a/category-art/video-v5.png',
+    'single-image': 'themes/a/category-art/single-image-v5.png',
+  }),
+  b: Object.freeze({
+    game: 'themes/b/category-art/game-v5.png',
+    novel: 'themes/b/category-art/novel-v5.png',
+    video: 'themes/b/category-art/video-v5.png',
+    'single-image': 'themes/b/category-art/single-image-v5.png',
+  }),
   d: Object.freeze({
     game: 'themes/d/category-art/game-v3.png',
     video: 'themes/d/category-art/video-v3.png',
@@ -18,8 +29,9 @@ const ALIASES: Readonly<Record<string, string>> = Object.freeze({
 })
 
 /** Only call from the opt-in illustrated system-card branch; custom icons take precedence. */
-export function resolveCategoryCardArtwork(type: string, themeId: string, options: { matchedOnly?: boolean } = {}): string | null {
+export function resolveCategoryCardArtwork(type: string, themeId: string, options: { matchedOnly?: boolean; icon?: string } = {}): string | null {
   const canonical = Object.prototype.hasOwnProperty.call(ALIASES, type) ? ALIASES[type] : type
   if (!Object.prototype.hasOwnProperty.call(ART, themeId) || !TYPES.has(canonical)) return null
+  if (options.icon !== undefined && resolveIconKey(options.icon) !== canonical) return null
   return ART[themeId][canonical] ?? (options.matchedOnly ? null : resolveThemeCover(canonical, { themeId }))
 }

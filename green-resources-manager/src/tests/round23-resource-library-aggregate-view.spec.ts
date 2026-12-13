@@ -259,6 +259,45 @@ afterEach(async () => {
 })
 
 describe('ResourceLibraryAggregateScope 真实聚合页面', () => {
+  it('updates the selected card and detail on committed external changes without reopening the collection', async () => {
+    let publishName: ((payload: { resourceType: string; resourceId: string; name: string }) => void) | undefined
+    let publishFavorite: ((payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => void) | undefined
+    const dispose = vi.fn()
+    const favoriteSet = vi.fn()
+    vi.stubGlobal('electronAPI', {
+      favoriteSet,
+      onResourceNameChanged: (callback: NonNullable<typeof publishName>) => { publishName = callback; return dispose },
+      onResourceFavoriteChanged: (callback: NonNullable<typeof publishFavorite>) => { publishFavorite = callback; return dispose },
+    })
+    try {
+      const api = makeApi(async pageId => pageId === 'games'
+        ? ok([row('shared', 'Original', 'Game')])
+        : ok([row('shared', 'Other', 'Manga')]))
+      const { wrapper } = await mountScope(api, ['games', 'images'])
+      const card = () => wrapper.get('[data-resource-id="shared"][data-resource-type="games"]')
+      await card().trigger('click')
+      const originalReadCount = api.sqliteGetPageData.mock.calls.length
+      publishName?.({ resourceType: 'games', resourceId: 'shared', name: 'Committed' })
+      publishFavorite?.({ resourceType: 'games', resourceId: 'shared', isFavorite: true })
+      await drainAsyncWork()
+      expect(card().text()).toContain('Committed')
+      expect(wrapper.get('[data-resource-id="shared"][data-resource-type="manga"]').text()).toContain('Other')
+      expect(detailItem(wrapper)?.resource.name.value).toBe('Committed')
+      expect(detailItem(wrapper)?.resource.isFavorite.value).toBe(true)
+      expect(api.sqliteGetPageData).toHaveBeenCalledTimes(originalReadCount)
+
+      await card().trigger('contextmenu')
+      await drainAsyncWork()
+      expect(document.body.querySelector('[role="menu"]')?.textContent)
+        .toContain(i18n.global.t('home.favoriteToggleOn'))
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+      expect(dispose).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('uses the right-clicked card identity for source navigation and invalidates stale menus', async () => {
     const api = makeApi(async (pageId) => pageId === 'games'
       ? ok([row('game-1', 'Game One', 'Game'), row('game-2', 'Game Two', 'Game')])

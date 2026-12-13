@@ -19,8 +19,11 @@ $buildId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToStri
 $classes = Join-Path $WorkDirectory $buildId
 $null = New-Item -ItemType Directory -Force -Path $classes
 $null = New-Item -ItemType Directory -Force -Path $PreviewOutputDirectory
-& $javac -encoding UTF-8 -d $classes $source
+$artwork = Join-Path $classes 'artwork'
+& (Join-Path $PSScriptRoot 'prepare-theme-art.ps1') -DesktopProjectRoot $DesktopProjectRoot -FixtureDirectory $artwork
+$crop = Join-Path (Split-Path -Parent $PSScriptRoot) 'src/main/java/io/github/sukeyase/myhub/mobile/RoleSceneCrop.java'
+& $javac -encoding UTF-8 -d $classes $source $crop
 if ($LASTEXITCODE -ne 0) { throw "javac exited with code $LASTEXITCODE" }
 & $java -classpath $classes 'io.github.sukeyase.myhub.mobile.WholeFrameThemeArtRegression' `
-    $DesktopProjectRoot $PreviewOutputDirectory
+    $artwork $PreviewOutputDirectory
 if ($LASTEXITCODE -ne 0) { throw "Whole-frame artwork regression runner exited with code $LASTEXITCODE" }

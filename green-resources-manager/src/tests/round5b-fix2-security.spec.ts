@@ -288,13 +288,16 @@ describe('Round 5B-Fix 2 — 主窗口 / 视频窗口 / open-external 安全契�
     expect(preload).not.toMatch(/require\(['"]better-sqlite3['"]\)/)
     expect(Array.from(preload.matchAll(/^  (\w+): /gm), match => match[1])).toEqual([
       'openExternal', 'readPlayback', 'beginPlayback', 'updatePlayback', 'closePlayback',
-      'onVideoPlaybackCloseRequested', 'listVideoEpisodes', 'switchVideoEpisode',
+      'onVideoPlaybackCloseRequested',
+      'listVideoBookmarks', 'addVideoBookmark', 'updateVideoBookmark', 'deleteVideoBookmark', 'saveVideoFrame',
+      'listVideoEpisodes', 'switchVideoEpisode',
       'loadVideoSubtitles', 'pickVideoSubtitles', 'videoPlaybackCloseReady',
     ])
     expect(Array.from(preload.matchAll(/ipcRenderer\.(\w+)\(/g), match => match[1])
       .filter(method => method !== 'invoke')).toEqual(['on', 'removeListener'])
     expect(Array.from(preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g), match => match[1])).toEqual([
       'open-external', 'playback:read', 'playback:begin', 'playback:update', 'playback:close',
+      'video:bookmarks:list', 'video:bookmarks:add', 'video:bookmarks:update', 'video:bookmarks:delete', 'video:save-frame',
       'video:list-episodes', 'video:switch-episode', 'video:load-subtitles', 'video:pick-subtitles', 'playback:video-close-ready',
     ])
     expect(preload).toContain("ipcRenderer.on('playback:prepare-video-close', listener)")

@@ -37,7 +37,10 @@ function jumpToPage() {
 </script>
 
 <template>
-  <nav v-if="totalPages > 0 && totalItems > 0" class="fun-pagination" aria-label="分页">
+  <p v-if="totalPages === 1 && totalItems > 0" class="fun-pagination fun-pagination--summary">
+    共 {{ totalItems }} 个{{ itemType }}
+  </p>
+  <nav v-else-if="totalPages > 1 && totalItems > 0" class="fun-pagination" aria-label="分页">
     <div class="fun-pagination__info">
       <span class="fun-pagination__info-text" aria-current="page">第 {{ currentPage }} 页，共 {{ totalPages }} 页</span>
       <span class="fun-pagination__info-range">
@@ -93,6 +96,13 @@ function jumpToPage() {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--bg-tertiary);
+}
+
+.fun-pagination.fun-pagination--summary {
+  margin-block-start: 0;
+  padding-block: var(--spacing-xs, 4px);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .fun-pagination__info {

@@ -60,6 +60,7 @@ export interface ResourceCollectionController<T> {
   loadScoped(folderId: string): Promise<void>
   /** 卸载清理：幂等；之后所有 pending/后续请求均不得修改 items/flags 或执行回调。 */
   dispose(): void
+  patchPending(key: string, update: (items: readonly T[]) => void): void
 }
 
 /** 已提交结果的只读判断：未被 dispose 且仍是当前代次。 */
@@ -75,6 +76,7 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
   /** 请求代次：每次发起新请求递增；结果恢复后与发起时代次不一致即视为旧请求，整体丢弃。 */
   let generation = 0
   let disposed = false
+  const pendingPatches = new Map<string, (items: readonly T[]) => void>()
 
   /** 环境与最小 API 校验；任一缺失按“环境/API 不可用”失败（不发起读取）。 */
   function assertApiAvailable(requiredMember: 'sqliteGetPageData' | 'folderChildren'): void {
@@ -93,6 +95,7 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
   function settleLatest(gen: number): void {
     if (!isLatestRequest(disposed, generation, gen)) return
     isLoadingData.value = false
+    pendingPatches.clear()
     hasLoadedData.value = true
   }
 
@@ -117,6 +120,7 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
     }
     assertApiAvailable('sqliteGetPageData')
     const gen = ++generation
+    pendingPatches.clear()
     isLoadingData.value = true
     try {
       const result = await api.sqliteGetPageData(pageId)
@@ -127,6 +131,7 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
       }
       const hydrated = hydrateRows(result.data ?? [], normalHydrator)
       if (!isLatestRequest(disposed, generation, gen)) return
+      for (const apply of pendingPatches.values()) apply(hydrated)
       items.value = hydrated
       settleLatest(gen)
       onNormalCommitted(hydrated)
@@ -146,6 +151,7 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
     }
     assertApiAvailable('folderChildren')
     const gen = ++generation
+    pendingPatches.clear()
     isLoadingData.value = true
     try {
       const result = await api.folderChildren({ folderId })
@@ -156,6 +162,7 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
       }
       const hydrated = hydrateRows(result.data ?? [], scopedHydrator)
       if (!isLatestRequest(disposed, generation, gen)) return
+      for (const apply of pendingPatches.values()) apply(hydrated)
       items.value = hydrated
       settleLatest(gen)
       onScopedCommitted(hydrated)
@@ -171,10 +178,15 @@ export function useResourceCollection<T>(deps: ResourceCollectionDeps<T>): Resou
     if (disposed) return
     disposed = true
     generation += 1
+    pendingPatches.clear()
     // 卸载后不存在任何有效请求：loading/loaded 归零；晚到请求经代次检查整体丢弃，不再触碰 flags
     isLoadingData.value = false
     hasLoadedData.value = false
   }
 
-  return { isLoadingData, hasLoadedData, loadData, loadScoped, dispose }
+  function patchPending(key: string, update: (items: readonly T[]) => void) {
+    if (!disposed && isLoadingData.value) pendingPatches.set(key, update)
+  }
+
+  return { isLoadingData, hasLoadedData, loadData, loadScoped, dispose, patchPending }
 }

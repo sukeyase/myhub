@@ -26,6 +26,25 @@ const OPTIONAL_LAUNCH_GAME_EXPECTED = Object.freeze({
   ]),
   optionalTailNullish: 2,
 })
+const OPTIONAL_SQLITE_SAVE_RESOURCE_ROW = Object.freeze([
+  'sqliteSaveResource',
+  'sqlite-save-resource',
+  3,
+  Object.freeze([0, 1, 2]),
+  Object.freeze({ optionalTailUndefined: 2 }),
+])
+const OPTIONAL_SQLITE_SAVE_RESOURCE_EXPECTED = Object.freeze({
+  kind: 'invoke',
+  params: 3,
+  channel: 'sqlite-save-resource',
+  args: OPTIONAL_LAUNCH_GAME_EXPECTED.args,
+  optionalTailUndefined: 2,
+})
+const APP_EXIT_READY_EVENT_ROW = Object.freeze([
+  'onAppExitRequest', 'app-exit-request', 1, 'payload', 'remove-listener',
+  Object.freeze({ readyInvoke: 'app-exit-ready' }),
+])
+const APP_EXIT_READY_STATEMENT = "void ipcRenderer.invoke('app-exit-ready').catch(() => {})"
 const NATIVE_FILE_PATH_ROW = ['getPathForFile', 'webUtils.getPathForFile', 1]
 
 function fail(errors, code, detail) {
@@ -144,19 +163,21 @@ function expectedInvokeArguments(parameterCount, customArguments) {
   return values.some(value => value === null) ? null : values
 }
 
-function isOptionalLaunchGameBranch(node, names, forwardedParameterCount) {
+function isOptionalInvokeBranch(node, names, channel, forwardedParameterCount) {
   if (!ts.isCallExpression(node) || !isCall(node, 'ipcRenderer', 'invoke') ||
       node.typeArguments || node.arguments.length !== forwardedParameterCount + 1 ||
       node.arguments.some(ts.isSpreadElement) ||
-      !isStringCallArgument(node.arguments[0], OPTIONAL_LAUNCH_GAME_EXPECTED.channel)) return false
+      !isStringCallArgument(node.arguments[0], channel)) return false
   return node.arguments.slice(1).every((argument, index) =>
     ts.isIdentifier(argument) && argument.text === names[index]
   )
 }
 
-function parseOptionalLaunchGame(key, initializer, names, errors) {
-  if (key !== 'launchGame' || names.length !== OPTIONAL_LAUNCH_GAME_EXPECTED.params) {
-    fail(errors, 'API_OPTIONAL_TAIL_CONTRACT', key + ' is not the fixed optional launchGame contract')
+function parseOptionalInvoke(key, initializer, names, errors, expected) {
+  const useUndefined = expected === OPTIONAL_SQLITE_SAVE_RESOURCE_EXPECTED
+  if (key !== (useUndefined ? 'sqliteSaveResource' : 'launchGame') || names.length !== expected.params ||
+      (useUndefined && names.includes('undefined'))) {
+    fail(errors, 'API_OPTIONAL_TAIL_CONTRACT', key + ' is not a fixed optional invoke contract')
     return null
   }
   const body = initializer.body
@@ -165,19 +186,22 @@ function parseOptionalLaunchGame(key, initializer, names, errors) {
     return null
   }
   const condition = body.condition
-  if (!ts.isBinaryExpression(condition) ||
-      condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken ||
+  const operator = useUndefined ? ts.SyntaxKind.EqualsEqualsEqualsToken : ts.SyntaxKind.EqualsEqualsToken
+  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== operator ||
       !ts.isIdentifier(condition.left) || condition.left.text !== names[2] ||
-      condition.right.kind !== ts.SyntaxKind.NullKeyword) {
-    fail(errors, 'API_OPTIONAL_TAIL_GUARD', key + ' must branch only on its third parameter == null')
+      (useUndefined
+        ? !ts.isIdentifier(condition.right) || condition.right.text !== 'undefined'
+        : condition.right.kind !== ts.SyntaxKind.NullKeyword)) {
+    fail(errors, 'API_OPTIONAL_TAIL_GUARD', key + ' must branch only on its third parameter ' +
+      (useUndefined ? '=== undefined' : '== null'))
     return null
   }
-  if (!isOptionalLaunchGameBranch(body.whenTrue, names, 2) ||
-      !isOptionalLaunchGameBranch(body.whenFalse, names, 3)) {
-    fail(errors, 'API_OPTIONAL_TAIL_BRANCH', key + ' must forward two arguments for null and all three otherwise')
+  if (!isOptionalInvokeBranch(body.whenTrue, names, expected.channel, 2) ||
+      !isOptionalInvokeBranch(body.whenFalse, names, expected.channel, 3)) {
+    fail(errors, 'API_OPTIONAL_TAIL_BRANCH', key + ' must forward two arguments when absent and all three otherwise')
     return null
   }
-  return OPTIONAL_LAUNCH_GAME_EXPECTED
+  return expected
 }
 
 function parseInvoke(key, initializer, errors, expected) {
@@ -194,8 +218,8 @@ function parseInvoke(key, initializer, errors, expected) {
     fail(errors, 'BINDING_SHADOW', key + ' shadows the bound ipcRenderer receiver')
     return null
   }
-  if (expected === OPTIONAL_LAUNCH_GAME_EXPECTED) {
-    return parseOptionalLaunchGame(key, initializer, names, errors)
+  if (expected === OPTIONAL_LAUNCH_GAME_EXPECTED || expected === OPTIONAL_SQLITE_SAVE_RESOURCE_EXPECTED) {
+    return parseOptionalInvoke(key, initializer, names, errors, expected)
   }
   if (!ts.isCallExpression(initializer.body) || !isCall(initializer.body, 'ipcRenderer', 'invoke')) {
     fail(errors, 'API_INVOKE_SHAPE', key + ' must return one direct ipcRenderer.invoke call')
@@ -307,6 +331,7 @@ function parseEvent(key, initializer, expected, errors) {
   let sawListener = false
   let sawActive = false
   let sawReturn = false
+  let readinessSignaled = false
   let stage = 0
 
   for (const statement of initializer.body.statements) {
@@ -366,8 +391,13 @@ function parseEvent(key, initializer, expected, errors) {
       stage = 1
       continue
     }
+    if (expected.readyInvoke && !readinessSignaled && stage === 1 && ts.isExpressionStatement(statement) &&
+        sameJson(scanTokens(statement.getText().replace(/;$/, '')), scanTokens(APP_EXIT_READY_STATEMENT))) {
+      readinessSignaled = true
+      continue
+    }
     if (ts.isReturnStatement(statement) && statement.expression && !sawReturn) {
-      if (stage !== 1) {
+      if (stage !== 1 || (expected.readyInvoke && !readinessSignaled)) {
         fail(errors, 'API_EVENT_ORDER', key + ' must register before returning its unsubscribe function')
         return null
       }
@@ -407,6 +437,7 @@ function parseEvent(key, initializer, expected, errors) {
   }
 
   const actual = { kind: 'event', params: outerNames.length, channel: expected.channel, forward, cleanup }
+  if (readinessSignaled) actual.readyInvoke = expected.readyInvoke
   if ((cleanup === 'remove-listener-idempotent') !== sawActive) {
     fail(errors, 'API_EVENT_LIFETIME', key + ' has an unmatched active-state guard')
     return null
@@ -477,12 +508,14 @@ function normalizeManifest(manifest, errors) {
       fail(errors, 'MANIFEST_INVOKE', 'manifest contains an invalid invoke entry')
       continue
     }
-    if (row.length === 5) {
-      if (!sameJson(row, OPTIONAL_LAUNCH_GAME_ROW)) {
-        fail(errors, 'MANIFEST_INVOKE_OPTIONAL', 'only the fixed launchGame row may declare an optional tail')
+    if (row.length === 5 || row[0] === 'sqliteSaveResource') {
+      const expected = sameJson(row, OPTIONAL_LAUNCH_GAME_ROW) ? OPTIONAL_LAUNCH_GAME_EXPECTED
+        : sameJson(row, OPTIONAL_SQLITE_SAVE_RESOURCE_ROW) ? OPTIONAL_SQLITE_SAVE_RESOURCE_EXPECTED : null
+      if (!expected) {
+        fail(errors, 'MANIFEST_INVOKE_OPTIONAL', 'only the fixed launchGame and sqliteSaveResource optional tails are approved')
         continue
       }
-      add(row[0], 'invoke', row, OPTIONAL_LAUNCH_GAME_EXPECTED)
+      add(row[0], 'invoke', row, expected)
       continue
     }
     const args = expectedInvokeArguments(row[2], row[3])
@@ -505,6 +538,16 @@ function normalizeManifest(manifest, errors) {
   for (const row of manifest.defaultApis.events) {
     const forwards = ['direct', 'payload', 'no-args']
     const cleanups = ['on-result', 'none', 'remove-listener', 'remove-listener-idempotent']
+    if (Array.isArray(row) && row[0] === 'onAppExitRequest') {
+      if (!sameJson(row, APP_EXIT_READY_EVENT_ROW)) {
+        fail(errors, 'MANIFEST_EVENT_READY', 'onAppExitRequest requires its fixed subscription readiness signal')
+        continue
+      }
+      add(row[0], 'event', row, {
+        kind: 'event', params: row[2], channel: row[1], forward: row[3], cleanup: row[4], readyInvoke: row[5].readyInvoke,
+      })
+      continue
+    }
     if (!Array.isArray(row) || row.length !== 5 ||
         typeof row[0] !== 'string' || typeof row[1] !== 'string' || row[1].length === 0 ||
         !Number.isInteger(row[2]) || row[2] < 1 ||

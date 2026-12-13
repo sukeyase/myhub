@@ -38,12 +38,15 @@ function resultCode(result: unknown): string | null {
 export function useApplicationExit(options: {
   getOwners(): ApplicationExitOwner[]
   flush(): Promise<boolean>
+  flushAudio?(): Promise<boolean | 'failed'>
   respond(response: AppExitResponse): Promise<unknown>
 }) {
   const phase = ref<'idle' | 'saving' | 'finishing' | 'failed'>('idle')
   const error = ref('')
   const purpose = ref<'quit' | 'restore'>('quit')
   const recoveryRequired = ref(false)
+  const canSkipAudio = ref(false)
+  let skipAudioOnNextRequest = false
   let active: { id: string; owners: ApplicationExitOwner[] } | null = null
   const retired = new Set<string>()
 
@@ -84,6 +87,9 @@ export function useApplicationExit(options: {
     if (message.phase !== 'prepare' || active || retired.has(id)) return
     const attempt = { id, owners: [] as ApplicationExitOwner[] }
     active = attempt
+    const skipAudio = skipAudioOnNextRequest && message.purpose !== 'restore'
+    skipAudioOnNextRequest = false
+    canSkipAudio.value = false
     phase.value = 'saving'
     purpose.value = message.purpose === 'restore' ? 'restore' : 'quit'
     error.value = ''
@@ -98,6 +104,15 @@ export function useApplicationExit(options: {
       if (failure) throw new Error(failure)
       if (!(await options.flush())) throw new Error('EXIT_SAVE_FAILED')
       if (active !== attempt) return
+      if (options.flushAudio && !skipAudio) {
+        let audioResult: boolean | 'failed'
+        try { audioResult = await options.flushAudio() } catch { audioResult = 'failed' }
+        if (active !== attempt) return
+        if (audioResult !== true) {
+          canSkipAudio.value = purpose.value === 'quit'
+          throw new Error(audioResult === false ? 'EXIT_AUDIO_CHECKPOINT_TIMEOUT' : 'EXIT_AUDIO_CHECKPOINT_FAILED')
+        }
+      }
       phase.value = 'finishing'
       await respond({ attemptId: id, phase: 'prepare', ok: true })
     } catch (cause) {
@@ -107,6 +122,10 @@ export function useApplicationExit(options: {
       phase.value = 'failed'
       error.value = code === 'IMPORT_IN_PROGRESS'
         ? '批量导入尚未结束。请返回完成或关闭导入面板，再重试退出'
+        : code === 'EXIT_AUDIO_CHECKPOINT_TIMEOUT'
+        ? '等待音频播放进度保存超时。请重试或返回应用'
+        : code === 'EXIT_AUDIO_CHECKPOINT_FAILED'
+        ? '音频播放进度保存失败。请重试或返回应用'
         : `保存未完成（${code}）。请重试，或返回检查后再退出`
       try { await options.respond({ attemptId: id, phase: 'prepare', ok: false, code }) } catch { /* Window stays open. */ }
     }
@@ -117,9 +136,17 @@ export function useApplicationExit(options: {
     const id = active?.id
     release()
     phase.value = 'idle'
+    canSkipAudio.value = false
+    skipAudioOnNextRequest = false
     error.value = ''
     if (id) void options.respond({ attemptId: id, phase: 'prepare', ok: false, code: 'EXIT_CANCELLED' }).catch(() => undefined)
   }
 
-  return { phase, error, purpose, recoveryRequired, request, cancel, dispose: release }
+  function armAudioSkip() {
+    if (!canSkipAudio.value || phase.value !== 'failed' || purpose.value !== 'quit') return false
+    skipAudioOnNextRequest = true
+    return true
+  }
+
+  return { phase, error, purpose, recoveryRequired, canSkipAudio, armAudioSkip, request, cancel, dispose: release }
 }

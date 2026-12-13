@@ -27,7 +27,11 @@ $sourceRoot = Split-Path -Parent $PSScriptRoot
 $packageRoot = Join-Path $sourceRoot 'src/main/java/io/github/sukeyase/myhub/mobile'
 $endpointSource = Join-Path $packageRoot 'LanEndpoint.java'
 $testSource = Join-Path $PSScriptRoot 'io/github/sukeyase/myhub/mobile/LanEndpointRegression.java'
-& $javac --release 8 -encoding UTF-8 -d $classes $endpointSource $testSource
+$pairLinkSource = Join-Path $packageRoot 'PairLink.java'
+$pairLinkTest = Join-Path $PSScriptRoot 'io/github/sukeyase/myhub/mobile/PairLinkRegression.java'
+& $javac --release 8 -encoding UTF-8 -d $classes $endpointSource $pairLinkSource $testSource $pairLinkTest
 if ($LASTEXITCODE -ne 0) { throw "javac exited with code $LASTEXITCODE" }
 & $java -classpath $classes 'io.github.sukeyase.myhub.mobile.LanEndpointRegression' $certificate $fingerprint
 if ($LASTEXITCODE -ne 0) { throw "LAN endpoint regression runner exited with code $LASTEXITCODE" }
+& $java -classpath $classes 'io.github.sukeyase.myhub.mobile.PairLinkRegression'
+if ($LASTEXITCODE -ne 0) { throw "Pair link regression runner exited with code $LASTEXITCODE" }

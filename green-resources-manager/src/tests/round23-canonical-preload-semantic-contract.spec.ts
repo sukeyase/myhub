@@ -440,3 +440,56 @@ for (const [key, channel] of disposableUpdateContracts) {
     expectOnlyCanonicalReads(harness)
   })
 }
+
+const appExitReadiness = "void ipcRenderer.invoke('app-exit-ready').catch(() => {})"
+const actualAppExitSubscription = "ipcRenderer.on('app-exit-request', listener)"
+const sqliteOptionalInvoke = "ipcRenderer.invoke('sqlite-save-resource', resourceType, resource, expectedName)"
+
+it('records the fixed readiness, resource event and optional save contracts without exposing a new readiness API', () => {
+  const manifest = JSON.parse(actualManifestText)
+  expect(manifest.defaultApis.events.filter((row: unknown[]) => row[0] === 'onAppExitRequest' || row[0] === 'onResourceNameChanged'))
+    .toEqual([
+      ['onAppExitRequest', 'app-exit-request', 1, 'payload', 'remove-listener', { readyInvoke: 'app-exit-ready' }],
+      ['onResourceNameChanged', 'resource-name-changed', 1, 'payload', 'remove-listener'],
+    ])
+  expect(manifest.defaultApis.invokes.filter((row: unknown[]) => row[0] === 'sqliteSaveResource' || row[1] === 'app-exit-ready'))
+    .toEqual([['sqliteSaveResource', 'sqlite-save-resource', 3, [0, 1, 2], { optionalTailUndefined: 2 }]])
+  const result = preloadContract.analyzePreloadSemantics(actualPreloadSource, manifest)
+  expect(result.ok, result.errors.join('\n')).toBe(true)
+  expect(result.noEagerInvoke).toBe(true)
+})
+
+it.each([
+  ['missing readiness', appExitReadiness, ''],
+  ['wrong readiness channel', appExitReadiness, appExitReadiness.replace('app-exit-ready', 'app-exit-retry')],
+  ['readiness payload', appExitReadiness, appExitReadiness.replace("'app-exit-ready'", "'app-exit-ready', callback")],
+  ['catch with side effect', appExitReadiness, appExitReadiness.replace('{}', "{ ipcRenderer.invoke('app-exit-retry') }")],
+  ['eager readiness', appExitReadiness, ''],
+  ['readiness before subscription', actualAppExitSubscription, appExitReadiness + '\n    ' + actualAppExitSubscription],
+  ['changed exit disposer', "removeListener('app-exit-request', listener)", "removeListener('app-exit-request', callback)"],
+  ['wrong name channel', "ipcRenderer.on('resource-name-changed', listener)", "ipcRenderer.on('folders-changed', listener)"],
+  ['wrong name disposer', "removeListener('resource-name-changed', listener)", "removeListener('resource-name-changed', callback)"],
+  ['negated optional branch', 'expectedName === undefined', 'expectedName !== undefined'],
+  ['nullish optional branch', 'expectedName === undefined', 'expectedName == null'],
+  ['optional branch drops argument', sqliteOptionalInvoke, "ipcRenderer.invoke('sqlite-save-resource', resourceType, resource)"],
+  ['optional branch swaps arguments', sqliteOptionalInvoke, "ipcRenderer.invoke('sqlite-save-resource', resourceType, expectedName, resource)"],
+  ['optional branch changes channel', sqliteOptionalInvoke, "ipcRenderer.invoke('sqlite-delete-resource', resourceType, resource, expectedName)"],
+])('rejects %s in the canonical preload', (name, original, mutation) => {
+  let source = replaceOnce(actualPreloadSource, original, mutation)
+  if (name === 'eager readiness') source = appExitReadiness + '\n' + source
+  const result = preloadContract.analyzePreloadSemantics(source, JSON.parse(actualManifestText))
+  expect(result.ok).toBe(false)
+  expect(createCanonicalApi({ preloadSource: source }).api.buildPreloadBaseline().keys).toEqual([])
+})
+
+it('rejects changing the manifest to omit readiness or restore the old save signature', () => {
+  const manifest = JSON.parse(actualManifestText)
+  const event = manifest.defaultApis.events.find((row: unknown[]) => row[0] === 'onAppExitRequest')
+  const invoke = manifest.defaultApis.invokes.find((row: unknown[]) => row[0] === 'sqliteSaveResource')
+  event.pop()
+  invoke.splice(2, 3, 2)
+  const result = preloadContract.analyzePreloadSemantics(actualPreloadSource, manifest)
+  expect(result.ok).toBe(false)
+  expect(result.errors.some(error => error.includes('MANIFEST_EVENT_READY'))).toBe(true)
+  expect(result.errors.some(error => error.includes('MANIFEST_INVOKE_OPTIONAL'))).toBe(true)
+})

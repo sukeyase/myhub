@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 255-key core plus explicit open-with, game-session, snapshot, exit, appearance, background-provider, resource-trash, preview, batched file-access and media-group gallery/import APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and fixed common API surface', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -86,12 +86,25 @@ it('accepts the full preload against the fixed optional launch contract and 255-
   const resourcePreviewApis = ['getResourcePreview', 'getResourcePreviewsBatch']
   const lanMobileApis = ['getLanMobileStatus', 'startLanMobile', 'stopLanMobile', 'renewLanMobileCode']
 
+  const additionalApis = [
+    'coverStudioGetOverride', 'coverStudioGetOverridesBatch', 'coverStudioSaveFromFile',
+    'coverStudioSaveFromBytes', 'coverStudioSaveFromMember', 'coverStudioUpdateFocal',
+    'coverStudioResetToDefault', 'coverStudioPickFile', 'coverStudioListSources',
+    'saveMangaReading', 'listMediaBookmarks', 'addMediaBookmark', 'updateMediaBookmark',
+    'deleteMediaBookmark', 'setMangaPageCover', 'openVideoBookmark',
+    'importCancelSelectedScan', 'importListRecentSources', 'importRecordRecentSources',
+    'importDiscardRecentSourceProof', 'importGetPreferredMode', 'importSetPreferredMode',
+    'dossiers', 'onImportScanProgress', 'onMediaCoverUpdated', 'onCoverOverrideChanged',
+    'facetsListSummary', 'facetsQueryResources', 'facetsReclassify', 'facetsPin',
+    'scanTextChapters', 'createStorageBindingsBatch',
+  ]
+
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(289)
-  expect(new Set(analysis.keys).size).toBe(289)
+  expect(analysis.keys).toHaveLength(322)
+  expect(new Set(analysis.keys).size).toBe(322)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(289)
+  expect(analysis.expectedKeys).toHaveLength(322)
   expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
     .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
@@ -100,22 +113,27 @@ it('accepts the full preload against the fixed optional launch contract and 255-
   expect(analysis.keys.filter((key: string) => snapshotApis.includes(key)).sort()).toEqual([...snapshotApis].sort())
   const outcomeApis = ['databaseRestoreGetOutcome', 'databaseRestoreAcknowledgeOutcome', 'onDatabaseRestoreOutcomeReady']
   expect(analysis.keys.filter((key: string) => outcomeApis.includes(key)).sort()).toEqual([...outcomeApis].sort())
+  const resourceNameApis = ['onResourceNameChanged']
+  expect(analysis.keys.filter(key => resourceNameApis.includes(key))).toEqual(resourceNameApis)
   const appearanceApis = ['onAppearanceCommitted']
   expect(analysis.keys.filter((key: string) => appearanceApis.includes(key))).toEqual(appearanceApis)
   expect(manifest.defaultApis.events.filter((row: unknown) => Array.isArray(row) && appearanceApis.includes(row[0]))).toEqual([
     ['onAppearanceCommitted', 'appearance-committed', 1, 'no-args', 'remove-listener'],
   ])
+  expect(analysis.keys.filter(key => additionalApis.includes(key)).sort()).toEqual([...additionalApis].sort())
   expect(analysis.keys.filter((key: string) => ![
     ...exitApis,
     ...snapshotApis,
     ...outcomeApis,
     ...appearanceApis,
+    ...resourceNameApis,
     ...backgroundProviderApis,
     ...openWithApis,
     ...gameSessionApis,
     ...resourceTrashApis,
     ...resourcePreviewApis,
     ...lanMobileApis,
+    ...additionalApis,
     'mediaGroupCommitSmartPackages',
     'mediaGroupListGallery',
     'mediaGroupReadGallery',

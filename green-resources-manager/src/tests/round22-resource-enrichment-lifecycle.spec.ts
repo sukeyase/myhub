@@ -236,6 +236,7 @@ interface GrvApiMock {
   getFolderSize: Mock<(dirPath: string) => Promise<{ success: boolean; size?: number; error?: string }>>
   onFoldersChanged: Mock
   activityAdd: Mock
+  onMediaGroupsChanged: Mock
   recommendQuery: Mock
   listFiles: Mock<ListFilesFn>
   listImageFiles: Mock<ListFilesFn>
@@ -296,6 +297,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
     getFolderSize: vi.fn(opts.getFolderSizeImpl ?? (async () => ({ success: true, size: 1 }))),
     onFoldersChanged: vi.fn(() => () => {}),
     activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'a1' } })),
+    onMediaGroupsChanged: vi.fn(() => () => undefined),
     recommendQuery: vi.fn(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
     listFiles: vi.fn<ListFilesFn>(opts.listFilesImpl ?? (async () => ({ success: true, files: [] }))),
     listImageFiles: vi.fn<ListFilesFn>(opts.listImageFilesImpl ?? (async () => ({ success: true, files: [] }))),

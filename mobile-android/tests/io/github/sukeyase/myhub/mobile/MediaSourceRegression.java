@@ -2,8 +2,11 @@ package io.github.sukeyase.myhub.mobile;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.lang.reflect.Constructor;
 import java.net.InetAddress;
@@ -11,10 +14,13 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLHandshakeException;
 
 /** Focused tests for the production Range-backed MediaSource, using an owned local HTTP fixture. */
 public final class MediaSourceRegression {
@@ -27,7 +33,120 @@ public final class MediaSourceRegression {
         sharesColdReadBudgetAcrossHeaderAndBody();
         keepsSizeSeekAndEofBehavior();
         doesNotRetryAuthenticationOrInvalidMedia();
+        verifiesImageBodyRecovery();
+        verifiesImageHeadRecovery();
         System.out.println("MediaSource regressions passed: bounded ranges, shared retry budgets, seek/EOF, terminal responses.");
+    }
+
+    private static void verifiesImageBodyRecovery() throws Exception {
+        SSLException first = new SSLException("Synthetic first body failure");
+        SSLException second = new SSLException("Synthetic second body failure");
+        int[] retries = {0};
+        byte[] expected = {2, 3};
+        byte[] result = LanClient.recoverImageRead(() -> interruptedImageBody(first),
+                () -> LanClient.readImageBody(new ByteArrayInputStream(expected), null),
+                () -> true, stage -> retries[0]++);
+        assertArrayEquals(expected, result, "retry replaces partial first image");
+        assertEquals(1, retries[0], "one body retry");
+
+        try {
+            LanClient.recoverImageRead(() -> interruptedImageBody(first),
+                    () -> interruptedImageBody(second), () -> true, stage -> retries[0]++);
+            throw new AssertionError("Expected terminal body failure");
+        } catch (SSLException error) {
+            assertEquals(second, error, "second failure is propagated unchanged");
+        }
+        assertEquals(2, retries[0], "second image read attempt cannot retry");
+
+        assertNoImageRetry(() -> interruptedImageBody(first), first, false);
+        assertNoImageRetry(() -> { throw first; }, first, true);
+        SSLException certificate = new SSLException("Synthetic certificate failure",
+                new CertificateException());
+        assertNoImageRetry(() -> interruptedImageBody(certificate), certificate, true);
+        SSLHandshakeException handshake = new SSLHandshakeException("Synthetic handshake failure");
+        assertNoImageRetry(() -> interruptedImageBody(handshake), handshake, true);
+        SSLException wrappedInterrupt = new SSLException("Synthetic read interrupt",
+                new InterruptedIOException());
+        assertNoImageRetry(() -> interruptedImageBody(wrappedInterrupt), wrappedInterrupt, true);
+        try {
+            Thread.currentThread().interrupt();
+            assertNoImageRetry(() -> LanClient.readImageBody(new InputStream() {
+                @Override public int read() throws IOException { throw first; }
+            }, null), first, true);
+        } finally {
+            Thread.interrupted();
+        }
+        System.out.println("Image body recovery passed: one retry, terminal failure, session, interrupt and TLS exclusions.");
+    }
+
+    private static void verifiesImageHeadRecovery() throws Exception {
+        SSLException head = new SSLException("Synthetic response head failure");
+        assertNoImageRetry(() -> failedImageHead(head, false), head, true);
+        assertNoImageRetry(() -> failedImageHead(head, true), head, false);
+        SSLException certificate = new SSLException("Synthetic certificate failure", new CertificateException());
+        assertNoImageRetry(() -> failedImageHead(certificate, false), certificate, true);
+        assertNoImageRetry(() -> failedImageHead(certificate, true), certificate, true);
+        SSLHandshakeException handshake = new SSLHandshakeException("Synthetic handshake failure");
+        assertNoImageRetry(() -> failedImageHead(handshake, true), handshake, true);
+        SSLException wrappedInterrupt = new SSLException("Synthetic read interrupt", new InterruptedIOException());
+        assertNoImageRetry(() -> failedImageHead(wrappedInterrupt, true), wrappedInterrupt, true);
+        try {
+            Thread.currentThread().interrupt();
+            assertNoImageRetry(() -> failedImageHead(head, true), head, true);
+        } finally {
+            Thread.interrupted();
+        }
+
+        List<LanClient.ImageReadStage> retries = new ArrayList<>();
+        byte[] expected = {2, 3};
+        byte[] result = LanClient.recoverImageRead(() -> failedImageHead(head, true),
+                () -> expected, () -> true, retries::add);
+        assertArrayEquals(expected, result, "verified head failure recovers once");
+        assertEquals(Collections.singletonList(LanClient.ImageReadStage.HEAD), retries, "head recovery stage");
+
+        SSLException body = new SSLException("Synthetic body failure");
+        try {
+            LanClient.recoverImageRead(() -> failedImageHead(head, true),
+                    () -> interruptedImageBody(body), () -> true, retries::add);
+            throw new AssertionError("Expected body failure on the replacement GET");
+        } catch (SSLException error) {
+            assertEquals(body, error, "body failure after head recovery is terminal");
+        }
+        assertEquals(Arrays.asList(LanClient.ImageReadStage.HEAD, LanClient.ImageReadStage.HEAD),
+                retries, "head and body share one retry budget");
+        System.out.println("Image head recovery passed: current pin evidence, TLS and interrupt exclusions, shared budget.");
+    }
+
+    private static byte[] failedImageHead(SSLException error, boolean verified) throws IOException {
+        LanClient.readImageResponseCode(() -> { throw error; }, () -> verified, null);
+        throw new AssertionError("Expected simulated response head failure");
+    }
+
+    private static byte[] interruptedImageBody(SSLException error) throws IOException {
+        return LanClient.readImageBody(new InputStream() {
+            private boolean partial;
+
+            @Override public int read(byte[] buffer, int offset, int count) throws IOException {
+                if (partial) throw error;
+                partial = true;
+                buffer[offset] = 1;
+                return 1;
+            }
+
+            @Override public int read() throws IOException { throw error; }
+        }, null);
+    }
+
+    private static void assertNoImageRetry(LanClient.ImageRequest request, SSLException expected,
+                                           boolean current) throws Exception {
+        try {
+            LanClient.recoverImageRead(request,
+                    () -> { throw new AssertionError("Unexpected replacement image GET"); },
+                    () -> current, stage -> { throw new AssertionError("Unexpected image retry"); });
+            throw new AssertionError("Expected original image failure");
+        } catch (SSLException error) {
+            assertEquals(expected, error, "first failure is propagated unchanged");
+        }
     }
 
     private static void verifiesBoundedRangesAndExactBytes() throws Exception {

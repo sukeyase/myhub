@@ -18,10 +18,6 @@
       <slot name="header" />
     </div>
 
-    <div v-if="hasSlot('notifications')" class="grm-desktop-frame__notifications">
-      <slot name="notifications" />
-    </div>
-
     <div class="grm-desktop-frame__workspace">
       <div v-if="hasSlot('backdrop')" class="grm-desktop-frame__backdrop">
         <slot name="backdrop" />
@@ -54,6 +50,10 @@
           <slot name="overlays" />
         </div>
       </div>
+    </div>
+
+    <div v-if="hasSlot('notifications')" class="grm-desktop-frame__notifications">
+      <slot name="notifications" />
     </div>
 
     <div v-if="hasSlot('decoration')" class="grm-desktop-frame__decoration" aria-hidden="true" inert>
@@ -94,7 +94,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
 
   position: relative;
   display: grid;
-  grid-template-rows: 0 0 0 minmax(0, 1fr);
+  grid-template-rows: 0 0 minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   height: 100%;
@@ -109,15 +109,15 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
 }
 
 .grm-desktop-frame--with-titlebar {
-  grid-template-rows: auto 0 0 minmax(0, 1fr);
+  grid-template-rows: auto 0 minmax(0, 1fr) auto;
 }
 
 .grm-desktop-frame--with-header {
-  grid-template-rows: 0 auto 0 minmax(0, 1fr);
+  grid-template-rows: 0 auto minmax(0, 1fr) auto;
 }
 
 .grm-desktop-frame--with-titlebar.grm-desktop-frame--with-header {
-  grid-template-rows: auto auto 0 minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 
 .grm-desktop-frame--navigation-docked {
@@ -149,12 +149,10 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
 }
 
 .grm-desktop-frame__notifications {
-  /* Share the workspace cell: transient messages must not resize the desktop. */
   grid-row: 4;
   grid-column: 1;
   align-self: start;
   position: relative;
-  z-index: 4;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -177,7 +175,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
   position: relative;
   z-index: 1;
   display: grid;
-  grid-row: 4;
+  grid-row: 3;
   grid-column: 1;
   grid-template-columns:
     var(--grm-desktop-frame-navigation-track)

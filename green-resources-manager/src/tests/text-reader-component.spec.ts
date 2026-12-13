@@ -15,6 +15,7 @@ import { createI18n } from 'vue-i18n'
 import TextReader from '../components/TextReader.vue'
 import TextEncodingPicker from '../components/TextEncodingPicker.vue'
 import readingZhCN from '../locales/zh-CN/reading.json'
+import { textBookmarkKey, TEXT_BOOKMARK_LIMIT } from '../utils/textReaderLocal'
 
 const i18n = createI18n({
   legacy: false,
@@ -134,6 +135,89 @@ function anchoredPages(pages: Array<{ anchorId: number; text: string }>) {
 afterEach(() => {
   ;(window as any).electronAPI = undefined
   vi.restoreAllMocks()
+})
+
+describe('TXT 书签存储', () => {
+  const key = textBookmarkKey({ resourceType: 'novel', resourceId: 'n1' })
+  const position = { charOffset: 10, size: 100, mtimeMs: 12, encoding: 'utf-8' }
+  const entry = { label: '旧版书签', position }
+
+  async function openContents(api: Api) {
+    const w = await mountReader(api)
+    await w.get('button[aria-controls*="contents"]').trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  function bookmarkApi() {
+    const api = makeApi()
+    api.scanTextChapters = vi.fn(async (options: { bookmarkAnchorId?: number }) =>
+      options.bookmarkAnchorId ? { ok: true, savedBookmark: position } : { ok: true, chapters: [] })
+    return api
+  }
+
+  afterEach(() => localStorage.removeItem(key))
+
+  it('写入拒绝后保留原页书签，等存储恢复后可以重试', async () => {
+    const api = bookmarkApi()
+    api.readTextChunk = pageSequence(['原页正文', '下一页正文'])
+    const w = await openContents(api)
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Storage quota exceeded', 'QuotaExceededError')
+    })
+    await w.get('.reader-contents button').trigger('click')
+    await flushPromises()
+    expect(w.get('.reader-contents [role="status"]').text()).toContain('无法保存书签')
+    expect(w.find('.bookmark-list').exists()).toBe(false)
+    expect(localStorage.getItem(key)).toBeNull()
+    write.mockRestore()
+
+    await (w.vm as any).reading.nextPage()
+    await flushPromises()
+    expect(w.get('.novel-text').text()).toContain('下一页正文')
+    expect(w.get('.reader-contents button').text()).toBe('重试添加书签')
+    await w.get('.reader-contents button').trigger('click')
+    await flushPromises()
+    expect(w.get('.reader-contents [role="status"]').text()).toBe('已保存当前页书签')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([{ label: '原页正文', position }])
+    expect(api.scanTextChapters.mock.calls.filter(([options]) => options.bookmarkAnchorId)).toHaveLength(1)
+    w.unmount()
+  })
+
+  it.each([false, true])('拒绝移除时保留原书签，恢复后可重试（保留其他条目：%s）', async (keepOthers) => {
+    const other = { label: '其他书签', position: { ...position, charOffset: 20 } }
+    const original = keepOthers ? [entry, other] : [entry]
+    localStorage.setItem(key, JSON.stringify(original))
+    const w = await openContents(bookmarkApi())
+    const write = vi.spyOn(localStorage, keepOthers ? 'setItem' : 'removeItem').mockImplementationOnce(() => {
+      throw new DOMException('Storage denied', 'SecurityError')
+    })
+    const remove = () => w.get('button[aria-label="移除书签：旧版书签"]').trigger('click')
+    await remove()
+    expect(w.get('.reader-contents [role="status"]').text()).toContain('无法移除书签')
+    expect(w.get('.bookmark-list').text()).toContain('旧版书签')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(original)
+    write.mockRestore()
+
+    await remove()
+    expect(w.get('.reader-contents [role="status"]').text()).toBe('已移除书签')
+    expect(w.text()).not.toContain('旧版书签')
+    expect(localStorage.getItem(key)).toBe(keepOthers ? JSON.stringify([other]) : null)
+    w.unmount()
+  })
+
+  it.each([true, false])('保留旧版列表并拒绝重复或超额添加（重复：%s）', async (duplicate) => {
+    const original = Array.from({ length: TEXT_BOOKMARK_LIMIT }, (_, index) => ({
+      ...entry, position: { ...position, charOffset: duplicate ? index : 100 + index },
+    }))
+    localStorage.setItem(key, JSON.stringify(original))
+    const w = await openContents(bookmarkApi())
+    await w.get('.reader-contents button').trigger('click')
+    await flushPromises()
+    expect(w.get('.reader-contents [role="status"]').text()).toBe(duplicate ? '当前位置已添加书签' : '书签已达 100 条')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(original)
+    w.unmount()
+  })
 })
 
 describe('挂载与分块渲染', () => {

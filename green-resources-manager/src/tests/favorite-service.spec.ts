@@ -120,10 +120,8 @@ describe('T4: favoriteService', () => {
     await expect(p1).resolves.toEqual({ isFavorite: true })
   })
 
-  it('容器（audioFolder/animation/videoFolder）→ 本地 reject UNSUPPORTED_RESOURCE_TYPE，0 次 IPC', async () => {
-    for (const t of ['audioFolder', 'animation', 'videoFolder']) {
-      await expect(toggleFavorite(makeResource('c1', t))).rejects.toMatchObject({ code: 'UNSUPPORTED_RESOURCE_TYPE' })
-    }
+  it('容器（audioFolder）→ 本地 reject UNSUPPORTED_RESOURCE_TYPE，0 次 IPC', async () => {
+    await expect(toggleFavorite(makeResource('c1', 'audioFolder'))).rejects.toMatchObject({ code: 'UNSUPPORTED_RESOURCE_TYPE' })
     expect(favoriteSet).not.toHaveBeenCalled()
   })
 

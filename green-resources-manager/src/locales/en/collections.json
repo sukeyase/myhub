@@ -1,4 +1,11 @@
 {
+  "legacyCollectionActions": "Actions for {name}",
+  "openLegacyCollection": "Open collection",
+  "editLegacyCollection": "Edit collection",
+  "deleteLegacyCollection": "Delete collection",
+  "noLegacyMembers": "This collection has no videos.",
+  "confirmDeleteLegacyCollection": "Delete “{name}”? Its videos and files will be kept.",
+  "removeLegacyMember": "Remove from collection",
   "addCollection": "Add Collection",
   "importPackages": "Import Packages",
   "addVideoCollection": "Add Video Collection",

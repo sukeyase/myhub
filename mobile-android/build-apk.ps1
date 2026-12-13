@@ -15,6 +15,34 @@ function Invoke-NativeBuildTool {
     }
 }
 
+function Write-CategoryArt {
+    param([string] $SourcePath, [string] $DestinationPath)
+    $size = 144
+    $source = [Drawing.Image]::FromFile($SourcePath)
+    try {
+        $thumbnail = [Drawing.Bitmap]::new($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        try {
+            $canvas = [Drawing.Graphics]::FromImage($thumbnail)
+            try {
+                $canvas.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $scale = $size / [Math]::Max($source.Width, $source.Height)
+                $width = [Math]::Max(1, [int][Math]::Round($source.Width * $scale))
+                $height = [Math]::Max(1, [int][Math]::Round($source.Height * $scale))
+                $x = [int][Math]::Floor(($size - $width) / 2)
+                $y = [int][Math]::Floor(($size - $height) / 2)
+                $canvas.DrawImage($source, $x, $y, $width, $height)
+            } finally {
+                $canvas.Dispose()
+            }
+            $thumbnail.Save($DestinationPath, [Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $thumbnail.Dispose()
+        }
+    } finally {
+        $source.Dispose()
+    }
+}
+
 if (-not $AndroidSdk) { $AndroidSdk = $env:ANDROID_SDK_ROOT }
 if (-not $AndroidSdk) { $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
 if (-not $JavaHome) { throw 'Pass the JDK 17 directory as -JavaHome or set JAVA_HOME.' }
@@ -59,16 +87,28 @@ $env:JAVA_HOME = $JavaHome
 try {
     $null = New-Item -ItemType Directory -Path $brandDrawable
     Copy-Item -LiteralPath $desktopLogo -Destination (Join-Path $brandDrawable 'myhub_icon.png')
+    Add-Type -AssemblyName System.Drawing
     foreach ($theme in @('a', 'b', 'd')) {
         $themeDirectory = Join-Path $desktopRoot "public/themes/$theme"
         $themeInfo = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $themeDirectory 'manifest.json') | ConvertFrom-Json
         foreach ($variant in @(@{Name='day'; Path=$themeInfo.activeBackgrounds.light},
                 @{Name='night'; Path=$themeInfo.activeBackgrounds.dark})) {
-            if ($variant.Path -notmatch '^raster/[a-zA-Z0-9_-]+\.png$') {
+            if ($variant.Path -cnotmatch '\Araster/[a-zA-Z0-9_-]+\.(png|webp)\z') {
                 throw "Missing or invalid Android theme artwork in theme $theme."
             }
-            $drawable = "myhub_theme_${theme}_$($variant.Name).png"
+            $extension = [IO.Path]::GetExtension($variant.Path)
+            $drawable = "myhub_theme_${theme}_$($variant.Name)$extension"
             Copy-Item -LiteralPath (Join-Path $themeDirectory $variant.Path) -Destination (Join-Path $brandDrawable $drawable)
+        }
+        $artVersion = if ($theme -eq 'd') { 3 } else { 5 }
+        foreach ($category in @('game', 'novel', 'video', 'single-image')) {
+            $sourceArt = Join-Path $themeDirectory "category-art/${category}-v$artVersion.png"
+            if (-not (Test-Path -LiteralPath $sourceArt -PathType Leaf)) {
+                throw "Missing Android category artwork: $sourceArt"
+            }
+            $drawableCategory = $category.Replace('-', '_')
+            $drawable = "myhub_category_${theme}_$drawableCategory.png"
+            Write-CategoryArt $sourceArt (Join-Path $brandDrawable $drawable)
         }
     }
     $iconRegistry = Join-Path $desktopRoot 'src/assets/icons/icon-data.json'

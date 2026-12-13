@@ -249,7 +249,7 @@ export const APP_MARK_BY_PACK: Readonly<Record<BuiltinThemePack, string>> = Obje
 })
 
 // ---------------------------------------------------------------------------
-// 全量冻结索引（579 个运行时文件：A151/B152/D276）
+// 全量冻结索引（587 个运行时文件：A155/B156/D276）
 // ---------------------------------------------------------------------------
 
 const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])
@@ -260,6 +260,10 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'manifest.json',
     'category-art/game-v4.png',
     'category-art/books-v4.png',
+    'category-art/game-v5.png',
+    'category-art/novel-v5.png',
+    'category-art/video-v5.png',
+    'category-art/single-image-v5.png',
     'brand/app-mark.svg',
     'covers/anime.svg', 'covers/archive.svg', 'covers/audio.svg', 'covers/game.svg',
     'covers/image.svg', 'covers/manga.svg', 'covers/novel.svg', 'covers/software.svg',
@@ -278,6 +282,10 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'manifest.json',
     'category-art/game-v4.png',
     'category-art/books-v4.png',
+    'category-art/game-v5.png',
+    'category-art/novel-v5.png',
+    'category-art/video-v5.png',
+    'category-art/single-image-v5.png',
     'app-mark.svg', 'logo.svg',
     'covers/anime.svg', 'covers/audio.svg', 'covers/game.svg', 'covers/manga.svg',
     'covers/novel.svg', 'covers/other.svg', 'covers/single-image.svg', 'covers/software.svg',

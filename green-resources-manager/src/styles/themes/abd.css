@@ -403,7 +403,11 @@
 }
 
 :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="dark"][data-background-source="theme"] {
-  --frosted-edge-rgb: 214 244 255;
+  --frosted-edge-rgb: 145 229 250;
+  --color-primary: #85dcf5;
+  --color-primary-hover: #a9ebfb;
+  --color-primary-active: #71c9e2;
+  --color-primary-soft: rgba(133, 220, 245, 0.19);
   --text-primary: #f9fcff;
   --text-secondary: #f1f7ff;
 }
@@ -429,7 +433,11 @@
 }
 
 :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="dark"][data-background-source="theme"] {
-  --frosted-edge-rgb: 214 228 255;
+  --frosted-edge-rgb: 188 194 255;
+  --color-primary: #b8bdff;
+  --color-primary-hover: #d1d3ff;
+  --color-primary-active: #a5acf0;
+  --color-primary-soft: rgba(184, 189, 255, 0.19);
   --text-primary: #fcfdff;
   --text-secondary: #f3f7ff;
 }
@@ -438,4 +446,91 @@
   :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] #app::before {
     background-position: right center;
   }
+}
+
+/* Keep the left half of the built-in scenery in view when the page owns the portrait. */
+:root:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+  #app:has(.favorites-view, .character-empty-scene--search .character-empty-scene__portrait)::before {
+  background-position: left center;
+  background-size: max(200vw, 178vh) auto;
+  background-repeat: no-repeat;
+}
+
+:root[data-theme="d"][data-background-source="theme"]
+  #app:has(.favorites-view, .character-empty-scene--search .character-empty-scene__portrait)::after {
+  content: none;
+}
+
+/* Role motifs use the same silhouettes on navigation and empty states. */
+[data-theme="a"] { --character-mark-tint: #ba585c; }
+[data-theme="b"] { --character-mark-tint: #708064; }
+[data-theme="d"] { --character-mark-tint: #8389bb; }
+
+:root:is([data-theme="a"], [data-theme="b"], [data-theme="d"])
+  :is(.app-state-block__theme-mark, .grm-desktop-collections__empty-mark) {
+  display: block;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  flex: none;
+  background: var(--character-mark-fill);
+  clip-path: var(--character-mark-shape);
+}
+
+[data-theme="a"] {
+  --character-mark-fill: var(--character-mark-tint);
+  --character-mark-shape: polygon(55% 8%, 76% 38%, 46% 93%, 25% 64%, 55% 8%, 20% 12%, 35% 27%, 16% 49%, 6% 31%, 20% 12%);
+}
+
+[data-theme="b"] {
+  --character-mark-fill: var(--character-mark-tint);
+  --character-mark-shape: polygon(25% 23%, 29% 16%, 37% 12%, 63% 12%, 71% 16%, 75% 23%, 75% 89%, 50% 72%, 25% 89%);
+}
+
+[data-theme="d"] {
+  --character-mark-fill:
+    radial-gradient(ellipse 35% 17% at 50% 70%, transparent 53%, var(--character-mark-tint) 62% 93%, transparent 100%),
+    linear-gradient(var(--character-mark-tint), var(--character-mark-tint)) center top / 100% 46% no-repeat;
+  --character-mark-shape: polygon(0 100%, 0 49%, 48% 49%, 27% 37%, 18% 21%, 20% 12%, 33% 12%, 44% 23%, 50% 39%, 56% 23%, 67% 12%, 80% 12%, 82% 21%, 73% 37%, 52% 49%, 100% 49%, 100% 100%);
+}
+
+:root:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .grm-desktop-navigation :is(
+  .grm-desktop-navigation__rail-item--active,
+  .grm-desktop-navigation__category-item--active
+) {
+  border-color: transparent;
+  border-inline-start-color: var(--character-mark-tint);
+  background-image: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--character-mark-tint) 15%, transparent),
+    transparent 70%
+  );
+}
+
+:root:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) :is(
+  .grm-desktop-navigation__category-item--active .grm-desktop-navigation__category-icon,
+  .grm-desktop-navigation__rail-item--active .grm-desktop-navigation__icon
+)::after {
+  content: '';
+  display: inline-block;
+  inline-size: 1rem;
+  block-size: 1rem;
+  background: var(--character-mark-fill);
+  clip-path: var(--character-mark-shape);
+  pointer-events: none;
+}
+
+:root:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .grm-desktop-navigation :is(
+  .grm-desktop-navigation__category-icon,
+  .grm-desktop-navigation__icon
+) {
+  position: relative;
+}
+
+:root:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .grm-desktop-navigation :is(
+  .grm-desktop-navigation__category-icon,
+  .grm-desktop-navigation__icon
+)::after {
+  position: absolute;
+  inset-block-end: -0.17rem;
+  inset-inline-start: 0;
 }

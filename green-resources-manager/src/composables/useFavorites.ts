@@ -14,9 +14,11 @@ import { ref, computed } from 'vue'
 import { applyMediaCoverUpdate } from '../utils/applyMediaCoverUpdate'
 import pageConfigManager from '../utils/PageConfigManager'
 import { createResourceClassByTypeMap, CANONICAL_LEAF_TO_RAW_TYPE } from '../utils/resourceTypeRegistry'
+import { isFavoritableResourceType } from '../utils/favoriteStatus'
 import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
 import type { ResourceReference } from '../types/resourceReference'
 import { onFavoriteChanged, type FavoriteChangedPayload } from '../services/favoriteService'
+import { Novel } from '@resources/novel.ts'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import { pageConfigLoader } from '../configs/pages/PageConfigLoader.ts'
 
@@ -29,13 +31,14 @@ export interface HydratedFavorite {
   canonicalType: string
 }
 
-/** 规范身份 → 内置 pageId（用于类型显示名；与 GRV 既有映射同源同值，不含容器） */
+/** 规范身份 → 内置 pageId（用于类型显示名；与 GRV 既有映射同源同值） */
 const CANONICAL_TYPE_TO_BUILTIN_PAGE: Record<string, string> = {
   games: 'games',
   software: 'software',
   manga: 'images',
   singleImage: 'single-image',
   video: 'videos',
+  videoFolder: 'anime-series',
   novel: 'novels',
   website: 'websites',
   audio: 'audio',
@@ -64,6 +67,8 @@ export function useFavorites() {
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   let disposeBroadcast: (() => void) | null = null
   let disposeCoverBroadcast: (() => void) | undefined
+  let disposeNameBroadcast: (() => void) | undefined
+  let pendingMetadata: Map<string, { name?: string; author?: string }> | undefined
   let requestVersion = 0
   const classMap = createResourceClassByTypeMap()
 
@@ -98,19 +103,21 @@ export function useFavorites() {
     return pages.filter((p: any) => !p.isHidden).map((p: any) => p.id)
   }
 
+  const metadataKey = (resourceType: string, resourceId: string) => JSON.stringify([resourceType, resourceId])
+
   function hydrateRow(row: { id: string; resourceType: string; pageId: string; jsonData: Record<string, unknown> }): HydratedFavorite | null {
     const reference = createResourceReference(row.id, row.resourceType, row.pageId)
     if (!reference) return null
     // 1) jsonData.resourceType 合法时优先使用真实模型类型；
     // 2) 字段缺失（合法旧数据）时，仅按仓储已验证的规范 row.resourceType
-    //    经 CANONICAL_LEAF_TO_RAW_TYPE 白名单回退选择模型类；
-    // 3) 未知/容器/伪造身份没有白名单映射 → 拒绝，禁止降级成 Other。
+    //    经收藏类型白名单回退选择模型类；
+    // 3) 未知或不支持收藏的身份没有白名单映射 → 拒绝，禁止降级成 Other。
     const rawTypeInJson = (row.jsonData as any)?.resourceType
     let rawType: string | undefined
     if (typeof rawTypeInJson === 'string' && rawTypeInJson !== '') {
       rawType = rawTypeInJson
     } else if (rawTypeInJson === undefined || rawTypeInJson === null) {
-      rawType = CANONICAL_LEAF_TO_RAW_TYPE[row.resourceType]
+      rawType = row.resourceType === 'videoFolder' ? 'animation' : CANONICAL_LEAF_TO_RAW_TYPE[row.resourceType]
     }
     // 一致性防线：所选模型类型的规范身份必须等于仓储返回的规范身份
     // （容器/伪造 jsonData.resourceType 在此被拒；normalizeResourceType 对容器返回 '' 或异身份）
@@ -118,13 +125,16 @@ export function useFavorites() {
       console.warn('[useFavorites] 类型身份不一致，跳过:', rawTypeInJson ?? row.resourceType, row.id)
       return null
     }
-    const descriptor = rawType ? classMap[rawType] : undefined
+    const descriptor = rawType && isFavoritableResourceType(rawType) ? classMap[rawType] : undefined
     if (!descriptor || typeof (descriptor.resourceClass as any)?.fromJSON !== 'function') {
       console.warn('[useFavorites] 未知资源类型，跳过:', rawTypeInJson ?? row.resourceType, row.id)
       return null
     }
     try {
-      const resource = (descriptor.resourceClass as any).fromJSON(row.jsonData)
+      const patch = pendingMetadata?.get(metadataKey(row.resourceType, row.id))
+      const resource = (descriptor.resourceClass as any).fromJSON(
+        patch ? { ...row.jsonData, ...patch } : row.jsonData,
+      )
       // reference/canonicalType 恒保持仓储返回的规范身份
       return { resource, reference, canonicalType: row.resourceType }
     } catch (e) {
@@ -149,6 +159,7 @@ export function useFavorites() {
     try {
       const pageIds = await buildNavigablePageIds()
       if (!isCurrentRequest(version)) return
+      pendingMetadata = new Map()
       const result = await api.favoritesList({ pageIds })
       if (!isCurrentRequest(version)) return // 晚到结果丢弃
       if (!result || result.ok !== true || !result.data) {
@@ -171,7 +182,10 @@ export function useFavorites() {
       if (!isCurrentRequest(version)) return
       loadError.value = 'DATABASE_ERROR'
     } finally {
-      if (isCurrentRequest(version)) loading.value = false
+      if (isCurrentRequest(version)) {
+        pendingMetadata = undefined
+        loading.value = false
+      }
     }
   }
 
@@ -188,6 +202,7 @@ export function useFavorites() {
       try {
         const pageIds = await buildNavigablePageIds()
         if (!isCurrentRequest(version)) return
+        pendingMetadata = new Map()
         const result = await api.favoritesList({ pageIds })
         if (!isCurrentRequest(version)) return
         if (!result || result.ok !== true || !result.data) {
@@ -209,7 +224,10 @@ export function useFavorites() {
       } catch (_) {
         if (isCurrentRequest(version)) reloadFailed.value = true
       } finally {
-        if (isCurrentRequest(version)) loading.value = false
+        if (isCurrentRequest(version)) {
+          pendingMetadata = undefined
+          loading.value = false
+        }
       }
     }, RELOAD_DEBOUNCE_MS)
   }
@@ -219,6 +237,7 @@ export function useFavorites() {
     if (payload.isFavorite === false) {
       // 使旧快照失效，避免重新放回该键；false 广播本身不发起查询。
       requestVersion += 1
+      pendingMetadata = undefined
       loading.value = false
       // 按 (规范身份, resourceId) 完整键即时移除 —— 同 id 异身份不误删
       rawItems.value = rawItems.value.filter(
@@ -235,11 +254,28 @@ export function useFavorites() {
       if (!alive) return
       for (const item of rawItems.value) applyMediaCoverUpdate(item.resource, update)
     })
-    disposeBroadcast = onFavoriteChanged(handleBroadcast)
+    disposeNameBroadcast ??= window.electronAPI?.onResourceNameChanged?.(update => {
+      if (!alive || typeof update?.resourceId !== 'string' || typeof update.resourceType !== 'string') return
+      const patch: { name?: string; author?: string } = {}
+      if (typeof update.name === 'string') patch.name = update.name
+      if (update.resourceType === 'novel' && typeof update.author === 'string') patch.author = update.author
+      if (patch.name === undefined && patch.author === undefined) return
+      const key = metadataKey(update.resourceType, update.resourceId)
+      pendingMetadata?.set(key, { ...pendingMetadata.get(key), ...patch })
+      for (const item of rawItems.value) {
+        if (item.canonicalType !== update.resourceType || item.reference.resourceId !== update.resourceId) continue
+        if (patch.name !== undefined) item.resource.name.value = patch.name
+        if (patch.author !== undefined && item.resource instanceof Novel) item.resource.author.value = patch.author
+      }
+    })
+    disposeBroadcast ??= onFavoriteChanged(handleBroadcast)
   }
 
   function dispose(): void {
     alive = false
+    pendingMetadata = undefined
+    disposeNameBroadcast?.()
+    disposeNameBroadcast = undefined
     disposeCoverBroadcast?.()
     disposeCoverBroadcast = undefined
     if (reloadTimer) {

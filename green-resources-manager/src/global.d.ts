@@ -497,7 +497,7 @@ declare global {
       sqliteGetAllTablesData: () => Promise<{ ok: boolean; tables?: Array<{ tableName: string; rows: Array<any> }>; message?: string }>
       sqliteGetPageData: (pageId: string) => Promise<{ ok: boolean; data?: Array<any>; message?: string }>
       sqliteDeleteResource: (tableName: string, resourceId: string) => Promise<{ ok: boolean; message?: string }>
-      sqliteSaveResource: (resourceType: string, resource: any) => Promise<{ ok: boolean; message?: string }>
+      sqliteSaveResource: (resourceType: string, resource: any, guard?: import('./types/resourceEdit').ResourceSaveGuard) => Promise<import('./types/resourceEdit').ResourceSaveResult>
       /** String keeps association-only behavior; a candidate creates its row and page link atomically. */
       sqliteAddResourceToPage: (pageId: string, resourceType: string, resourceIdOrCandidate: string | ({ id: string; resourceType: string } & Record<string, any>)) => Promise<{ ok: boolean; message?: string }>
       sqliteBatchAddResourcesToPages: (entries: SqliteBatchResourcePageEntry[]) => Promise<SqliteBatchAddResourcesToPagesResult>
@@ -631,6 +631,7 @@ declare global {
         code?: string
         message?: string
       }>
+      onResourceNameChanged?: (callback: (payload: { resourceType: string; resourceId: string; name?: string; author?: string }) => void) => () => void
       favoriteSet: (input: { resourceType: string; resourceId: string; isFavorite: boolean }) => Promise<{
         ok: boolean
         data?: { resourceType: string; resourceId: string; isFavorite: boolean }

@@ -11,6 +11,8 @@
     "grid": "Grid"
   },
   "noResults": "No matching results found",
+  "noResultsAction": "Search again",
+  "noResultsHint": "Try a different keyword or remove a filter.",
   "startSearch": "Enter keywords or pick tags to start searching...",
   "filters": {
     "resourceClasses": "Resource classes",

@@ -174,8 +174,8 @@ it('rejects capability drift and same-key IPC channel or parameter changes', () 
 
   const reorderedParameters = replaceOnce(
     source,
-    "sqliteSaveResource: (resourceType, resource) => ipcRenderer.invoke('sqlite-save-resource', resourceType, resource)",
-    "sqliteSaveResource: (resourceType, resource) => ipcRenderer.invoke('sqlite-save-resource', resource, resourceType)",
+    "? ipcRenderer.invoke('sqlite-save-resource', resourceType, resource)",
+    "? ipcRenderer.invoke('sqlite-save-resource', resource, resourceType)",
   )
   expect(preloadContract.analyzePreloadSemantics(reorderedParameters, manifest).ok).toBe(false)
 

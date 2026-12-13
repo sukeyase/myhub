@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { isResourceOpenWithSettingsV1 } from '../../utils/resourceOpenWith'
@@ -289,6 +290,7 @@ function loadActualSqliteWithStrictMemoryPath(): StrictSqliteHarness {
   const dependencyMap = new Map<string, unknown>([
     ['path', path],
     ['fs', guardedFs],
+    ['node:util', { isDeepStrictEqual }],
     ['../utils/data-root', guardedDataRoot],
     ['../utils/constants', { TEXT_SESSION_FORMATS: [] }],
     ['./reading-state-repository', { NUMERIC_FIELDS: [] }],

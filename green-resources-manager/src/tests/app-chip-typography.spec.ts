@@ -638,7 +638,7 @@ describe('AppChip typography', () => {
         isComponent(element, 'AppIcon') && hasClass(element, 'favorites-type-icon'),
       'Favorites category icon',
     )
-    expectDirectiveExpression(typeIcon, 'bind', 'name', 'opt.type', 'Favorites category icon type')
+    expectDirectiveExpression(typeIcon, 'bind', 'name', "opt.type === 'videoFolder' ? 'anime' : opt.type", 'Favorites category icon type')
     expect(staticAttributeValue(typeIcon, 'decorative', 'Favorites category icon')).toBe('')
 
     const tagDisclosure = exactlyOne(

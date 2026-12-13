@@ -13,8 +13,14 @@ import { resolveCategoryCardArtwork } from '../utils/categoryCardArtwork'
 const theme = useThemePack() as unknown as { value: string }
 afterEach(() => { theme.value = 'a'; document.documentElement.classList.remove('dark') })
 const canonical = [
-  ['a', 'game', 'game-v4.png'], ['a', 'novel', 'books-v4.png'],
-  ['b', 'game', 'game-v4.png'], ['b', 'novel', 'books-v4.png'],
+  ['a', 'game', 'game-v5.png'],
+  ['a', 'novel', 'novel-v5.png'],
+  ['a', 'video', 'video-v5.png'],
+  ['a', 'single-image', 'single-image-v5.png'],
+  ['b', 'game', 'game-v5.png'],
+  ['b', 'novel', 'novel-v5.png'],
+  ['b', 'video', 'video-v5.png'],
+  ['b', 'single-image', 'single-image-v5.png'],
   ['d', 'game', 'game-v3.png'], ['d', 'video', 'video-v3.png'],
   ['d', 'novel', 'novel-v3.png'], ['d', 'single-image', 'single-image-v3.png'],
 ]
@@ -50,7 +56,7 @@ describe('illustrated category artwork without solid resource-cover tiles', () =
     expect(w.find('img').exists()).toBe(false)
     await w.setProps({ type: 'novels', icon: 'novel' })
     await nextTick()
-    expect(w.get('img').attributes('src')).toContain('books-v4.png')
+    expect(w.get('img').attributes('src')).toContain('novel-v5.png')
     w.unmount()
   })
 })

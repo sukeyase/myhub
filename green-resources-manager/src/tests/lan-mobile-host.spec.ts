@@ -1580,6 +1580,66 @@ test.skipIf(!networkAddress)('pinned HTTPS pairing, filters, origin gates, sessi
   }
 })
 
+test.skipIf(!networkAddress).each(['status', 'renewCode', 'start'] as const)(
+  '%s invalidates the active LAN identity after the selected adapter changes',
+  async action => {
+    const adapter = Object.values(networkInterfaces()).flat().find(entry => entry?.address === networkAddress)!
+    let interfaces: ReturnType<typeof networkInterfaces> = { selected: [adapter] }
+    const host = createLanMobileHost({
+      getInterfaces: () => interfaces,
+      readLibrary: () => ({ items: [], total: 0, page: 1, pageSize: 24 }),
+    })
+    try {
+      const initial = await host.start({ address: networkAddress })
+      const paired = await api(initial.url, '/api/pair', { code: initial.code })
+      expect(paired.status).toBe(200)
+      const token = paired.body.token
+      expect((await api(initial.url, '/api/library', { token })).status).toBe(200)
+      interfaces = action === 'renewCode'
+        ? { selected: [{ ...adapter, netmask: adapter.netmask === '255.255.255.255' ? '255.255.255.254' : '255.255.255.255' }] }
+        : {}
+      if (action === 'renewCode') {
+        expect(host.renewCode()).toEqual({ ok: false, error: 'LAN_DISABLED' })
+      } else if (action === 'start') {
+        expect(await host.start({ address: networkAddress })).toEqual({ ok: false, error: 'INTERFACE_UNAVAILABLE' })
+      }
+      expect(host.status()).toEqual({
+        ok: true, enabled: false,
+        interfaces: action === 'renewCode' ? [{ name: 'selected', address: networkAddress }] : [],
+      })
+      expect(host.renewCode()).toEqual({ ok: false, error: 'LAN_DISABLED' })
+      await host.stop()
+      await expect(api(initial.url, '/api/library', { token })).rejects.toThrow()
+
+      interfaces = { selected: [adapter] }
+      expect(host.status().enabled).toBe(false)
+      const restarted = await host.start({ address: networkAddress })
+      expect(restarted).toMatchObject({ ok: true, enabled: true, connectedDevices: 0 })
+      expect(restarted.fingerprint).not.toBe(initial.fingerprint)
+      expect((await api(restarted.url, '/api/library', { token })).status).toBe(401)
+    } finally {
+      await host.stop()
+    }
+  },
+)
+
+test.skipIf(!networkAddress)('does not publish a pairing code when the adapter disappears during binding', async () => {
+  let interfaces = networkInterfaces()
+  const host = createLanMobileHost({
+    getInterfaces: () => interfaces,
+    readLibrary: () => { throw new Error('not active') },
+  })
+  try {
+    const starting = host.start({ address: networkAddress })
+    interfaces = {}
+    expect(await starting).toEqual({ ok: false, error: 'INTERFACE_UNAVAILABLE' })
+    expect(host.status()).toEqual({ ok: true, enabled: false, interfaces: [] })
+    expect(host.renewCode()).toEqual({ ok: false, error: 'LAN_DISABLED' })
+  } finally {
+    await host.stop()
+  }
+})
+
 test.skipIf(!networkAddress)('a stop issued while the interface is binding cancels start', async () => {
   const host = createLanMobileHost({ readLibrary: () => { throw new Error('not active') } })
   try {

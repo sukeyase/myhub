@@ -46,6 +46,7 @@ const electronApi = {
   onAppExitRequest: (callback) => {
     const listener = (_event, data) => callback(data)
     ipcRenderer.on('app-exit-request', listener)
+    void ipcRenderer.invoke('app-exit-ready').catch(() => {})
     return () => ipcRenderer.removeListener('app-exit-request', listener)
   },
   respondAppExit: (response) => ipcRenderer.invoke('app-exit-response', response),
@@ -183,7 +184,9 @@ const electronApi = {
   // Read page data from database
   sqliteGetPageData: (pageId) => ipcRenderer.invoke('sqlite-get-page-data', pageId),
   // Save resource to database
-  sqliteSaveResource: (resourceType, resource) => ipcRenderer.invoke('sqlite-save-resource', resourceType, resource),
+  sqliteSaveResource: (resourceType, resource, expectedName) => expectedName === undefined
+    ? ipcRenderer.invoke('sqlite-save-resource', resourceType, resource)
+    : ipcRenderer.invoke('sqlite-save-resource', resourceType, resource, expectedName),
   // Add resource to page index
   sqliteAddResourceToPage: (pageId, resourceType, resourceId) => ipcRenderer.invoke('sqlite-add-resource-to-page', pageId, resourceType, resourceId),
   // Save page resources (batch)
@@ -457,6 +460,12 @@ const electronApi = {
 			ipcRenderer.on('folders-changed', fn)
 			return () => ipcRenderer.removeListener('folders-changed', fn)
 		},
+
+	onResourceNameChanged: (callback) => {
+		const listener = (_event, payload) => callback(payload)
+		ipcRenderer.on('resource-name-changed', listener)
+		return () => ipcRenderer.removeListener('resource-name-changed', listener)
+	},
 
 	// 收藏中心与统一收藏写入口（第12阶段）
 	favoritesList: (input) => ipcRenderer.invoke('favorites-list-resources', input),

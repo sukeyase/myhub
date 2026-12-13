@@ -382,8 +382,8 @@ describe('BatchImportDialog real mount', () => {
     // 顶部关闭按钮
     await w.find('.batch-import__close-btn').trigger('click')
     expect(w.emitted('close')).toBeFalsy()
-    // 取消按钮 (fun-button stub)
-    await w.find('.fun-btn-stub').trigger('click')
+    // 取消按钮
+    await w.get('.batch-import__button--cancel').trigger('click')
     expect(w.emitted('close')).toBeFalsy()
     // Escape
     await w.find('.batch-import-overlay').trigger('keydown', { key: 'Escape' })
@@ -405,7 +405,7 @@ describe('BatchImportDialog real mount', () => {
   })
   it('loading=false → 取消按钮 emit close', async () => {
     const w = await mountD(false)
-    await w.find('.fun-btn-stub').trigger('click')
+    await w.get('.batch-import__button--cancel').trigger('click')
     await new Promise(r => setTimeout(r, 10))
     expect(w.emitted('close')).toBeTruthy()
     w.unmount()

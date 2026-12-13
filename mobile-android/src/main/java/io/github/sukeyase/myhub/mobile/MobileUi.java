@@ -45,6 +45,19 @@ final class MobileUi {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
+    View roleMark(int size) {
+        return roleMark(size, colors);
+    }
+
+    View roleMark(int size, MobilePalette palette) {
+        View view = new View(context);
+        view.setBackground(new RoleThemeDecoration(palette));
+        view.setMinimumWidth(dp(size));
+        view.setMinimumHeight(dp(size));
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
     LinearLayout column() {
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -117,6 +130,15 @@ final class MobileUi {
     }
 
     void setStatus(TextView view, String value) {
+        boolean emptyState = value.contains("没有") || value.contains("暂无");
+        if (emptyState && view.getCompoundDrawablesRelative()[0] == null) {
+            RoleThemeDecoration mark = new RoleThemeDecoration(colors);
+            mark.setBounds(0, 0, dp(16), dp(16));
+            view.setCompoundDrawablePadding(dp(6));
+            view.setCompoundDrawablesRelative(mark, null, null, null);
+        } else if (!emptyState && view.getCompoundDrawablesRelative()[0] instanceof RoleThemeDecoration) {
+            view.setCompoundDrawablesRelative(null, null, null, null);
+        }
         view.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
         if (!value.contentEquals(view.getText())) view.setText(value);
     }

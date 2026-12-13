@@ -1,3 +1,4 @@
+import * as rendererEventBus from '../../services/rendererEventBus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, type App, type Plugin } from 'vue'
@@ -483,10 +484,8 @@ describe('主栏用户入口已保存头像公开合同', () => {
     const savedProfile = makeProfile(SECOND_PNG_DATA_URL)
     const api = installInMemoryApi(initialProfile)
     const ownedMount = mountSidebar()
-    const receivedEvents: CustomEvent[] = []
-    const listener = (event: Event) => receivedEvents.push(event as CustomEvent)
-    window.addEventListener(USER_PROFILE_SAVED_EVENT, listener)
-    registerEventCleanup(() => window.removeEventListener(USER_PROFILE_SAVED_EVENT, listener))
+    const listener = vi.fn()
+    registerEventCleanup(rendererEventBus.onRendererEvent(USER_PROFILE_SAVED_EVENT, listener))
 
     await flushPublicUpdates()
     expectAvatar(ownedMount, PNG_DATA_URL)
@@ -497,9 +496,7 @@ describe('主栏用户入口已保存头像公开合同', () => {
     expect(api.getSubmittedProfiles()).toEqual([savedProfile])
     expect(api.getPersistedProfile()).toEqual(savedProfile)
     expect(api.getLoadCount()).toBe(2)
-    expect(receivedEvents).toHaveLength(1)
-    expect(receivedEvents[0]?.type).toBe(USER_PROFILE_SAVED_EVENT)
-    expect(receivedEvents[0]?.detail ?? null).toBeNull()
+    expect(listener.mock.calls).toEqual([[undefined]])
     expectAvatar(ownedMount, SECOND_PNG_DATA_URL)
   })
 
@@ -515,8 +512,7 @@ describe('主栏用户入口已保存头像公开合同', () => {
       })
       const ownedMount = mountSidebar()
       const listener = vi.fn()
-      window.addEventListener(USER_PROFILE_SAVED_EVENT, listener)
-      registerEventCleanup(() => window.removeEventListener(USER_PROFILE_SAVED_EVENT, listener))
+      registerEventCleanup(rendererEventBus.onRendererEvent(USER_PROFILE_SAVED_EVENT, listener))
 
       await flushPublicUpdates()
       expectAvatar(ownedMount, PNG_DATA_URL)
@@ -745,25 +741,26 @@ describe('主栏用户入口已保存头像公开合同', () => {
     outsideNode.textContent = 'externally owned'
     document.body.append(outsideNode)
     ownedExternalNodes.add(outsideNode)
-    const addListenerSpy = vi.spyOn(window, 'addEventListener')
-    const removeListenerSpy = vi.spyOn(window, 'removeEventListener')
+    const subscribe = rendererEventBus.onRendererEvent
+    const unsubscribers = new Map<unknown, ReturnType<typeof vi.fn>>()
+    vi.spyOn(rendererEventBus, 'onRendererEvent').mockImplementation((event, listener) => {
+      const unsubscribe = vi.fn(subscribe(event, listener))
+      if (event === USER_PROFILE_SAVED_EVENT) unsubscribers.set(listener, unsubscribe)
+      return unsubscribe
+    })
     const ownedMount = mountSidebar()
 
     await flushPublicUpdates()
     expect(api.getLoadCount()).toBe(1)
 
-    const addCall = addListenerSpy.mock.calls.find(([type]) => type === USER_PROFILE_SAVED_EVENT)
-    expect(addCall).toBeDefined()
-    const registeredListener = addCall?.[1]
-    expect(typeof registeredListener).toBe('function')
+    expect(unsubscribers.size).toBe(1)
+    const [unsubscribe] = unsubscribers.values()
+    expect(unsubscribe).not.toHaveBeenCalled()
 
     unmountOwnedMount(ownedMount)
 
-    const removeCall = removeListenerSpy.mock.calls.find(([type]) => type === USER_PROFILE_SAVED_EVENT)
-    expect(removeCall).toBeDefined()
-    expect(removeCall?.[1]).toBe(registeredListener)
-
-    window.dispatchEvent(new CustomEvent(USER_PROFILE_SAVED_EVENT))
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    rendererEventBus.emitRendererEvent(USER_PROFILE_SAVED_EVENT, undefined)
     expect(api.getLoadCount()).toBe(1)
     lateLoad.resolve({ ok: true, user: lateProfile })
     await flushPublicUpdates()
@@ -839,17 +836,15 @@ describe('SaveManager 用户资料读取策略与保存通知公开合同', () =
   it('SQLite 已保存后通知派发异常不会把成功保存改成失败', async () => {
     const profile = makeProfile(PNG_DATA_URL)
     const api = installInMemoryApi(null)
-    const dispatchSpy = vi.spyOn(window, 'dispatchEvent').mockImplementation(() => {
-      throw new Error('synthetic event dispatch failure')
+    const observer = vi.fn(() => {
+      throw new Error('synthetic renderer event listener failure')
     })
+    registerEventCleanup(rendererEventBus.onRendererEvent(USER_PROFILE_SAVED_EVENT, observer))
 
     await expect(saveManager.saveUserProfile(profile)).resolves.toBe(true)
 
     expect(api.getPersistedProfile()).toEqual(profile)
     expect(api.getSaveCount()).toBe(1)
-    expect(dispatchSpy).toHaveBeenCalledTimes(1)
-    const event = dispatchSpy.mock.calls[0]?.[0] as CustomEvent | undefined
-    expect(event?.type).toBe(USER_PROFILE_SAVED_EVENT)
-    expect(event?.detail ?? null).toBeNull()
+    expect(observer.mock.calls).toEqual([[undefined]])
   })
 })

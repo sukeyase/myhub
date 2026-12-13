@@ -312,3 +312,105 @@ describe('T9: 普通保存保留数据库权威 isFavorite', () => {
     db = new Database(fixture.dbPath)
   })
 })
+it('publishes only a committed name change and rejects a stale edit atomically', async () => {
+  insertResourceRow(db, 'games', 'rename', makeResourceJson('game', 'rename', { name: 'Original', isFavorite: true }))
+  const events: Array<{ resourceType: string; resourceId: string; name: string }> = []
+  const publish = (event: typeof events[number]) => {
+    expect(objOf('games', 'rename').name).toBe(event.name)
+    events.push(event)
+  }
+  const save = (name: string, expectedName: string) => sqlite.saveResourceToTable(
+    'game', makeResourceJson('game', 'rename', { name, isFavorite: false }), undefined, publish, expectedName,
+  )
+
+  expect(await save('First window', 'Original')).toMatchObject({ ok: true })
+  expect(await save('Second window', 'Original')).toMatchObject({ ok: false, code: 'RESOURCE_NAME_CONFLICT' })
+  expect(await save('First window', 'First window')).toMatchObject({ ok: true })
+  expect(objOf('games', 'rename')).toMatchObject({ name: 'First window', isFavorite: true })
+  expect(events).toEqual([{ resourceType: 'games', resourceId: 'rename', name: 'First window' }])
+})
+
+it('rejects a stale edit of a removed management record without recreating it', async () => {
+  const resourceId = 'removed-before-stale-save'
+  const originalName = 'Original'
+  insertResourceRow(db, 'games', resourceId, makeResourceJson('game', resourceId, { name: originalName }))
+  db.prepare('DELETE FROM games WHERE id = ?').run(resourceId)
+
+  const events: unknown[] = []
+  const draft = makeResourceJson('game', resourceId, { name: 'Unsaved draft' })
+  expect(await sqlite.saveResourceToTable(
+    'game', draft, undefined, (event: unknown) => events.push(event), originalName,
+  )).toEqual({
+    ok: false,
+    code: 'RESOURCE_NOT_FOUND',
+    message: '资源管理记录已不存在，请复制草稿内容后关闭编辑。',
+  })
+
+  expect(rawRow('games', resourceId)).toBeUndefined()
+  expect(events).toEqual([])
+})
+
+it('merges disjoint same-title metadata edits and rejects overlapping tags atomically', async () => {
+  const id = 'concurrent-metadata'
+  const original = makeResourceJson('novel', id, { name: 'Same title', tags: ['base'], author: 'Before', comment: 'Private note', isFavorite: true })
+  insertResourceRow(db, 'novel', id, original)
+  const save = (update: Record<string, unknown>, before: Record<string, unknown>) => sqlite.saveResourceToTable(
+    'novel', { ...original, ...update }, undefined, undefined, { kind: 'resource-fields', before },
+  )
+  expect(await save({ tags: ['base', 'first'] }, { tags: ['base'] })).toMatchObject({ ok: true })
+  expect(await save({ author: 'Second' }, { author: 'Before' })).toMatchObject({
+    ok: true, persisted: { tags: ['base', 'first'], author: 'Second', comment: 'Private note', isFavorite: true },
+  })
+  expect(await save({ tags: ['stale'], author: 'Lost' }, { tags: ['base'], author: 'Second' })).toMatchObject({
+    ok: false, code: 'RESOURCE_FIELDS_CONFLICT',
+  })
+  expect(objOf('novel', id)).toMatchObject({ tags: ['base', 'first'], author: 'Second', comment: 'Private note' })
+
+  const persistedBeforeNoop = rawRow('novel', id)
+  expect(await save({}, {})).toMatchObject({ ok: true, persisted: { author: 'Second', tags: ['base', 'first'] } })
+  expect(rawRow('novel', id)).toEqual(persistedBeforeNoop)
+  expect(await save({ isFavorite: false }, { isFavorite: true })).toMatchObject({ ok: false, code: 'INVALID_INPUT' })
+  expect(rawRow('novel', id)).toEqual(persistedBeforeNoop)
+})
+
+it('accepts a hydrated blank description over a stored null while rejecting a competing change', async () => {
+  const id = 'null-description'
+  const row = makeResourceJson('novel', id, { description: null })
+  insertResourceRow(db, 'novel', id, row)
+  const save = (description: string) => sqlite.saveResourceToTable(
+    'novel', { ...row, description }, undefined, undefined, { kind: 'resource-fields', before: { description: '' } },
+  )
+
+  expect(await save('First edit')).toMatchObject({ ok: true, persisted: { description: 'First edit' } })
+  expect(await save('Stale edit')).toMatchObject({ ok: false, code: 'RESOURCE_FIELDS_CONFLICT' })
+  expect(objOf('novel', id).description).toBe('First edit')
+})
+
+it('requires rebind to change a bound resource path without blocking metadata or unbound paths', async () => {
+  const id = 'bound-edit'
+  const binding = {
+    version: 1, stableId: 'fixture-volume', identitySource: 'volume-guid', identityReliable: true,
+    relativePath: 'books\\bound.txt', createdAt: '2026-01-01T00:00:00.000Z',
+  }
+  const row = makeResourceJson('novel', id, { resourcePath: 'D:\\books\\bound.txt', storageBinding: binding })
+  insertResourceRow(db, 'novel', id, row)
+  const save = (update: Record<string, unknown>, before: Record<string, unknown>) => sqlite.saveResourceToTable(
+    'novels', { ...row, ...update }, undefined, undefined, { kind: 'resource-fields', before },
+  )
+  const replacement = 'E:\\books\\new.txt'
+
+  expect(await save({ resourcePath: replacement, description: 'Do not partially save' }, {
+    description: row.description, resourcePath: row.resourcePath,
+  })).toMatchObject({ ok: false, code: 'RESOURCE_PATH_REBIND_REQUIRED' })
+  expect(objOf('novel', id)).toMatchObject({ resourcePath: row.resourcePath, description: row.description, storageBinding: binding })
+
+  expect(await save({ description: 'Allowed metadata' }, {
+    resourcePath: row.resourcePath, description: row.description,
+  })).toMatchObject({ ok: true, persisted: { resourcePath: row.resourcePath, description: 'Allowed metadata', storageBinding: binding } })
+
+  const unbound = makeResourceJson('novel', 'unbound-edit', { resourcePath: row.resourcePath, storageBinding: null })
+  insertResourceRow(db, 'novel', 'unbound-edit', unbound)
+  expect(await sqlite.saveResourceToTable('novel', { ...unbound, resourcePath: replacement }, undefined, undefined,
+    { kind: 'resource-fields', before: { resourcePath: row.resourcePath } },
+  )).toMatchObject({ ok: true, persisted: { resourcePath: replacement } })
+})

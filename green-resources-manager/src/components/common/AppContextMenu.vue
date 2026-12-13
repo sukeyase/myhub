@@ -179,7 +179,30 @@ watch(
     const anchor = { x, y }
     panelPosition.value = anchor
     let current = true
-    onCleanup(() => { current = false })
+    const opener = document.activeElement
+    const dismissPointerMenu = (event: KeyboardEvent) => {
+      const element = panel.value
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || props.focusTrigger ||
+        !element?.isConnected || !props.visible || element.closest('[inert], [aria-hidden="true"]')) return
+      const menus = document.querySelectorAll('.fun-context-menu')
+      if (menus[menus.length - 1] !== element) return
+      const target = event.target
+      const inside = target instanceof Node && element.contains(target)
+      if (!inside && (target !== opener || opener?.closest('[inert], [aria-hidden="true"]'))) return
+
+      event.preventDefault()
+      event.stopPropagation()
+      emit('dismiss', true)
+      if (inside && opener instanceof HTMLElement && opener.isConnected &&
+        !element.contains(opener) && !opener.closest('[inert], [aria-hidden="true"]')) {
+        opener.focus({ preventScroll: true })
+      }
+    }
+    if (!focusTrigger) window.addEventListener('keydown', dismissPointerMenu)
+    onCleanup(() => {
+      current = false
+      window.removeEventListener('keydown', dismissPointerMenu)
+    })
     void nextTick(() => {
       if (!current || !panel.value) return
       const trigger = focusTrigger?.isConnected ? focusTrigger : null

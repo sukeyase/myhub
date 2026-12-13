@@ -83,6 +83,10 @@ function settingsDiffOperations(next: unknown, previous: unknown, path: string[]
   return operations
 }
 
+export function hasSettingsDiff(settings: RecordData, baseline: RecordData): boolean {
+  return settingsDiffOperations(jsonCopy(settings), jsonCopy(baseline)).length > 0
+}
+
 function applySettingsPatchFallback(settings: RecordData, operations: SettingsPatchOperation[]): RecordData {
   const output = jsonCopy(settings)
   for (const operation of operations) {

@@ -292,6 +292,10 @@ export default {
       acceptedPlayback: 0,
       mediaCommitTail: Promise.resolve(),
       playbackProgressSession: null,
+      playbackProgressWrites: new Set(),
+      playbackProgressFailures: new Map(),
+      playbackProgressLatestWrites: new Map(),
+      playbackProgressActivations: new Set(),
       playbackProgressRead: null,
       playbackProgressOwnerGeneration: 0,
       playbackProgressOwner: null,
@@ -687,12 +691,13 @@ export default {
         ownerGeneration,
         lease: result.lease,
         sequence: 0,
+        // This timestamp only throttles submissions; the position is advanced on acknowledgement.
         lastWriteAtMs: Date.now(),
         lastPositionMs: progress?.positionMs ?? 0,
         lastDurationMs: progress?.durationMs ?? 0,
         completed: false,
         closed: false,
-        tail: Promise.resolve(),
+        tail: Promise.resolve(true),
         progress,
       }
     },
@@ -714,7 +719,15 @@ export default {
       this.playbackProgressPendingOwner = owner
     },
 
-    async activateAudioPlaybackProgress(owner) {
+    activateAudioPlaybackProgress(owner) {
+      const activation = this.startAudioPlaybackProgress(owner)
+      this.playbackProgressActivations.add(activation)
+      const remove = () => this.playbackProgressActivations.delete(activation)
+      void activation.then(remove, remove)
+      return activation
+    },
+
+    async startAudioPlaybackProgress(owner) {
       if (!owner || this.playbackProgressSession?.ownerGeneration === owner.generation) return
       if (!this.isPlaybackProgressOwnerCurrent(owner) && !owner.terminalDisposition) return
       if (owner.terminalDisposition) {
@@ -796,8 +809,11 @@ export default {
     },
 
     enqueuePlaybackProgressUpdate(session, positionMs, durationMs, completed) {
-      const updatePlayback = window.electronAPI?.updatePlayback
-      if (session.closed || typeof updatePlayback !== 'function') return Promise.resolve()
+      if (session.closed) return session.tail
+      const latest = session.queuedSample
+      if (latest && latest.positionMs === positionMs && latest.durationMs === durationMs &&
+          latest.completed === completed) return session.tail
+
       const payload = {
         lease: session.lease,
         sequence: ++session.sequence,
@@ -805,11 +821,44 @@ export default {
         durationMs,
         completed,
       }
-      session.lastPositionMs = positionMs
+      session.queuedSample = payload
       session.lastWriteAtMs = Date.now()
       session.completed = completed
-      const pending = session.tail.catch(() => {}).then(() => updatePlayback(payload)).catch(() => {})
+      const latestWrites = this.playbackProgressLatestWrites
+      let writes = latestWrites.get(session.resourceId)
+      if (!writes) {
+        latestWrites.set(session.resourceId, { generation: session.ownerGeneration, count: 0 })
+        writes = latestWrites.get(session.resourceId)
+      }
+      writes.generation = Math.max(writes.generation, session.ownerGeneration)
+      writes.count += 1
+      const pending = session.tail.then(async () => {
+        let acknowledged = false
+        try {
+          const result = await window.electronAPI?.updatePlayback?.(payload)
+          acknowledged = result?.ok === true
+        } catch {
+          // A rejected IPC call leaves the sample unconfirmed.
+        }
+        if (acknowledged) {
+          session.lastPositionMs = positionMs
+          session.lastDurationMs = durationMs
+        }
+        if (session.queuedSample?.sequence === payload.sequence) session.queuedSample = null
+        const failures = this.playbackProgressFailures
+        const failureGeneration = failures.get(session.resourceId)
+        if (writes.generation === session.ownerGeneration &&
+            (failureGeneration === undefined || failureGeneration <= session.ownerGeneration)) {
+          if (acknowledged) failures.delete(session.resourceId)
+          else failures.set(session.resourceId, session.ownerGeneration)
+        }
+        writes.count -= 1
+        if (!writes.count) latestWrites.delete(session.resourceId)
+        return acknowledged
+      })
       session.tail = pending
+      this.playbackProgressWrites.add(pending)
+      void pending.then(() => this.playbackProgressWrites.delete(pending))
       return pending
     },
 
@@ -827,22 +876,36 @@ export default {
       const durationMs = Math.max(0, nativeDuration || 0)
       if (!durationMs || positionMs > durationMs) return Promise.resolve()
       const now = Date.now()
-      if (!force && (now - session.lastWriteAtMs < 10_000 || positionMs === session.lastPositionMs)) return Promise.resolve()
+      if (!force && (session.queuedSample || now - session.lastWriteAtMs < 10_000 ||
+          positionMs === session.lastPositionMs)) return Promise.resolve()
       return this.enqueuePlaybackProgressUpdate(session, positionMs, durationMs, completed)
     },
 
     async flushPlaybackProgressForExit(waitMs = 400) {
-      const session = this.playbackProgressSession
-      if (!session || session.closed) return true
-      void this.persistCurrentPlaybackProgress(true)
-      const tail = session.tail
       let timer
+      let timedOut = false
       const timeout = new Promise(resolve => {
-        timer = window.setTimeout(() => resolve(false), Math.max(0, waitMs))
+        timer = window.setTimeout(() => {
+          timedOut = true
+          resolve(false)
+        }, Math.max(0, waitMs))
       })
-      const flushed = await Promise.race([tail.then(() => true, () => true), timeout])
-      window.clearTimeout(timer)
-      return flushed
+      const drain = async () => {
+        while (!timedOut && this.playbackProgressActivations.size) {
+          await Promise.allSettled([...this.playbackProgressActivations])
+        }
+        const session = this.playbackProgressSession
+        if (!timedOut && session && !session.closed) void this.persistCurrentPlaybackProgress(true, session.completed)
+        while (!timedOut && this.playbackProgressWrites.size) {
+          await Promise.all([...this.playbackProgressWrites])
+        }
+        return this.playbackProgressFailures.size ? 'failed' : true
+      }
+      try {
+        return await Promise.race([drain(), timeout])
+      } finally {
+        window.clearTimeout(timer)
+      }
     },
 
     finishPlaybackProgressSession(session, positionSeconds, durationSeconds, completed = false, options = {}) {
@@ -854,10 +917,10 @@ export default {
         ? Math.round(durationSeconds * 1000)
         : session.lastDurationMs || session.progress?.durationMs || 0
       const shouldPreserveCheckpoint = options.preserveLastOnInvalidPosition && (!hasPosition || positionSeconds === 0)
-      if (!session.completed && !shouldPreserveCheckpoint && hasPosition && finalDurationMs > 0) {
+      if ((!session.completed || this.playbackProgressFailures.has(session.resourceId)) &&
+          !shouldPreserveCheckpoint && hasPosition && finalDurationMs > 0) {
         const positionMs = finalCompleted ? 0 : Math.round(finalPositionSeconds * 1000)
         if (positionMs <= finalDurationMs) {
-          session.lastDurationMs = finalDurationMs
           void this.enqueuePlaybackProgressUpdate(session, positionMs, finalDurationMs, finalCompleted)
         }
       }

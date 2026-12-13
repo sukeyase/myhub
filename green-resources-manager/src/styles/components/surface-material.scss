@@ -165,7 +165,7 @@
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
   :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell,
   :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__main,
-  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay),
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay, :where(.resource-library-aggregate-scope__workspace > [data-workspace-panel="right"])),
   :is(.generic-resource-workspace, .home-workspace-shell__workspace) :is(.grm-desktop-filter, .resource-context-panel, .resource-library-folder-tree, .resource-library-context__section) {
     background: transparent;
     box-shadow: none;
@@ -425,6 +425,18 @@
   --grv-workbench-filter: var(--surface-sheet-filter);
   --grv-workbench-border: var(--surface-border-color);
   --grv-workbench-shadow: var(--surface-sheet-shadow);
+}
+
+/* The aggregate inspector owns one reading surface in docked and overlay layouts. */
+:root[data-surface-material="frosted"] .resource-library-aggregate-scope__workspace.adaptive-workspace-shell > [data-workspace-panel="right"].adaptive-workspace-shell__panel {
+  background-color: var(--bg-card);
+  background-color: color-mix(in srgb, var(--frosted-tint, var(--bg-card)) 78%, transparent);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
+}
+
+:root[data-surface-material="frosted"] .resource-library-aggregate-scope__workspace.adaptive-workspace-shell > [data-workspace-panel="right"].adaptive-workspace-shell__panel::before {
+  content: none;
 }
 
 /* Populated collections reveal the scene through the card gutters. The side

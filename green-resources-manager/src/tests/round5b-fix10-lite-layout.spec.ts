@@ -119,10 +119,11 @@ describe('Round 5B-Fix 10 Lite — PetView 挂载布局', () => {
 
 describe('Round 5B-Fix 10 Lite — 构建产物', () => {
   it('dist 仍包含 pet.html 与桌宠角色资产', () => {
-    expect(existsSync(join(process.cwd(), 'dist', 'pet.html'))).toBe(true)
-    const petHtml = read('dist/pet.html')
+    const distRoot = process.env.GRM_QA_DIST_ROOT || join(process.cwd(), 'dist')
+    expect(existsSync(join(distRoot, 'pet.html'))).toBe(true)
+    const petHtml = readFileSync(join(distRoot, 'pet.html'), 'utf8')
     expect(petHtml).toContain('assets/pet-')
-    expect(existsSync(join(process.cwd(), 'dist', 'imgs', 'pets', 'tianai-xing', 'spritesheet.webp'))).toBe(true)
-    expect(existsSync(join(process.cwd(), 'dist', 'pet-placeholder.svg'))).toBe(true)
+    expect(existsSync(join(distRoot, 'imgs', 'pets', 'tianai-xing', 'spritesheet.webp'))).toBe(true)
+    expect(existsSync(join(distRoot, 'pet-placeholder.svg'))).toBe(true)
   })
 })

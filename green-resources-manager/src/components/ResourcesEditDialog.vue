@@ -167,6 +167,7 @@ const selectedCategoryIds = ref<string[]>([])
 const isEditMode = computed(() => props.mode === 'edit')
 let blueprint: Draft = {}
 let originalId: unknown = ''
+let originalResourceType: unknown
 let dismissed = false
 let alive = true
 let listening = false
@@ -248,6 +249,7 @@ function beginSession() {
 
   const input = isEditMode.value ? props.resourceData : null
   originalId = input ? unwrap(input.id) : ''
+  originalResourceType = input ? unwrap(input.resourceType) : undefined
   if (input) {
     for (const [key, source] of Object.entries(input)) {
       if (key === 'fileExists') continue
@@ -391,7 +393,10 @@ function buildPayload(data: Draft, id: unknown): Draft {
       : typeof value === 'string' ? value.trim() : detach(value)
   }
   payload.id = id
-  payload.resourceType = defaultResourceType.value
+  // Keep the stored raw type for edits, including historical aliases.
+  payload.resourceType = typeof originalResourceType === 'string'
+    ? originalResourceType
+    : defaultResourceType.value
   payload.fileExists = true
   if (Object.prototype.hasOwnProperty.call(blueprint, 'openWith')) {
     payload.openWith = cloneOpenWithJsonValue(data.openWith === undefined ? null : data.openWith)

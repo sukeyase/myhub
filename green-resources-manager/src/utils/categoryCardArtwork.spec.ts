@@ -5,8 +5,8 @@ import { resolveCategoryCardArtwork } from './categoryCardArtwork'
 
 describe('category card artwork', () => {
   it('maps only matched character art and preserves images=manga', () => {
-    expect(resolveCategoryCardArtwork('games', 'a')).toBe('themes/a/category-art/game-v4.png')
-    expect(resolveCategoryCardArtwork('novels', 'b')).toBe('themes/b/category-art/books-v4.png')
+    expect(resolveCategoryCardArtwork('games', 'a')).toBe('themes/a/category-art/game-v5.png')
+    expect(resolveCategoryCardArtwork('novels', 'b')).toBe('themes/b/category-art/novel-v5.png')
     expect(resolveCategoryCardArtwork('single-image', 'd')).toBe('themes/d/category-art/single-image-v3.png')
     expect(resolveCategoryCardArtwork('images', 'd')).toBe('themes/d/covers/manga.svg')
     expect(resolveCategoryCardArtwork('images', 'a')).toBe('themes/a/covers/manga.svg')

@@ -67,11 +67,11 @@ describe('T3: favorite-set UPDATE 语义与身份校验', () => {
     expect(rowOf('games', 'g1').obj.isFavorite).toBe(false)
   })
 
-  it('容器请求 animation / videoFolder → 任何行都拒绝（查库前）', () => {
+  it('animation and videoFolder aliases update the same row', () => {
     insertResourceRow(db, 'videoFolder', 'vf1', makeResourceJson('animation', 'vf1'))
-    for (const t of ['animation', 'videoFolder']) {
-      expect(repo.setFavorite({ resourceType: t, resourceId: 'vf1', isFavorite: true }).code).toBe('UNSUPPORTED_RESOURCE_TYPE')
-    }
+    expect(repo.setFavorite({ resourceType: 'animation', resourceId: 'vf1', isFavorite: true }).ok).toBe(true)
+    expect(rowOf('videoFolder', 'vf1').obj.isFavorite).toBe(true)
+    expect(repo.setFavorite({ resourceType: 'videoFolder', resourceId: 'vf1', isFavorite: false }).ok).toBe(true)
     expect(rowOf('videoFolder', 'vf1').obj.isFavorite).toBe(false)
   })
 

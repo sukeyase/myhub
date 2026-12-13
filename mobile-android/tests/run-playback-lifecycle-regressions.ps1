@@ -47,9 +47,26 @@ $syncController = Get-Content -Raw -Encoding UTF8 (Join-Path $sourceRoot 'src/ma
 $onStart = Get-JavaMethodBody $mainActivity 'protected void onStart()'
 $onStop = Get-JavaMethodBody $mainActivity 'protected void onStop()'
 $showScreen = Get-JavaMethodBody $mainActivity 'private void showScreen()'
-$detailSuspend = Get-JavaMethodBody $resourceViews 'void suspendPlayback()'
-$detailResume = Get-JavaMethodBody $resourceViews 'void resumePlaybackIfNeeded(LanClient.Session session)'
-$detailRelease = Get-JavaMethodBody $resourceViews 'void releasePlayback()'
+$audio = Get-Content -Raw -Encoding UTF8 (Join-Path $sourceRoot 'src/main/java/io/github/sukeyase/myhub/mobile/MobileAudioController.java')
+$service = Get-Content -Raw -Encoding UTF8 (Join-Path $sourceRoot 'src/main/java/io/github/sukeyase/myhub/mobile/MobileAudioService.java')
+$manifest = Get-Content -Raw -Encoding UTF8 (Join-Path $sourceRoot 'src/main/AndroidManifest.xml')
+$audioPlay = Get-JavaMethodBody $audio 'void play()'
+$audioPause = Get-JavaMethodBody $audio 'void pause()'
+$audioSeek = Get-JavaMethodBody $audio 'void seek(long requested)'
+$audioClose = Get-JavaMethodBody $audio 'private void retireTrack()'
+$audioPrepare = Get-JavaMethodBody $audio 'private void prepare(Track current)'
+$audioRead = Get-JavaMethodBody $audio 'private void readResume('
+$detailConstructor = Get-JavaMethodBody $resourceViews 'Detail(MobileUi ui,'
+$detailRender = Get-JavaMethodBody $resourceViews 'void render(MobileModel model)'
+$detailAction = Get-JavaMethodBody $resourceViews 'private Button action(String label, Icon icon, Runnable onClick)'
+$modelPlayAudio = Get-JavaMethodBody $mobileModel 'void playAudio(BottomNavigation.Tab tab)'
+$miniBar = Get-Content -Raw -Encoding UTF8 (Join-Path $sourceRoot 'src/main/java/io/github/sukeyase/myhub/mobile/MiniAudioBarView.java')
+$miniRender = Get-JavaMethodBody $miniBar 'void render()'
+$updateDetailMedia = Get-JavaMethodBody $resourceViews 'private void updatePlayback('
+$disconnect = Get-JavaMethodBody $mobileModel 'void disconnect()'
+$clearLibrary = Get-JavaMethodBody $mobileModel 'private void clearLibrary()'
+$finish = Get-JavaMethodBody $mainActivity 'public void finish()'
+$openReader = Get-JavaMethodBody $mainActivity 'private void openCurrentReader()'
 $play = Get-JavaMethodBody $mediaPlayback 'void play()'
 $awaitSyncRead = Get-JavaMethodBody $mediaPlayback 'private boolean awaitSyncRead()'
 $retainedSeek = Get-JavaMethodBody $mediaPlayback 'private void seekRetainedPlayerToCandidate()'
@@ -67,22 +84,108 @@ $refreshHomeData = Get-JavaMethodBody $mobileModel 'private void refreshHomeData
 $closeAfterFinal = Get-JavaMethodBody $syncController 'void closeAfterFinal('
 $beginResponse = Get-JavaMethodBody (Get-Content -Raw -Encoding UTF8 (Join-Path $sourceRoot 'src/main/java/io/github/sukeyase/myhub/mobile/LanClient.java')) 'static PlaybackBegin readPlaybackBeginResponse('
 
-Assert-ContainsInOrder $onStart 'MODEL.attach(onStateChanged);' 'detailView.resumePlaybackIfNeeded(MODEL.session);' 'Activity foreground resume'
-if ($onStop -notmatch 'if\s*\(isFinishing\(\)\)\s*detailView\.releasePlayback\(\);\s*else\s*detailView\.suspendPlayback\(\);') {
-    throw 'Activity stop must suspend on background and fully release while finishing.'
+Assert-ContainsInOrder $onStart 'MODEL.attach(onStateChanged);' 'MODEL.audio.attach(onAudioChanged);' 'Activity attaches only the audio observer'
+if ([regex]::Matches($onStop, '\.audio\.close\(').Count -ne 1 -or
+        $onStop -notmatch 'if\s*\(isFinishing\(\)\s*&&\s*MODEL\.audio\s*!=\s*null\) MODEL\.audio\.close\(\)') {
+    throw 'Audio must survive normal Activity stops and close when finishing.'
 }
-if ($showScreen -notmatch 'if\s*\(detailView\s*!=\s*null\)\s*detailView\.releasePlayback\(\);') {
-    throw 'Replacing the detail screen must fully release its playback.'
+if ($finish -notmatch 'MODEL\.audio\.close\(\)' -or
+        ($showScreen + $openReader) -match 'audio\.close\(|audio\.pause\(|releasePlayback\(') {
+    throw 'Explicit finish closes audio while navigation and reader launch preserve it.'
 }
-if ($detailSuspend -notmatch 'playback\.suspend\(\);') {
-    throw 'Detail must delegate background suspension to its playback view.'
+Assert-ContainsInOrder $detailConstructor 'playAudio = action("播放音频", Icon.PLAY, onPlayAudio);' 'actions.addView(playAudio,' 'detail attaches the delegated play action'
+if ($detailAction -notmatch 'view -> onClick\.run\(\)' -or
+        $showScreen -notmatch '\(\) -> MODEL\.playAudio\(activeTab\)' -or
+        $modelPlayAudio -notmatch 'audio\.open\(session, detailResource, detail, context\)' -or
+        ($detailConstructor + $detailRender + $updateDetailMedia) -match 'new MediaPlaybackView') {
+    throw 'Audio detail must delegate playback to the app-owned controller.'
 }
-if ($detailResume -notmatch 'playback\.resumeIfNeeded\(session,\s*resource\.resourceId\);') {
-    throw 'Detail must restore only against its exact resource id and supplied session.'
+Assert-ContainsInOrder $detailConstructor 'actions.addView(playAudio,' 'playAudio.setVisibility(GONE);' 'audio action starts hidden'
+if ($updateDetailMedia -notmatch 'boolean available = session != null && !resource\.resourceId\.isEmpty\(\);' -or
+        $updateDetailMedia -notmatch 'playAudio\.setVisibility\(available && "audio"\.equals\(detail\.mediaKind\) \? VISIBLE : GONE\);' -or
+        $detailRender -notmatch 'playAudio\.setVisibility\(GONE\);') {
+    throw 'Audio detail action is available only for an accessible audio resource.'
 }
-if ($detailRelease -notmatch 'playback\.release\(\);') {
-    throw 'Detail release must clear its playback state.'
+Assert-ContainsInOrder $miniRender 'String status = audio.status();' 'title.setText(barTitle);' 'mini player sends audio status to its title'
+if ($miniBar -notmatch 'title\.setSingleLine\(\);' -or
+        $miniRender -notmatch 'progressPopup != null && !status\.isEmpty\(\) \? status \+ ".*?" \+ trackTitle : trackTitle;') {
+    throw 'Compact mini player must show playback status before the title on its single visible line.'
 }
+Assert-ContainsInOrder $audioRead 'readSync(current, false)' 'prepare(current);' 'audio reads shared resume before preparation'
+Assert-ContainsInOrder $audioPlay 'current.player.start();' 'current.started = true;' 'audio start gives history write authority'
+Assert-ContainsInOrder $audioPlay 'current.player.start();' 'beginSync(current);' 'audio begins lease after native start'
+Assert-ContainsInOrder $audioPause 'current.player.pause();' 'save(current, true);' 'explicit audio pause persists progress'
+$audioBegin = Get-JavaMethodBody $audio 'private void beginSync('
+$audioDrain = Get-JavaMethodBody $audio 'private void drain('
+$audioSyncClosed = Get-JavaMethodBody $audio 'void syncClosed('
+$audioReadSync = Get-JavaMethodBody $audio 'private boolean readSync('
+$audioFreshLease = Get-JavaMethodBody $audio 'private void readFreshLease('
+$audioListener = Get-JavaMethodBody $audio 'PlaybackSyncController.Listener listener('
+Assert-ContainsInOrder $audioPause 'current.pauseDrain = current.sync;' 'drain(current, current.pauseDrain);' 'pause detaches and retires an in-flight begin'
+Assert-ContainsInOrder $audioPause 'capture(current);' 'drain(current, current.pauseDrain);' 'pending audio begin receives the paused sample'
+if ($audioPause -notmatch 'if \(current\.beginPending\)' -or $audioPause -notmatch 'else\s*\{\s*save\(current, true\);') {
+    throw 'Only a begin-in-flight pause retires the lease.'
+}
+Assert-ContainsInOrder $audioDrain 'finalizing.add(sync);' 'sync.closeAfterFinal(' 'disconnect observes the paused final while begin is pending'
+Assert-ContainsInOrder $audioSyncClosed 'current.pauseDrain = null;' 'readFreshLease(current);' 'rapid resume waits for pending lease finalization'
+if ($audioPlay -notmatch 'current\.needsLease && current\.pauseDrain == null' -or
+        $audioSyncClosed -notmatch 'current\.playing && current\.needsLease' -or
+        $audioBegin -notmatch '!current\.playing' -or $audioBegin -notmatch 'current\.beginPending = current\.sync\.begin\(') {
+    throw 'A fresh begin requires active native playback and a drained earlier lease.'
+}
+Assert-ContainsInOrder $audioReadSync 'current.mode != model.playbackModeRevision()' 'model.createPlaybackSyncController(' 'fresh lease stays in the original playback mode'
+if ($audioFreshLease -notmatch 'readSync\(current, true\)' -or
+        $audioListener -notmatch 'track == Track\.this && sync == expected' -or
+        $audioListener -notmatch 'if \(keepPosition\) \{\s*beginSync\(Track\.this\);\s*\} else \{\s*if \(progress') {
+    throw 'A fresh scoped read must preserve live progress and ignore retired callbacks.'
+}
+if ($audioSeek -match 'started\s*=' -or $audio -notmatch 'if \(!current\.started \|\|') {
+    throw 'Seeking before successful playback cannot authorize history writes.'
+}
+Assert-ContainsInOrder $audioPrepare 'current.restoring = true;' 'ready.seekTo(current.position, MediaPlayer.SEEK_CLOSEST);' 'audio applies saved position before ready playback'
+Assert-ContainsInOrder $audioClose 'capture(current);' 'drain(current, current.sync);' 'audio final captured before lease close'
+Assert-ContainsInOrder $audioClose 'drain(current, current.sync);' 'current.player.release();' 'audio queues final before releasing player'
+Assert-ContainsInOrder $audioClose 'current.source.close();' 'current.player.release();' 'LAN range cancellation precedes native player teardown'
+Assert-ContainsInOrder $audioPrepare 'player.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK);' 'player.prepareAsync();' 'MediaPlayer manages its screen-off wake lock'
+if ($manifest -notmatch 'android.permission.WAKE_LOCK') {
+    throw 'Locked-screen audio must declare the permission for the player wake lock.'
+}
+Assert-ContainsInOrder $disconnect 'audio.close();' 'LanClient.unpair(oldSession);' 'disconnect starts finalization before remote revoke'
+if ($disconnect -notmatch 'audio\.afterFinal\(revoke\)' -or $disconnect -notmatch '\|\| disconnecting') {
+    throw 'Disconnect must wait for audio finalization and reject duplicate taps.'
+}
+Assert-ContainsInOrder $clearLibrary 'audio.close();' 'session = null;' 'expired session captures local audio history before invalidation'
+if ($clearLibrary -notmatch '!audio\.isFinalizing\(controller\)' -or
+        $audio -notmatch 'main\.postDelayed\(finalDeadline, 16000\)') {
+    throw 'Session clear must preserve already closing audio leases and wait only for a bounded interval.'
+}
+if ($service -notmatch 'startForeground\(NOTIFICATION, notification\)' -or
+        $service -notmatch 'setMediaSession\(session\.getSessionToken\(\)\)' -or
+        $service -notmatch 'onTaskRemoved[\s\S]*?audio\.close\(\)' -or
+        $manifest -notmatch 'android:foregroundServiceType="mediaPlayback"') {
+    throw 'The media session must be published by a playback foreground service that closes when the task is removed.'
+}
+$openAudio = Get-JavaMethodBody $audio 'void open('
+$requestAudioStart = Get-JavaMethodBody $service 'static void requestStart('
+$requestAudioStop = Get-JavaMethodBody $service 'static void requestStop('
+$onAudioCommand = Get-JavaMethodBody $service 'public int onStartCommand('
+$onAudioDestroy = Get-JavaMethodBody $service 'public void onDestroy()'
+$currentServiceAudio = Get-JavaMethodBody $service 'private MobileAudioController currentAudio()'
+Assert-ContainsInOrder $openAudio 'if (track == null) return;' 'MobileAudioService.requestStart(context, this);' 'failed setup does not start foreground service'
+Assert-ContainsInOrder $requestAudioStart 'if (startPending) return;' 'context.startForegroundService' 'reopen reuses a pending Android start'
+if ($requestAudioStart -notmatch 'catch \(RuntimeException failure\)[\s\S]*?startPending = false;[\s\S]*?requested = null;') {
+    throw 'Android foreground-start rejection must clear the pending request and controller.'
+}
+if ($requestAudioStop -notmatch 'if \(!startPending && running != null\) running\.stopPlaybackService\(\)' -or
+        $requestAudioStop -match 'stopService\(') {
+    throw 'Close cannot stop a service with an unacknowledged Android foreground start.'
+}
+Assert-ContainsInOrder $onAudioCommand 'startForeground(NOTIFICATION, acknowledgment);' 'stopPlaybackService();' 'a track closed during startup still acknowledges Android before stopping'
+if ($onAudioDestroy -notmatch 'unexpected = currentAudio\(\)' -or
+        $currentServiceAudio -notmatch 'running == this && !stopping && !startPending') {
+    throw 'An obsolete service must not close the replacement controller during restart.'
+}
+
 Assert-ContainsInOrder $play 'if (awaitSyncRead()) return;' 'prepare(null);' 'sync read precedes media preparation'
 Assert-ContainsInOrder $start 'player.start();' 'playbackTouched = true;' 'ownership waits for successful MediaPlayer.start'
 Assert-ContainsInOrder $start 'player.start();' 'acquireSyncLeaseAfterStart();' 'lease acquisition follows actual playback start'
@@ -153,4 +256,4 @@ $resumeStateTest = Join-Path $PSScriptRoot 'io/github/sukeyase/myhub/mobile/Play
 if ($LASTEXITCODE -ne 0) { throw "javac exited with code $LASTEXITCODE" }
 & $java -classpath $classes 'io.github.sukeyase.myhub.mobile.PlaybackResumeStateRegression'
 if ($LASTEXITCODE -ne 0) { throw "Playback state regression runner exited with code $LASTEXITCODE" }
-Write-Output 'Playback lifecycle wiring regressions passed: read/start ordering, deferred finals, pre-start suspend/read reset, live-lease suspend, start-only write authority, manual Home refresh, and Activity/Detail delegates.'
+Write-Output 'Playback lifecycle wiring regressions passed: read/start ordering, deferred finals, pre-start suspend/read reset, live-lease suspend, start-only write authority, manual Home refresh, app-owned audio navigation and finalization, and the media-session service.'

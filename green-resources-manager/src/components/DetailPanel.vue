@@ -75,7 +75,7 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{
   close: []
-  action: [key: string, item: any]
+  action: [key: string, item: any, opener?: HTMLElement]
   'update-rating': [value: number, item: any]
   'update-comment': [value: string, item: any]
   'toggle-favorite': [item: any]
@@ -411,8 +411,14 @@ function coverError(event: Event): void {
   applyCoverFallback(image, { themeCoverPath: getThemeCoverPath() })
   image.style.objectPosition = 'center'
 }
-function actionClick(action: DetailAction): void {
-  if (!action.disabled && !(action.key === 'terminate' && !props.canTerminate)) emit('action', action.key, props.item)
+function actionClick(action: DetailAction, event?: MouseEvent): void {
+  if (action.disabled || (action.key === 'terminate' && !props.canTerminate)) return
+  const opener = event?.currentTarget
+  if ((action.key === 'read' || action.key === 'read-v2') && opener instanceof HTMLElement) {
+    emit('action', action.key, props.item, opener)
+  } else {
+    emit('action', action.key, props.item)
+  }
 }
 async function toggleFavorite(): Promise<void> {
   if (!favoriteVisible.value) return
@@ -559,7 +565,7 @@ onBeforeUnmount(() => {
               :icon="action.icon"
               :title="action.title || action.label"
               :disabled="action.disabled"
-              @click="actionClick(action)"
+              @click="actionClick(action, $event)"
             >
               <span class="detail-action-label">{{ action.label }}</span>
             </AppButton>

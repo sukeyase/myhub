@@ -1,5 +1,7 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.text.InputType;
@@ -24,6 +26,7 @@ final class ConnectionView extends LinearLayout {
     private final TextView status;
     private final TextView deviceStatus;
     private final Button action;
+    private Button paste;
     private EditText address;
     private EditText pairCode;
 
@@ -60,7 +63,7 @@ final class ConnectionView extends LinearLayout {
         deviceStatus = null;
 
         LinearLayout form = ui.card(16);
-        address = ui.entry("https://192.168.1.20:5566#sha256=…",
+        address = ui.entry("粘贴电脑地址",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 128);
         address.setText(model.addressDraft);
         TextView legacyWarning = ui.text(
@@ -92,6 +95,8 @@ final class ConnectionView extends LinearLayout {
         action = ui.button("配对并连接", true, view ->
                 onPair.accept(address.getText().toString(), pairCode.getText().toString()));
         pairCode.setOnEditorActionListener((view, id, event) -> ui.handleSubmit(id, event, action));
+        paste = ui.button("粘贴配对链接", false, view -> pastePairLink(model));
+        ui.add(form, paste, 12);
         ui.add(form, action, 16);
         ui.add(form, status, 10);
 
@@ -111,15 +116,31 @@ final class ConnectionView extends LinearLayout {
         }
     }
 
+    private void pastePairLink(MobileModel model) {
+        ClipboardManager clipboard = ui.context.getSystemService(ClipboardManager.class);
+        ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+        CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+        PairLink link = text == null || text.length() > 320 ? null : PairLink.parse(text.toString().trim());
+        model.pairMessageIsError = link == null;
+        if (link == null) {
+            model.pairMessage = "剪贴板中没有有效的 myhub 配对链接。";
+        } else {
+            address.setText(link.endpoint);
+            pairCode.setText(link.code);
+            model.pairMessage = "已填入电脑地址和配对码。";
+        }
+        render(model);
+    }
+
     private LinearLayout pairingGuidance() {
         LinearLayout guidance = ui.card(16);
         LinearLayout header = ui.row();
         addDeviceIcon(header);
         LinearLayout labels = ui.weightedColumn(header, 1, 12);
-        ui.add(labels, ui.heading("在电脑上获取配对信息", 16), 0);
+        ui.add(labels, ui.heading("获取配对信息", 16), 0);
         ui.add(guidance, header, 0);
         TextView instructions = ui.text(
-                "请同时更新电脑和手机上的 myhub。在电脑端打开「设置 → 手机连接」，将完整 HTTPS 地址和配对码复制到手机。HTTPS 地址已包含电脑证书的 SHA-256 指纹。",
+                "在电脑端打开「设置 → 手机连接」，用手机相机扫描二维码，或复制配对链接后在这里粘贴。也可手动输入带 SHA-256 指纹的完整 HTTPS 地址和配对码。",
                 14, ui.colors.ink);
         instructions.setLineSpacing(ui.dp(3), 1);
         ui.add(guidance, instructions, 10);
@@ -144,6 +165,7 @@ final class ConnectionView extends LinearLayout {
             ui.setStatus(status, model.connectionUnavailable ? "可回到推荐或分类重试。" : "");
             return;
         }
+        paste.setEnabled(!locked);
         address.setEnabled(!locked);
         pairCode.setEnabled(!locked);
         status.setTextColor(model.pairMessageIsError ? ui.colors.error : ui.colors.muted);

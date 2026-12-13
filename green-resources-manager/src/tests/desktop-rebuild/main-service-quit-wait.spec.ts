@@ -72,6 +72,7 @@ type MainFixture = {
   ready: Promise<unknown>
   snapshotStop: Deferred<StopResult>
   archiveStop: Deferred<StopResult>
+  holdLanStop(): Deferred<StopResult>
   deferGameExitCheckpoint(): Deferred<GameExitCheckpointResult>
   setGameExitCheckpointResult(result: GameExitCheckpointResult): void
   fireLatestExitTimeout(): void
@@ -127,6 +128,8 @@ function cancellableEvent() {
 function createMainFixture(): MainFixture {
   const snapshotStop = createDeferred<StopResult>()
   const archiveStop = createDeferred<StopResult>()
+  const lanStop = createDeferred<StopResult>()
+  let lanStopResult: Promise<StopResult> = Promise.resolve({ ok: true })
   let gameExitCheckpointResult: Promise<GameExitCheckpointResult> = Promise.resolve({ ok: true })
   const gameExitCheckpointDeferreds: Array<Deferred<GameExitCheckpointResult>> = []
   const exitTimers = new Map<number, { callback: () => void; active: boolean }>()
@@ -217,6 +220,10 @@ function createMainFixture(): MainFixture {
 
   let readyPromise: Promise<unknown> | null = null
   app.isPackaged = false
+  app.getPath = (name: string) => {
+    expect(name).toBe('userData')
+    return '/fixture/user-data'
+  }
   app.commandLine = strictBoundary('electron.app.commandLine', { appendSwitch: () => undefined })
   app.requestSingleInstanceLock = () => true
   app.whenReady = () => ({
@@ -296,6 +303,7 @@ function createMainFixture(): MainFixture {
     let destroyed = false
     const webContents = new EventEmitter() as any
     webContents.isDestroyed = () => destroyed
+    webContents.isCrashed = () => false
     webContents.send = (channel: string, payload: any) => {
       if (channel !== 'app-exit-request') throw new Error('Unexpected renderer channel')
       state.events.push('renderer:' + payload.phase)
@@ -366,6 +374,7 @@ function createMainFixture(): MainFixture {
 
   const strictApp = strictBoundary('electron.app', app)
   state.app = strictApp
+  const registerProtocolHandler = () => addRegistration('protocol.handle')
   const fakeElectron = {
     app: strictApp,
     BrowserWindow: strictBoundary('electron.BrowserWindow', FakeBrowserWindow),
@@ -381,6 +390,7 @@ function createMainFixture(): MainFixture {
     screen: strictBoundary('electron.screen', {}),
     nativeImage: strictBoundary('electron.nativeImage', blockedNativeImage),
     protocol: strictBoundary('electron.protocol', {
+      handle: registerProtocolHandler,
       registerBufferProtocol: () => addRegistration('protocol.registerBufferProtocol'),
     }),
   }
@@ -444,10 +454,12 @@ function createMainFixture(): MainFixture {
       return makeWindow()
     },
     getMainWindow: () => state.windows.find(window => !window.isDestroyed()) || null,
+    getRendererRecovery: () => ({ isUnavailable: () => false }),
     showAndFocusMainWindow: register('window.showAndFocusMainWindow'),
     registerIpcHandlers: register('window.registerIpcHandlers'),
   }
   const folderWindowModule = {
+    getFolderScope: () => null,
     cleanupAll: register('folderWindow.cleanupAll'),
     configure: register('folderWindow.configure'),
     updateFolderWindowTitle: register('folderWindow.updateFolderWindowTitle'),
@@ -479,6 +491,8 @@ function createMainFixture(): MainFixture {
       if (timer) timer.active = false
     },
   }, { filename: 'application-exit.js' })
+  const blockedServiceCall = () => { throw new Error('Service I/O must not run in the quit fixture') }
+  const blockedReaderFactory = () => blockedServiceCall
   const moduleValues: Record<string, unknown> = {
     './services/application-exit': exitModule.exports,
     electron: fakeElectron,
@@ -490,7 +504,57 @@ function createMainFixture(): MainFixture {
     fs: blockedFs,
     './tray/system-tray': systemTray,
     './window/main-window': mainWindowModule,
-    './window/video-window': { registerIpcHandlers: register('videoWindow.registerIpcHandlers') },
+    './window/video-window': {
+      registerIpcHandlers: register('videoWindow.registerIpcHandlers'),
+      getPlaybackBinding: blockedServiceCall,
+      acknowledgePlaybackClose: blockedServiceCall,
+      getMediaBookmarkBinding: blockedServiceCall,
+    },
+    './window/video-episode-scope': { createVideoEpisodeScopeReader: blockedReaderFactory },
+    './services/resource-gif-authorizer': { createResourceGifAuthorizer: blockedReaderFactory },
+    './lan/lan-library': { createLanLibraryReader: blockedReaderFactory, createLanCatalogItemReader: blockedReaderFactory },
+    './lan/lan-cover': { createLanCoverReader: blockedReaderFactory, readDisguiseMode: blockedReaderFactory },
+    './lan/lan-catalog': { createLanResourceReader: blockedReaderFactory },
+    './lan/lan-similar': { createLanSimilarReader: blockedReaderFactory },
+    './lan/lan-discovery': { createLanDiscoveryReader: blockedReaderFactory },
+    './database/manga-reading': { createMangaReadingWriter: blockedReaderFactory },
+    './ipc/achievement-state-handlers': { registerAchievementStateIpcHandlers: register('registerAchievementStateIpcHandlers') },
+    './ipc/resource-preview-handlers': { registerResourcePreviewIpcHandlers: register('registerResourcePreviewIpcHandlers') },
+    './ipc/facet-handlers': { registerFacetIpcHandlers: register('registerFacetIpcHandlers') },
+    './ipc/dossier-handlers': { registerDossierIpcHandlers: register('registerDossierIpcHandlers') },
+    './lan/lan-ipc': { registerLanMobileIpcHandlers: register('registerLanMobileIpcHandlers') },
+    './ipc/media-playback-handlers': { registerMediaPlaybackIpcHandlers: register('registerMediaPlaybackIpcHandlers') },
+    './ipc/media-bookmark-handlers': { registerMediaBookmarkHandlers: register('registerMediaBookmarkHandlers') },
+    './ipc/cover-studio-handlers': { registerCoverStudioHandlers: register('registerCoverStudioHandlers') },
+    './lan/lan-server': {
+      createLanMobileHost: () => strictBoundary('lanMobile', {
+        stop: () => {
+          state.events.push('lanMobile.stop')
+          return lanStopResult
+        },
+      }),
+    },
+    './lan/lan-collections': {
+      createLanCollectionsReader: () => strictBoundary('lanCollections', {
+        readFolderCover: blockedServiceCall,
+        readCollections: blockedServiceCall,
+        readCollection: blockedServiceCall,
+      }),
+    },
+    './lan/lan-favorites': { createLanFavorites: () => ({}) },
+    './lan/lan-media': { createLanMedia: () => ({}), createMediaPathResolver: blockedReaderFactory },
+    './lan/lan-reader': { createLanReader: () => ({}), createLanReadingKey: blockedReaderFactory },
+    './database/media-playback': { createMediaPlaybackService: () => strictBoundary('mediaPlayback', {}) },
+    './database/media-bookmarks': { createMediaBookmarks: () => strictBoundary('mediaBookmarks', {}) },
+    './services/resource-preview-service': { createResourcePreviewService: () => strictBoundary('resourcePreviewService', {}) },
+    './services/custom-cover-service': { createCustomCoverService: () => strictBoundary('customCovers', {
+      protocolResponse: blockedServiceCall, collectFromDatabase: blockedServiceCall,
+    }) },
+    './utils/development-preview-protocol': {
+      createDevelopmentPreviewProtocol: () => strictBoundary('developmentPreviewProtocol', {
+        register: () => { addRegistration('developmentPreviewProtocol.register'); return true },
+      }),
+    },
     './window/pet-window': { registerIpcHandlers: register('petWindow.registerIpcHandlers') },
     './window/folder-window': folderWindowModule,
     './menu/app-menu': { createMenu: register('appMenu.createMenu') },
@@ -629,8 +693,10 @@ function createMainFixture(): MainFixture {
       },
     },
     './ipc/appearance-commit-events': {
+      createAppearanceSettingsPatchCommitHandler: () => blockedServiceCall,
       createAppearanceSettingsCommitHandler: (db: any) => (_event: unknown, settings: unknown) => db.saveSettingsToSqlite(settings),
     },
+    './ipc/resource-name-commit-events': { publishResourceNameChanged: blockedServiceCall },
     './ipc/category-change-events': {
       createCategoriesChangedBroadcaster: () => () => undefined,
     },
@@ -757,6 +823,10 @@ function createMainFixture(): MainFixture {
     ready: readyPromise,
     snapshotStop,
     archiveStop,
+    holdLanStop() {
+      lanStopResult = lanStop.promise
+      return lanStop
+    },
     deferGameExitCheckpoint() {
       const deferred = createDeferred<GameExitCheckpointResult>()
       gameExitCheckpointDeferreds.push(deferred)
@@ -781,6 +851,7 @@ function createMainFixture(): MainFixture {
     recoverSnapshotStop() { snapshotStopResult = Promise.resolve<StopResult>({ ok: true }) },
     recoverArchiveStop() { archiveStopResult = Promise.resolve<StopResult>({ ok: true }) },
     releaseAll() {
+      lanStop.resolve({ ok: true })
       snapshotStop.resolve({ ok: true })
       archiveStop.resolve({ ok: true })
       for (const deferred of gameExitCheckpointDeferreds) deferred.resolve({ ok: true })
@@ -918,6 +989,28 @@ describe('Main quits only after all owned services have stopped', () => {
       expectOrdinaryTermination(fixture, 2)
       expect(fixture.state.archiveStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps termination blocked by LAN shutdown after the snapshot and archive drain settle', async () => {
+    const fixture = createMainFixture()
+    try {
+      await expectReadyMain(fixture)
+      const lanStop = fixture.holdLanStop()
+      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
+
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.events.filter(event => event === 'lanMobile.stop')).toHaveLength(1)
+      expect(fixture.state.gameExitCheckpoints).toBe(0)
+
+      lanStop.resolve({ ok: true })
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 2)
       expectContainedFixture(fixture)
     } finally {
       await fixture.dispose()

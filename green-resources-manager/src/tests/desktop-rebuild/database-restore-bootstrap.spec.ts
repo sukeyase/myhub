@@ -54,6 +54,7 @@ type BootstrapRun = {
   thrown: unknown
 }
 
+const logPipeSpecifier = './utils/standard-log-pipe'
 const parserSpecifier = './services/database-restore-launch-request'
 const startupSpecifier = './services/database-restore-startup'
 const earlyStartupSpecifier = './services/electron-early-startup'
@@ -212,6 +213,14 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     requireCalls.push(specifier)
     trace.push('require:' + specifier)
 
+    if (specifier === logPipeSpecifier) {
+      return {
+        guardStandardLogPipes(candidate: unknown) {
+          if (candidate !== fakeProcess) throw new Error('Log pipe guard must receive the bootstrap process')
+          trace.push('guardStandardLogPipes')
+        },
+      }
+    }
     if (specifier === parserSpecifier) {
       return {
         parseDatabaseRestoreLaunchRequest(candidate: unknown) {
@@ -352,8 +361,10 @@ function runPublicEntry(argv: unknown, options: RunOptions = {}): BootstrapRun {
 
 function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
   expect(run.thrown).toBeUndefined()
-  expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, mainSpecifier])
+  expect(run.requireCalls).toEqual([logPipeSpecifier, parserSpecifier, startupSpecifier, mainSpecifier])
   expect(run.trace).toEqual([
+    'require:' + logPipeSpecifier,
+    'guardStandardLogPipes',
     'require:' + parserSpecifier,
     'parseDatabaseRestoreLaunchRequest',
     'require:' + startupSpecifier,
@@ -372,8 +383,10 @@ function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
 
 function expectRejectedEntry(run: BootstrapRun, argv: unknown, code: number): void {
   expect(run.thrown).toBeUndefined()
-  expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, electronSpecifier])
+  expect(run.requireCalls).toEqual([logPipeSpecifier, parserSpecifier, startupSpecifier, electronSpecifier])
   expect(run.trace).toEqual([
+    'require:' + logPipeSpecifier,
+    'guardStandardLogPipes',
     'require:' + parserSpecifier,
     'parseDatabaseRestoreLaunchRequest',
     'require:' + startupSpecifier,
@@ -678,8 +691,10 @@ it('propagates the original legacy Main error without retrying or switching to E
   const run = runPublicEntry(argv, { mainError })
 
   expect(run.thrown).toBe(mainError)
-  expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, mainSpecifier])
+  expect(run.requireCalls).toEqual([logPipeSpecifier, parserSpecifier, startupSpecifier, mainSpecifier])
   expect(run.trace).toEqual([
+    'require:' + logPipeSpecifier,
+    'guardStandardLogPipes',
     'require:' + parserSpecifier,
     'parseDatabaseRestoreLaunchRequest',
     'require:' + startupSpecifier,
@@ -718,8 +733,10 @@ it('propagates an app.exit error without loading Main or falling back to process
     const run = runPublicEntry(argv, { exitError })
 
     expect(run.thrown).toBe(exitError)
-    expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, electronSpecifier])
+    expect(run.requireCalls).toEqual([logPipeSpecifier, parserSpecifier, startupSpecifier, electronSpecifier])
     expect(run.trace).toEqual([
+      'require:' + logPipeSpecifier,
+      'guardStandardLogPipes',
       'require:' + parserSpecifier,
       'parseDatabaseRestoreLaunchRequest',
     'require:' + startupSpecifier,

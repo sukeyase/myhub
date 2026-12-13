@@ -81,13 +81,20 @@
             :model-value="sortBy"
             :options="sortChoices"
             size="sm"
-            aria-label="Sort resources"
-            :title="sortChoices.find(option => option.value === sortBy)?.label"
+            :aria-label="sortAccessibleLabel"
+            :title="selectedSort?.label"
             @update:model-value="handleSortChange"
           />
         </template>
         <slot name="secondary" />
       </div>
+    </div>
+    <div v-if="hasLayoutControl()" class="grm-desktop-toolbar__scale-feedback">
+      <span role="status">{{ layoutSavePending ? '正在保存缩放…' : layoutFailedScale !== null ? '缩放未保存' : '' }}</span>
+      <template v-if="layoutFailedScale !== null">
+        <button type="button" aria-label="重试保存缩放" @click="retryScaleSave">重试</button>
+        <button v-if="layoutConfirmedScale !== null" type="button" @click="restoreConfirmedScale">恢复已保存值</button>
+      </template>
     </div>
   </div>
 </template>
@@ -143,6 +150,13 @@ function projectToolbarItems(toolbar) {
     if (region) regions[region].push(item)
   }
   return regions
+}
+
+function compactSortLabel(id, label) {
+  const field = /^按(.+?)(?:排序)?(?:（(?:升序|降序)）)?$/.exec(label)?.[1]
+  const direction = /-(asc|desc)$/.exec(id)?.[1]
+  if (!field || !direction) return label
+  return `${field}${direction === 'asc' ? '升' : '降'}`
 }
 
 export default {
@@ -228,7 +242,16 @@ export default {
   ],
   computed: {
     sortChoices() {
-      return (this.sortOptions ?? []).map(({ id, label, disabled }) => ({ value: id, label, disabled }))
+      return (this.sortOptions ?? []).map(({ id, label, disabled }) => ({
+        value: id, label, disabled, triggerLabel: compactSortLabel(id, label)
+      }))
+    },
+    selectedSort() {
+      return this.sortChoices.find(option => option.value === this.sortBy)
+    },
+    sortAccessibleLabel() {
+      const sortLabel = i18n.global.t('common.sort')
+      return [sortLabel, this.selectedSort?.label].filter(Boolean).join(' · ')
     },
     clearSearchLabel() {
       return i18n.global.t('search.clearSearch')
@@ -254,6 +277,11 @@ export default {
       layoutOwnerAlive: false,
       layoutOwnerGeneration: 0,
       layoutReadGeneration: 0,
+      layoutSaveGeneration: 0,
+      layoutConfirmedGeneration: 0,
+      layoutConfirmedScale: null,
+      layoutFailedScale: null,
+      layoutSavePending: false,
       composingSearchInputs: new WeakSet(),
       clearSearchEscapeInputs: new WeakSet(),
       compositionSearchValues: new WeakMap()
@@ -266,6 +294,9 @@ export default {
     pageType(newPageType, oldPageType) {
       if (newPageType === oldPageType) return
       this.layoutOwnerGeneration += 1
+      this.layoutConfirmedScale = null
+      this.layoutFailedScale = null
+      this.layoutSavePending = false
       void this.loadLayoutSetting(newPageType)
     }
   },
@@ -364,36 +395,57 @@ export default {
     },
     handleScaleUpdate(newScale) {
       this.layoutReadGeneration += 1
+      this.layoutSaveGeneration += 1
+      this.layoutFailedScale = null
+      this.layoutSavePending = false
       this.isInitializing = false
       this.$emit('update:scale', normalizeLayoutScale(newScale))
     },
-    handleScaleChanged(newScale) {
+    retryScaleSave() {
+      if (this.layoutFailedScale === null) return
+      this.$el.querySelector('.scale-slider')?.focus()
+      void this.handleScaleChanged(this.layoutFailedScale)
+    },
+    restoreConfirmedScale() {
+      if (this.layoutConfirmedScale === null) return
+      this.$el.querySelector('.scale-slider')?.focus()
+      this.handleScaleUpdate(this.layoutConfirmedScale)
+    },
+    async handleScaleChanged(newScale) {
       const pageType = this.pageType
       const scale = normalizeLayoutScale(newScale)
       const ownerGeneration = this.layoutOwnerGeneration
+      const request = ++this.layoutSaveGeneration
       this.layoutReadGeneration += 1
       this.isInitializing = false
       if (!pageType) return
 
-      let save
-      try {
-        save = saveManager.saveLayoutSetting(pageType, scale)
-      } catch (error) {
-        console.warn('保存布局缩放失败:', error)
-        return
-      }
+      this.layoutFailedScale = null
+      this.layoutSavePending = true
+      const ownsFeedback = () => this.isCurrentLayoutOwner(ownerGeneration, pageType)
+        && this.layoutSaveGeneration === request
 
-      void Promise.resolve(save).then(saved => {
+      try {
+        const saved = await saveManager.saveLayoutSetting(pageType, scale)
         if (saved !== true) {
+          if (ownsFeedback()) this.layoutFailedScale = scale
           console.warn('保存布局缩放失败:', pageType)
           return
         }
         if (!this.isCurrentLayoutOwner(ownerGeneration, pageType)) return
+        if (request > this.layoutConfirmedGeneration) {
+          this.layoutConfirmedGeneration = request
+          this.layoutConfirmedScale = scale
+        }
+        if (!ownsFeedback()) return
         console.log(`已保存${pageType}页面布局缩放:`, scale)
         this.$emit('layout-changed', { pageType, scale })
-      }).catch(error => {
+      } catch (error) {
+        if (ownsFeedback()) this.layoutFailedScale = scale
         console.warn('保存布局缩放失败:', error)
-      })
+      } finally {
+        if (ownsFeedback()) this.layoutSavePending = false
+      }
     },
     async loadLayoutSetting(pageType = this.pageType) {
       const ownerGeneration = this.layoutOwnerGeneration
@@ -408,6 +460,7 @@ export default {
         const savedScale = await saveManager.getLayoutSetting(pageType)
         if (!this.isCurrentLayoutRead(request, ownerGeneration, pageType)) return
         const scale = normalizeLayoutScale(savedScale)
+        this.layoutConfirmedScale = scale
         if (scale !== this.scale) {
           console.log(`已加载${pageType}页面布局缩放:`, scale)
           this.$emit('update:scale', scale)
@@ -448,6 +501,31 @@ export default {
   margin: 0;
   padding: 0 var(--page-gutter-x, 20px) var(--page-toolbar-gap, 8px);
   color: var(--text-primary);
+}
+
+.grm-desktop-toolbar__scale-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-xs, 4px);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.grm-desktop-toolbar__scale-feedback button {
+  min-block-size: var(--control-min-block-size, 2.75rem);
+  padding-inline: var(--spacing-sm, 8px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.grm-desktop-toolbar__scale-feedback button:focus-visible {
+  outline: 2px solid var(--color-primary);
 }
 
 .grm-desktop-toolbar__grid {
@@ -497,8 +575,11 @@ export default {
 }
 
 .grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
-  width: 108px;
-  min-width: 0;
+  inline-size: max-content;
+  min-inline-size: 68px;
+  max-inline-size: 10rem;
+  padding-inline: 6px;
+  gap: 4px;
 }
 
 .grm-desktop-toolbar__action.grm-desktop-toolbar__action--active[aria-pressed="true"] {
@@ -535,10 +616,6 @@ export default {
     display: none;
   }
 
-  .grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
-    width: 72px;
-  }
-
   .grm-desktop-toolbar__group--secondary :deep(.app-segmented__option) {
     padding-inline: 5px;
   }
@@ -554,9 +631,6 @@ export default {
       inline-size: 44px;
     }
 
-    .grm-desktop-toolbar__group--secondary :deep(button.grm-desktop-toolbar__sort) {
-      width: 68px;
-    }
   }
 }
 
@@ -574,6 +648,7 @@ export default {
     .grm-desktop-toolbar__group--secondary {
       flex-basis: 100%;
       margin-inline-start: 0;
+      flex-wrap: wrap;
     }
   }
 }

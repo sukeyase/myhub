@@ -1,6 +1,7 @@
 package io.github.sukeyase.myhub.mobile;
 
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -45,6 +46,8 @@ final class HomeView extends LinearLayout {
     private final Button browse;
     private final int columns;
     private final boolean shortFeed;
+    private final View playbackHeading;
+    private final View recommendationHeading;
     private final List<ResourceViews.Cover> covers = new ArrayList<>();
     private final Rect visibleBounds = new Rect();
     private ResourceViews.Cover recentCover;
@@ -66,9 +69,10 @@ final class HomeView extends LinearLayout {
         this.columns = Math.max(2, columns);
         this.shortFeed = shortFeed;
         setOrientation(VERTICAL);
-        addView(hero(pack, dark), new LayoutParams(MATCH, ui.dp(shortFeed ? 96 : 194)));
+        addView(hero(pack, dark), new LayoutParams(MATCH, ui.dp(shortFeed ? 58 : 184)));
 
-        ui.add(this, sectionTitle(ui, "最近播放"), shortFeed ? 7 : 14);
+        playbackHeading = sectionTitle(ui, "最近播放");
+        ui.add(this, playbackHeading, shortFeed ? 7 : 14);
         playbackRecent = ui.column();
         ui.add(this, playbackRecent, 4);
 
@@ -76,7 +80,8 @@ final class HomeView extends LinearLayout {
         recent.setVisibility(GONE);
         ui.add(this, recent, 10);
 
-        ui.add(this, sectionTitle(ui, "为你推荐"), shortFeed ? 8 : 20);
+        recommendationHeading = sectionTitle(ui, "为你推荐");
+        ui.add(this, recommendationHeading, shortFeed ? 8 : 20);
         resources = ui.column();
         ui.add(this, resources, shortFeed ? 6 : 10);
 
@@ -106,7 +111,9 @@ final class HomeView extends LinearLayout {
         FrameLayout hero = new FrameLayout(ui.context);
         hero.setBackground(ui.shape(ui.colors.background, Color.TRANSPARENT, 14));
         hero.setClipToOutline(true);
-        ThemeArtView artwork = new ThemeArtView(ui, pack, dark);
+        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        ThemeArtView artwork = new ThemeArtView(ui, pack, dark,
+                landscape ? RoleSceneCrop.Frame.LANDSCAPE : RoleSceneCrop.Frame.PORTRAIT);
         hero.addView(artwork, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         LinearLayout title = ui.column();
@@ -114,25 +121,22 @@ final class HomeView extends LinearLayout {
         heading.setTypeface(Typeface.create("serif", Typeface.BOLD));
         heading.setSingleLine(true);
         title.addView(heading, new LayoutParams(WRAP, WRAP));
-        View accent = new View(ui.context);
-        accent.setBackground(ui.shape(ui.colors.editorialAccent, Color.TRANSPARENT, 2));
-        LayoutParams line = new LayoutParams(ui.dp(26), ui.dp(3));
-        line.topMargin = ui.dp(4);
-        title.addView(accent, line);
-        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.LEFT);
-        position.leftMargin = ui.dp(8);
-        position.topMargin = ui.dp(shortFeed ? 2 : 10);
+        if (!shortFeed) {
+            LayoutParams mark = new LayoutParams(ui.dp(24), ui.dp(24));
+            mark.topMargin = ui.dp(8);
+            title.addView(ui.roleMark(22), mark);
+        }
+        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        position.leftMargin = ui.dp(14);
         hero.addView(title, position);
         title.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-                artwork.setTitleBounds(right, bottom));
+                artwork.setTitleRight(right));
         return hero;
     }
 
     static View sectionTitle(MobileUi ui, String title) {
         LinearLayout row = ui.row();
-        View accent = new View(ui.context);
-        accent.setBackground(ui.shape(ui.colors.editorialAccent, Color.TRANSPARENT, 2));
-        row.addView(accent, new LayoutParams(ui.dp(3), ui.dp(16)));
+        row.addView(ui.roleMark(15), new LayoutParams(ui.dp(16), ui.dp(16)));
         TextView text = ui.heading(title, 20);
         LayoutParams titleParams = new LayoutParams(WRAP, WRAP);
         titleParams.setMarginStart(ui.dp(9));
@@ -150,6 +154,12 @@ final class HomeView extends LinearLayout {
         List<LanClient.Resource> recentItems = connected ? model.recentItems : Collections.emptyList();
         List<LanClient.Resource> items = connected ? model.homeRecommendations : Collections.emptyList();
         List<PlaybackItem> playbackItems = playbackItems(model);
+        boolean showPlayback = connected && (!shortFeed || !playbackItems.isEmpty()
+                || !model.playbackSyncError.isEmpty());
+        playbackHeading.setVisibility(showPlayback ? VISIBLE : GONE);
+        playbackRecent.setVisibility(showPlayback ? VISIBLE : GONE);
+        recommendationHeading.setVisibility(connected && (!shortFeed || !items.isEmpty()) ? VISIBLE : GONE);
+        resources.setVisibility(connected && !items.isEmpty() ? VISIBLE : GONE);
         List<String> playbackKey = playbackKey(playbackItems);
         playbackKey.add("state:" + connected + ":" + model.playbackHistoryLoading + ":"
                 + model.playbackSyncError);
@@ -199,7 +209,7 @@ final class HomeView extends LinearLayout {
         boolean error = connected && !model.homeError.isEmpty();
         String status = "";
         boolean loading = model.homeLoading || (!model.homeEnabled && model.library.loading);
-        if (!connected) status = "连接电脑后即可查看推荐。";
+        if (!connected) status = "连接电脑以浏览资源。";
         else if (loading && items.isEmpty()) status = "正在读取推荐…";
         else if (error) status = model.homeError;
         else if (!model.homeEnabled && !model.library.error.isEmpty()) status = model.library.error;
@@ -272,7 +282,7 @@ final class HomeView extends LinearLayout {
         }
         LinearLayout labels = ui.weightedColumn(row, 1, 9);
         labels.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        TextView title = ui.text(item.title, 14, ui.colors.ink);
+        TextView title = ui.text(item.title, 15, ui.colors.ink);
         title.setTypeface(MEDIUM);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -370,6 +380,14 @@ final class HomeView extends LinearLayout {
     }
 
     private void addResources(List<LanClient.Resource> items) {
+        if (shortFeed) {
+            for (LanClient.Resource item : items) {
+                ResourceViews.Card row = new ResourceViews.Card(ui, item, 48, true, () -> onOpen.accept(item));
+                if (row.cover.coverId != null) covers.add(row.cover);
+                ui.add(resources, row, resources.getChildCount() == 0 ? 0 : 6);
+            }
+            return;
+        }
         ui.add(resources, featured(items.get(0)), 0);
         for (int index = 1; index < items.size(); index += columns) {
             LinearLayout row = ui.row();
@@ -416,7 +434,8 @@ final class HomeView extends LinearLayout {
         LinearLayout titles = ui.column();
         titles.setPaddingRelative(ui.dp(5), ui.dp(8), ui.dp(10), ui.dp(8));
         titles.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        TextView headline = ui.heading(item.name, shortFeed ? 16 : 19);
+        TextView headline = ui.text(item.name, 15, ui.colors.ink);
+        headline.setTypeface(MEDIUM);
         headline.setMaxLines(shortFeed ? 2 : 3);
         headline.setEllipsize(TextUtils.TruncateAt.END);
         ui.add(titles, headline, 0);
@@ -425,7 +444,7 @@ final class HomeView extends LinearLayout {
         LayoutParams accentParams = new LayoutParams(ui.dp(19), ui.dp(2));
         accentParams.topMargin = ui.dp(shortFeed ? 3 : 5);
         titles.addView(accent, accentParams);
-        ui.add(titles, ui.text(type + duration, 13, ui.colors.muted), 6);
+        ui.add(titles, ui.text(type + duration, 12, ui.colors.muted), 6);
         row.addView(titles, new LayoutParams(0, WRAP, 2));
         return row;
     }

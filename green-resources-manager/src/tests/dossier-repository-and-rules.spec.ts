@@ -29,6 +29,38 @@ function save(db: Database.Database, table: 'games' | 'manga' | 'video' | 'video
 }
 
 describe('dossier storage and rules', () => {
+  it('retains the original dossier after validation failure and reads back the complete retry', () => {
+    const db = fixture()
+    try {
+      save(db, 'manga', 'art', { name: 'Portrait', actors: ['Hero'], coverPath: 'fixture.png' })
+      const original = dossiers.create(db, { kind: 'character', title: 'Original' }).item
+      const related = dossiers.create(db, { kind: 'work', title: 'Related' }).item
+      const source = { resourceType: 'manga', resourceId: 'art', cropPosition: '40% 25%' }
+      const fields = {
+        kind: 'creator', title: 'Updated', subtitle: 'Second title', aliases: ['Alias'],
+        avatarSource: source, bannerSource: { ...source, cropPosition: '65% 50%' },
+        attributes: [{ label: 'Origin', value: 'Notebook' }], bioText: 'Note\nSecond line',
+        tags: ['Tag'], relatedDossierIds: [related.id], rating: 4, pinned: true,
+        rules: [{ ruleKind: 'facet', dimension: 'character', canonical: 'hero' }, { ruleKind: 'keyword', keyword: 'portrait' }],
+      }
+      expect(dossiers.update(db, original.id, { ...fields, rating: 6 })).toEqual({ success: false, error: 'INVALID_INPUT' })
+      expect(dossiers.get(db, original.id)).toMatchObject({ item: { title: 'Original', rules: [], relatedDossierIds: [] } })
+      expect(dossiers.update(db, original.id, fields)).toMatchObject({ success: true })
+      expect(dossiers.get(db, original.id)).toMatchObject({ item: {
+        ...fields, id: original.id, createdAt: original.createdAt, counts: { manga: 1 },
+        avatarResource: { resourceId: 'art' }, bannerResource: { resourceId: 'art' },
+        relatedDossiers: [{ id: related.id }],
+      } })
+      expect(dossiers.update(db, original.id, {
+        avatarSource: null, bannerSource: null, attributes: [], relatedDossierIds: [], rules: [],
+      })).toMatchObject({ success: true })
+      expect(dossiers.get(db, original.id)).toMatchObject({ item: {
+        title: 'Updated', avatarSource: null, bannerSource: null, attributes: [], rules: [], relatedDossierIds: [],
+      } })
+      expect(dossiers.list(db).total).toBe(2)
+      expect(db.pragma('user_version', { simple: true })).toBe(8)
+    } finally { db.close() }
+  })
   it('creates all three dossier kinds and searches aliases, pins, and reverse links', () => {
     const db = fixture()
     try {

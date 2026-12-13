@@ -280,6 +280,7 @@ interface OwnedFixture {
   installedElectronApi: PropertyDescriptor | undefined
   previousPinia: Pinia | undefined
   previousLanguage: LanguageSnapshot
+  previousGameView: StorageSnapshot
   previousFeedback: StorageSnapshot
   wrapper?: VueWrapper
   app?: App
@@ -434,6 +435,7 @@ function ownFixture(): OwnedFixture {
     installedElectronApi: undefined,
     previousPinia: getActivePinia(),
     previousLanguage: captureLanguage(),
+    previousGameView: captureStorageSnapshot('myhub.resource-view-mode.games'),
     previousFeedback: captureStorageSnapshot('grm-recommendation-feedback'),
     saveRequests: [],
     queuedSaveResponses: [],
@@ -446,6 +448,7 @@ function ownFixture(): OwnedFixture {
   fixture.root.dataset.testid = 'resource-batch-record-delete-owned-root'
   OWNED_FIXTURES.add(fixture)
   document.body.appendChild(fixture.root)
+  window.localStorage.setItem('myhub.resource-view-mode.games', 'grid')
   window.localStorage.setItem('grm-recommendation-feedback', JSON.stringify({
     version: 1,
     dismissedEntityKeys: [],
@@ -655,6 +658,7 @@ async function releaseFixture(fixture: OwnedFixture): Promise<void> {
   attemptCleanup('restore fixture-owned electronAPI descriptor', () => restoreElectronApi(fixture), errors)
   attemptCleanup('restore active Pinia', () => setActivePinia(fixture.previousPinia), errors)
   attemptCleanup('restore fixture-owned feedback storage', () => {
+    restoreStorageSnapshot('myhub.resource-view-mode.games', fixture.previousGameView)
     restoreStorageSnapshot('grm-recommendation-feedback', fixture.previousFeedback)
   }, errors)
   attemptCleanup('restore locale', () => setLanguage(fixture.previousLanguage.locale), errors)
@@ -753,8 +757,8 @@ async function withOwnedFixture(run: (fixture: OwnedFixture) => Promise<void>): 
   if (cleanupError !== undefined) throw cleanupError
 }
 
-function findUniqueButtonByText(wrapper: VueWrapper, text: string) {
-  const matches = wrapper.findAll('button').filter((button) => button.text().trim() === text)
+function findMultiSelectButton(wrapper: VueWrapper, text: string) {
+  const matches = wrapper.findAll('button').filter((button) => button.attributes('aria-label') === text)
   expect(matches, 'public button labelled ' + text).toHaveLength(1)
   const button = matches[0]
   if (!button) throw new Error('Expected a public button labelled ' + text)
@@ -788,7 +792,7 @@ function isResourceSelected(wrapper: VueWrapper, name: string): boolean {
 
 function isMultiSelectActive(wrapper: VueWrapper): boolean {
   return wrapper.findAll('button').some((button) =>
-    button.text().trim() === '退出多选' && button.attributes('aria-pressed') === 'true',
+    button.attributes('aria-label') === '退出多选' && button.attributes('aria-pressed') === 'true',
   )
 }
 
@@ -798,15 +802,15 @@ async function expectResourceNames(workspace: MountedWorkspace, names: string[])
 }
 
 async function enterMultiSelect(workspace: MountedWorkspace): Promise<void> {
-  await findUniqueButtonByText(workspace.wrapper, '多选模式').trigger('click')
+  await findMultiSelectButton(workspace.wrapper, '多选模式').trigger('click')
   await flushOwnedWork()
-  expect(findUniqueButtonByText(workspace.wrapper, '退出多选').attributes('aria-pressed')).toBe('true')
+  expect(findMultiSelectButton(workspace.wrapper, '退出多选').attributes('aria-pressed')).toBe('true')
 }
 
 async function exitMultiSelect(workspace: MountedWorkspace): Promise<void> {
-  await findUniqueButtonByText(workspace.wrapper, '退出多选').trigger('click')
+  await findMultiSelectButton(workspace.wrapper, '退出多选').trigger('click')
   await flushOwnedWork()
-  expect(findUniqueButtonByText(workspace.wrapper, '多选模式').attributes('aria-pressed')).toBe('false')
+  expect(findMultiSelectButton(workspace.wrapper, '多选模式').attributes('aria-pressed')).toBe('false')
 }
 
 async function selectResource(workspace: MountedWorkspace, name: string): Promise<void> {

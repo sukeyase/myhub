@@ -12,16 +12,25 @@
         @update:model-value="onLanguageChange"
       />
       
-      <SettingSelect
-        :disabled="isGeneralExitActionsBlocked"
-        :inert="isGeneralExitActionsBlocked"
-        :title="$t('settings.theme.title')"
-        :description="$t('settings.theme.description')"
-        :model-value="settings.theme"
-        :options="themeOptions"
-        @update:model-value="onThemeChange"
-      />
-      
+      <div class="grm-desktop-general-settings__row grm-desktop-general-settings__theme">
+        <SettingSelect
+          :disabled="isGeneralExitActionsBlocked"
+          :inert="isGeneralExitActionsBlocked"
+          :title="$t('settings.theme.title')"
+          :description="$t('settings.theme.description')"
+          :model-value="settings.theme"
+          :options="themeOptions"
+          @update:model-value="onThemeChange"
+        />
+        <CharacterThemePicker
+          v-if="!settings.disguiseMode"
+          :disabled="isGeneralExitActionsBlocked"
+          :title="$t('settings.theme.characterPreview')"
+          :model-value="settings.theme"
+          @update:model-value="onThemeChange"
+        />
+      </div>
+
       <SettingToggle
         :disabled="isGeneralExitActionsBlocked"
         :inert="isGeneralExitActionsBlocked"
@@ -277,6 +286,7 @@ import appearanceManager from '../../composables/useAppearance'
 import { resolveSurfaceMaterial, resolveCategoryCardStyle } from '../../models/appearance'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
+import CharacterThemePicker from './CharacterThemePicker.vue'
 import SettingInput from './SettingInput.vue'
 import SettingSlider from './SettingSlider.vue'
 import SettingFilePicker from './SettingFilePicker.vue'
@@ -573,6 +583,7 @@ export default {
   components: {
     SettingToggle,
     SettingSelect,
+    CharacterThemePicker,
     SettingInput,
     SettingSlider,
     SettingFilePicker,
@@ -1572,6 +1583,20 @@ export default {
   background: color-mix(in srgb, var(--bg-card) 90%, var(--bg-page));
   box-shadow: var(--shadow-xs);
   transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.grm-desktop-general-settings__rows .grm-desktop-general-settings__theme {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.grm-desktop-general-settings .grm-desktop-general-settings__rows .grm-desktop-general-settings__theme.grm-desktop-general-settings__row :deep(.setting-item) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .grm-desktop-general-settings__row--danger {

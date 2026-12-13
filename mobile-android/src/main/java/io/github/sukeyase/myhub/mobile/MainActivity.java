@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
@@ -13,6 +14,10 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -23,10 +28,13 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import io.github.sukeyase.myhub.mobile.BottomNavigation.Tab;
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
@@ -71,6 +79,8 @@ public final class MainActivity extends Activity {
     private LinearLayout toolbar;
     private LinearLayout categories;
     private FrameLayout navigationDivider;
+    private MiniAudioBarView miniAudioBar;
+    private final Runnable onAudioChanged = this::renderAudio;
     private BottomNavigation navigation;
 
     private String pairCodeDraft = "";
@@ -129,6 +139,38 @@ public final class MainActivity extends Activity {
             }
         }
         applyTheme();
+        if (savedInstanceState == null) consumePairLink(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        consumePairLink(intent);
+    }
+
+    private void consumePairLink(android.content.Intent intent) {
+        if (intent == null || !android.content.Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        String data = intent.getDataString();
+        intent.setData(null);
+        if (data == null || MODEL.session != null || MODEL.pairing || MODEL.disconnecting) return;
+        PairLink link = PairLink.parse(data);
+        settingsOpen = false;
+        if (activeTab == Tab.CONNECTION) showScreen();
+        else selectTab(Tab.CONNECTION);
+        if (link == null) {
+            MODEL.pairMessage = "配对链接无效，请在电脑端重新生成链接。";
+            MODEL.pairMessageIsError = true;
+        } else {
+            MODEL.pair(link.endpoint, link.code);
+        }
+        render();
+    }
+
+    @Override
+    public void finish() {
+        if (MODEL.audio != null) MODEL.audio.close();
+        super.finish();
     }
 
     @Override
@@ -142,19 +184,18 @@ public final class MainActivity extends Activity {
         started = true;
         MODEL.covers.attach(onCoversChanged);
         MODEL.attach(onStateChanged);
-        if (detailView != null) detailView.resumePlaybackIfNeeded(MODEL.session);
+        MODEL.audio.attach(onAudioChanged);
         invalidatePreviews();
     }
 
     @Override
     protected void onStop() {
         started = false;
-        if (detailView != null) {
-            if (isFinishing()) detailView.releasePlayback();
-            else detailView.suspendPlayback();
-        }
+        if (isFinishing() && MODEL.audio != null) MODEL.audio.close();
         MODEL.covers.detach(onCoversChanged);
         MODEL.detach(onStateChanged);
+        MODEL.audio.detach(onAudioChanged);
+        MODEL.cancelVisualPreparation();
         super.onStop();
     }
 
@@ -193,6 +234,9 @@ public final class MainActivity extends Activity {
     }
 
     static VideoPlayerActivity.VideoResource resolveVideo(String resourceId) {
+        VideoPlayerActivity.VideoResource collectionVideo = MODEL.collectionVideo;
+        if (collectionVideo != null && collectionVideo.session == MODEL.session
+                && collectionVideo.resource.resourceId.equals(resourceId)) return collectionVideo;
         if (MODEL.session == null || MODEL.detailResource == null || MODEL.detail == null
                 || !MODEL.detailResource.resourceId.equals(resourceId)
                 || !"video".equals(MODEL.detail.mediaKind)) return null;
@@ -204,16 +248,49 @@ public final class MainActivity extends Activity {
         MODEL.mediaSessionExpired(session);
     }
 
+    private void configureSystemBars() {
+        Window window = getWindow();
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(attributes);
+            window.setNavigationBarDividerColor(Color.TRANSPARENT);
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
+            }
+        } else {
+            int layout = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            int lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            window.getDecorView().setSystemUiVisibility(layout | (dark ? 0 : lightBars));
+        }
+    }
+
     private void applyTheme() {
         renderedTheme = MODEL.themePack;
         colors = MobilePalette.of(renderedTheme, dark);
         ui = new MobileUi(this, colors);
-        getWindow().setStatusBarColor(colors.surface);
-        getWindow().setNavigationBarColor(colors.surface);
+        configureSystemBars();
         scroll = null;
 
         LinearLayout shell = ui.column();
-        shell.setBackgroundColor(colors.background);
+        shell.setBackgroundColor(colors.surface);
 
         appBar = ui.column();
         appBar.setBackgroundColor(colors.surface);
@@ -227,17 +304,54 @@ public final class MainActivity extends Activity {
         ui.add(shell, appBar, 0);
 
         viewport = new FrameLayout(this);
+        viewport.setBackgroundColor(colors.background);
         shell.addView(viewport, new LinearLayout.LayoutParams(MATCH, 0, 1));
 
+        miniAudioBar = new MiniAudioBarView(ui, MODEL.audio, shortFeed);
+        ui.add(shell, miniAudioBar, 0);
+        renderAudio();
         navigationDivider = ui.divider(0);
         ui.add(shell, navigationDivider, 0);
-        navigation = new BottomNavigation(ui, Math.max(8, gutter(540) - 6), this::selectTab);
+        navigation = new BottomNavigation(ui, Math.max(8, gutter(540) - 6), shortFeed, this::selectTab);
         ui.add(shell, navigation, 0);
+        shell.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left;
+            int top;
+            int right;
+            int bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                left = safe.left;
+                top = safe.top;
+                right = safe.right;
+                bottom = safe.bottom;
+            } else {
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    left = Math.max(left, insets.getDisplayCutout().getSafeInsetLeft());
+                    top = Math.max(top, insets.getDisplayCutout().getSafeInsetTop());
+                    right = Math.max(right, insets.getDisplayCutout().getSafeInsetRight());
+                    bottom = Math.max(bottom, insets.getDisplayCutout().getSafeInsetBottom());
+                }
+            }
+            view.setPadding(left, 0, right, bottom);
+            appBar.setPadding(0, top, 0, 0);
+            return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED
+                    : insets.consumeSystemWindowInsets();
+        });
         setContentView(shell);
+        shell.requestApplyInsets();
         viewport.getViewTreeObserver().addOnPreDrawListener(() -> {
             if (started) {
                 restoreScroll();
-                if (listingView != null) listingView.renderPreviews();
+                if (listingView != null) {
+                    listingView.restoreRefreshScroll();
+                    listingView.renderPreviews();
+                }
                 if (homeView != null) homeView.renderPreviews(MODEL.covers);
                 if (collectionBrowser != null) collectionBrowser.renderPreviews(MODEL.covers);
                 if (detailView != null) {
@@ -248,7 +362,12 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void renderAudio() {
+        if (miniAudioBar != null) miniAudioBar.render();
+    }
+
     private void render() {
+        renderAudio();
         boolean sessionChanged = renderedSession != MODEL.session;
         boolean themeChanged = !renderedTheme.equals(MODEL.themePack);
         boolean exploreChanged = renderedExplore != MODEL.explorePage;
@@ -289,9 +408,12 @@ public final class MainActivity extends Activity {
         }
         if (typeFilters != null) typeFilters.render(MODEL.search.typeIndex, !MODEL.search.loading);
         if (refreshButton != null) {
-            if (collectionBrowser != null && renderedExplore != null
+            if (detailView != null) {
+                refreshButton.setEnabled(MODEL.canRefreshDetail());
+            } else if (collectionBrowser != null && renderedExplore != null
                     && renderedExplore.collections != null) {
-                refreshButton.setEnabled(!renderedExplore.collections.loading);
+                refreshButton.setEnabled(!renderedExplore.collections.loading
+                        && !renderedExplore.collections.readerLoading);
             } else refreshButton.setEnabled(listingView == null
                     ? !MODEL.homeLoading && (MODEL.homeEnabled || !MODEL.library.loading)
                     : !listingView.listing.loading);
@@ -299,8 +421,9 @@ public final class MainActivity extends Activity {
         if (listingView != null) listingView.render();
         if (collectionBrowser != null && renderedExplore != null && renderedExplore.collections != null) {
             MobileModel.CollectionListing listing = renderedExplore.collections;
-            collectionBrowser.render(collectionViewPage(listing), listing.loading, listing.error,
+            collectionBrowser.render(collectionViewPage(listing), listing.loading || listing.readerLoading, listing.error,
                     () -> MODEL.reloadCollections(listing));
+            renderCollectionFilters(listing);
         }
         if (favoritesChanged && renderedFavoritesEnabled && activeTab == Tab.FAVORITES
                 && MODEL.favorites.page == null && !MODEL.favorites.loading) {
@@ -326,6 +449,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openSettings() {
+        MODEL.cancelVisualPreparation();
         rememberScroll();
         restoreSearchFocus = search != null && search.hasFocus();
         hideKeyboard();
@@ -376,11 +500,12 @@ public final class MainActivity extends Activity {
         } else if (renderedExplore != null) {
             y = renderedExplore.scrollY;
             if (y > 0 && (MODEL.detailLoading || MODEL.detailSimilarLoading
-                    || (listingView != null && listingView.listing.loading)
+                    || (listingView != null && listingView.listing.loading && listingView.listing.page == null)
                     || (renderedExplore.collections != null && renderedExplore.collections.loading))) return;
         } else {
             ScrollPosition position = scrollPositions[activeTab.ordinal()];
-            if (position != null && position.y > 0 && listingView != null && listingView.listing.loading) return;
+            if (position != null && position.y > 0 && listingView != null
+                    && listingView.listing.loading && listingView.listing.page == null) return;
             y = position == null ? 0 : listingView == null
                     ? position.y : listingView.resolveScroll(position);
         }
@@ -427,7 +552,6 @@ public final class MainActivity extends Activity {
 
     private void showScreen() {
         MODEL.covers.clearVisible();
-        if (detailView != null) detailView.releasePlayback();
         connectionView = null;
         homeView = null;
         categoryBrowser = null;
@@ -449,7 +573,6 @@ public final class MainActivity extends Activity {
                 && (activeTab == Tab.SEARCH || activeTab == Tab.FAVORITES) && MODEL.session != null);
         int barColor = landing || settingsOpen ? colors.background : colors.surface;
         appBar.setBackgroundColor(barColor);
-        getWindow().setStatusBarColor(barColor);
         navigation.setVisibility(exploring || settingsOpen ? View.GONE : View.VISIBLE);
         navigationDivider.setVisibility(exploring || settingsOpen ? View.GONE : View.VISIBLE);
         toolbar.removeAllViews();
@@ -490,9 +613,14 @@ public final class MainActivity extends Activity {
             ui.add(content, settingsView, 0);
         } else if (inDetail) {
             toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
+            addTitle("资源详情");
+            refreshButton = toolbarAction(Icon.REFRESH, "刷新详情", view -> MODEL.retryDetail());
             detailView = new ResourceViews.Detail(ui, renderedExplore.resource,
-                    MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired,
-                    resourceId -> startActivity(VideoPlayerActivity.intent(this, resourceId)),
+                    MODEL::retryDetail, MODEL::toggleFavorite, () -> MODEL.playAudio(activeTab),
+                    resourceId -> {
+                        MODEL.collectionVideo = null;
+                        launchVideo(resourceId);
+                    }, this::openCurrentReader,
                     MODEL::openTag, MODEL::openDetail, MODEL::retrySimilar);
             ui.add(content, detailView, 0);
         } else if (inTag) {
@@ -512,8 +640,12 @@ public final class MainActivity extends Activity {
                 @Override public void onOpenCollection(CollectionBrowserView.Entry entry) {
                     MODEL.openCollection(entry.kind, entry.title, entry.collectionId);
                 }
-                @Override public void onOpenResource(LanClient.Resource resource) {
-                    MODEL.openDetail(resource);
+                @Override public void onOpenResource(CollectionBrowserView.Entry entry) {
+                    openCollectionResource(listing, entry);
+                }
+                @Override public void onFilter(String value) {
+                    resetScroll();
+                    MODEL.filterCollections(listing, value);
                 }
                 @Override public void onPage(int page) {
                     resetScroll();
@@ -536,7 +668,7 @@ public final class MainActivity extends Activity {
         } else if (MODEL.session == null) {
             addTitle(activeTab.title);
             addSettingsButton();
-            ui.add(content, emptyCard(activeTab.icon), 0);
+            ui.add(content, emptyCard(), 0);
         } else if (activeTab == Tab.CATEGORIES) {
             addTitle("分类");
             addConnectionWarning();
@@ -596,7 +728,7 @@ public final class MainActivity extends Activity {
     }
 
     private void buildSearch() {
-        search = ui.entry("搜索资源名称", InputType.TYPE_CLASS_TEXT, MobileModel.QUERY_LIMIT);
+        search = ui.entry("搜资源", InputType.TYPE_CLASS_TEXT, MobileModel.QUERY_LIMIT);
         search.setText(MODEL.queryDraft);
         ui.observeText(search, value -> MODEL.queryDraft = value);
         StateListDrawable queryBackground = new StateListDrawable();
@@ -606,7 +738,7 @@ public final class MainActivity extends Activity {
         search.setBackground(queryBackground);
         ui.leadingIcon(search, Icon.SEARCH, 19, 9);
         search.setCompoundDrawableTintList(ColorStateList.valueOf(colors.muted));
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setImeOptions(EditorInfo.IME_ACTION_DONE);
         search.setOnEditorActionListener((view, action, event) ->
                 view == search && ui.handleSubmit(action, event, searchButton));
         toolbar.addView(search, new LinearLayout.LayoutParams(
@@ -671,10 +803,7 @@ public final class MainActivity extends Activity {
     }
 
     private void addRefresh(MobileModel.Listing listing, String label) {
-        refreshButton = toolbarAction(Icon.REFRESH, label, view -> {
-            resetScroll();
-            MODEL.reload(listing);
-        });
+        refreshButton = toolbarAction(Icon.REFRESH, label, view -> MODEL.reload(listing));
     }
 
     private void addRefreshCollections(MobileModel.CollectionListing listing, String label) {
@@ -682,6 +811,77 @@ public final class MainActivity extends Activity {
             resetScroll();
             MODEL.reloadCollections(listing);
         });
+    }
+
+    private void launchVideo(String resourceId) {
+        if (started && !isFinishing() && !isDestroyed()) {
+            startActivity(VideoPlayerActivity.intent(this, resourceId));
+        }
+    }
+
+    private void openCurrentReader() {
+        LanClient.Session session = MODEL.session;
+        LanClient.Detail detail = MODEL.detail;
+        LanClient.Resource resource = MODEL.detailResource;
+        if (session == null || !session.visualReaderEnabled || detail == null || resource == null) return;
+        if ("text".equals(detail.readerKind)) {
+            NovelReaderActivity.open(this, new LanReaderSource.Novel(MODEL, session, resource, detail));
+        } else if (LanReaderSource.isVisual(detail.readerKind)) {
+            openVisual(new LanReaderSource.Visual(MODEL, session, resource, detail.readerKind,
+                    "", detail.name), null);
+        }
+    }
+
+    private void openCollectionResource(MobileModel.CollectionListing listing, CollectionBrowserView.Entry entry) {
+        LanClient.Session session = MODEL.session;
+        LanClient.Resource resource = entry.resource;
+        if (session == null || resource == null || listing.loading) return;
+        if (session.visualReaderEnabled && "group".equals(listing.currentKind())) {
+            if (LanReaderSource.isVisual(entry.readerKind)) {
+                openVisual(new LanReaderSource.Visual(MODEL, session, resource, entry.readerKind,
+                        listing.currentId(), listing.title()), listing);
+                return;
+            }
+        }
+        if ("video".equals(resource.type) && ("group".equals(listing.currentKind())
+                || "folder".equals(listing.currentKind()))) {
+            MODEL.cancelVisualPreparation();
+            MODEL.openCollectionVideo(listing, resource, () -> launchVideo(resource.resourceId),
+                    this::readerUnavailable);
+            return;
+        }
+        MODEL.cancelVisualPreparation();
+        if (!listing.readerLoading) MODEL.openDetail(resource);
+    }
+
+    private void openVisual(LanReaderSource.Visual source, MobileModel.CollectionListing listing) {
+        MODEL.prepareVisual(source, listing, index -> {
+            if (started && !isFinishing() && !isDestroyed()) ImageGalleryActivity.open(this, source, index);
+        }, this::readerUnavailable);
+    }
+
+    private void readerUnavailable() {
+        if (!isFinishing() && !isDestroyed()) {
+            Toast.makeText(this, "暂时无法打开资源，请检查连接后重试。", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void renderCollectionFilters(MobileModel.CollectionListing listing) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        boolean root = listing.currentId().isEmpty();
+        if (MODEL.session != null && MODEL.session.visualReaderEnabled) {
+            if (root && !listing.creators.isEmpty()) {
+                filters.put("", "全部创作者");
+                for (String creator : listing.creators) filters.put(creator, creator);
+            } else if ("group".equals(listing.currentKind())) {
+                filters.put("", "全部");
+                filters.put("images", "图片");
+                filters.put("gif", "GIF");
+                filters.put("video", "视频");
+            }
+        }
+        collectionBrowser.renderFilters(filters, root ? listing.creator : listing.media,
+                listing.loading || listing.readerLoading);
     }
 
     private CollectionBrowserView.PageData collectionViewPage(
@@ -701,17 +901,19 @@ public final class MainActivity extends Activity {
                 CollectionBrowserView.Counts counts = sourceCounts == null
                         ? new CollectionBrowserView.Counts(null, null, null)
                         : new CollectionBrowserView.Counts(sourceCounts.folders, sourceCounts.resources,
-                                sourceCounts.members, sourceCounts.roles);
+                                sourceCounts.members, sourceCounts.roles,
+                                sourceCounts.still, sourceCounts.gif, sourceCounts.video);
                 items.add(new CollectionBrowserView.Entry(item.kind, item.title, item.pageId,
                         item.collectionId, item.coverId, counts, item.resource, item.role,
-                        item.status, item.type, item.sortOrder));
+                        item.status, item.type, item.sortOrder, item.creatorName, item.readerKind));
             }
         }
         LanClient.CollectionCounts sourceCounts = page == null ? null : page.counts;
         CollectionBrowserView.Counts counts = sourceCounts == null
                 ? new CollectionBrowserView.Counts(null, null, null)
                 : new CollectionBrowserView.Counts(sourceCounts.folders, sourceCounts.resources,
-                        sourceCounts.members, sourceCounts.roles);
+                        sourceCounts.members, sourceCounts.roles,
+                                sourceCounts.still, sourceCounts.gif, sourceCounts.video);
         CollectionBrowserView.PageData result = new CollectionBrowserView.PageData(
                 page == null || page.title.isEmpty() ? listing.title() : page.title,
                 page == null ? listing.currentKind() : page.kind,
@@ -768,25 +970,42 @@ public final class MainActivity extends Activity {
         private final LinearLayout feedback;
         private final ProgressBar progress;
         private final TextView feedbackText;
+        private final View emptyArt;
         private final Button retry;
         private final LinearLayout group;
         private final LinearLayout pager;
         private final Button previous;
         private final Button next;
         private final TextView pageIndicator;
-        private final int columns = feedColumns();
-        private final int maxCoverHeight = shortFeed ? 83 : columns > 2 ? 200 : 92;
+        private final int columns = shortFeed ? 1 : feedColumns();
+        private final int maxCoverHeight = shortFeed ? 48 : columns > 2 ? 200 : 92;
         private final List<View> resourceRows = new ArrayList<>();
         private final List<ResourceViews.Cover> previews = new ArrayList<>();
         private final Rect visibleBounds = new Rect();
         private LanClient.Page paintedPage;
+        private final Button searchRefresh;
+        private ScrollPosition refreshScroll;
+        private boolean paintedRefreshStatus;
+        private boolean paintedFailure;
 
         ResultsView(MobileModel.Listing listing) {
             this.listing = listing;
             summary = ui.liveText();
             summary.setTextSize(13);
             summary.setPaddingRelative(ui.dp(3), 0, ui.dp(3), ui.dp(8));
-            ui.add(content, summary, 0);
+            if (listing == MODEL.search) {
+                LinearLayout summaryRow = ui.row();
+                summaryRow.setGravity(Gravity.CENTER_VERTICAL);
+                summaryRow.addView(summary, new LinearLayout.LayoutParams(0, WRAP, 1));
+                searchRefresh = ui.button("刷新结果", false, view -> MODEL.reload(listing));
+                summaryRow.addView(searchRefresh, new LinearLayout.LayoutParams(WRAP, WRAP));
+                ui.add(content, summaryRow, 0);
+                LinearLayout.LayoutParams summaryParams = (LinearLayout.LayoutParams) summaryRow.getLayoutParams();
+                summaryParams.bottomMargin = ui.dp(8);
+            } else {
+                searchRefresh = null;
+                ui.add(content, summary, 0);
+            }
 
             feedback = ui.card(16);
             LinearLayout feedbackRow = ui.row();
@@ -796,6 +1015,14 @@ public final class MainActivity extends Activity {
             feedbackRow.addView(progress, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
             feedbackText = ui.liveText();
             feedbackRow.addView(feedbackText, new LinearLayout.LayoutParams(0, WRAP, 1));
+            emptyArt = listing == MODEL.favorites || listing == MODEL.search
+                    ? ThemeArtView.vignette(ui, renderedTheme, dark) : null;
+            if (emptyArt != null) {
+                emptyArt.setVisibility(View.GONE);
+                LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60));
+                artParams.setMarginStart(ui.dp(12));
+                feedbackRow.addView(emptyArt, artParams);
+            }
             ui.add(feedback, feedbackRow, 0);
             retry = ui.button("重试", false, view -> MODEL.reload(listing));
             LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(WRAP, WRAP);
@@ -819,7 +1046,7 @@ public final class MainActivity extends Activity {
         }
 
         private void changePage(int offset) {
-            if (listing.page == null) return;
+            if (listing.page == null || listing.loading) return;
             resetScroll();
             MODEL.goTo(listing, listing.page.number + offset);
         }
@@ -828,26 +1055,43 @@ public final class MainActivity extends Activity {
             LanClient.Page page = listing.page;
             boolean failed = !listing.error.isEmpty();
             boolean library = listing == MODEL.library;
+            boolean refreshStatus = page != null && (listing.loading || failed);
+            if (page == null) {
+                refreshScroll = null;
+            } else if (!scrollRestorePending && paintedPage != null && paintedPage.number == page.number
+                    && (paintedRefreshStatus != refreshStatus || (refreshStatus && paintedFailure != failed))) {
+                int y = scroll.getScrollY();
+                if (y >= group.getTop() && y > 0 && refreshScroll == null) refreshScroll = captureScroll(y);
+            }
+            paintedRefreshStatus = refreshStatus;
+            paintedFailure = failed;
+
             String summaryText = "";
             String message = "";
-            if (listing.loading) {
-                message = "正在读取资源…";
-            } else if (failed) {
-                message = listing.error;
-            } else if (page == null) {
+            if (page == null) {
                 if (listing == MODEL.search) message = "输入名称或选择类型，查找电脑上的资源。";
             } else {
                 boolean favorites = listing == MODEL.favorites;
                 if (page.total == 0) {
-                    if (favorites) message = "还没有收藏。可在资源详情中添加。";
+                    if (favorites) message = "还没有收藏\n点按详情页星标收藏。";
                     else if (library && listing.typeIndex == 0) message = "资源库暂无资源。";
+                    else if (listing == MODEL.search) message = "没有匹配的资源\n换关键词或类型再试。";
                     else message = "没有匹配的资源。";
                 } else if (!library) {
                     summaryText = page.total + (favorites ? " 项收藏" : " 项结果");
                 }
             }
+            if (listing.loading || failed) message = listing.feedbackMessage();
+            if (searchRefresh != null) {
+                searchRefresh.setVisibility(page == null ? View.GONE : View.VISIBLE);
+                searchRefresh.setEnabled(!listing.loading && !MODEL.disconnecting);
+            }
             ui.setStatus(summary, summaryText);
             ui.setStatus(feedbackText, message);
+            if (emptyArt != null) {
+                boolean genuinelyEmpty = page != null && page.total == 0 && !listing.loading && !failed;
+                emptyArt.setVisibility(genuinelyEmpty ? View.VISIBLE : View.GONE);
+            }
             feedbackText.setTextColor(failed ? colors.error : colors.muted);
             feedbackText.setPaddingRelative(listing.loading ? ui.dp(10) : 0, 0, 0, 0);
             feedback.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
@@ -866,23 +1110,17 @@ public final class MainActivity extends Activity {
             boolean showPager = page != null && page.pageCount > 1;
             pager.setVisibility(showPager ? View.VISIBLE : View.GONE);
             if (showPager) {
-                previous.setEnabled(page.number > 1);
-                next.setEnabled(page.number < page.pageCount);
+                previous.setEnabled(!listing.loading && !MODEL.disconnecting && page.number > 1);
+                next.setEnabled(!listing.loading && !MODEL.disconnecting && page.number < page.pageCount);
                 ui.setStatus(pageIndicator, page.number + " / " + page.pageCount + " 页");
             }
         }
 
         private void addResources(List<LanClient.Resource> items) {
             for (int index = 0; index < items.size(); index += columns) {
-                LinearLayout row = ui.row();
-                row.setGravity(Gravity.TOP);
-                for (int column = 0; column < columns; column++) {
-                    int resourceIndex = index + column;
-                    View cell = resourceIndex < items.size()
-                            ? resourceCard(items.get(resourceIndex)) : new View(MainActivity.this);
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, 1);
-                    if (column > 0) params.setMarginStart(ui.dp(GRID_GAP_DP));
-                    row.addView(cell, params);
+                EqualHeightTileRow row = new EqualHeightTileRow(ui, columns, GRID_GAP_DP);
+                for (int column = 0; column < columns && index + column < items.size(); column++) {
+                    row.addTile(resourceCard(items.get(index + column)));
                 }
                 ui.add(group, row, index == 0 ? 0 : GRID_GAP_DP);
                 resourceRows.add(row);
@@ -890,7 +1128,7 @@ public final class MainActivity extends Activity {
         }
 
         private View resourceCard(LanClient.Resource resource) {
-            ResourceViews.Card card = new ResourceViews.Card(ui, resource, maxCoverHeight, () -> {
+            ResourceViews.Card card = new ResourceViews.Card(ui, resource, maxCoverHeight, shortFeed, () -> {
                 hideKeyboard();
                 MODEL.openDetail(resource);
             });
@@ -919,23 +1157,33 @@ public final class MainActivity extends Activity {
             return group.getTop() + row.getTop() + Math.min(position.rowOffset, row.getHeight() - 1);
         }
 
+        void restoreRefreshScroll() {
+            if (refreshScroll == null) return;
+            int y = resolveScroll(refreshScroll);
+            scroll.scrollTo(0, y == 0 ? refreshScroll.y : y);
+            refreshScroll = null;
+            rememberScroll();
+        }
+
         void renderPreviews() {
             if (previews.isEmpty()) return;
             ResourceViews.loadVisible(MODEL.covers, previews, visibleBounds);
         }
     }
 
-    private LinearLayout emptyCard(Icon icon) {
+    private LinearLayout emptyCard() {
         LinearLayout panel = ui.card(16);
         LinearLayout top = ui.row();
-        IconView cue = new IconView(this, icon, colors.primary, 23);
-        cue.setBackground(ui.shape(colors.primarySoft, Color.TRANSPARENT, 9));
-        top.addView(cue, new LinearLayout.LayoutParams(ui.dp(45), ui.dp(45)));
-        LinearLayout details = ui.weightedColumn(top, 1, 11);
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        top.addView(details, new LinearLayout.LayoutParams(0, WRAP, 1));
         TextView headline = ui.text("尚未连接电脑", 16, colors.ink);
         headline.setTypeface(MEDIUM);
         ui.add(details, headline, 0);
-        ui.add(details, ui.text("配对后即可访问电脑上的资源。", 14, colors.muted), 3);
+        ui.add(details, ui.text("连接电脑以浏览资源。", 14, colors.muted), 3);
+        LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(ui.dp(60), ui.dp(60));
+        artParams.setMarginStart(ui.dp(12));
+        top.addView(ThemeArtView.vignette(ui, renderedTheme, dark), artParams);
         ui.add(panel, top, 0);
         ui.add(panel, ui.button("去连接", true, view -> selectTab(Tab.CONNECTION)), 13);
         return panel;

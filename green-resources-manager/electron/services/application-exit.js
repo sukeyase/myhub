@@ -1,5 +1,5 @@
 /** Owns one native quit attempt. Renderer persistence must settle before services stop. */
-function createApplicationExitCoordinator({ getWindow, stopServices, quit, notifyFailure, onExitAborted = () => undefined, timeoutMs = 120000 }) {
+function createApplicationExitCoordinator({ getWindow, stopServices, quit, notifyFailure, promptUnavailable, isRendererUnavailable = () => false, onExitAborted = () => undefined, timeoutMs = 120000 }) {
   let sequence = 0
   let pending = null
   let permitted = false
@@ -9,27 +9,27 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
   let restoreRecoveryBlocked = false
 
   function send(attempt, phase, code) {
-    if (!attempt.contents || attempt.contents.isDestroyed()) return false
+    if (!attempt.contents || attempt.contents.isDestroyed() || attempt.contents.isCrashed?.()) return false
     attempt.contents.send('app-exit-request', { attemptId: attempt.id, phase, ...(code ? { code } : {}), ...(attempt.kind === 'restore' ? { purpose: 'restore' } : {}) })
     return true
   }
 
   function release(attempt) {
     clearTimeout(attempt.timer)
-    if (attempt.contents) {
+    if (attempt.contents && attempt.onGone) {
       attempt.contents.removeListener('destroyed', attempt.onGone)
       attempt.contents.removeListener('render-process-gone', attempt.onGone)
     }
     if (pending === attempt) pending = null
   }
 
-  function fail(attempt, code) {
+  function fail(attempt, code, notify = true) {
     if (pending !== attempt) return
     release(attempt)
     if (code === 'EXIT_CANCELLED' || code === 'EXIT_RENDERER_UNAVAILABLE') restoreIntent = null
     try { onExitAborted(attempt.id, code, attempt.kind) } catch (_) {}
     try { send(attempt, 'abort', code) } catch (_) {}
-    if (code !== 'EXIT_CANCELLED') notifyFailure(code)
+    if (notify && code !== 'EXIT_CANCELLED') notifyFailure(code, ...(attempt.discard ? [{ discardedRenderer: true }] : []))
   }
 
   function armTimeout(attempt) {
@@ -43,7 +43,10 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
       attempt.phase = 'closing'
       release(attempt)
       permittedWindow = attempt.window
-      try { attempt.window.close() } catch (_) {
+      try {
+        if (attempt.discard) attempt.window.destroy()
+        else attempt.window.close()
+      } catch (_) {
         try { send(attempt, 'abort', 'EXIT_CLOSE_FAILED') } catch (_) {}
         notifyFailure('EXIT_CLOSE_FAILED')
       } finally { permittedWindow = null }
@@ -70,7 +73,12 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
       // Keep permission through every reentrant before-quit/close event of this exit.
       permitted = true
       release(attempt)
-      try { quit() } catch (_) {
+      try {
+        if ((attempt.discard || attempt.contents?.isCrashed?.()) && !attempt.window.isDestroyed()) {
+          attempt.window.destroy()
+        }
+        quit()
+      } catch (_) {
         permitted = false
         if (disarm) {
           // Electron cannot unschedule app.relaunch(); retry could queue a second launch.
@@ -80,20 +88,53 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
         const code = restoreRecoveryBlocked ? 'EXIT_RESTORE_RECOVERY_REQUIRED' : 'EXIT_RESUME_FAILED'
         try { onExitAborted(attempt.id, code, attempt.kind) } catch (_) {}
         try { send(attempt, 'abort', code) } catch (_) {}
-        notifyFailure(code)
+        notifyFailure(code, ...(attempt.discard ? [{ discardedRenderer: true }] : []))
       }
     } catch (_) {
       fail(attempt, 'EXIT_SERVICE_FAILED')
     }
   }
 
-  function request(kind) {
-    if (pending || restoreRecoveryBlocked) return false
+  function unavailable(window, contents) {
+    return contents.isDestroyed() || contents.isCrashed?.() || isRendererUnavailable(window)
+  }
+
+  function rendererUnavailable(window) {
+    const attempt = pending
+    if (!attempt || attempt.window !== window || attempt.discard) return
+    if (attempt.phase !== 'prepare' && attempt.kind !== 'restore') return
+    fail(attempt, 'EXIT_RENDERER_UNAVAILABLE', attempt.kind === 'restore' || !promptUnavailable)
+    return attempt.kind
+  }
+
+  function discardUnavailable(window, kind) {
+    if (permitted || pending || restoreRecoveryBlocked || window !== getWindow() ||
+        window.isDestroyed() || !unavailable(window, window.webContents) ||
+        !['window', 'quit'].includes(kind)) return
+    request(kind, true)
+  }
+
+  function request(kind, discard = false) {
+    if (permitted || pending || restoreRecoveryBlocked) return false
     retryKind = kind
     const window = getWindow()
     const contents = window && !window.isDestroyed() ? window.webContents : null
-    const attempt = { id: `exit-${++sequence}`, kind, window, contents, restoreIntent: kind === 'restore' ? restoreIntent : null, phase: 'prepare', timer: null, onGone: null }
+    const attempt = { id: `exit-${++sequence}`, kind, window, contents, restoreIntent: kind === 'restore' ? restoreIntent : null, phase: 'prepare', timer: null, onGone: null, discard }
+    if (!discard && contents && unavailable(window, contents) && kind !== 'restore' && promptUnavailable) {
+      promptUnavailable(window, kind)
+      return
+    }
     pending = attempt
+    if (discard) {
+      restoreIntent = null
+      attempt.contents = null
+      void finish(attempt)
+      return
+    }
+    if (contents && unavailable(window, contents)) {
+      fail(attempt, 'EXIT_RENDERER_UNAVAILABLE')
+      return
+    }
     if (!contents) {
       if (kind === 'window') { release(attempt); return }
       if (kind === 'restore') { fail(attempt, 'EXIT_RENDERER_UNAVAILABLE'); return }
@@ -101,7 +142,11 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
       void finish(attempt)
       return
     }
-    attempt.onGone = () => fail(attempt, 'EXIT_RENDERER_UNAVAILABLE')
+    attempt.onGone = () => {
+      if (pending !== attempt) return
+      if (promptUnavailable) rendererUnavailable(window)
+      else fail(attempt, 'EXIT_RENDERER_UNAVAILABLE')
+    }
     contents.once('destroyed', attempt.onGone)
     contents.once('render-process-gone', attempt.onGone)
     armTimeout(attempt)
@@ -166,7 +211,7 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
     return { ok: true }
   }
 
-  return { beforeQuit, beforeWindowClose, isWindowClosePermitted, retry, respond, requestRestore, cancel }
+  return { beforeQuit, beforeWindowClose, isWindowClosePermitted, retry, respond, requestRestore, cancel, rendererUnavailable, discardUnavailable, isQuitting: () => permitted }
 }
 
 module.exports = { createApplicationExitCoordinator }

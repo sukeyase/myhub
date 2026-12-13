@@ -127,9 +127,7 @@ export function useFolderTree() {
   }
 
   function invalidateNode(folderId: string): void {
-    const next = new Map(childrenCache.value)
-    next.delete(folderId)
-    childrenCache.value = next
+    invalidateNodes([folderId])
   }
 
   /**
@@ -146,7 +144,14 @@ export function useFolderTree() {
 
   function invalidateNodes(folderIds: string[]): void {
     const next = new Map(childrenCache.value)
-    for (const id of folderIds) next.delete(id)
+    for (const id of folderIds) {
+      next.delete(id)
+      const state = nodeStates[id]
+      if (state?.loading) {
+        state.token += 1
+        state.loading = false
+      }
+    }
     childrenCache.value = next
   }
 

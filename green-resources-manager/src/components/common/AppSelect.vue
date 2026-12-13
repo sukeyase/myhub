@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, useAttrs, useId, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 
-type Choice = { value: string | number; label: string; disabled?: boolean }
+type Choice = { value: string | number; label: string; triggerLabel?: string; disabled?: boolean }
 
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(defineProps<{
@@ -31,6 +31,7 @@ const activeIndex = ref(-1)
 const id = useId()
 const listId = `${id}-listbox`
 const selectedIndex = computed(() => props.options.findIndex(option => String(option.value) === String(props.modelValue)))
+const selectedOption = computed(() => props.options[selectedIndex.value])
 const enabledIndices = computed(() => props.options.flatMap((option, index) => option.disabled ? [] : [index]))
 const nativeDialog = ref<HTMLDialogElement | null>(null)
 const placement = ref({ left: '0px', top: '0px', width: '0px', maxHeight: '0px' })
@@ -51,6 +52,9 @@ function triggerAttrs() {
   ))
   forwarded['aria-required'] = attrs['aria-required'] ?? (attrs.required != null && attrs.required !== false ? true : undefined)
   forwarded['aria-invalid'] = props.error || attrs['aria-invalid']
+  if (selectedOption.value?.triggerLabel && !attrs['aria-labelledby']) {
+    forwarded['aria-label'] ??= selectedOption.value.label
+  }
   return forwarded
 }
 
@@ -353,7 +357,7 @@ defineExpose({
     @focus="syncAssociation(); emit('focus', $event)"
     @blur="closePopup(); emit('blur', $event)"
   >
-    <span class="fun-select__value">{{ options[selectedIndex]?.label ?? placeholder }}</span>
+    <span class="fun-select__value">{{ selectedOption?.triggerLabel ?? selectedOption?.label ?? placeholder }}</span>
     <AppIcon class="fun-select__chevron" name="chevron-down" decorative size="16" />
   </button>
   <select

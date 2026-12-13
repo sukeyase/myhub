@@ -72,6 +72,9 @@ const feedStyle = computed(() => ({
 }))
 
 let observer: ResizeObserver | undefined
+let resizeFrame: number | undefined
+let pendingWidth: number | undefined
+let pendingItemResize = false
 const observedItems = new Set<Element>()
 
 function measure() {
@@ -90,10 +93,14 @@ function measure() {
     }
   })
 
-  layout.value = {
-    height: Math.max(0, Math.max(...bottoms) - ROW_GAP),
-    positions,
-  }
+  const height = Math.max(0, Math.max(...bottoms) - ROW_GAP)
+  const previous = layout.value
+  if (previous?.height === height && previous.positions.length === positions.length
+    && positions.every((position, index) =>
+      position.insetInlineStart === previous.positions[index].insetInlineStart
+      && position.top === previous.positions[index].top)) return
+
+  layout.value = { height, positions }
 }
 
 function syncItems() {
@@ -117,12 +124,25 @@ onMounted(() => {
   if (!element || typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(entries => {
     const containerEntry = entries.find(entry => entry.target === element)
-    if (containerEntry && availableWidth.value !== containerEntry.contentRect.width) {
-      availableWidth.value = containerEntry.contentRect.width
-      if (!availableWidth.value) layout.value = null
-      return
-    }
-    if (entries.some(entry => observedItems.has(entry.target))) measure()
+    if (containerEntry) pendingWidth = containerEntry.contentRect.width
+    pendingItemResize ||= entries.some(entry => observedItems.has(entry.target))
+    if (resizeFrame !== undefined) return
+    if (!pendingItemResize && (pendingWidth ?? availableWidth.value) === availableWidth.value) return
+
+    // The feed observes its own box. Apply layout changes outside observer delivery.
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = undefined
+      const width = pendingWidth
+      const itemResized = pendingItemResize
+      pendingWidth = undefined
+      pendingItemResize = false
+      if (width !== undefined && width !== availableWidth.value) {
+        availableWidth.value = width
+        if (!width) layout.value = null
+      } else if (itemResized) {
+        measure()
+      }
+    })
   })
   observer.observe(element)
   syncItems()
@@ -137,6 +157,7 @@ watch(() => props.items.map(resolveKey), () => {
 }, { flush: 'post' })
 onBeforeUnmount(() => {
   observer?.disconnect()
+  if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
   observedItems.clear()
 })
 </script>

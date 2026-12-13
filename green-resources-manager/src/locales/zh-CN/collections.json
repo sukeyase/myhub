@@ -1,4 +1,11 @@
 {
+  "legacyCollectionActions": "{name}的操作",
+  "openLegacyCollection": "打开合集",
+  "editLegacyCollection": "编辑合集",
+  "deleteLegacyCollection": "删除合集",
+  "noLegacyMembers": "此合集没有视频。",
+  "confirmDeleteLegacyCollection": "确定删除“{name}”？合集中的视频记录和文件会保留。",
+  "removeLegacyMember": "从合集中移除",
   "addCollection": "添加合集",
   "importPackages": "导入组合包",
   "addVideoCollection": "添加视频合集",

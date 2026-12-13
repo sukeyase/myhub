@@ -423,9 +423,10 @@ afterEach(async () => {
 })
 
 describe('all-resource context-menu favorite owner', () => {
-  it('clicks all nine leaf menus through favoriteService, the real owned DB repository, and live broadcast receivers', async () => {
+  it('clicks leaf and anime directory menus through favoriteService, the real owned DB repository, and live broadcast receivers', async () => {
     const cacheFolderId = 'favorite-cache-folder'
-    const leaves = LEAF_MATRIX.map((leaf) => ({
+    const favoriteTypes = [...LEAF_MATRIX, { identity: 'videoFolder', table: 'videoFolder', pageId: 'anime-series', rawType: 'animation' }]
+    const leaves = favoriteTypes.map((leaf) => ({
       ...leaf,
       id: `favorite-${leaf.identity}`,
       json: makeResourceJson(leaf.rawType, `favorite-${leaf.identity}`, {
@@ -520,7 +521,7 @@ describe('all-resource context-menu favorite owner', () => {
         expect(electronApi.sqliteSaveResource).not.toHaveBeenCalled()
       }
     }
-    expect(clickedRequests).toHaveLength(9)
+    expect(clickedRequests).toHaveLength(favoriteTypes.length)
 
     for (const row of sameIdRows) {
       const descriptor = rawTypeDescriptor(row.rawType)
@@ -602,7 +603,7 @@ describe('all-resource context-menu favorite owner', () => {
     expect(storedRow('games', 'stale-favorite')?.data.isFavorite).toBe(false)
   })
 
-  it('uses committed boolean/number favorite state and exposes no favorite action for containers, folders, or groups', async () => {
+  it('uses committed boolean/number favorite state and exposes no favorite action for audio folders, user folders, or groups', async () => {
     const mounted = await mountGrv({ pageRows: [] })
     const states: Array<[unknown, string]> = [
       [true, '取消收藏'],
@@ -623,7 +624,7 @@ describe('all-resource context-menu favorite owner', () => {
       await nextTick()
     }
 
-    for (const typeKey of ['AudioFolder', 'Anime']) {
+    for (const typeKey of ['AudioFolder']) {
       const container = makeUiResource(typeKey, `container-${typeKey}`)
       mounted.wrapper.vm.items.splice(0, mounted.wrapper.vm.items.length, container)
       await nextTick()

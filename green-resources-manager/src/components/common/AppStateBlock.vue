@@ -18,6 +18,7 @@
       :size="iconSize"
       class="app-state-block__icon"
     />
+    <span v-if="state === 'empty'" class="app-state-block__theme-mark" aria-hidden="true" />
     <h3 v-if="title" class="app-state-block__title">{{ title }}</h3>
     <p v-if="description" class="app-state-block__desc">{{ description }}</p>
     <button
@@ -164,6 +165,8 @@ export default defineComponent({
   color: var(--text-secondary);
   min-width: 0;
 }
+
+.app-state-block__theme-mark { display: none; }
 
 .app-state-block__icon {
   color: var(--text-tertiary);

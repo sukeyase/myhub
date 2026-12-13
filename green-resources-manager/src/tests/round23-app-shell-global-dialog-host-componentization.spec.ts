@@ -13,7 +13,7 @@
  *
  * 环境：只访问 mock electronAPI / 内存路由 / 内存 SaveManager，不访问真实 SaveData。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -366,6 +366,10 @@ const STUBS: Record<string, Component> = {
   BatchImportDialog: { template: '<div class="stub" />' },
 }
 
+beforeAll(async () => {
+  await import('../App.vue')
+})
+
 async function mountApp(): Promise<{ w: VueWrapper; vm: AppVm; router: Router; emitRendererEvent: SmartImportEmitter }> {
   vi.resetModules()
   const { default: App } = await import('../App.vue')
@@ -504,7 +508,7 @@ async function mountVersionApp(opts: { folderWindow?: boolean } = {}): Promise<{
   co.__resetCoordinatorForTest()
   setLanguage('zh-CN')
   vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({ theme: 'auto', backgroundImagePath: '', lastView: 'home' })
-  vi.spyOn(saveManager, 'saveSettings').mockResolvedValue(true)
+  vi.spyOn(saveManager, 'saveSettingsPatch').mockResolvedValue(true)
   vi.spyOn(saveManager, 'loadUserProfile').mockResolvedValue({ name: '', joinDate: '', loginHistory: [], checkInDays: [], totalUsageTime: 0 })
   vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
   vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
@@ -543,20 +547,18 @@ describe('Round 23A-17 返工：版本弹窗关闭持久化语义（真实 Globa
     document.body.innerHTML = ''
   })
 
-  it('点击底部“知道了”：App 持久化关闭回调恰好一次，saveSettings 恰好一次，保存 hasShowUpdateDialog===true', async () => {
+  it('点击底部“知道了”：App 持久化关闭回调恰好一次，saveSettingsPatch 恰好一次，保存 hasShowUpdateDialog===true', async () => {
     const { w, vm, saveManager } = await mountVersionApp()
     // 真实 FunModal 渲染
     expect(w.find('.fun-modal__overlay').exists()).toBe(true)
     expect(w.find('.btn-confirm').exists()).toBe(true)
     // 清空启动期 init 产生的设置读写调用，只统计本次用户关闭动作
-    vi.mocked(saveManager.loadSettings).mockClear()
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsPatch).mockClear()
     await w.find('.btn-confirm').trigger('click')
     await flushPromises()
     expect(vm.showVersionModal).toBe(false)
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(1)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    const savedArg = vi.mocked(saveManager.saveSettings).mock.calls[0][0]
+    expect(saveManager.saveSettingsPatch).toHaveBeenCalledTimes(1)
+    const savedArg = vi.mocked(saveManager.saveSettingsPatch).mock.calls[0][0]
     expect(savedArg.hasShowUpdateDialog).toBe(true)
     w.unmount()
   })
@@ -564,14 +566,12 @@ describe('Round 23A-17 返工：版本弹窗关闭持久化语义（真实 Globa
   it('点击 FunModal 右上角关闭按钮：同样恰好一次持久化关闭回调与一次保存', async () => {
     const { w, vm, saveManager } = await mountVersionApp()
     expect(w.find('.fun-modal__close').exists()).toBe(true)
-    vi.mocked(saveManager.loadSettings).mockClear()
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsPatch).mockClear()
     await w.find('.fun-modal__close').trigger('click')
     await flushPromises()
     expect(vm.showVersionModal).toBe(false)
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(1)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    const savedArg = vi.mocked(saveManager.saveSettings).mock.calls[0][0]
+    expect(saveManager.saveSettingsPatch).toHaveBeenCalledTimes(1)
+    const savedArg = vi.mocked(saveManager.saveSettingsPatch).mock.calls[0][0]
     expect(savedArg.hasShowUpdateDialog).toBe(true)
     w.unmount()
   })
@@ -580,14 +580,12 @@ describe('Round 23A-17 返工：版本弹窗关闭持久化语义（真实 Globa
     const { w, vm, saveManager } = await mountVersionApp()
     const overlay = w.find('.fun-modal__overlay')
     expect(overlay.exists()).toBe(true)
-    vi.mocked(saveManager.loadSettings).mockClear()
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsPatch).mockClear()
     await overlay.trigger('mousedown')
     await flushPromises()
     expect(vm.showVersionModal).toBe(false)
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(1)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    const savedArg = vi.mocked(saveManager.saveSettings).mock.calls[0][0]
+    expect(saveManager.saveSettingsPatch).toHaveBeenCalledTimes(1)
+    const savedArg = vi.mocked(saveManager.saveSettingsPatch).mock.calls[0][0]
     expect(savedArg.hasShowUpdateDialog).toBe(true)
     w.unmount()
   })
@@ -596,13 +594,12 @@ describe('Round 23A-17 返工：版本弹窗关闭持久化语义（真实 Globa
     const { w, vm, saveManager } = await mountVersionApp()
     const content = w.find('.fun-modal__content')
     expect(content.exists()).toBe(true)
-    vi.mocked(saveManager.loadSettings).mockClear()
-    vi.mocked(saveManager.saveSettings).mockClear()
+    vi.mocked(saveManager.saveSettingsPatch).mockClear()
     await content.trigger('mousedown')
     await flushPromises()
     expect(vm.showVersionModal).toBe(true) // 仍打开
     expect(w.find('.btn-confirm').exists()).toBe(true)
-    expect(saveManager.saveSettings).not.toHaveBeenCalled()
+    expect(saveManager.saveSettingsPatch).not.toHaveBeenCalled()
     w.unmount()
   })
 
@@ -612,14 +609,13 @@ describe('Round 23A-17 返工：版本弹窗关闭持久化语义（真实 Globa
     const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
     process.on('unhandledRejection', onUnhandled)
     const { w, vm, saveManager } = await mountVersionApp()
-    vi.mocked(saveManager.loadSettings).mockClear()
-    vi.mocked(saveManager.saveSettings).mockClear()
-    vi.mocked(saveManager.saveSettings).mockRejectedValueOnce(new Error('save failed'))
+    vi.mocked(saveManager.saveSettingsPatch).mockClear()
+    vi.mocked(saveManager.saveSettingsPatch).mockRejectedValueOnce(new Error('save failed'))
     await w.find('.btn-confirm').trigger('click')
     await flushPromises()
     process.off('unhandledRejection', onUnhandled)
     expect(vm.showVersionModal).toBe(false)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.saveSettingsPatch).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalled()
     expect(unhandled).toHaveLength(0)
     w.unmount()

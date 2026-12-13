@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -309,6 +309,10 @@ afterEach(async () => {
   unregisterInsertDriveDialog()
   resetCoordinatorForTest()
   vi.restoreAllMocks()
+})
+
+beforeAll(async () => {
+  await import('../components/MyhubResourceView.vue')
 })
 
 async function mountGrv(

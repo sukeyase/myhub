@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useGameRunningStore } from '../../stores/game-running'
@@ -111,6 +111,10 @@ const pageOrder = [
 
 const wrappers = new Set<VueWrapper>()
 let previousElectronApi: unknown
+
+beforeAll(async () => {
+  await import('../../components/MyhubResourceView.vue')
+}, 30000)
 
 beforeEach(() => {
   previousElectronApi = (window as any).electronAPI
@@ -265,12 +269,12 @@ async function mountGrv(options: FixtureOptions = {}) {
     folderMoveResources: vi.fn(async () => ({ ok: true })),
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
     sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
-    sqliteSaveResource: vi.fn(async (resourceType: string, data: Record<string, unknown>) => {
+    sqliteSaveResource: vi.fn(async (resourceType: string, data: Record<string, unknown>, guard?: { kind: string }) => {
       const index = storedChildRows.findIndex((row) =>
         String(row.id) === String(data.id) && String(row.resourceType) === resourceType,
       )
       if (index >= 0) storedChildRows[index] = clonePlainRows([data])[0]
-      return { ok: true }
+      return { ok: true, ...(guard ? { persisted: data } : {}) }
     }),
     sqliteDeleteResource: vi.fn(async (resourceType: string, resourceId: string) => {
       storedChildRows = storedChildRows.filter((row) =>
@@ -865,7 +869,7 @@ describe('all-resource instance context menu business owners', () => {
     const videoFolderKeys = flattenItems(await openResourceMenu(anime.wrapper, videoFolder)).map((item) => item.key)
     expect(videoFolderKeys).toEqual(expect.arrayContaining(['detail', 'open', 'edit', 'remove']))
     expect(videoFolderKeys).not.toContain('play')
-    expect(videoFolderKeys).not.toContain('toggleFavorite')
+    expect(videoFolderKeys.indexOf('toggleFavorite')).toBe(videoFolderKeys.indexOf('open') + 1)
   })
 
   it('routes VideoFolder open through the registered action handler and the normal path guard', async () => {
@@ -963,7 +967,7 @@ describe('all-resource instance context menu business owners', () => {
     expect(document.activeElement).toBe(edit.element)
     expect(api.sqliteSaveResource).not.toHaveBeenCalled()
 
-    const ack = deferred<{ ok: boolean }>()
+    const ack = deferred<{ ok: boolean; persisted?: Record<string, unknown> }>()
     api.sqliteSaveResource.mockImplementationOnce(() => ack.promise)
     await edit.trigger('click')
     const name = document.querySelector<HTMLInputElement>('.resource-edit-overlay input#name')!
@@ -976,11 +980,11 @@ describe('all-resource instance context menu business owners', () => {
 
     expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('audioFolder', expect.objectContaining({
       id: 'detail-edit', name: 'Owned album after', artist: 'Owned artist',
-    }))
+    }), { kind: 'resource-fields', before: { name: 'Owned album before' } })
     expect(wrapper.get('[data-workspace-panel="right"] .detail-title').text()).toBe('Owned album before')
     expect(wrapper.vm.showEditDialog).toBe(true)
 
-    ack.resolve({ ok: true })
+    ack.resolve({ ok: true, persisted: { ...resource.getSaveData(), name: 'Owned album after' } })
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('audio')
     expect(wrapper.vm.showEditDialog).toBe(false)
@@ -990,13 +994,34 @@ describe('all-resource instance context menu business owners', () => {
     expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
   })
 
+  it('keeps an actual guarded form draft open on a field conflict', async () => {
+    const { wrapper, api } = await mountGrv({ type: 'Game', useActualDetail: true, useActualEditDialog: true })
+    const resource = makeResource('Game', 'field-conflict', { name: 'Original' })
+    wrapper.vm.items.push(resource)
+    await nextTick()
+    await mediaCardWithin(wrapper, '.resource-library-collection', resource).trigger('click')
+    await wrapper.get('.btn-edit').trigger('click')
+    api.sqliteSaveResource.mockResolvedValueOnce({ ok: false, message: 'RESOURCE_FIELDS_CONFLICT' })
+    const input = document.querySelector<HTMLInputElement>('.resource-edit-overlay input#name')!
+    input.value = 'Draft'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('game',
+      expect.objectContaining({ name: 'Draft' }), { kind: 'resource-fields', before: { name: 'Original' } })
+    expect(wrapper.vm.showEditDialog).toBe(true)
+    expect(input.value).toBe('Draft')
+    expect(wrapper.get('.detail-title').text()).toBe('Original')
+  })
+
   it('keeps a later same-id selection and its dialog when an earlier edit is acknowledged', async () => {
     const { wrapper, api } = await mountGrv({ type: 'Game', useActualDetail: true })
     const game = makeResource('Game', 'shared-detail-id', { name: 'Owned game' })
     const software = makeResource('Software', 'shared-detail-id', { name: 'Owned software' })
     wrapper.vm.items.push(game, software)
     await nextTick()
-    const ack = deferred<{ ok: boolean }>()
+    const ack = deferred<{ ok: boolean; persisted?: Record<string, unknown> }>()
     api.sqliteSaveResource.mockImplementationOnce(() => ack.promise)
     await mediaCardWithin(wrapper, '.resource-library-collection', game).trigger('click')
     await wrapper.get('.btn-edit').trigger('click')
@@ -1005,13 +1030,13 @@ describe('all-resource instance context menu business owners', () => {
     await flushPromises()
     expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('game', expect.objectContaining({
       id: 'shared-detail-id', name: 'QA menu edit confirmation',
-    }))
+    }), { kind: 'resource-fields', before: { name: 'Owned game' } })
 
     await dialog.get('[data-testid="cancel-edit"]').trigger('click')
     await mediaCardWithin(wrapper, '.resource-library-collection', software).trigger('click')
     await wrapper.get('.btn-edit').trigger('click')
     expect(dialog.props('resourceClass')).toBe(Software)
-    ack.resolve({ ok: true })
+    ack.resolve({ ok: true, persisted: { ...game.getSaveData(), name: 'QA menu edit confirmation' } })
     await flushPromises()
 
     expect(wrapper.vm.showEditDialog).toBe(true)
@@ -1040,7 +1065,7 @@ describe('all-resource instance context menu business owners', () => {
     const refreshed = mediaCardWithin(wrapper, '.folder-tree-children').props('item')
     expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('game', expect.objectContaining({
       id: 'owned-child', parentFolderId: folder.id, name: 'QA menu edit confirmation',
-    }))
+    }), { kind: 'resource-fields', before: { name: 'Owned child before' } })
     expect(wrapper.vm.showEditDialog).toBe(false)
     expect(toRaw(refreshed)).not.toBe(toRaw(original))
     expect(toRaw(wrapper.vm.selectedItem)).toBe(toRaw(refreshed))
@@ -1204,7 +1229,7 @@ describe('all-resource instance context menu business owners', () => {
     expect(mounted.api.sqliteSaveResource).toHaveBeenCalledWith('game', expect.objectContaining({
       id: 'tree-child',
       name: 'QA tree child edited',
-    }))
+    }), { kind: 'resource-fields', before: { name: 'QA replacement child B' } })
     expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
     const refreshedCard = mediaCardWithin(mounted.wrapper, '.folder-tree-children', 'tree-child')
     const refreshedResource = refreshedCard.props('item') as BaseResources

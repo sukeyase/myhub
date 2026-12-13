@@ -118,3 +118,19 @@ describe('T8: applyPersistedPatch', () => {
     expect(saveResource).not.toHaveBeenCalled()
   })
 })
+
+it('uses the committed guarded merge as the saver snapshot without replaying stale fields', async () => {
+  const before = { id: 'r1', resourceType: 'novel', author: 'Initial', tags: ['base'] }
+  const candidate = { ...before, author: 'Edited' }
+  const committed = { ...candidate, tags: ['base', 'other window'] }
+  const { saver, saveResource } = makeSaver(vi.fn().mockResolvedValue({ ok: true, persisted: committed }))
+  const item = { id: 'r1', type: 'novel', data: before }
+  saver.initSnapshots([item])
+
+  const guard = { kind: 'resource-fields', before: { author: 'Initial' } } as const
+  expect(await saver.saveGuardedEdit(item, candidate, guard)).toEqual(committed)
+  expect(JSON.parse(saver.getSnapshot('r1')!)).toEqual(committed)
+  item.data = committed
+  await saver.saveDirtyResources([item])
+  expect(saveResource).toHaveBeenCalledExactlyOnceWith('novel', candidate, guard)
+})

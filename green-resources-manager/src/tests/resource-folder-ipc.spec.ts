@@ -208,6 +208,56 @@ describe('ResourceFolder IPC — 输入验证', () => {
   // assignResource 输入验证
   // ============================================================
   describe('assignResourceToFolder 输入验证', () => {
+    it('broadcasts the committed origin and destination without changing the IPC result', async () => {
+      const source = await repo.createFolder({ pageId: 'games', resourceType: 'game', name: 'Source' })
+      const destination = await repo.createFolder({ pageId: 'games', resourceType: 'game', name: 'Destination' })
+      const db = new Database(dbPath)
+      try {
+        db.exec(`CREATE TABLE games (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
+        db.prepare('INSERT INTO games (id, jsonData) VALUES (?, ?)').run('resource', JSON.stringify({
+          id: 'resource', resourceType: 'game', parentFolderId: source.data.id,
+        }))
+      } finally {
+        db.close()
+      }
+
+      const { registerFolderIpcHandlers, setGetAllWindows } = require('../../electron/ipc/resource-folder-handlers')
+      const { trustedEvent } = await import('./helpers/trusted-sender')
+      const { configureSenderValidation } = require('../../electron/utils/validate-sender-frame')
+      const { unregisterTrustedWebContents } = require('../../electron/utils/trusted-webcontents')
+      const handlers = new Map()
+      registerFolderIpcHandlers({ handle: (channel: string, handler: Function) => handlers.set(channel, handler) }, {})
+      const events: Array<{ affectedFolderIds: string[] }> = []
+      setGetAllWindows(() => [{
+        isDestroyed: () => false,
+        webContents: { send: (_channel: string, event: typeof events[number]) => events.push(event) },
+      }])
+      const sender = trustedEvent()
+      configureSenderValidation({ isDev: true, indexPath: null, pagesRoot: null })
+      const sourceOpId = '12345678-1234-4123-8123-123456789abc'
+      try {
+        const assign = handlers.get('folder-assign')
+        const unassign = handlers.get('folder-unassign')
+        expect(await assign(sender, { resourceId: 'resource', resourceType: 'game', folderId: destination.data.id, sourceOpId }))
+          .toEqual({ ok: true })
+        expect(await unassign(sender, { resourceId: 'resource', resourceType: 'game', sourceOpId }))
+          .toEqual({ ok: true })
+        expect(await unassign(sender, { resourceId: 'absent', resourceType: 'game', sourceOpId }))
+          .toMatchObject({ ok: false, code: 'RESOURCE_NOT_FOUND' })
+        expect(events.map(event => [...event.affectedFolderIds].sort())).toEqual([
+          [source.data.id, destination.data.id].sort(), [destination.data.id],
+        ])
+      } finally {
+        setGetAllWindows(null)
+        unregisterTrustedWebContents(sender.sender)
+        configureSenderValidation({
+          isDev: process.env.NODE_ENV === 'development' || Boolean(process.env.VITE_DEV_SERVER_URL),
+          indexPath: null,
+          pagesRoot: null,
+        })
+      }
+    })
+
     it('拒绝无效 resourceId', async () => {
       const r = await repo.assignResourceToFolder('', 'game', 'folder-1')
       expect(r.ok).toBe(false)

@@ -58,6 +58,23 @@ describe('Folder Tree Sync', () => {
     expect(tree.getCachedChildren('b')).toBeNull()
   })
 
+  it('keeps a committed membership change from reviving an affected tree cache', async () => {
+    let resolveOld: (result: { ok: boolean; data: object[] }) => void = () => {}
+    mockApi.folderChildren.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    const stale = tree.loadChildren('source', 'games')
+    expect(tree.nodeStates.source.loading).toBe(true)
+    broadcastCallback?.({
+      changeType: 'resources-moved', pageId: 'games', affectedFolderIds: ['source'],
+      sourceOpId: 'other-op', seq: 2, invalidateScope: 'nodes',
+    })
+    expect(tree.nodeStates.source.loading).toBe(false)
+    await tree.loadChildren('destination', 'games')
+    resolveOld({ ok: true, data: [{ id: 'removed' }] })
+    await stale
+    expect(tree.getCachedChildren('source')).toBeNull()
+    expect(tree.getCachedChildren('destination')?.resources).toEqual([])
+  })
+
   it('SYNC-04: invalidateScope page clears all caches', () => {
     tree.childrenCache.value = new Map([['a', { folders: [], resources: [], loadedAt: 1 }], ['b', { folders: [], resources: [], loadedAt: 2 }]])
     tree.expandedIds.value = new Set(['a', 'b'])

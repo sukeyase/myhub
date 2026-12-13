@@ -175,7 +175,11 @@
   },
   "categoryArtwork": [
     "category-art/game-v4.png",
-    "category-art/books-v4.png"
+    "category-art/books-v4.png",
+    "category-art/game-v5.png",
+    "category-art/novel-v5.png",
+    "category-art/video-v5.png",
+    "category-art/single-image-v5.png"
   ],
-  "runtimeAssetCount": 152
+  "runtimeAssetCount": 156
 }

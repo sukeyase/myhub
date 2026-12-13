@@ -4,10 +4,14 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -62,7 +66,7 @@ final class ResourceViews {
             setOnClickListener(view -> onOpen.run());
 
             cover = new Cover(ui, resource, 25, maxCoverHeight, false, 0);
-            addView(cover, new LayoutParams(inline ? ui.dp(112) : MATCH, WRAP));
+            addView(cover, new LayoutParams(inline ? ui.dp(maxCoverHeight <= 56 ? 72 : 112) : MATCH, WRAP));
             LinearLayout info = ui.column();
             info.setPaddingRelative(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
             TextView name = ui.text(displayName(resource.name), 15, ui.colors.ink);
@@ -85,16 +89,20 @@ final class ResourceViews {
             ui.add(info, type, 2);
             if (inline) addView(info, new LayoutParams(0, WRAP, 1));
             else ui.add(this, info, 0);
+            if (inline && maxCoverHeight <= 56) {
+                addView(new IconView(ui.context, Icon.NEXT, ui.colors.muted, 18),
+                        new LayoutParams(ui.dp(32), ui.dp(32)));
+            }
         }
 
         private void addDurationBadge(MobileUi ui, String duration) {
-            TextView badge = ui.text(duration, 11, Color.WHITE);
+            TextView badge = ui.text(duration, 12, ui.colors.muted);
             badge.setTypeface(MEDIUM);
             badge.setIncludeFontPadding(false);
             badge.setSingleLine(true);
             badge.setEllipsize(TextUtils.TruncateAt.END);
             badge.setPaddingRelative(ui.dp(5), ui.dp(2), ui.dp(5), ui.dp(2));
-            badge.setBackground(ui.shape(0xDD000000, Color.TRANSPARENT, 5));
+            badge.setBackground(ui.shape(ui.colors.popover, Color.TRANSPARENT, 5));
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
             params.setMarginEnd(ui.dp(5));
             params.bottomMargin = ui.dp(5);
@@ -114,11 +122,11 @@ final class ResourceViews {
         private final TextView name;
         private final TextView type;
         private final LanClient.Resource resource;
-        private final LinearLayout mediaArea;
+        private final Button playAudio;
         private final LinearLayout actions;
         private final Button website;
         private final Button watch;
-        private final Consumer<LanClient.Session> onSessionExpired;
+        private final Button read;
         private final ImageButton favorite;
         private final TextView favoriteStatus;
         private final RelatedContent related;
@@ -128,17 +136,15 @@ final class ResourceViews {
         private final Button retry;
         private Uri websiteAddress;
         private LanClient.Detail paintedDetail;
-        private MediaPlaybackView playback;
         private Boolean paintedFavorite;
 
         Detail(MobileUi ui, LanClient.Resource resource, Runnable onRetry,
-               Runnable onFavorite, Consumer<LanClient.Session> onSessionExpired,
-               Consumer<String> onPlayVideo, Consumer<String> onTag,
+               Runnable onFavorite, Runnable onPlayAudio,
+               Consumer<String> onPlayVideo, Runnable onRead, Consumer<String> onTag,
                Consumer<LanClient.Resource> onOpenSimilar, Runnable onRetrySimilar) {
             super(ui.context);
             this.ui = ui;
             this.resource = resource;
-            this.onSessionExpired = onSessionExpired;
             setOrientation(VERTICAL);
 
             Configuration configuration = getResources().getConfiguration();
@@ -183,13 +189,16 @@ final class ResourceViews {
             showType(resource.type);
             ui.add(panel, type, 4);
 
-            mediaArea = ui.column();
-            ui.add(panel, mediaArea, 14);
-            mediaArea.setVisibility(GONE);
-
             actions = ui.row();
             actions.setBaselineAligned(false);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            playAudio = action("播放音频", Icon.PLAY, onPlayAudio);
+            actions.addView(playAudio, new LayoutParams(0, WRAP, 1));
+            playAudio.setVisibility(GONE);
             watch = action("播放视频", Icon.PLAY, () -> onPlayVideo.accept(resource.resourceId));
+            read = action("打开阅读器", Icon.LIBRARY, onRead);
+            actions.addView(read, new LayoutParams(0, WRAP, 1));
+            read.setVisibility(GONE);
             website = action("打开网站", Icon.LINK, this::openWebsite);
             actions.addView(watch, new LayoutParams(0, WRAP, 1));
             actions.addView(website, new LayoutParams(0, WRAP, 1));
@@ -228,7 +237,19 @@ final class ResourceViews {
 
         void render(MobileModel model) {
             LanClient.Detail detail = model.detail;
-            if (detail != null && detail != paintedDetail) {
+            boolean unavailable = detail == null;
+            cover.setVisibility(unavailable ? GONE : VISIBLE);
+            if (unavailable) {
+                name.setText("资源详情不可用");
+                showType("");
+                related.showDescription("");
+                websiteAddress = null;
+                website.setVisibility(GONE);
+                watch.setVisibility(GONE);
+                read.setVisibility(GONE);
+                playAudio.setVisibility(GONE);
+                paintedDetail = null;
+            } else if (detail != paintedDetail) {
                 name.setText(displayName(detail.name));
                 showType(detail.type);
                 related.showDescription(detail.description);
@@ -237,13 +258,14 @@ final class ResourceViews {
                 updatePlayback(model, detail);
                 paintedDetail = detail;
             }
-            related.render(detail == null ? resource.tags : detail.tags, model.tagFilterEnabled,
+            related.render(unavailable ? Collections.emptyList() : detail.tags, model.tagFilterEnabled,
                     model.detailSimilar, model.detailSimilarLoading, model.detailSimilarError);
             Boolean value = model.detailFavorite;
-            boolean hasPrimary = watch.getVisibility() == VISIBLE || website.getVisibility() == VISIBLE;
+            boolean hasPrimary = watch.getVisibility() == VISIBLE || read.getVisibility() == VISIBLE
+                    || website.getVisibility() == VISIBLE || playAudio.getVisibility() == VISIBLE;
             actions.setVisibility(hasPrimary || value != null ? VISIBLE : GONE);
             favorite.setVisibility(value == null ? GONE : VISIBLE);
-            favorite.setEnabled(value != null && !model.favoriteSaving);
+            favorite.setEnabled(value != null && !model.favoriteSaving && !model.detailLoading);
             LayoutParams favoriteParams = (LayoutParams) favorite.getLayoutParams();
             int favoriteMargin = hasPrimary ? ui.dp(8) : 0;
             if (favoriteParams.getMarginStart() != favoriteMargin) {
@@ -265,34 +287,18 @@ final class ResourceViews {
             status.setTextColor(failed ? ui.colors.error : ui.colors.muted);
             ui.setStatus(status, model.detailLoading ? "正在读取详情…" : model.detailError);
             retry.setVisibility(failed && !model.detailLoading ? VISIBLE : GONE);
+            retry.setEnabled(model.canRefreshDetail());
         }
 
         private void updatePlayback(MobileModel model, LanClient.Detail detail) {
-            releasePlayback();
-            mediaArea.removeAllViews();
-            playback = null;
             LanClient.Session session = model.session;
             boolean available = session != null && !resource.resourceId.isEmpty();
             watch.setVisibility(available && "video".equals(detail.mediaKind) ? VISIBLE : GONE);
-            boolean audio = available && "audio".equals(detail.mediaKind);
-            if (audio) {
-                playback = new MediaPlaybackView(ui, model, session, resource, detail,
-                        () -> onSessionExpired.accept(session), null, null, null);
-                ui.add(mediaArea, playback, 0);
-            }
-            mediaArea.setVisibility(audio ? VISIBLE : GONE);
-        }
-
-        void releasePlayback() {
-            if (playback != null) playback.release();
-        }
-
-        void suspendPlayback() {
-            if (playback != null) playback.suspend();
-        }
-
-        void resumePlaybackIfNeeded(LanClient.Session session) {
-            if (playback != null) playback.resumeIfNeeded(session, resource.resourceId);
+            boolean readable = available && session.visualReaderEnabled
+                    && (LanReaderSource.isVisual(detail.readerKind) || "text".equals(detail.readerKind));
+            read.setText("text".equals(detail.readerKind) ? "阅读文本" : "查看原图");
+            read.setVisibility(readable ? VISIBLE : GONE);
+            playAudio.setVisibility(available && "audio".equals(detail.mediaKind) ? VISIBLE : GONE);
         }
 
         private Button action(String label, Icon icon, Runnable onClick) {
@@ -543,6 +549,7 @@ final class ResourceViews {
         private final int maxHeight;
         private final int compactHeight;
         private final boolean detailHero;
+        private PortraitHero portrait;
         private boolean hasImage;
         private float imageAspectHeight = 9f / 16;
 
@@ -602,6 +609,7 @@ final class ResourceViews {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            if (portrait != null) portrait.draw(canvas);
             if (hasImage) return;
             float height = getHeight();
             float centerX = getLayoutDirection() == LAYOUT_DIRECTION_RTL
@@ -615,9 +623,21 @@ final class ResourceViews {
             canvas.restore();
         }
 
+        @Override
+        protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+            super.onSizeChanged(width, height, oldWidth, oldHeight);
+            if (portrait != null) portrait.layout(width, height);
+        }
+
         private void show(Bitmap bitmap) {
-            image.setImageBitmap(bitmap);
-            image.setVisibility(VISIBLE);
+            if (detailHero && bitmap.getHeight() > bitmap.getWidth()) {
+                portrait = new PortraitHero(bitmap, imageBackground, getResources().getDisplayMetrics().density);
+                portrait.layout(getWidth(), getHeight());
+                invalidate();
+            } else {
+                image.setImageBitmap(bitmap);
+                image.setVisibility(VISIBLE);
+            }
             glyph.setVisibility(INVISIBLE);
             backdrop.setColor(imageBackground);
             hasImage = true;
@@ -625,6 +645,103 @@ final class ResourceViews {
                 imageAspectHeight = (float) bitmap.getHeight() / bitmap.getWidth();
                 requestLayout();
             }
+        }
+    }
+
+    private static final class PortraitHero {
+        private final Bitmap source;
+        private final Bitmap softened;
+        private final BitmapShader foregroundShader;
+        private final Paint artwork = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint backdrop = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint tone = new Paint();
+        private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix transform = new Matrix();
+        private final RectF backdropBounds = new RectF();
+        private final RectF poster = new RectF();
+        private final float density;
+
+        PortraitHero(Bitmap source, int surface, float density) {
+            this.source = source;
+            this.density = density;
+            softened = soften(source);
+            foregroundShader = new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            artwork.setShader(foregroundShader);
+            tone.setColor(surface);
+            tone.setAlpha(105);
+            shadow.setColor(Color.BLACK);
+        }
+
+        void layout(int width, int height) {
+            if (width <= 0 || height <= 0) return;
+            float cropScale = Math.max((float) width / softened.getWidth(),
+                    (float) height / softened.getHeight());
+            float cropWidth = softened.getWidth() * cropScale;
+            float cropHeight = softened.getHeight() * cropScale;
+            float cropLeft = (width - cropWidth) / 2;
+            float cropTop = (height - cropHeight) / 2;
+            backdropBounds.set(cropLeft, cropTop, cropLeft + cropWidth, cropTop + cropHeight);
+
+            float margin = Math.min(12 * density, Math.min(width, height) / 8f);
+            float containScale = Math.min((width - 2 * margin) / source.getWidth(),
+                    (height - 2 * margin) / source.getHeight());
+            float posterWidth = source.getWidth() * containScale;
+            float posterHeight = source.getHeight() * containScale;
+            float left = (width - posterWidth) / 2;
+            float top = (height - posterHeight) / 2;
+            poster.set(left, top, left + posterWidth, top + posterHeight);
+            transform.setScale(containScale, containScale);
+            transform.postTranslate(left, top);
+            foregroundShader.setLocalMatrix(transform);
+        }
+
+        void draw(Canvas canvas) {
+            canvas.drawBitmap(softened, null, backdropBounds, backdrop);
+            canvas.drawPaint(tone);
+            float radius = 10 * density;
+            for (int ring = 4; ring >= 1; ring--) {
+                float spread = ring * density;
+                shadow.setAlpha(15 - ring * 2);
+                canvas.drawRoundRect(poster.left - spread, poster.top - spread + 2 * density,
+                        poster.right + spread, poster.bottom + spread + 2 * density,
+                        radius + spread, radius + spread, shadow);
+            }
+            canvas.drawRoundRect(poster, radius, radius, artwork);
+        }
+
+        private static Bitmap soften(Bitmap source) {
+            int height = 16;
+            int width = Math.max(2, Math.round(height * (float) source.getWidth() / source.getHeight()));
+            Bitmap sample = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(sample);
+            canvas.drawBitmap(source, null, new Rect(0, 0, width, height),
+                    new Paint(Paint.FILTER_BITMAP_FLAG));
+            int[] pixels = new int[width * height];
+            int[] pass = new int[pixels.length];
+            sample.getPixels(pixels, 0, width, 0, 0, width, height);
+            for (int y = 0; y < height; y++) {
+                int row = y * width;
+                for (int x = 0; x < width; x++) {
+                    pass[row + x] = blend(pixels[row + Math.max(0, x - 1)], pixels[row + x],
+                            pixels[row + Math.min(width - 1, x + 1)]);
+                }
+            }
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    pixels[y * width + x] = blend(pass[Math.max(0, y - 1) * width + x],
+                            pass[y * width + x], pass[Math.min(height - 1, y + 1) * width + x]);
+                }
+            }
+            sample.setPixels(pixels, 0, width, 0, 0, width, height);
+            return sample;
+        }
+
+        private static int blend(int before, int center, int after) {
+            return Color.argb(
+                    (Color.alpha(before) + 2 * Color.alpha(center) + Color.alpha(after)) / 4,
+                    (Color.red(before) + 2 * Color.red(center) + Color.red(after)) / 4,
+                    (Color.green(before) + 2 * Color.green(center) + Color.green(after)) / 4,
+                    (Color.blue(before) + 2 * Color.blue(center) + Color.blue(after)) / 4);
         }
     }
 

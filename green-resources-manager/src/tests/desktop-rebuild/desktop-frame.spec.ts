@@ -48,7 +48,7 @@ describe('DesktopFrame', () => {
     expect(wrapper.find('[data-slot="titlebar"]').text()).toBe('Tabs')
     expect(wrapper.find('[data-slot="header"]').text()).toBe('Library')
     expect(wrapper.find('[data-slot="notifications"]').text()).toBe('Notifications')
-    expect(wrapper.get('.grm-desktop-frame__notifications').element.compareDocumentPosition(wrapper.get('.grm-desktop-frame__workspace').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.get('.grm-desktop-frame__workspace').element.compareDocumentPosition(wrapper.get('.grm-desktop-frame__notifications').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(wrapper.find('[data-slot="backdrop"]').text()).toBe('Backdrop')
     expect(wrapper.find('[data-slot="main-content"]').text()).toBe('Resources')
     expect(wrapper.find('[data-slot="overlay-content"]').text()).toBe('Overlay')
@@ -214,9 +214,9 @@ describe('DesktopFrame source contract', () => {
       /\.grm-desktop-frame__notifications\s*\{[\s\S]*?grid-row:\s*4;\s*grid-column:\s*1;\s*align-self:\s*start;[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;/,
     )
     expect(source).toContain('max-height: min(96px, 20vh);')
-    expect(source).toMatch(/\.grm-desktop-frame__workspace\s*\{[^}]*grid-row:\s*4;\s*grid-column:\s*1;/)
-    expect(source).toMatch(/\.grm-desktop-frame__notifications\s*\{[^}]*z-index:\s*4;[^}]*pointer-events:\s*none;[^}]*background:\s*transparent;/)
-    expect(source).toContain('grid-template-rows: auto auto 0 minmax(0, 1fr);')
+    expect(source).toMatch(/\.grm-desktop-frame__workspace\s*\{[^}]*grid-row:\s*3;\s*grid-column:\s*1;/)
+    expect(source).toMatch(/\.grm-desktop-frame__notifications\s*\{[^}]*pointer-events:\s*none;[^}]*background:\s*transparent;/)
+    expect(source).toContain('grid-template-rows: auto auto minmax(0, 1fr) auto;')
 
     expect(source).toMatch(
       /\.grm-desktop-frame__navigation,\s*\n\.grm-desktop-frame__main,\s*\n\.grm-desktop-frame__context\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*auto;/,

@@ -454,7 +454,7 @@ function updateFolderTx(db, folderId, updates) {
 // Transaction helpers (receive db from caller)
 // ============================================================================
 
-function assignResourceToFolderTx(db, resourceId, inputResourceType, folderId) {
+function assignResourceToFolderTx(db, resourceId, inputResourceType, folderId, affectedFolderIds) {
   // 1. Verify folder exists
   const folder = getFolderByIdTx(db, folderId)
   if (!folder) throw new RepositoryError('FOLDER_NOT_FOUND', '文件夹不存在')
@@ -492,10 +492,13 @@ if (!actualResourceType) throw new RepositoryError('INVALID_RESOURCE_TYPE', '资
   })
 
   runTransaction()
+  if (typeof resourceJson.parentFolderId === 'string' && resourceJson.parentFolderId) {
+    affectedFolderIds?.add(resourceJson.parentFolderId)
+  }
   return { ok: true }
 }
 
-function unassignResourceFromFolderTx(db, resourceId, inputResourceType) {
+function unassignResourceFromFolderTx(db, resourceId, inputResourceType, affectedFolderIds) {
   const tableName = resolveTableName(inputResourceType)
   if (!tableName) throw new RepositoryError('INVALID_RESOURCE_TYPE', '资源类型无效')
 
@@ -510,6 +513,10 @@ function unassignResourceFromFolderTx(db, resourceId, inputResourceType) {
     WHERE id = ?
   `).run(resourceId)
 
+  if (affectedFolderIds) {
+    const parentFolderId = JSON.parse(row.jsonData)?.parentFolderId
+    if (typeof parentFolderId === 'string' && parentFolderId) affectedFolderIds.add(parentFolderId)
+  }
   return { ok: true }
 }
 
@@ -1067,7 +1074,7 @@ async function updateFolder(folderId, updates) {
   }
 }
 
-async function assignResourceToFolder(resourceId, inputResourceType, folderId) {
+async function assignResourceToFolder(resourceId, inputResourceType, folderId, affectedFolderIds) {
   if (!resourceId || typeof resourceId !== 'string') {
     return { ok: false, code: 'INVALID_INPUT', message: 'resourceId 无效' }
   }
@@ -1086,8 +1093,9 @@ async function assignResourceToFolder(resourceId, inputResourceType, folderId) {
   const db = acquireDb()
   try {
     ensureTable(db)
-    const result = assignResourceToFolderTx(db, resourceId, inputResourceType, folderId)
-    return result
+    return db.transaction(() =>
+      assignResourceToFolderTx(db, resourceId, inputResourceType, folderId, affectedFolderIds)
+    ).immediate()
   } catch (err) {
     console.error('[resource-folder-repository] assignResourceToFolder:', err)
     if (err instanceof RepositoryError) {
@@ -1099,7 +1107,7 @@ async function assignResourceToFolder(resourceId, inputResourceType, folderId) {
   }
 }
 
-async function unassignResourceFromFolder(resourceId, inputResourceType) {
+async function unassignResourceFromFolder(resourceId, inputResourceType, affectedFolderIds) {
   if (!resourceId || typeof resourceId !== 'string') {
     return { ok: false, code: 'INVALID_INPUT', message: 'resourceId 无效' }
   }
@@ -1115,8 +1123,9 @@ async function unassignResourceFromFolder(resourceId, inputResourceType) {
   const db = acquireDb()
   try {
     ensureTable(db)
-    const result = unassignResourceFromFolderTx(db, resourceId, inputResourceType)
-    return result
+    return db.transaction(() =>
+      unassignResourceFromFolderTx(db, resourceId, inputResourceType, affectedFolderIds)
+    ).immediate()
   } catch (err) {
     console.error('[resource-folder-repository] unassignResourceFromFolder:', err)
     if (err instanceof RepositoryError) {
@@ -2280,7 +2289,7 @@ async function moveFolder(input) {
  * @param {import('./types').MoveResourcesInput} input
  * @returns {Promise<{ ok: boolean, movedCount?: number, failedResourceId?: string, code?: string, message?: string }>}
  */
-async function moveResourcesToFolder(input) {
+async function moveResourcesToFolder(input, affectedFolderIds) {
   const { items, targetFolderId } = input
   if (!Array.isArray(items) || items.length === 0 || items.length > 500) {
     return { ok: false, code: 'INVALID_INPUT', message: 'items 无效' }
@@ -2390,6 +2399,8 @@ async function moveResourcesToFolder(input) {
             throw new RepositoryError('AMBIGUOUS_RESOURCE_ID', '资源 ID 在多个表中匹配')
           }
         }
+
+        if (typeof currentPfid === 'string' && currentPfid) affectedFolderIds?.add(currentPfid)
 
         // i. Write: json_set parentFolderId only
         const now = new Date().toISOString()

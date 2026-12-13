@@ -48,7 +48,7 @@
               @click="toggleType(opt.type)"
             >
               <span class="favorites-type-content">
-                <AppIcon :name="opt.type" :size="18" decorative class="favorites-type-icon" />
+                <AppIcon :name="opt.type === 'videoFolder' ? 'anime' : opt.type" :size="18" decorative class="favorites-type-icon" />
                 <span class="favorites-type-name">{{ opt.label }}</span>
                 <span class="favorites-type-count">{{ opt.count }}</span>
               </span>
@@ -140,23 +140,30 @@
       </div>
 
       <!-- 空状态：区分"无任何收藏"与"筛选无结果" -->
-      <AppStateBlock
-        v-else-if="rawItems.length === 0"
-        state="empty"
-        :title="$t('common.favorites.empty')"
-        :description="$t('common.favorites.emptyHint')"
-        icon="star-outline"
-        illustration-semantic="favorites"
-      />
-      <AppStateBlock
-        v-else-if="filtered.length === 0"
-        state="empty"
-        :title="$t('common.favorites.filteredEmpty')"
-        icon="search"
-        illustration-semantic="filter"
-        :action-label="$t('common.favorites.clearFilters')"
-        @action="clearFilters"
-      />
+      <CharacterEmptyScene
+        v-else-if="rawItems.length === 0 || filtered.length === 0"
+        variant="favorites"
+      >
+        <AppStateBlock
+          v-if="rawItems.length === 0"
+          state="empty"
+          :title="$t('common.favorites.empty')"
+          :description="$t('common.favorites.emptyHint')"
+          icon="star-outline"
+          illustration-semantic="favorites"
+          :action-label="$t('views.home.name')"
+          @action="openHome"
+        />
+        <AppStateBlock
+          v-else
+          state="empty"
+          :title="$t('common.favorites.filteredEmpty')"
+          icon="search"
+          illustration-semantic="filter"
+          :action-label="$t('common.favorites.clearFilters')"
+          @action="clearFilters"
+        />
+      </CharacterEmptyScene>
 
       <!-- 收藏网格：复用统一 MediaCard -->
       <ResourceLibraryCollection
@@ -233,6 +240,7 @@ import AppButton from '../components/common/AppButton.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
+import CharacterEmptyScene from '../components/home/CharacterEmptyScene.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
 import { useFavorites, type HydratedFavorite } from '../composables/useFavorites'
@@ -284,7 +292,7 @@ function validFavoriteReference(item: HydratedFavorite): ResourceReference | nul
 
 export default defineComponent({
   name: 'FavoritesView',
-  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppButton, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
+  components: { MediaCard, ResourceLibraryCollection, ResourceViewOptions, AppButton, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, CharacterEmptyScene, AppChip, FunContextMenu },
   setup() {
     const router = useRouter()
     const route = useRoute()
@@ -333,7 +341,10 @@ export default defineComponent({
     )
     watch(filtered, () => {
       if (currentPage.value > totalPages.value) currentPage.value = 1
-      if (selectedFavorite.value && !filtered.value.includes(selectedFavorite.value)) selectedFavorite.value = null
+      const selected = selectedFavorite.value
+      if (selected && !filtered.value.includes(selected)) {
+        selectedFavorite.value = filtered.value.find(item => coverIdentity(item) === coverIdentity(selected)) ?? null
+      }
     })
 
     const hasActiveFilters = computed(() =>
@@ -514,6 +525,7 @@ export default defineComponent({
     }
 
     return {
+      openHome: () => workspaceStartRouteNavigation.push({ name: 'home' }),
       // useFavorites 状态
       rawItems: fav.rawItems,
       filtered,
@@ -556,6 +568,8 @@ export default defineComponent({
 }
 
 .favorites-reading-surface {
+  padding-inline: var(--spacing-lg);
+  padding-block-end: var(--spacing-md);
   box-sizing: border-box;
   min-width: 0;
 }

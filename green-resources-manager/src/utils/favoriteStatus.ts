@@ -8,14 +8,13 @@
 
 import { normalizeResourceType } from './resourceReference'
 
-/** 9 个可收藏叶子规范类型（与主进程 LEAF_IDENTITIES 对齐） */
+/** 收藏仓储支持的规范身份 */
 export const FAVORITABLE_CANONICAL_TYPES = new Set([
-  'games', 'software', 'manga', 'singleImage', 'video',
+  'games', 'software', 'manga', 'singleImage', 'video', 'videoFolder',
   'novel', 'website', 'audio', 'other',
 ])
 
-/** 容器类型的原始别名（normalizeResourceType 对 audioFolder 无映射，需单独识别） */
-const CONTAINER_RAW_TYPES = new Set(['audioFolder', 'videoFolder', 'animation'])
+const VIDEO_FOLDER_RAW_TYPES = new Set(['videoFolder', 'animation'])
 
 function extractRawType(item: any): string {
   const raw = item?.resourceType?.value ?? item?.resourceType
@@ -23,13 +22,12 @@ function extractRawType(item: any): string {
 }
 
 /**
- * 判断资源类型是否可收藏（叶子类型）。
- * 容器（audioFolder / videoFolder / animation）与未知类型一律不可收藏。
+ * 判断资源类型是否可收藏。
  */
 export function isFavoritableResourceType(rawType: unknown): boolean {
   if (typeof rawType !== 'string' || rawType === '') return false
-  if (CONTAINER_RAW_TYPES.has(rawType)) return false
   const canonical = normalizeResourceType(rawType)
+  if (canonical === 'videoFolder') return VIDEO_FOLDER_RAW_TYPES.has(rawType)
   return FAVORITABLE_CANONICAL_TYPES.has(canonical)
 }
 
@@ -43,12 +41,12 @@ export function isResourceFavorited(item: any): boolean {
   return v === true || v === 1
 }
 
-/** 叶子类型且已收藏（"仅看收藏"筛选与收藏计数使用；容器恒 false） */
+/** 支持收藏且已收藏（"仅看收藏"筛选与收藏计数使用） */
 export function isFavoritableAndFavorited(item: any): boolean {
   return isFavoritableResourceType(extractRawType(item)) && isResourceFavorited(item)
 }
 
-/** 提取资源实例的规范身份（用于广播匹配等）；未知/容器 → '' */
+/** 提取资源实例的规范身份（用于广播匹配等）；未知/不支持收藏 → '' */
 export function canonicalTypeOf(item: any): string {
   const raw = extractRawType(item)
   if (!isFavoritableResourceType(raw)) return ''

@@ -20,6 +20,11 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.IOException;
+
+import org.json.JSONException;
 
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
 
@@ -28,6 +33,8 @@ import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 public final class VideoPlayerActivity extends Activity {
     private static final String RESOURCE_ID = "resource_id";
+    private static final String QUEUE_PAGE = "queue_page";
+    private static final String AUTO_ADVANCE = "auto_advance";
     private String resourceId;
     private LanClient.Session session;
     private MediaPlaybackView playerView;
@@ -45,6 +52,16 @@ public final class VideoPlayerActivity extends Activity {
     private final Runnable onCoversChanged = () -> portraitInfo.invalidate();
     private boolean playOnStart;
     private boolean landscape;
+    private boolean started;
+    private boolean queueNavigationPending;
+    private MobileModel.CollectionListing queueListing;
+    private LanClient.CollectionPage queuePage;
+    private int queuePageNumber;
+    private String queueMedia;
+    private Thread queueLookup;
+    private boolean noPrevious;
+    private boolean noNext;
+    private boolean autoAdvance;
 
     static final class VideoResource {
         final LanClient.Session session;
@@ -76,6 +93,24 @@ public final class VideoPlayerActivity extends Activity {
         }
         session = resource.session;
         playOnStart = savedInstanceState == null;
+        autoAdvance = savedInstanceState != null && savedInstanceState.getBoolean(AUTO_ADVANCE);
+        buildWatch(resource);
+        if (resource == MainActivity.MODEL.collectionVideo) {
+            queueListing = MainActivity.MODEL.currentCollections();
+            if (queueListing != null && !queueListing.currentId().isEmpty()) {
+                queuePage = queueListing.page;
+                if (queuePage != null) {
+                    queuePageNumber = savedInstanceState == null ? queuePage.number
+                            : savedInstanceState.getInt(QUEUE_PAGE, queuePage.number);
+                }
+                queueMedia = queueListing.media;
+                renderQueueControls();
+            }
+        }
+    }
+
+    private void buildWatch(VideoResource resource) {
+        paintedFavorite = null;
         String title = resource.detail.name.isEmpty() ? "未命名视频" : resource.detail.name;
         MobileUi ui = new MobileUi(this, MobilePalette.of(resource.theme, true));
         playerView = new MediaPlaybackView(ui, MainActivity.MODEL, session, resource.resource,
@@ -113,8 +148,8 @@ public final class VideoPlayerActivity extends Activity {
         LinearLayout summaryText = portraitUi.weightedColumn(summary, 1, 0);
         portraitUi.add(summaryText, portraitUi.heading(title, 22), 0);
         MobileModel model = MainActivity.MODEL;
-        String category = MobileModel.typeLabel(model.detail.type);
-        int seconds = model.detailResource.durationSeconds;
+        String category = MobileModel.typeLabel(resource.detail.type);
+        int seconds = resource.resource.durationSeconds;
         String duration = seconds > 0 ? MediaPlaybackView.formatSeconds(seconds) : "";
         TextView metadata = portraitUi.text(duration.isEmpty() ? category : category + " · " + duration,
                 13, portraitUi.colors.muted);
@@ -153,6 +188,7 @@ public final class VideoPlayerActivity extends Activity {
         });
         setContentView(watchLayout);
         configureWindow(getResources().getConfiguration());
+        renderQueueControls();
     }
 
     @Override
@@ -164,6 +200,7 @@ public final class VideoPlayerActivity extends Activity {
             finish();
             return;
         }
+        started = true;
         MainActivity.MODEL.covers.attach(onCoversChanged);
         MainActivity.MODEL.attach(onContentChanged);
         if (playOnStart) {
@@ -174,6 +211,12 @@ public final class VideoPlayerActivity extends Activity {
 
     @Override
     protected void onStop() {
+        started = false;
+        if (queueLookup != null) {
+            queueLookup.interrupt();
+            queueLookup = null;
+            queueNavigationPending = false;
+        }
         MainActivity.MODEL.covers.detach(onCoversChanged);
         MainActivity.MODEL.detach(onContentChanged);
         if (playerView != null) {
@@ -192,7 +235,9 @@ public final class VideoPlayerActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && playerView != null) applySystemBars();
+        if (playerView == null) return;
+        if (hasFocus) applySystemBars();
+        else playerView.cancelVideoGesture();
     }
 
     @Override
@@ -204,6 +249,121 @@ public final class VideoPlayerActivity extends Activity {
         } else {
             finish();
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (queuePageNumber > 0) state.putInt(QUEUE_PAGE, queuePageNumber);
+        state.putBoolean(AUTO_ADVANCE, autoAdvance);
+    }
+
+    private boolean isQueueScopeCurrent() {
+        return MainActivity.MODEL.session == session && queueListing != null
+                && MainActivity.MODEL.currentCollections() == queueListing;
+    }
+
+    private void renderQueueControls() {
+        boolean restored = queuePage != null && queuePageNumber != queuePage.number;
+        boolean previous = queuePage != null && !noPrevious
+                && (restored || VideoQueue.mayHaveNeighbor(queuePage, resourceId, -1));
+        boolean next = queuePage != null && !noNext
+                && (restored || VideoQueue.mayHaveNeighbor(queuePage, resourceId, 1));
+        playerView.setVideoQueue(previous ? () -> navigateQueue(-1) : null,
+                next ? () -> navigateQueue(1) : null, queuePage != null, autoAdvance,
+                (button, checked) -> autoAdvance = checked);
+    }
+
+    private void navigateQueue(int direction) {
+        if (!started || !isQueueScopeCurrent() || queueNavigationPending
+                || queueListing.loading || queueListing.readerLoading) return;
+        queueNavigationPending = true;
+        LanClient.CollectionPage anchor = queuePage;
+        int anchorNumber = queuePageNumber;
+        String selectedId = resourceId;
+        String media = queueMedia;
+        Thread lookup = new Thread(() -> {
+            try {
+                VideoQueue.Pages pages = number -> {
+                    if (Thread.currentThread().isInterrupted() || MainActivity.MODEL.session != session) {
+                        throw new IOException("Video queue scope ended");
+                    }
+                    return LanClient.collection(session, anchor.collectionId, number, media);
+                };
+                LanClient.CollectionPage active = anchorNumber == anchor.number
+                        ? anchor : pages.load(anchorNumber);
+                VideoQueue.Entry target = VideoQueue.neighbor(active, selectedId, direction, pages);
+                Thread worker = Thread.currentThread();
+                runOnUiThread(() -> {
+                    if (queueLookup != worker) return;
+                    queueLookup = null;
+                    if (!started || isFinishing() || !isQueueScopeCurrent()
+                            || !selectedId.equals(resourceId)) {
+                        queueNavigationPending = false;
+                        return;
+                    }
+                    queuePage = active;
+                    if (target == null) {
+                        queueNavigationPending = false;
+                        if (direction < 0) noPrevious = true;
+                        else noNext = true;
+                        renderQueueControls();
+                        Toast.makeText(this, "没有更多视频。", Toast.LENGTH_SHORT).show();
+                    } else openQueueEntry(target);
+                });
+            } catch (LanClient.ApiError error) {
+                if (error.status == 401) MainActivity.MODEL.readerSessionExpired(session);
+                reportQueueFailure(Thread.currentThread());
+            } catch (IOException | JSONException ignored) {
+                reportQueueFailure(Thread.currentThread());
+            }
+        }, "myhub-video-queue");
+        queueLookup = lookup;
+        lookup.start();
+    }
+
+    private void reportQueueFailure(Thread worker) {
+        runOnUiThread(() -> {
+            if (queueLookup != worker) return;
+            queueLookup = null;
+            queueNavigationPending = false;
+            if (started && isQueueScopeCurrent()) showQueueUnavailable();
+        });
+    }
+
+    private void showQueueUnavailable() {
+        Toast.makeText(this, "此视频已不可用，请返回列表刷新。", Toast.LENGTH_SHORT).show();
+    }
+
+    private void openQueueEntry(VideoQueue.Entry entry) {
+        if (queueListing.loading || queueListing.readerLoading) {
+            queueNavigationPending = false;
+            showQueueUnavailable();
+            return;
+        }
+        LanClient.Resource target = entry.resource;
+        MobileModel model = MainActivity.MODEL;
+        model.openCollectionVideo(queueListing, target, () -> {
+            queueNavigationPending = false;
+            if (!isQueueScopeCurrent() || isFinishing() || isDestroyed()) return;
+            VideoResource selected = MainActivity.resolveVideo(target.resourceId);
+            if (selected == null || selected.session != session
+                    || selected != model.collectionVideo) return;
+            playerView.release();
+            resourceId = target.resourceId;
+            queuePage = entry.page;
+            queuePageNumber = entry.page.number;
+            noPrevious = false;
+            noNext = false;
+            setIntent(intent(this, resourceId));
+            buildWatch(selected);
+            renderWatchContent();
+            if (started) playerView.autoplayVideo();
+            else playOnStart = true;
+        }, () -> {
+            queueNavigationPending = false;
+            if (started) showQueueUnavailable();
+        });
     }
 
     private void onSessionExpired() {
@@ -240,13 +400,13 @@ public final class VideoPlayerActivity extends Activity {
     }
 
     private boolean isCurrentResource(MobileModel model) {
-        return model.session == session && model.detail != null && model.detailResource != null
+        return queueListing == null && model.session == session && model.detail != null && model.detailResource != null
                 && resourceId.equals(model.detailResource.resourceId);
     }
 
     private void renderWatchContent() {
         MobileModel model = MainActivity.MODEL;
-        if (model.session != session) {
+        if (model.session != session || (queueListing != null && !isQueueScopeCurrent())) {
             finish();
             return;
         }

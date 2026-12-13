@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import GenericResourceView from '../../components/MyhubResourceView.vue'
 import Toolbar from '../../components/Toolbar.vue'
+import i18n from '../../locales'
 import saveManager from '../../utils/SaveManager'
 import imageConfig from '../../../configs/pages/singleImagePage.json'
 
@@ -66,6 +67,7 @@ beforeEach(() => {
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
     folderList: vi.fn(async () => ({ ok: true, data: [] })),
     folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
+    onMediaGroupsChanged: vi.fn(() => () => undefined),
     readJsonFile: vi.fn(async () => ({ success: false })),
   } })
 })
@@ -91,7 +93,7 @@ async function openPage() {
   const wrapper = shallowMount(GenericResourceView, {
     props: { resourceType: 'SingleImage', pageConfig: imageConfig },
     global: {
-      plugins: [pinia, router, createI18n({ legacy: false, locale: 'zh-CN', messages: {} })],
+      plugins: [pinia, router, createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': i18n.global.getLocaleMessage('zh-CN') } })],
       stubs: {
         AdaptiveWorkspaceShell: { template: '<div><slot name="main" /></div>' },
         LibraryPageFrame: { template: '<div><slot /></div>' },
@@ -164,5 +166,44 @@ describe('resource card scale persistence through the real render chain', () => 
     expect(log.mock.calls.some(args => String(args[0]).includes('已保存single-image页面布局缩放'))).toBe(false)
     expect(warn).toHaveBeenCalled()
     expect(persisted).toEqual({})
+    expect(wrapper.get('[role="status"]').text()).toContain('缩放未保存')
+    expect(slider(wrapper).element.value).toBe('35')
+
+    acceptSave = true
+    await wrapper.get('[aria-label="重试保存缩放"]').trigger('click')
+    await flushPromises()
+    expect(persisted.layoutSettings).toMatchObject({ 'single-image': 35 })
+    expect(wrapper.get('[role="status"]').text()).not.toContain('缩放未保存')
+    expect(wrapper.findComponent(Toolbar).emitted('layout-changed')).toEqual([[{ pageType: 'single-image', scale: 35 }]])
   })
+
+  it('keeps a newer failure visible after an older acknowledgement and restores the confirmed scale', async () => {
+    persisted = { layoutSettings: { 'single-image': 90 } }
+    let confirmFirst!: (saved: boolean) => void
+    const first = new Promise<boolean>(resolve => { confirmFirst = resolve })
+    const save = vi.spyOn(saveManager, 'saveLayoutSetting')
+      .mockReturnValueOnce(first)
+      .mockResolvedValueOnce(false)
+    const wrapper = await openPage()
+    await flushPromises()
+
+    await slider(wrapper).setValue('120')
+    expect(wrapper.get('[role="status"]').text()).toContain('正在保存缩放')
+    await slider(wrapper).setValue('75')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('缩放未保存')
+
+    confirmFirst(true)
+    await flushPromises()
+    expect(wrapper.findComponent(Toolbar).emitted('layout-changed')).toBeUndefined()
+    expect(wrapper.get('[role="status"]').text()).toContain('缩放未保存')
+    expect(slider(wrapper).element.value).toBe('75')
+
+    const restore = wrapper.findAll('button').find(button => button.text() === '恢复已保存值')!
+    await restore.trigger('click')
+    expect(slider(wrapper).element.value).toBe('120')
+    expect(wrapper.get('[role="status"]').text()).toBe('')
+    expect(save.mock.calls).toEqual([['single-image', 120], ['single-image', 75]])
+  })
+
 })

@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue'
+import { shallowRef, toRaw } from 'vue'
 import type { Dossier, DossierEntity, DossierKind } from '../../types/dossiers'
 import { isDisguiseModeEnabled } from '../../utils/disguiseMode'
 import { normalizeMediaResourceIdentity } from '../../utils/mediaResourceIdentity'
@@ -11,6 +11,7 @@ export interface DossierStudioRequest {
   dossier?: Dossier
   mode?: 'create' | 'attach'
   onSaved?: (id: string) => void
+  returnFocus?: () => void
 }
 
 export const dossierStudioRequest = shallowRef<DossierStudioRequest | null>(null)
@@ -35,9 +36,56 @@ export function openDossierEntity(type: string | undefined, id: unknown) {
   const entity = dossierEntity(type, id)
   if (entity) openDossierStudio({ entities: [entity] })
 }
-export const studioMenuAction = () => ({
-  key: 'dossier', icon: 'archive', label: studioText('entry'),
-})
+const menuFocus = new WeakMap<object, () => void>()
+
+export function isDossierFocusVisible(element: HTMLElement) {
+  return element.isConnected && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+    && (element.checkVisibility?.({ checkVisibilityCSS: true }) ?? true)
+}
+
+function captureMenuFocus(event: MouseEvent) {
+  const source = event.currentTarget instanceof HTMLElement ? event.currentTarget : event.target
+  if (!(source instanceof Element)) return
+  const card = source.closest<HTMLElement>('[data-quicklook-selectable="true"], [data-myhub-media-card]')
+  const workspace = card?.closest<HTMLElement>('.generic-resource-workspace')
+  if (!card || !workspace) return
+  const opener = event.type === 'click' && source instanceof HTMLButtonElement &&
+    source.getAttribute('aria-haspopup') === 'menu' ? source : card
+  const key = card.dataset.quicklookKey
+
+  return () => {
+    if (!isDossierFocusVisible(workspace)) return
+    const ownedByWorkspace = (element: HTMLElement) => element.closest('.generic-resource-workspace') === workspace
+    const tryFocus = (element: HTMLElement) => {
+      if (!ownedByWorkspace(element) || !isDossierFocusVisible(element)) return false
+      element.focus({ preventScroll: true })
+      return document.activeElement === element
+    }
+
+    if ((!key || card.dataset.quicklookKey === key) && card.contains(opener) && tryFocus(opener)) return
+    if (key) {
+      const replacement = Array.from(workspace.querySelectorAll<HTMLElement>('[data-quicklook-key]'))
+        .find(element => element.dataset.quicklookKey === key && ownedByWorkspace(element) && isDossierFocusVisible(element))
+      if (replacement && tryFocus(replacement)) return
+    }
+    const heading = Array.from(workspace.querySelectorAll<HTMLElement>('h1, h2, [role="heading"]'))
+      .find(element => ownedByWorkspace(element) && isDossierFocusVisible(element))
+    const fallback = heading ?? workspace
+    if (!fallback.hasAttribute('tabindex')) fallback.tabIndex = -1
+    tryFocus(fallback)
+  }
+}
+
+export function studioMenuAction(event?: MouseEvent) {
+  const item = { key: 'dossier', icon: 'archive', label: studioText('entry') }
+  const restore = event && captureMenuFocus(event)
+  if (restore) menuFocus.set(item, restore)
+  return item
+}
+
+export function getDossierMenuFocus(item: object) {
+  return menuFocus.get(toRaw(item))
+}
 
 const translations = {
   entry: ['制作档案 / 归入档案','Create or add to dossier','製作檔案 / 歸入檔案','档案を作成・追加'],

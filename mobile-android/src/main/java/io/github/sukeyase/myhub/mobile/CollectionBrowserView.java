@@ -31,7 +31,8 @@ final class CollectionBrowserView extends LinearLayout {
         void onBack();
         void onBreadcrumb(int index);
         void onOpenCollection(Entry entry);
-        void onOpenResource(LanClient.Resource resource);
+        void onOpenResource(Entry entry);
+        void onFilter(String value);
         void onPage(int page);
     }
 
@@ -40,12 +41,23 @@ final class CollectionBrowserView extends LinearLayout {
         final Integer resources;
         final Integer members;
         final Map<String, Integer> roles;
+        final Integer still;
+        final Integer gif;
+        final Integer video;
 
         Counts(Integer folders, Integer resources, Integer members) {
             this(folders, resources, members, null);
         }
 
         Counts(Integer folders, Integer resources, Integer members, Map<String, Integer> roles) {
+            this(folders, resources, members, roles, null, null, null);
+        }
+
+        Counts(Integer folders, Integer resources, Integer members, Map<String, Integer> roles,
+               Integer still, Integer gif, Integer video) {
+            this.still = nonNegative(still);
+            this.gif = nonNegative(gif);
+            this.video = nonNegative(video);
             this.folders = nonNegative(folders);
             this.resources = nonNegative(resources);
             this.members = nonNegative(members);
@@ -77,6 +89,8 @@ final class CollectionBrowserView extends LinearLayout {
         final String status;
         final String type;
         final Integer sortOrder;
+        final String creatorName;
+        final String readerKind;
 
         Entry(String kind, String title, String pageId, String collectionId, String coverId,
               Counts counts, LanClient.Resource resource, String role, Integer sortOrder) {
@@ -88,6 +102,15 @@ final class CollectionBrowserView extends LinearLayout {
         Entry(String kind, String title, String pageId, String collectionId, String coverId,
               Counts counts, LanClient.Resource resource, String role, String status, String type,
               Integer sortOrder) {
+            this(kind, title, pageId, collectionId, coverId, counts, resource, role, status, type,
+                    sortOrder, "", "");
+        }
+
+        Entry(String kind, String title, String pageId, String collectionId, String coverId,
+              Counts counts, LanClient.Resource resource, String role, String status, String type,
+              Integer sortOrder, String creatorName, String readerKind) {
+            this.creatorName = safe(creatorName);
+            this.readerKind = safe(readerKind);
             this.kind = safe(kind);
             this.title = safe(title);
             this.pageId = safe(pageId);
@@ -147,6 +170,10 @@ final class CollectionBrowserView extends LinearLayout {
     private final Button back;
     private final TextView heading;
     private final TextView summary;
+    private final HorizontalScrollView filterScroll;
+    private final LinearLayout filterButtons;
+    private Map<String, String> paintedFilters;
+    private String paintedFilter;
     private final LinearLayout feedback;
     private final ProgressBar progress;
     private final TextView status;
@@ -194,6 +221,13 @@ final class CollectionBrowserView extends LinearLayout {
         summary = ui.text("", 13, ui.colors.muted);
         summary.setPaddingRelative(ui.dp(2), 0, ui.dp(2), 0);
         ui.add(this, summary, 3);
+
+        filterScroll = new HorizontalScrollView(ui.context);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        filterButtons = ui.row();
+        filterScroll.addView(filterButtons, new HorizontalScrollView.LayoutParams(WRAP, WRAP));
+        filterScroll.setVisibility(GONE);
+        ui.add(this, filterScroll, 8);
 
         feedback = ui.card(14);
         LinearLayout feedbackRow = ui.row();
@@ -270,6 +304,30 @@ final class CollectionBrowserView extends LinearLayout {
         retry.setEnabled(!loading);
 
         if (pageChanged) renderItems(page);
+    }
+
+    void renderFilters(Map<String, String> filters, String selected, boolean busy) {
+        if (!filters.equals(paintedFilters) || !selected.equals(paintedFilter)) {
+            paintedFilters = new LinkedHashMap<>(filters);
+            paintedFilter = selected;
+            filterButtons.removeAllViews();
+            for (Map.Entry<String, String> filter : filters.entrySet()) {
+                String value = filter.getKey();
+                boolean active = value.equals(selected);
+                Button chip = ui.button(filter.getValue(), active, view -> listener.onFilter(value));
+                chip.setSelected(active);
+                chip.setSingleLine(true);
+                chip.setMaxWidth(ui.dp(240));
+                chip.setEllipsize(TextUtils.TruncateAt.END);
+                LayoutParams params = new LayoutParams(WRAP, WRAP);
+                params.setMarginEnd(ui.dp(6));
+                filterButtons.addView(chip, params);
+            }
+        }
+        filterScroll.setVisibility(filters.isEmpty() ? GONE : VISIBLE);
+        for (int index = 0; index < filterButtons.getChildCount(); index++) {
+            filterButtons.getChildAt(index).setEnabled(!busy);
+        }
     }
 
     private void renderBreadcrumbs(PageData page) {
@@ -380,9 +438,14 @@ final class CollectionBrowserView extends LinearLayout {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         ui.add(info, name, 0);
-        TextView label = ui.text(typeLabel, 12, ui.colors.accentText);
-        label.setTypeface(MEDIUM);
+        TextView label = ui.text(typeLabel, 12, ui.colors.muted);
         ui.add(info, label, 3);
+        if (!item.creatorName.isEmpty()) {
+            TextView creator = ui.text(item.creatorName, 12, ui.colors.muted);
+            creator.setSingleLine(true);
+            creator.setEllipsize(TextUtils.TruncateAt.END);
+            ui.add(info, creator, 3);
+        }
         if (!counts.isEmpty()) {
             TextView count = ui.text(counts, 12, ui.colors.muted);
             count.setMaxLines(2);
@@ -398,7 +461,7 @@ final class CollectionBrowserView extends LinearLayout {
         if (!"resource".equals(item.kind)) return null;
         if (item.resource != null && (item.status.isEmpty() || "ready".equals(item.status))) {
             ResourceViews.Card card = new ResourceViews.Card(ui, item.resource, columns == 1 ? 82 : 110,
-                    columns == 1, () -> listener.onOpenResource(item.resource));
+                    columns == 1, () -> listener.onOpenResource(item));
             if (card.cover.coverId != null) covers.add(card.cover);
             return card;
         }
@@ -423,7 +486,7 @@ final class CollectionBrowserView extends LinearLayout {
 
         LinearLayout info = ui.column();
         info.setPaddingRelative(ui.dp(9), ui.dp(7), ui.dp(9), ui.dp(8));
-        TextView name = ui.text(title, 15, ui.colors.muted);
+        TextView name = ui.text(title, 15, ui.colors.ink);
         name.setTypeface(MEDIUM);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -467,6 +530,9 @@ final class CollectionBrowserView extends LinearLayout {
         addCount(parts, counts.folders, "个文件夹");
         addCount(parts, counts.resources, "项资源");
         addCount(parts, counts.members, "位成员");
+        addCount(parts, counts.still, "项静态图");
+        addCount(parts, counts.gif, "个 GIF");
+        addCount(parts, counts.video, "个视频");
         return TextUtils.join(" · ", parts);
     }
 

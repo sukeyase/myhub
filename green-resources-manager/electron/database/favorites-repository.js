@@ -1,7 +1,7 @@
 /**
  * Phase 12: 收藏中心数据仓库
  *
- * - listFavorites: 跨表查询 isFavorite=true 的叶子资源行（malformed JSON 安全：
+ * - listFavorites: 跨表查询 isFavorite=true 的资源行（malformed JSON 安全：
  *   json_valid COUNT + CASE 保护式候选查询，绝不对损坏 JSON 调 json_extract）
  * - setFavorite: 修改既有资源 isFavorite 的唯一权威入口（IMMEDIATE 写事务内
  *   SELECT → 身份校验 → 参数化 UPDATE 单键；十步流程见设计报告 §6.3）
@@ -17,15 +17,12 @@ const {
   canonicalResourceIdentity,
   identityToTableName,
   LEAF_IDENTITIES,
-  CONTAINER_IDENTITIES,
   TABLE_LEGACY_DEFAULT_TYPE,
 } = require('./resource-identity')
 const { getDatabasePath } = require('./sqlite')
 
-/** 收藏中心查询表集合 = 白名单资源表 − videoFolder 容器表 */
-const FAVORITES_QUERY_TABLES = Object.freeze(
-  [...RESOURCE_TABLES].filter((t) => t !== 'videoFolder')
-)
+const FAVORITABLE_IDENTITIES = new Set([...LEAF_IDENTITIES, 'videoFolder'])
+const FAVORITES_QUERY_TABLES = Object.freeze([...RESOURCE_TABLES])
 
 /** 全局返回上限（截断前先全局排序） */
 const FAVORITES_MAX_ITEMS = 2000
@@ -137,7 +134,7 @@ function validateListInput(input) {
     normalizedTypes = []
     for (const t of types) {
       const identity = canonicalResourceIdentity(t)
-      if (!identity || !LEAF_IDENTITIES.has(identity)) {
+      if (!identity || !FAVORITABLE_IDENTITIES.has(identity)) {
         return { ok: false, code: 'INVALID_RESOURCE_TYPE' }
       }
       normalizedTypes.push(identity)
@@ -238,7 +235,7 @@ function listFavorites(input) {
         const rawType = obj.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table]
         const identity = canonicalResourceIdentity(rawType)
         if (!identity) { skippedInvalidRows++; continue }
-        if (!LEAF_IDENTITIES.has(identity)) { skippedInvalidRows++; continue }
+        if (!FAVORITABLE_IDENTITIES.has(identity)) { skippedInvalidRows++; continue }
         if (identityToTableName(identity) !== table) { skippedInvalidRows++; continue }
         if (!(obj.isFavorite === true || obj.isFavorite === 1)) { skippedInvalidRows++; continue }
         if (validated.types && !validated.types.includes(identity)) continue
@@ -318,8 +315,8 @@ function setFavorite(input, { openDatabase = acquireDb } = {}) {
   const requestedIdentity = canonicalResourceIdentity(resourceType)
   if (!requestedIdentity) return fail('INVALID_RESOURCE_TYPE')
 
-  // 步骤 3: 请求即为容器 → 查库前拒绝
-  if (CONTAINER_IDENTITIES.has(requestedIdentity)) return fail('UNSUPPORTED_RESOURCE_TYPE')
+  // 步骤 3: 请求身份不支持收藏 → 查库前拒绝
+  if (!FAVORITABLE_IDENTITIES.has(requestedIdentity)) return fail('UNSUPPORTED_RESOURCE_TYPE')
 
   // 步骤 4: 安全表名
   const table = identityToTableName(requestedIdentity)
@@ -357,8 +354,8 @@ function setFavorite(input, { openDatabase = acquireDb } = {}) {
         outcome = fail('RESOURCE_TYPE_MISMATCH')
         return
       }
-      // 步骤 8: 库内真实身份为容器（伪造 audio/video 请求无效）
-      if (CONTAINER_IDENTITIES.has(realIdentity)) {
+      // 步骤 8: 库内真实身份不支持收藏（伪造 audio 请求无效）
+      if (!FAVORITABLE_IDENTITIES.has(realIdentity)) {
         outcome = fail('UNSUPPORTED_RESOURCE_TYPE')
         return
       }

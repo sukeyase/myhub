@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import DossierStudioHost from '../components/dossier/DossierStudioHost.vue'
-import { dossierEntity, openDossierStudio } from '../components/dossier/dossierStudio'
+import { dossierEntity, dossierStudioRequest, openDossierStudio } from '../components/dossier/dossierStudio'
 import type { WorkspaceStartRouteNavigationClient } from '../composables/useWorkspaceStartNavigation'
 import type { Dossier } from '../types/dossiers'
 import i18n from '../locales'
@@ -30,6 +30,35 @@ afterEach(() => {
 })
 
 describe('Studio navigation and disguise boundaries', () => {
+  it('keeps one studio open and returns focus on Escape', async () => {
+    const router = await fixture()
+    vi.stubGlobal('electronAPI', {
+      dossiers: { list: vi.fn().mockResolvedValue({ success: true, items: [], total: 0 }) },
+    })
+    const trigger = document.body.appendChild(document.createElement('button'))
+    trigger.focus()
+    const host = mount(DossierStudioHost, {
+      attachTo: document.body,
+      global: { plugins: [router, i18n], stubs: { teleport: true } },
+    })
+    try {
+      const request = { entities: [dossierEntity('game', 'first')!] }
+      expect(openDossierStudio(request)).toBe(true)
+      expect(openDossierStudio({ entities: [dossierEntity('game', 'second')!] })).toBe(false)
+      await flushPromises()
+      expect(dossierStudioRequest.value).toBe(request)
+      expect(host.findAll('[role="dialog"]')).toHaveLength(1)
+      await host.get('.dossier-studio-layer').trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect(host.find('[role="dialog"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(trigger)
+    } finally {
+      host.unmount()
+      trigger.remove()
+    }
+  })
+
+
   it('uses the opening navigation closure and discards a save completing after cross-window disguise', async () => {
     const router = await fixture()
     const navigate = vi.fn().mockResolvedValue(undefined)

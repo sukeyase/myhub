@@ -1,4 +1,11 @@
 {
+  "legacyCollectionActions": "{name} の操作",
+  "openLegacyCollection": "コレクションを開く",
+  "editLegacyCollection": "コレクションを編集",
+  "deleteLegacyCollection": "コレクションを削除",
+  "noLegacyMembers": "このコレクションには動画がありません。",
+  "confirmDeleteLegacyCollection": "「{name}」を削除しますか？動画の登録情報とファイルは保持されます。",
+  "removeLegacyMember": "コレクションから外す",
   "addCollection": "コレクションを追加",
   "importPackages": "パッケージを取り込む",
   "addVideoCollection": "動画コレクションを追加",

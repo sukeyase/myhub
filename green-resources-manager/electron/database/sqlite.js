@@ -5,6 +5,7 @@
 
 const path = require('path')
 const fs = require('fs')
+const { isDeepStrictEqual } = require('node:util')
 const dataRoot = require('../utils/data-root')
 const { TEXT_SESSION_FORMATS } = require('../utils/constants')
 const { NUMERIC_FIELDS: TEXT_READING_NUMERIC_FIELDS } = require('./reading-state-repository')
@@ -47,6 +48,10 @@ function tagIndexTableExists(db) {
 
 // Phase 12: 普通保存的结构化业务错误文案（不透传驱动 err.message）
 const SAVE_BIZ_MESSAGES = {
+  RESOURCE_PATH_REBIND_REQUIRED: '资源已绑定到存储设备。请复制未保存的内容后关闭编辑，再使用「重新绑定」更改资源路径。',
+  RESOURCE_FIELDS_CONFLICT: '资源信息已在其他窗口更改，请复制草稿内容后关闭并重新打开编辑。',
+  RESOURCE_NAME_CONFLICT: '资源名称已在其他窗口更改，请保存草稿内容后关闭并重新打开编辑。',
+  RESOURCE_NOT_FOUND: '资源管理记录已不存在，请复制草稿内容后关闭编辑。',
   INVALID_INPUT: '保存失败：资源数据无效或与目标类型不符',
   EXISTING_ROW_CORRUPTED: '保存失败：该资源现有数据已损坏，收藏状态无法安全保留，请先修复或删除该资源',
   RESOURCE_ID_CONFLICT: '该资源 ID 已存在，请刷新后重试',
@@ -368,7 +373,31 @@ function recordExecutableSessionStats(input) {
  * @returns {{ ok: true, jsonToStore: string, timestamp: any, version: any }
  *          |{ ok: false, code: 'INVALID_INPUT' | 'EXISTING_ROW_CORRUPTED' }}
  */
-function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity) {
+const NON_EDIT_FIELDS = new Set([
+  'id', 'resourceType', 'isFavorite', 'parentFolderId', 'storageBinding',
+  'executableSessionV1', 'playTime', 'playCount', 'visitedSessions',
+  '__proto__', 'constructor', 'prototype', 'jsonData', 'timestamp', 'version',
+])
+
+function validResourceEditGuard(guard) {
+  return isPlainRecord(guard) && guard.kind === 'resource-fields' &&
+    Object.keys(guard).length === 2 && isPlainRecord(guard.before) &&
+    Object.keys(guard.before).length <= 128 &&
+    Object.keys(guard.before).every(key => /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) && !NON_EDIT_FIELDS.has(key))
+}
+
+function sameEditValue(current, baseline) {
+  if (isDeepStrictEqual(current, baseline)) return true
+  // Hydration supplies edit defaults for missing and explicitly null legacy values.
+  return (current === undefined || current === null) && (baseline === '' || baseline === false || baseline === 0 ||
+    baseline === null || (Array.isArray(baseline) && baseline.length === 0))
+}
+
+function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity, expectedName) {
+  const fieldGuard = validResourceEditGuard(expectedName) ? expectedName : null
+  if (expectedName !== undefined && typeof expectedName !== 'string' && !fieldGuard) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
   // 1. 得到"真实资源对象" inner（两种契约统一；全程不修改传入对象与原字符串）
   let inner
   if (typeof resource.jsonData === 'string') {
@@ -406,9 +435,12 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
     payloadIdentity = requestedIdentity
   }
 
+  let committedPatch
+  let existingVersion
   // 3. 在写锁内读取既有行，继承/规范化 isFavorite
-  const existing = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(resource.id)
+  const existing = db.prepare(`SELECT jsonData, version FROM "${tableName}" WHERE id = ?`).get(resource.id)
   if (!existing) {
+    if (expectedName !== undefined) return { ok: false, code: 'RESOURCE_NOT_FOUND' }
     // 新行：仅接受严格 boolean true；缺失、"true"、1、其它一律 false
     let fav = inner.isFavorite === true
     // 容器新建规则：新建容器行强制 false（即使传入严格 true；含请求为 audioFolder 且内层缺类型的情况）
@@ -424,7 +456,43 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
       return { ok: false, code: 'EXISTING_ROW_CORRUPTED' }
     }
     // 只从数据库继承当前收藏状态（true/1 → true，其余 → false）；容器行历史值被动保留
+    existingVersion = existing.version
+    if (expectedName !== undefined) {
+      const currentIdentity = canonicalResourceIdentity(current.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[tableName])
+      if (currentIdentity !== payloadIdentity) return { ok: false, code: 'RESOURCE_NAME_CONFLICT' }
+      if (!fieldGuard && (typeof current.name === 'string' ? current.name : '') !== expectedName) {
+        return { ok: false, code: 'RESOURCE_NAME_CONFLICT' }
+      }
+      if (fieldGuard) {
+        const merged = { ...current }
+        for (const [key, before] of Object.entries(fieldGuard.before)) {
+          const oldValue = Object.hasOwn(current, key) ? current[key] : undefined
+          const newValue = Object.hasOwn(inner, key) ? inner[key] : undefined
+          if (isDeepStrictEqual(oldValue, newValue)) continue
+          if (!sameEditValue(oldValue, before)) return { ok: false, code: 'RESOURCE_FIELDS_CONFLICT' }
+          // The resolver uses the binding's relative path on a matching volume.
+          if (key === 'resourcePath' && payloadIdentity !== 'website' && current.storageBinding?.stableId) {
+            return { ok: false, code: 'RESOURCE_PATH_REBIND_REQUIRED' }
+          }
+          if (newValue === undefined) delete merged[key]
+          else merged[key] = newValue
+        }
+        if (isDeepStrictEqual(merged, current)) {
+          return { ok: true, persisted: current, unchanged: true }
+        }
+        inner = merged
+      }
+    }
     inner.isFavorite = current.isFavorite === true || current.isFavorite === 1
+    const nameChanged = typeof inner.name === 'string' && inner.name !== current.name
+    const authorChanged = payloadIdentity === 'novel' &&
+      canonicalResourceIdentity(current.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[tableName]) === 'novel' &&
+      typeof inner.author === 'string' && inner.author !== (current.author ?? '')
+    if (nameChanged || authorChanged) {
+      committedPatch = { resourceType: payloadIdentity, resourceId: resource.id }
+      if (nameChanged) committedPatch.name = inner.name
+      if (authorChanged) committedPatch.author = inner.author
+    }
     if (EXECUTABLE_SESSION_TABLES.has(tableName)) {
       const sessionMarker = executableSessionMarkerFromPayload(current)
       if (!sessionMarker.ok) return { ok: false, code: 'EXISTING_ROW_CORRUPTED' }
@@ -458,8 +526,10 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
   return {
     ok: true,
     jsonToStore: JSON.stringify(inner),
+    persisted: fieldGuard ? inner : undefined,
+    committedPatch,
     timestamp: resource.timestamp != null ? resource.timestamp : new Date().toISOString(),
-    version: resource.version != null ? resource.version : null,
+    version: fieldGuard ? existingVersion : (resource.version != null ? resource.version : null),
   }
 }
 
@@ -725,13 +795,14 @@ function prepareJsonRowUpsert(db, table) {
 }
 
 // Use one writer per IMMEDIATE transaction so row data and its tag index commit together.
-function createResourceWriter(db) {
+function createResourceWriter(db, expectedName) {
   const statements = new Map()
   const maintainTags = tagIndexTableExists(db)
 
   return (table, identity, resource) => {
-    const payload = normalizeResourcePayloadForSave(db, table, resource, identity)
+    const payload = normalizeResourcePayloadForSave(db, table, resource, identity, expectedName)
     if (!payload.ok) throw bizError(payload.code)
+    if (payload.unchanged) return payload
 
     let upsert = statements.get(table)
     if (!upsert) {
@@ -749,10 +820,14 @@ function createResourceWriter(db) {
         tags: Array.isArray(stored?.tags) ? stored.tags : [],
       })
     }
+    return payload
   }
 }
 
-async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
+async function saveResourceToTable(resourceType, resource, onTagsCommitted, onResourceNameCommitted, expectedName) {
+  if (expectedName !== undefined && typeof expectedName !== 'string' && !validResourceEditGuard(expectedName)) {
+    return { ok: false, code: 'INVALID_INPUT', message: SAVE_BIZ_MESSAGES.INVALID_INPUT }
+  }
   if (!resource?.id) return { ok: false, code: 'INVALID_INPUT', message: '资源缺少 id 字段' }
 
   let db
@@ -766,6 +841,7 @@ async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
     db = new Database(getDatabasePath())
 
     if (isProfile) {
+      if (expectedName !== undefined) return { ok: false, code: 'INVALID_INPUT', message: SAVE_BIZ_MESSAGES.INVALID_INPUT }
       // The archive editor supports raw JSON wrappers and arbitrary row IDs.
       ensureProfileTable(db, table)
       const json = typeof resource.jsonData === 'string' ? resource.jsonData : JSON.stringify(resource)
@@ -779,9 +855,13 @@ async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
     }
 
     ensureResourceTablesExist(db)
-    db.transaction(() => createResourceWriter(db)(table, identity, resource)).immediate()
-    notifyResourceTagsCommitted(onTagsCommitted)
-    return { ok: true }
+    const { committedPatch, persisted, unchanged } = db.transaction(() =>
+      createResourceWriter(db, expectedName)(table, identity, resource)).immediate()
+    if (!unchanged) notifyResourceTagsCommitted(onTagsCommitted)
+    if (committedPatch) {
+      try { onResourceNameCommitted?.(committedPatch) } catch (_) { /* Commit has already succeeded. */ }
+    }
+    return persisted ? { ok: true, persisted } : { ok: true }
   } catch (error) {
     return mapSaveError(error)
   } finally {

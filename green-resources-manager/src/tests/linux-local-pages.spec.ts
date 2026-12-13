@@ -21,7 +21,21 @@ function loadPosixWindowModule(specifier: string): Record<string, any> {
       if (name === 'path') return path.posix
       if (name === 'url') return { ...nativeRequire('url'), pathToFileURL }
       if (name === 'fs') return { existsSync: () => false }
-      if (['../utils/ipc-gate', '../utils/validate-sender-frame', './workspace-tab-state'].includes(name)) return nativeRequire(name)
+      if ([
+        '../utils/ipc-gate',
+        '../utils/validate-sender-frame',
+        '../utils/trusted-webcontents',
+        '../utils/external-url-policy',
+        './workspace-tab-state',
+      ].includes(name)) return nativeRequire(name)
+      if (name === '../ipc/media-playback-handlers') return {
+        validSample: () => { throw new Error('Unexpected playback validation in navigation fixture') },
+      }
+      if (name === './video-window-files') {
+        const unused = () => { throw new Error('Unexpected media file access in navigation fixture') }
+        return { createEpisodeQueue: unused, discoverSubtitles: unused, readSubtitle: unused, samePath: unused, trustedVideo: unused }
+      }
+      if (name === './video-episode-scope') return nativeRequire(name)
       throw new Error('unexpected POSIX window fixture dependency: ' + name)
     },
     __dirname: '/opt/app/electron/window', __filename: filename, process, URL, console,

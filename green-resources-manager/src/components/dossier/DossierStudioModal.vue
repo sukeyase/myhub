@@ -2,11 +2,12 @@
 import AppButton from '../common/AppButton.vue'
 import AppSelect from '../common/AppSelect.vue'
 import AppSegmentedControl from '../common/AppSegmentedControl.vue'
-import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { routerKey } from 'vue-router'
 import AppModal from '../common/AppModal.vue'
-import type { Dossier, DossierArtworkSource, DossierInput, DossierRole } from '../../types/dossiers'
+import type { Dossier, DossierArtworkSource, DossierFailure, DossierInput, DossierRole } from '../../types/dossiers'
 import type { FacetResourceItem } from '../../types/facets'
-import { canOpenDossierStudio, dossierStudioRequest, studioAttributeTemplate, studioText as t, type DossierStudioRequest } from './dossierStudio'
+import { canOpenDossierStudio, dossierStudioRequest, isDossierFocusVisible, studioAttributeTemplate, studioText as t, type DossierStudioRequest } from './dossierStudio'
 import { useResolvedCoverSource } from '../../composables/useResolvedCoverSource'
 import i18n from '../../locales'
 import { emitRendererEvent } from '../../services/rendererEventBus'
@@ -48,7 +49,12 @@ const total = ref(0)
 const offset = ref(0)
 const role = ref<DossierRole>('member')
 const layer = ref<HTMLElement>()
-let returnFocus: HTMLElement | null = null
+let fallbackOpener: HTMLElement | null = null
+let returnFocusOnDismiss = false
+const router = inject(routerKey, null)
+const originRoute = router?.currentRoute.value
+const otherDialogsAtOpen = new WeakSet<HTMLElement>()
+const modalSelector = 'dialog[open], [aria-modal="true"]'
 const focusable = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), textarea:not(:disabled)'
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && !event.defaultPrevented) {
@@ -74,13 +80,32 @@ const matches = ref<Dossier[]>([])
 const target = ref(props.request.dossier?.id ?? '')
 function close() {
   if (createdId.value) emit('saved', createdId.value)
-  else emit('close')
+  else {
+    returnFocusOnDismiss = true
+    emit('close')
+  }
 }
 const draftLoading = ref(false)
 const listLoading = ref(false)
 const saving = ref(false)
 const draftError = ref(false)
 const failure = ref(false)
+const saveFailure = ref<DossierFailure['error']>()
+const saveErrors = {
+  INVALID_INPUT: ['请检查档案字段的内容、长度和数量。', 'Check the dossier fields, lengths, and item counts.', '請檢查檔案欄位的內容、長度和數量。', '档案の入力内容、長さ、項目数を確認してください。'],
+  NOT_FOUND: ['档案或所选资源已不存在。', 'The dossier or a selected resource no longer exists.', '檔案或所選資源已不存在。', '档案または選択した素材が見つかりません。'],
+  SOURCE_UNAVAILABLE: ['资源库暂时无法访问，请重试。', 'The library is unavailable. Please retry.', '資源庫暫時無法存取，請重試。', 'ライブラリにアクセスできません。もう一度お試しください。'],
+  UNAUTHORIZED: ['当前窗口无权保存档案。', 'This window cannot save dossiers.', '目前視窗無權儲存檔案。', 'このウィンドウでは档案を保存できません。'],
+  DISGUISE_ACTIVE: ['请退出伪装模式后保存。', 'Exit disguise mode to save.', '請退出偽裝模式後儲存。', '偽装モードを終了してから保存してください。'],
+} as const
+const saveErrorText = computed(() => {
+  const error = saveFailure.value
+  if (!error) return ''
+  if (error === 'DOSSIERS_UNAVAILABLE') return t('failure')
+  const locale = i18n.global.locale.value
+  const index = locale === 'en' ? 1 : locale === 'zh-TW' ? 2 : locale === 'ja' ? 3 : 0
+  return saveErrors[error]?.[index] ?? t('failure')
+})
 const slots = ['avatarSource', 'bannerSource'] as const
 type ArtworkSlot = typeof slots[number]
 
@@ -156,14 +181,31 @@ async function loadDraft() {
   }
 }
 onMounted(() => {
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active !== document.body && !active.closest('.fun-context-menu')) {
+    fallbackOpener = active
+  }
+  for (const dialog of document.querySelectorAll<HTMLElement>(modalSelector)) {
+    if (!layer.value?.contains(dialog) && isDossierFocusVisible(dialog)) otherDialogsAtOpen.add(dialog)
+  }
   layer.value?.querySelector<HTMLElement>(focusable)?.focus()
   void loadDraft()
 })
 onBeforeUnmount(() => {
   mounted = false
   if (ownedCoverRequest && unifiedCoverStudioRequest.value === ownedCoverRequest) unifiedCoverStudioRequest.value = null
-  if (returnFocus?.isConnected) returnFocus.focus()
+  if (!returnFocusOnDismiss) return
+  const active = document.activeElement
+  if (active !== document.body && !layer.value?.contains(active)) return
+  void nextTick(() => {
+    if (dossierStudioRequest.value || router?.currentRoute.value !== originRoute ||
+        document.activeElement !== document.body || !canOpenDossierStudio()) return
+    const hasNewDialog = Array.from(document.querySelectorAll<HTMLElement>(modalSelector))
+      .some(dialog => !otherDialogsAtOpen.has(dialog) && isDossierFocusVisible(dialog))
+    if (hasNewDialog) return
+    if (initialRequest.returnFocus) initialRequest.returnFocus()
+    else if (fallbackOpener && isDossierFocusVisible(fallbackOpener)) fallbackOpener.focus({ preventScroll: true })
+  })
 })
 
 watch([query, mode], () => { offset.value = 0; matches.value = []; total.value = 0; target.value = '' }, { flush: 'sync' })
@@ -253,9 +295,13 @@ function changeArtwork(slot: ArtworkSlot) {
 }
 function selectedRules(): DossierInput['rules'] {
   if (!rulesEnabled.value) return []
-  const rules = (form.value.rules ?? []).filter(rule => rule.ruleKind === 'facet'
-    || (rule.ruleKind === 'keyword' && rule.keyword !== form.value.rules?.find(first => first.ruleKind === 'keyword')?.keyword))
-  if (keyword.value.trim()) return [...rules, { ruleKind: 'keyword', keyword: keyword.value.trim() }]
+  const rules = (form.value.rules ?? []).map(rule => ({ ...rule }))
+  const index = rules.findIndex(rule => rule.ruleKind === 'keyword')
+  const value = keyword.value.trim()
+  if (index >= 0) {
+    if (value) rules[index] = { ruleKind: 'keyword', keyword: value }
+    else rules.splice(index, 1)
+  } else if (value) rules.push({ ruleKind: 'keyword', keyword: value })
   return rules
 }
 const canSave = computed(() => !saving.value && (mode.value === 'attach'
@@ -266,21 +312,25 @@ async function save(openSlot?: ArtworkSlot) {
   if (!api || !canSave.value || !canOpenDossierStudio()) return
   const links = entities.value.map(entity => ({ ...entity, role: role.value }))
   saving.value = true
-  failure.value = false
+  saveFailure.value = undefined
   try {
     if (mode.value === 'attach') {
       const id = target.value
       const result = await api.attach(id, links)
       if (!isCurrent()) return
-      if (result.success) emit('saved', id)
-      else failure.value = true
+      if (result.success === false) saveFailure.value = result.error
+      else emit('saved', id)
       return
     }
-    const input = {
+    // Each nested value must be plain data before crossing the Electron bridge.
+    const input: DossierInput = {
       ...form.value, title: form.value.title.trim(),
       aliases: split(aliases.value), tags: split(tags.value),
       rules: selectedRules(),
-      attributes: form.value.attributes?.filter(row => row.label.trim() && row.value.trim()),
+      attributes: form.value.attributes?.filter(row => row.label.trim() && row.value.trim()).map(row => ({ ...row })),
+      relatedDossierIds: form.value.relatedDossierIds && [...form.value.relatedDossierIds],
+      avatarSource: form.value.avatarSource ? { ...form.value.avatarSource } : form.value.avatarSource,
+      bannerSource: form.value.bannerSource ? { ...form.value.bannerSource } : form.value.bannerSource,
     }
     const existingId = artworkId.value
     const result = existingId
@@ -288,13 +338,13 @@ async function save(openSlot?: ArtworkSlot) {
       : await api.create({ ...input, entities: links })
     if (result.success && !existingId) emitRendererEvent('dossier-created', undefined)
     if (!isCurrent()) return
-    if (!result.success) failure.value = true
+    if (result.success === false) saveFailure.value = result.error
     else if (openSlot) {
       createdId.value = result.item.id
       openArtwork(openSlot, result.item.id)
     } else emit('saved', result.item.id)
   } catch {
-    if (isCurrent()) failure.value = true
+    if (isCurrent()) saveFailure.value = 'DOSSIERS_UNAVAILABLE'
   } finally {
     if (isCurrent()) saving.value = false
   }
@@ -309,13 +359,14 @@ async function save(openSlot?: ArtworkSlot) {
     <div role="dialog" aria-modal="true" :aria-label="t('studio')" class="dossier-studio">
       <AppSegmentedControl v-if="!editing && entities.length" :model-value="mode"
         :options="modes.map(value => ({ value, label: t(value), disabled: saving }))"
-        :aria-label="t('studio')" pressed @update:model-value="mode = $event; failure = false" />
+        :aria-label="t('studio')" pressed @update:model-value="mode = $event; failure = false; saveFailure = undefined" />
       <label v-if="entities.length" :for="roleId">{{ t('role') }}
         <AppSelect :id="roleId" :model-value="role" :disabled="saving"
           :options="roles.map(value => ({ value, label: t(value) }))"
           @update:model-value="role = $event as DossierRole" />
       </label>
-      <p v-if="failure || (draftError && mode === 'create')" role="alert">{{ t('failure') }}
+      <p v-if="saveErrorText" role="alert">{{ saveErrorText }}</p>
+      <p v-else-if="failure || (draftError && mode === 'create')" role="alert">{{ t('failure') }}
         <button v-if="draftError && mode === 'create'" type="button" @click="loadDraft">{{ i18n.global.t('categories.discovery.retry') }}</button>
       </p>
       <div v-if="mode === 'attach'" class="dossier-studio__fields">

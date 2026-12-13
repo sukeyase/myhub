@@ -595,8 +595,24 @@ function createLanMobileHost({
     return !state.stopping && state.sessions.get(token) === session && session.expiresAt > now()
   }
 
+  function eligibleAdapters() {
+    const adapters = privateInterfaces(getInterfaces)
+    if (current && !current.stopping) {
+      const { address, mask, subnet } = current.adapter
+      if (!adapters.some(adapter => adapter.address === address && adapter.mask === mask && adapter.subnet === subnet)) {
+        // stop() revokes sessions before waiting for the listener to close.
+        void stop().catch(() => {})
+      }
+    }
+    return adapters
+  }
+
   function status() {
-    const interfaces = privateInterfaces(getInterfaces).map(({ address, name }) => ({ address, name }))
+    return describeStatus(eligibleAdapters())
+  }
+
+  function describeStatus(adapters) {
+    const interfaces = adapters.map(({ address, name }) => ({ address, name }))
     const state = current
     if (!state?.url || state.stopping) return { ok: true, enabled: false, interfaces }
     pruneSessions(state)
@@ -620,9 +636,10 @@ function createLanMobileHost({
   }
 
   function renewCode() {
+    const adapters = eligibleAdapters()
     if (!current?.url || current.stopping) return failure('LAN_DISABLED')
     issueCode(current)
-    return status()
+    return describeStatus(adapters)
   }
 
   async function pair(state, request, response) {
@@ -1101,12 +1118,13 @@ function createLanMobileHost({
   async function start(input) {
     const address = input?.address
     if (!isPrivateIPv4(address)) return failure('INTERFACE_UNAVAILABLE')
-    if (current) {
-      if (current.stopping || !current.url) return failure('LAN_BUSY')
-      return current.adapter.address === address ? status() : failure('LAN_ALREADY_ENABLED')
+    const adapters = eligibleAdapters()
+    const adapter = adapters.find(entry => entry.address === address)
+    if (current?.url && !current.stopping) {
+      return current.adapter.address === address ? describeStatus(adapters) : failure('LAN_ALREADY_ENABLED')
     }
-    const adapter = privateInterfaces(getInterfaces).find(entry => entry.address === address)
     if (!adapter) return failure('INTERFACE_UNAVAILABLE')
+    if (current) return failure('LAN_BUSY')
 
     let identity
     try {
@@ -1148,10 +1166,12 @@ function createLanMobileHost({
     try {
       await state.opening
       if (state.stopping) return failure('LAN_BUSY')
+      const adapters = eligibleAdapters()
+      if (state.stopping) return failure('INTERFACE_UNAVAILABLE')
       state.host = address + ':' + server.address().port
       state.url = createLanPairingAddress(address, server.address().port, state.fingerprint)
       issueCode(state)
-      return status()
+      return describeStatus(adapters)
     } catch {
       if (current === state && !state.stopping) current = null
       return failure('LAN_START_FAILED')

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +17,7 @@ const GAMES_SELECT_BY_ID_SQL = 'SELECT id, jsonData, timestamp, version FROM "ga
 const EXPECTED_VM_REQUIRES = [
   'path',
   'fs',
+  'node:util',
   '../utils/data-root',
   '../utils/constants',
   './reading-state-repository',
@@ -224,6 +226,8 @@ function createScenario(mode: ScenarioMode) {
         return requirePathModule()
       case 'fs':
         return guardedFs
+      case 'node:util':
+        return { isDeepStrictEqual }
       case '../utils/data-root':
         // Injected DB reads must never consult runtime data roots.
         return new Proxy({}, { get: (_target, key) => rejectUnexpected('data-root.' + String(key)) })

@@ -128,12 +128,37 @@ describe('selective reading and window glass composition', () => {
     expect(homeLayoutRules).toEqual([])
   })
 
-  it('keeps material out of the Home chip scroller and preserves its horizontal scroll owner', () => {
-    const chips = find('.home-content > .home-type-chips')
-    expect(chips).toEqual([])
+  it('keeps material out of the Home chip rail and moves unfitted chips into a keyboard-accessible menu', () => {
+    expect(find('.home-content > .home-type-chips')).toEqual([])
     const component = readFileSync('src/components/home/HomeTypeChips.vue', 'utf8')
-    expect(component).toContain('overflow-x: auto')
-    expect(component).toContain('min-width: 0')
+    const { descriptor } = parseSfc(component)
+    const chipStyles = parse(descriptor.styles[0].content)
+    const railRules: Rule[] = []
+    chipStyles.walkRules('.home-type-chips__scroll', rule => { railRules.push(rule) })
+    expect(railRules).toHaveLength(1)
+    expect(props(railRules[0])).toMatchObject({
+      'flex-wrap': 'nowrap',
+      overflow: 'clip',
+      'min-width': '0',
+    })
+    expect(props(railRules[0])).not.toHaveProperty('overflow-x')
+
+    const template = descriptor.template!.content
+    expect(template).toContain('class="home-type-chips__measure-clip" aria-hidden="true" inert')
+    expect(template).toMatch(/ref="railRef"[^>]*>\s*<button\s+v-for="chip in visibleChips"/)
+    expect(template).toMatch(/role="menu"[\s\S]*?@keydown="handleOverflowNavigation"[\s\S]*?v-for="chip in overflowChips"[\s\S]*?role="menuitemradio"/)
+    expect(template).toContain('aria-haspopup="menu"')
+    expect(template).toContain('@keydown.down.prevent="openOverflow(\'first\')"')
+    expect(template).toContain('@keydown.up.prevent="openOverflow(\'last\')"')
+    expect(template).toContain('@keydown.esc="handleOverflowEscape"')
+
+    const script = descriptor.scriptSetup!.content
+    expect(script).toContain('rail.getBoundingClientRect().width')
+    expect(script).toContain('if (occupied > width) break')
+    expect(script).toContain('observer.observe(railRef.value)')
+    expect(script).toContain('observer.observe(measureRef.value)')
+    expect(script).toContain('mainChips.value.slice(0, visibleCount.value)')
+    expect(script).toContain('!visibleChips.value.includes(chip)')
   })
 
   it('keeps caption material full-width and never stacks blur on its parent card', () => {

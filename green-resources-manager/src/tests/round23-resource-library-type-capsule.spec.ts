@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { type Component, type ComponentPublicInstance } from 'vue'
+import { ref, type Component, type ComponentPublicInstance } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import i18n from '../locales'
@@ -38,7 +38,7 @@ import { TRUSTED_AGGREGATE_PAGE_IDS } from '../composables/useResourceLibraryAgg
 // ---------------------------------------------------------------------------
 // vue-router mock：GRV 与聚合 scope 通过 useRouter/useRoute 读取；测试注入可观察 fake。
 // ---------------------------------------------------------------------------
-interface FakeRouterLike { push: Mock; replace: Mock }
+interface FakeRouterLike { push: Mock; replace: Mock; currentRoute: ReturnType<typeof ref<FakeRouteLike>> }
 interface FakeRouteLike { query: Record<string, unknown>; fullPath: string }
 type RouterState = { fakeRouter: FakeRouterLike | undefined; fakeRoute: FakeRouteLike | undefined }
 const routerState = vi.hoisted((): RouterState => ({ fakeRouter: undefined, fakeRoute: undefined }))
@@ -55,7 +55,7 @@ vi.mock('vue-router', async () => {
 function makeFakeRouter(): FakeRouterLike {
   const push = vi.fn(async (_location: unknown) => undefined)
   const replace = vi.fn(async (_location: unknown) => undefined)
-  return { push, replace }
+  return { push, replace, currentRoute: ref({ query: {}, fullPath: '' }) }
 }
 
 function setFakeRouter(): void {

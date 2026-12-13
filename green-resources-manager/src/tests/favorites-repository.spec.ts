@@ -122,12 +122,29 @@ describe('T1: listFavorites', () => {
     expect(n.pageId).toBe('novels')
   })
 
-  it('videoFolder 表整表排除（不查询、不计 invalid）', () => {
-    insertResourceRow(db, 'videoFolder', 'vf1', makeResourceJson('animation', 'vf1', { isFavorite: true }))
+  it('stars and unstars the registered series without changing episodes or deleting its row', () => {
+    const series = makeResourceJson('animation', 'vf1', { resourcePath: 'synthetic-series' })
+    insertResourceRow(db, 'videoFolder', 'vf1', series)
     insertPageIndex(db, 'anime-series', 'videoFolder', 'vf1')
-    const r = listAll()
-    expect(r.data.items.length).toBe(0)
-    expect(r.data.skippedInvalidRows).toBe(0)
+    insertResourceRow(db, 'video', 'vf1', makeResourceJson('movie', 'vf1'))
+    insertPageIndex(db, 'videos', 'video', 'vf1')
+    const episode = () => db.prepare('SELECT * FROM video WHERE id = ?').get('vf1')
+    const before = episode()
+
+    expect(repo.setFavorite({ resourceType: 'animation', resourceId: 'vf1', isFavorite: true })).toMatchObject({
+      ok: true, data: { resourceType: 'videoFolder', resourceId: 'vf1', isFavorite: true },
+    })
+    expect(listAll().data.items).toEqual([{
+      id: 'vf1', resourceType: 'videoFolder', pageId: 'anime-series',
+      jsonData: { ...series, isFavorite: true },
+    }])
+    expect(listAll({ pageIds: ALL_PAGE_IDS, types: ['videoFolder'] }).data.total).toBe(1)
+    expect(listAll({ pageIds: ALL_PAGE_IDS, types: ['video'] }).data.total).toBe(0)
+    expect(repo.setFavorite({ resourceType: 'videoFolder', resourceId: 'vf1', isFavorite: false }).ok).toBe(true)
+    expect(listAll().data.items).toEqual([])
+    const row = db.prepare('SELECT jsonData FROM videoFolder WHERE id = ?').get('vf1') as { jsonData: string }
+    expect(JSON.parse(row.jsonData)).toEqual(series)
+    expect(episode()).toEqual(before)
   })
 
   it('audio 表 audioFolder 收藏行经 JS 行级身份校验排除并计入 invalid', () => {

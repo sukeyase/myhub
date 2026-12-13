@@ -1,5 +1,6 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -15,18 +16,25 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
+import android.os.Build;
 import android.text.TextUtils;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -95,6 +103,8 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private PlaybackSyncController syncController;
     private int checkpointPositionMs;
     private Rate selectedSpeed = Rate.NORMAL;
+    private boolean boostActive;
+    private boolean boostApplied;
     private Rate appliedSpeed = Rate.NORMAL;
 
     MediaPlaybackView(MobileUi ui, MobileModel model, LanClient.Session session,
@@ -467,6 +477,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             MediaPlayer next = new MediaPlayer();
             player = next;
             appliedSpeed = Rate.NORMAL;
+            boostApplied = false;
             next.setAudioAttributes(audioAttributes);
             if (texture != null) attachSurface(texture);
             next.setOnPreparedListener(ready -> {
@@ -519,7 +530,11 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 showTime(duration);
                 showStatus("", false);
                 renderControls();
-                if (videoChrome != null) videoChrome.setControlsVisible(true);
+                if (videoChrome != null) {
+                    videoChrome.cancelGesture();
+                    videoChrome.setControlsVisible(true);
+                    videoChrome.advanceOnCompletion();
+                }
             });
             next.setOnErrorListener((failed, what, extra) -> {
                 if (failed != player) return true;
@@ -646,6 +661,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
     private void pause() {
         try {
+            if (videoChrome != null) videoChrome.clearBoost();
             player.pause();
             captureCurrentPosition();
             playing = false;
@@ -683,7 +699,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         if (!playing || player == null) return;
         try {
             applySelectedSpeed();
-            if (!scrubbing) {
+            if (!scrubbing && (videoChrome == null || !videoChrome.gesture.seeking())) {
                 int position = player.getCurrentPosition();
                 progress.setProgress(position);
                 showTime(position);
@@ -705,16 +721,23 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     private void applySelectedSpeed() {
-        if (!playing || selectedSpeed == appliedSpeed) return;
+        Rate target = boostActive ? Rate.DOUBLE : selectedSpeed;
+        if (!playing || target == appliedSpeed) return;
         try {
             // A positive PlaybackParams speed can start a paused player.
             if (!player.isPlaying()) return;
             player.setPlaybackParams(new PlaybackParams()
                     .setPitch(1f)
                     .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_FAIL)
-                    .setSpeed(selectedSpeed.value));
-            appliedSpeed = selectedSpeed;
+                    .setSpeed(target.value));
+            appliedSpeed = target;
+            boostApplied = boostActive;
         } catch (IllegalArgumentException | IllegalStateException error) {
+            if (boostActive) {
+                boostActive = false;
+                return;
+            }
+            if (boostApplied) return;
             selectedSpeed = appliedSpeed;
             videoChrome.renderSpeed(selectedSpeed, true);
             Toast.makeText(ui.context, "此视频暂不支持所选倍速。", Toast.LENGTH_SHORT).show();
@@ -966,6 +989,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     private void disposePlayer() {
+        if (videoChrome != null) videoChrome.cancelGesture();
         removeCallbacks(tick);
         removeCallbacks(prepareTimeout);
         MediaPlayer previous = player;
@@ -1059,6 +1083,15 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         return button;
     }
 
+    void cancelVideoGesture() {
+        if (videoChrome != null) videoChrome.cancelGesture();
+    }
+
+    void setVideoQueue(Runnable previous, Runnable next, boolean available, boolean autoAdvance,
+                       CompoundButton.OnCheckedChangeListener onAutoAdvanceChanged) {
+        videoChrome.setQueue(previous, next, available, autoAdvance, onAutoAdvanceChanged);
+    }
+
     private final class VideoChrome {
         private static final int PANEL = 0xF51A1C20;
         private static final int PANEL_BORDER = 0x6672747D;
@@ -1071,6 +1104,22 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         final LinearLayout bottom = ui.column();
         final Button speed;
         final ImageButton fullscreen;
+        final ImageButton previous;
+        final ImageButton next;
+        final Switch autoAdvance = new Switch(ui.context);
+        boolean queueAvailable;
+        Runnable advance;
+        final TextView feedback = ui.text("", 16, Color.WHITE);
+        final VideoGestureState gesture = new VideoGestureState();
+        final Runnable hideFeedback = () -> feedback.setVisibility(GONE);
+        final int slop = ViewConfiguration.get(ui.context).getScaledTouchSlop();
+        GestureDetector detector;
+        int gesturePosition;
+        int previewPosition;
+        int startVolume;
+        float startBrightness;
+        float downX;
+        float downY;
         final VideoSpeedOverlay speedOverlay;
         final AccessibilityManager accessibility = ui.context.getSystemService(AccessibilityManager.class);
         final Runnable hide = () -> {
@@ -1094,6 +1143,14 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             toggleControls.setBackground(surfaceFocus);
             toggleControls.setOnClickListener(view -> setControlsVisible(!controlsVisible));
             chrome.addView(toggleControls, new FrameLayout.LayoutParams(MATCH, MATCH));
+            setupGestureDetector();
+            toggleControls.setOnTouchListener((view, event) -> handleGesture(event));
+            feedback.setGravity(Gravity.CENTER);
+            feedback.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));
+            feedback.setBackground(ui.shape(PANEL, PANEL_BORDER, 14));
+            feedback.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            feedback.setVisibility(GONE);
+            chrome.addView(feedback, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
 
             top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[] { 0xBF000000, Color.TRANSPARENT }));
@@ -1109,6 +1166,15 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             LayoutParams headingParams = new LayoutParams(0, WRAP, 1);
             headingParams.setMarginStart(ui.dp(12));
             top.addView(heading, headingParams);
+            autoAdvance.setText("连播");
+            autoAdvance.setContentDescription("自动播放下一个视频");
+            autoAdvance.setTextColor(Color.WHITE);
+            autoAdvance.setSwitchPadding(ui.dp(8));
+            autoAdvance.setPaddingRelative(ui.dp(8), 0, ui.dp(8), 0);
+            autoAdvance.setMinHeight(target);
+            autoAdvance.setGravity(Gravity.CENTER_VERTICAL);
+            autoAdvance.setVisibility(GONE);
+            top.addView(autoAdvance, new LayoutParams(WRAP, target));
             chrome.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
 
             status.setGravity(Gravity.CENTER);
@@ -1128,6 +1194,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             playback.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, Color.WHITE, 14));
             playback.setImageTintList(ColorStateList.valueOf(Color.WHITE));
             transport.addView(playback, new LayoutParams(target, target));
+            previous = queueButton(Icon.BACK, "上一个视频");
+            next = queueButton(Icon.NEXT, "下一个视频");
+            transport.addView(previous, new LayoutParams(target, target));
+            transport.addView(next, new LayoutParams(target, target));
             times.setTextColor(Color.WHITE);
             times.setMaxLines(2);
             times.setEllipsize(TextUtils.TruncateAt.END);
@@ -1155,14 +1225,228 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             setControlsVisible(true);
         }
 
+        private ImageButton queueButton(Icon icon, String label) {
+            ImageButton button = playerButton(() -> {}, Color.TRANSPARENT, Color.WHITE);
+            button.setImageDrawable(icon.drawable(ui.context, ui.dp(20)));
+            button.setContentDescription(label);
+            return button;
+        }
+
+        void setQueue(Runnable before, Runnable after, boolean available, boolean enabled,
+                      CompoundButton.OnCheckedChangeListener onAutoAdvanceChanged) {
+            bindQueueButton(previous, before);
+            bindQueueButton(next, after);
+            queueAvailable = available;
+            advance = after;
+            autoAdvance.setOnCheckedChangeListener(null);
+            autoAdvance.setChecked(enabled);
+            autoAdvance.setOnCheckedChangeListener(onAutoAdvanceChanged);
+            autoAdvance.setVisibility(landscape && queueAvailable ? VISIBLE : GONE);
+        }
+
+        void advanceOnCompletion() {
+            if (autoAdvance.isChecked() && advance != null) advance.run();
+        }
+
+        private void bindQueueButton(ImageButton button, Runnable action) {
+            button.setOnClickListener(action == null ? null : view -> action.run());
+            button.setVisibility(landscape && action != null ? VISIBLE : GONE);
+        }
+
         void setFullscreen(boolean landscape, boolean canRotate) {
+            cancelGesture();
             this.landscape = landscape;
             fullscreen.setImageResource(landscape ? R.drawable.myhub_fullscreen_exit
                     : R.drawable.myhub_fullscreen_enter);
             fullscreen.setContentDescription(landscape ? "退出全屏" : "全屏播放");
             fullscreen.setVisibility(canRotate ? VISIBLE : GONE);
+            previous.setVisibility(landscape && previous.hasOnClickListeners() ? VISIBLE : GONE);
+            next.setVisibility(landscape && next.hasOnClickListeners() ? VISIBLE : GONE);
+            autoAdvance.setVisibility(landscape && queueAvailable ? VISIBLE : GONE);
             speedOverlay.setLandscape(landscape);
             setControlsVisible(controlsVisible);
+        }
+
+        private void setupGestureDetector() {
+            detector = new GestureDetector(ui.context, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onDown(MotionEvent event) {
+                    return true;
+                }
+
+                @Override
+                public boolean onSingleTapConfirmed(MotionEvent event) {
+                    if (!released && !suspended) toggleControls.performClick();
+                    return true;
+                }
+
+                @Override
+                public boolean onDoubleTap(MotionEvent event) {
+                    gesture.doubleTap();
+                    float fraction = event.getX() / Math.max(1, toggleControls.getWidth());
+                    if (fraction >= 1f / 3 && fraction <= 2f / 3) {
+                        togglePlayback();
+                        indicate(playing || preparing ? "播放" : "暂停", false);
+                    } else if (canSeek()) {
+                        boolean forward = fraction > 0.5f;
+                        finishSeek(boundPosition(currentGesturePosition() + (forward ? 10000L : -10000L)));
+                        indicate(forward ? "+10 秒" : "−10 秒", false);
+                    }
+                    return true;
+                }
+
+                @Override
+                public void onLongPress(MotionEvent event) {
+                    if (!playing || !gesture.boost()) return;
+                    boostActive = true;
+                    applySelectedSpeed();
+                    if (boostActive) indicate("2×", true);
+                }
+            });
+        }
+
+        private boolean handleGesture(MotionEvent event) {
+            if (accessibility != null && accessibility.isTouchExplorationEnabled()) {
+                if (gesture.active()) cancelGesture();
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = event.getX();
+                    downY = event.getY();
+                    gesture.begin(downX, downY);
+                    gesturePosition = currentGesturePosition();
+                    previewPosition = -1;
+                    startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    startBrightness = window().getAttributes().screenBrightness;
+                    if (startBrightness < 0) {
+                        startBrightness = android.provider.Settings.System.getInt(
+                                ui.context.getContentResolver(),
+                                android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f;
+                    }
+                    frame.removeCallbacks(hide);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (gesture.active()) updateGesture(event);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    boolean seekOnLift = gesture.end() == VideoGestureState.Mode.SEEK && canSeek();
+                    clearBoost();
+                    if (seekOnLift && previewPosition >= 0) finishSeek(previewPosition);
+                    fadeFeedback();
+                    scheduleHide();
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    cancelGesture();
+                    return true;
+                default:
+                    break;
+            }
+            detector.onTouchEvent(event);
+            return true;
+        }
+
+        private void updateGesture(MotionEvent event) {
+            int width = Math.max(1, toggleControls.getWidth());
+            int height = Math.max(1, toggleControls.getHeight());
+            float vertical = (downY - event.getY()) / height;
+            switch (gesture.move(event.getX(), event.getY(), width, slop)) {
+                case SEEK:
+                    if (canSeek()) {
+                        previewPosition = boundPosition(gesturePosition
+                                + Math.round((event.getX() - downX) / width * Math.min(duration, 120000)));
+                        progress.setProgress(previewPosition);
+                        showTime(previewPosition);
+                        indicate(formatTime(previewPosition) + " / " + formatTime(duration), true);
+                    }
+                    break;
+                case BRIGHTNESS:
+                    Window window = window();
+                    WindowManager.LayoutParams attributes = window.getAttributes();
+                    attributes.screenBrightness = Math.max(0.01f, Math.min(1f, startBrightness + vertical));
+                    window.setAttributes(attributes);
+                    indicate("亮度 " + Math.round(attributes.screenBrightness * 100) + "%", true);
+                    break;
+                case VOLUME:
+                    int stream = AudioManager.STREAM_MUSIC;
+                    int maximum = audioManager.getStreamMaxVolume(stream);
+                    int minimum = Build.VERSION.SDK_INT >= 28 ? audioManager.getStreamMinVolume(stream) : 0;
+                    int target = Math.max(minimum, Math.min(maximum,
+                            startVolume + Math.round(vertical * (maximum - minimum))));
+                    if (target != audioManager.getStreamVolume(stream)) {
+                        audioManager.setStreamVolume(stream, target, 0);
+                    }
+                    int current = audioManager.getStreamVolume(stream);
+                    int percent = maximum > minimum ? 100 * (current - minimum) / (maximum - minimum) : 0;
+                    indicate("音量 " + percent + "%", true);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private Window window() {
+            return ((Activity) ui.context).getWindow();
+        }
+
+        private boolean canSeek() {
+            return player != null && !preparing && duration > 0;
+        }
+
+        private int currentGesturePosition() {
+            if (canSeek()) {
+                try {
+                    return player.getCurrentPosition();
+                } catch (IllegalStateException ignored) {
+                    // Fall back to the last confirmed position.
+                }
+            }
+            return checkpointPositionMs;
+        }
+
+        private int boundPosition(long position) {
+            return (int) Math.max(0, Math.min(position, duration - 1L));
+        }
+
+        private void finishSeek(int position) {
+            seek(position);
+            progress.setProgress(checkpointPositionMs);
+            showTime(checkpointPositionMs);
+        }
+
+        private void indicate(String message, boolean held) {
+            feedback.setText(message);
+            feedback.setVisibility(VISIBLE);
+            frame.removeCallbacks(hideFeedback);
+            if (!held) fadeFeedback();
+        }
+
+        private void fadeFeedback() {
+            frame.removeCallbacks(hideFeedback);
+            frame.postDelayed(hideFeedback, 700);
+        }
+
+        private void clearBoost() {
+            if (!boostActive) return;
+            boostActive = false;
+            applySelectedSpeed();
+        }
+
+        void cancelGesture() {
+            boolean seeking = gesture.end() == VideoGestureState.Mode.SEEK;
+            clearBoost();
+            if (seeking && duration > 0) {
+                progress.setProgress(checkpointPositionMs);
+                showTime(checkpointPositionMs);
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            detector.onTouchEvent(cancel);
+            cancel.recycle();
+            frame.removeCallbacks(hideFeedback);
+            hideFeedback.run();
+            scheduleHide();
         }
 
         private void styleScrubber() {
@@ -1228,7 +1512,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         }
 
         private boolean canAutoHide() {
-            return controlsVisible && playing && !scrubbing && speedOverlay.getVisibility() != VISIBLE
+            return controlsVisible && playing && !gesture.active() && !scrubbing && speedOverlay.getVisibility() != VISIBLE
                     && (accessibility == null || !accessibility.isTouchExplorationEnabled());
         }
 

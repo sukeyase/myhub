@@ -36,6 +36,7 @@ const storageBindingHandlers = require('./ipc/storage-binding-handlers')
 const importScannerHandlers = require('./ipc/import-scanner-handlers')
 const resourceFolderHandlers = require('./ipc/resource-folder-handlers')
 const favoritesHandlers = require('./ipc/favorites-handlers')
+const { publishResourceNameChanged } = require('./ipc/resource-name-commit-events')
 const categoryHandlers = require('./ipc/category-handlers')
 const mediaGroupHandlers = require('./ipc/media-group-handlers')
 const searchHandlers = require('./ipc/search-handlers')
@@ -160,6 +161,8 @@ let databaseSnapshotControl = null
 const { createApplicationExitCoordinator } = require('./services/application-exit')
 const applicationExit = createApplicationExitCoordinator({
   getWindow: () => mainWindowModule.getMainWindow(),
+  isRendererUnavailable: window => mainWindowModule.getRendererRecovery?.(window)?.isUnavailable(),
+  promptUnavailable: (window, kind) => mainWindowModule.getRendererRecovery?.(window)?.ask(kind),
   stopServices: async (attemptContext) => {
     if (!attemptContext || typeof attemptContext.attemptId !== 'string' ||
         !['quit', 'restore'].includes(attemptContext.kind)) return { ok: false }
@@ -192,23 +195,26 @@ const applicationExit = createApplicationExitCoordinator({
     return gameProcess.abortApplicationExit(attemptId, code)
   },
   quit: () => app.quit(),
-  notifyFailure: (code) => {
+  notifyFailure: (code, { discardedRenderer = false } = {}) => {
     console.error('[Main] Application exit kept open:', code)
     const servicesMayBeStopped = ['EXIT_SERVICE_FAILED', 'EXIT_SERVICE_TIMEOUT', 'EXIT_RESUME_FAILED', 'EXIT_RESTORE_FAILED', 'EXIT_RESTORE_RECOVERY_REQUIRED'].includes(code)
     const gameSessionBusy = code === 'EXIT_GAME_SESSION_BUSY'
     const restoreNeedsRecovery = code === 'EXIT_RESTORE_RECOVERY_REQUIRED'
     const retryAvailable = servicesMayBeStopped || gameSessionBusy
+    const detail = restoreNeedsRecovery
+      ? '恢复或重启请求未能安全完成或撤销。后台服务可能已经停止；请保持应用打开，检查测试配置目录后再处理，避免重复安排重启。'
+      : gameSessionBusy
+      ? '游戏仍在运行、启动中或有统计尚未完成保存。请结束游戏或等待统计保存后重试恢复。'
+      : servicesMayBeStopped
+      ? '后台服务未能确认全部停止。数据库快照和归档功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
+      : '请检查保存状态后重试退出。'
     const options = {
       type: 'warning',
       title: '暂时无法退出',
       message: '退出尚未完成，应用已保持打开。',
-      detail: restoreNeedsRecovery
-        ? '恢复或重启请求未能安全完成或撤销。后台服务可能已经停止；请保持应用打开，检查测试配置目录后再处理，避免重复安排重启。'
-        : gameSessionBusy
-        ? '游戏仍在运行、启动中或有统计尚未完成保存。请结束游戏或等待统计保存后重试恢复。'
-        : servicesMayBeStopped
-        ? '退出前的保存已完成，但后台服务未能确认全部停止。数据库快照和归档功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
-        : '未丢弃待保存的数据。请检查保存状态后重试退出。',
+      detail: discardedRenderer || code === 'EXIT_RENDERER_UNAVAILABLE'
+        ? `${detail} 尚未确认写入的数据可能丢失。`
+        : detail,
       buttons: restoreNeedsRecovery ? ['保持打开'] : retryAvailable ? ['重试退出', '保持打开'] : ['确定'],
       defaultId: retryAvailable && !restoreNeedsRecovery ? 1 : 0,
       cancelId: retryAvailable && !restoreNeedsRecovery ? 1 : 0,
@@ -252,6 +258,14 @@ const windowsRestoreRequests = windowsRestoreEntry
 const restoreRequests = windowsRestoreEntry ? windowsRestoreRequests : syntheticRestoreRequests
 mainWindowModule.setApplicationExitCoordinator(applicationExit)
 app.on('before-quit', applicationExit.beforeQuit)
+secureHandle(ipcMain, 'app-exit-ready', event => {
+  const window = mainWindowModule.getMainWindow()
+  if (!window || window.isDestroyed() || event.sender !== window.webContents) {
+    return { ok: false, code: 'UNAUTHORIZED' }
+  }
+  mainWindowModule.getRendererRecovery?.(window)?.markSubscribed()
+  return { ok: true }
+}, { allowedRoles: ['main'] })
 secureHandle(ipcMain, 'app-exit-response', (event, response) => {
   const result = applicationExit.respond(event, response)
   if (
@@ -594,6 +608,7 @@ if (!gotTheLock) {
       appPath: app.getAppPath(),
       indexPath: path.join(app.getAppPath(), 'dist', 'index.html'),
       BrowserWindow,
+      dialog,
       repo: require('./database/resource-folder-repository'),
     })
 
@@ -701,7 +716,8 @@ if (!gotTheLock) {
     }, { allowedRoles: ['main', 'folder'] })
     
     // 保存资源到数据库
-    secureHandle(ipcMain, 'sqlite-save-resource', (event, resourceType, resource) => sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted))
+    secureHandle(ipcMain, 'sqlite-save-resource', (event, resourceType, resource, expectedName) =>
+      sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted, publishResourceNameChanged, expectedName))
     
     // 添加资源到页面索引
     secureHandle(ipcMain, 'sqlite-add-resource-to-page', (event, pageId, resourceType, resourceIdOrCandidate) => sqlite.addResourceToPage(pageId, resourceType, resourceIdOrCandidate, notifyResourceTagsCommitted))
@@ -881,7 +897,7 @@ if (!gotTheLock) {
 app.on('window-all-closed', () => {
   // 在 macOS 上，除非用户用 Cmd + Q 确定地退出，
   // 否则绝大部分应用及其菜单栏会保持激活
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && !applicationExit.isQuitting()) {
     app.quit()
   }
 })
@@ -893,7 +909,11 @@ app.on('child-process-gone', (event, details) => {
     const msg = '检测到 GPU 进程崩溃，已启用稳定化标志。如仍复现，可使用 GRM_DISABLE_GPU=1 重新启动以禁用 GPU。'
     const mainWindow = mainWindowModule.getMainWindow()
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('gpu-crashed', { message: msg, details })
+      const contents = mainWindow.webContents
+      if (!contents.isDestroyed() && !contents.isCrashed() &&
+          !mainWindowModule.getRendererRecovery?.(mainWindow)?.isUnavailable()) {
+        contents.send('gpu-crashed', { message: msg, details })
+      }
     }
   }
 })

@@ -115,6 +115,7 @@ function makeElectronApi() {
     openFileFolder: vi.fn(async () => ({ success: true })),
     openResourceWith,
     mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
+    onMediaGroupsChanged: vi.fn(() => () => undefined),
     recommendQuery: vi.fn(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
   }
   return gapi
