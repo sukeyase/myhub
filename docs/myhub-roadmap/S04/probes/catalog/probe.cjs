@@ -239,6 +239,72 @@ function catalogChecks({ root, click, evaluate, step, until, verify, visible }) 
     })
   }
 
+  async function idleSelection(win, minutes) {
+    return evaluate(win, minutes => {
+      const select = document.querySelector('#private-idle')
+      const save = document.querySelector('#private-idle-save')
+      return [select, save].every(control => control?.getClientRects().length > 0 && !control.disabled) &&
+        select.value === String(minutes)
+    }, minutes)
+  }
+
+  async function saveIdle(win) {
+    await until(() => idleSelection(win, 5))
+    verify(await evaluate(win, () => {
+      const select = document.querySelector('#private-idle')
+      select.value = '15'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return select.value === '15' && !document.querySelector('#status').textContent.includes('已保存')
+    }))
+    await commitIdle(win)
+    verify(await idleSelection(win, 15))
+  }
+
+  async function commitIdle(win) {
+    verify(await click(win, '#private-idle-save'))
+    await until(() => evaluate(win, () => document.querySelector('#status').textContent.includes('已保存')))
+  }
+
+  async function expireIdle(win) {
+    let closed
+    let started
+    await step('PRIVATE_IDLE_ONE_MINUTE_UI', async () => {
+      await idleRestored(win)
+      verify(await evaluate(win, () => {
+        const select = document.querySelector('#private-idle')
+        select.value = '1'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        return select.value === '1' && !document.querySelector('#status').textContent.includes('已保存')
+      }))
+      closed = new Promise(resolve => win.once('closed', () => resolve(performance.now())))
+      started = performance.now()
+      await commitIdle(win)
+      verify(await idleSelection(win, 1))
+    })
+    await step('PRIVATE_IDLE_CLOSED_60_TO_70_SECONDS', async () => {
+      // Observe the main-process event without sending activity or polling the renderer.
+      const elapsed = (await closed) - started
+      verify(elapsed >= 59_999 && elapsed <= 70_000 && win.isDestroyed())
+    })
+  }
+
+  async function idleLocked(win, attempt = 1) {
+    verify(await evaluate(win, async minutes => {
+      const api = window.privateLibrary
+      const result = await api.setIdleMinutes(minutes)
+      const state = await api.status()
+      return result?.ok === false && result.code === 'PRIVATE_LOCKED' &&
+        Object.keys(result).sort().join(',') === 'code,ok' &&
+        state.ok === true && state.unlocked === false && !('idleMinutes' in state) &&
+        ['#private-idle', '#private-idle-save'].every(selector =>
+          document.querySelector(selector)?.getClientRects().length === 0)
+    }, attempt))
+  }
+
+  async function idleRestored(win) {
+    await until(() => idleSelection(win, 15))
+  }
+
   async function rejectedWhileLocked(win) {
     verify(await evaluate(win, async previous => {
       const tools = window.privateLibrary.catalogTools
@@ -311,7 +377,7 @@ function catalogChecks({ root, click, evaluate, step, until, verify, visible }) 
     verify(incognitoRetained === true)
   }
 
-  return { exercise, rejectedWhileLocked, reopen, ordinary, verifyIncognitoRetention }
+  return { exercise, saveIdle, idleLocked, idleRestored, expireIdle, idleSelection, rejectedWhileLocked, reopen, ordinary, verifyIncognitoRetention }
 }
 
 function probeSource() {
@@ -319,7 +385,8 @@ function probeSource() {
   for (const [anchor, replacement] of [
     ["let stage = 'OWNERSHIP'", `let stage = 'OWNERSHIP'
 const catalog = require('./probe.cjs').catalogChecks({ root, click, evaluate, step, until, verify, visible })`],
-    ['await importChecks.exercise(privateWin, wiring.url)', `await importChecks.exercise(privateWin, wiring.url)
+    ['await importChecks.exercise(privateWin, wiring.url)', `await step('PRIVATE_IDLE_SAVE_UI', () => catalog.saveIdle(privateWin))
+  await importChecks.exercise(privateWin, wiring.url)
   await step('MANAGED_COVER_IMPORT_UI', () => importChecks.importCover(privateWin, wiring.url))
   await catalog.exercise(privateWin)
   await catalog.ordinary(win)`],
@@ -327,8 +394,10 @@ const catalog = require('./probe.cjs').catalogChecks({ root, click, evaluate, st
       `await step('HOST_REOPEN_LOCKED', async () => {
     privateWin = await open('unlock')
     await catalog.rejectedWhileLocked(privateWin)
-  })`],
-    ["await step('IMPORT_REOPENED_LIST', async () => {", `await step('PRIVATE_CATALOG_REOPEN_UI', () => catalog.reopen(privateWin))
+  })
+  await step('PRIVATE_IDLE_LOCKED', () => catalog.idleLocked(privateWin))`],
+    ["await step('IMPORT_REOPENED_LIST', async () => {", `await step('PRIVATE_IDLE_REOPEN_UI', () => catalog.idleRestored(privateWin))
+  await step('PRIVATE_CATALOG_REOPEN_UI', () => catalog.reopen(privateWin))
   await step('PRIVATE_CATALOG_LOCK_UI', async () => {
     verify(await visible(privateWin, 'lock'))
     verify(await click(privateWin, '#lock'))
@@ -337,9 +406,30 @@ const catalog = require('./probe.cjs').catalogChecks({ root, click, evaluate, st
     privateWin = await open('unlock')
     await catalog.rejectedWhileLocked(privateWin)
   })
+  await step('PRIVATE_IDLE_RELOCKED', () => catalog.idleLocked(privateWin))
   await unlock(privateWin, password)
+  await step('PRIVATE_IDLE_RESTORED_UI', () => catalog.idleRestored(privateWin))
   await step('IMPORT_REOPENED_LIST', async () => {`],
     ["}\n\nasync function main() {", `  await step('PRIVATE_CATALOG_INCOGNITO_REFRESH', catalog.verifyIncognitoRetention)
+  if (process.env.S04_IDLE_EXPIRY === '1') {
+    watchdog.refresh()
+    await step('PRIVATE_IDLE_EXPIRY_OPEN', async () => { privateWin = await open('unlock') })
+    await unlock(privateWin, password)
+    await catalog.expireIdle(privateWin)
+    await step('PRIVATE_IDLE_EXPIRED_LOCKED', async () => {
+      await contentIsolated()
+      privateWin = await open('unlock')
+      await catalog.idleLocked(privateWin, 15)
+      await catalog.rejectedWhileLocked(privateWin)
+    })
+    await unlock(privateWin, password)
+    await step('PRIVATE_IDLE_ONE_MINUTE_RESTORED', async () => {
+      await until(() => catalog.idleSelection(privateWin, 1))
+      verify(await click(privateWin, '#lock'))
+      await until(() => privateWin.isDestroyed())
+      await contentIsolated()
+    })
+  }
 }
 
 async function main() {`],

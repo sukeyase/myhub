@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppButton from '../common/AppButton.vue'
 import AppSegmentedControl from '../common/AppSegmentedControl.vue'
 import LibrarySourceRules from './LibrarySourceRules.vue'
@@ -12,94 +12,142 @@ const groups = ref<{ label: string; count: number }[]>([])
 const items = ref<ReviewItem[]>([])
 const page = ref(1)
 const total = ref(0)
-const busy = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const updatingRules = ref(false)
+const locked = computed(() => saving.value || updatingRules.value)
+const busy = computed(() => loading.value || locked.value)
+const loadFailed = ref(false)
+const eligible = computed(() => items.value.filter(item => item.classification === 'general' && !item.confirmed))
+let groupPage = 1
 const error = ref('')
 const chosen = ref<string[]>([])
 const confirmOpen = ref(false)
 const itemKey = (item: ReviewItem) => JSON.stringify([item.type, item.id])
 const groupOptions = computed(() => ([
-  { value: 'directory' as const, label: '目录', disabled: busy.value },
-  { value: 'type' as const, label: '类型', disabled: busy.value },
-  { value: 'batch' as const, label: '导入批次', disabled: busy.value },
+  { value: 'directory' as const, label: '目录', disabled: locked.value },
+  { value: 'type' as const, label: '类型', disabled: locked.value },
+  { value: 'batch' as const, label: '导入批次', disabled: locked.value },
 ]))
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 25)))
+const pageCount = computed(() => Math.max(1, Math.min(100000, Math.ceil(total.value / 25))))
 let responseVersion = 0
 
-async function load() {
-  const request = ++responseVersion
+function clearPage() {
+  responseVersion++
+  chosen.value = []
+  confirmOpen.value = false
   error.value = ''
-  busy.value = true
+  loadFailed.value = false
+  groups.value = []
+  items.value = []
+  total.value = 0
+  loading.value = false
+}
+
+async function load(): Promise<void> {
+  clearPage()
+  const request = responseVersion
+  loading.value = true
   try {
     const result = await window.electronAPI?.libraryReviewList?.({
       group: group.value, page: page.value, label: selectedGroup.value,
     })
     if (request !== responseVersion) return
     if (!result?.ok) {
-      error.value = '无法读取本页，请重试。'
+      loadFailed.value = true
       return
+    }
+    total.value = result.total
+    if (page.value > pageCount.value) {
+      page.value = pageCount.value
+      return load()
     }
     groups.value = result.groups
     items.value = result.items
-    total.value = result.total
   } catch {
-    if (request === responseVersion) error.value = '无法读取本页，请重试。'
+    if (request === responseVersion) loadFailed.value = true
   } finally {
-    if (request === responseVersion) busy.value = false
+    if (request === responseVersion) loading.value = false
   }
 }
 
 function selectGroup(label?: string) {
-  chosen.value = []
-  confirmOpen.value = false
+  if (locked.value) return
+  if (label !== undefined) groupPage = page.value
   selectedGroup.value = label
-  page.value = 1
+  page.value = label === undefined ? groupPage : 1
   void load()
+}
+
+function changeView(next: ReviewGroup) {
+  if (locked.value) return
+  group.value = next
+  groupPage = 1
+  selectGroup()
 }
 
 function movePage(offset: number) {
-  chosen.value = []
-  confirmOpen.value = false
-  page.value += offset
+  const next = page.value + offset
+  if (busy.value || next < 1 || next > pageCount.value) return
+  page.value = next
   void load()
 }
 
+function ruleUpdate(pending: boolean) {
+  updatingRules.value = pending
+  if (pending) clearPage()
+  else void load()
+}
+
 async function action(state: 'active' | 'skipped' | 'completed') {
-  busy.value = true
+  if (busy.value) return
+  const request = responseVersion
+  saving.value = true
   error.value = ''
   try {
     const result = await changeLibraryReview(state)
+    if (request !== responseVersion) return
     if (result?.ok === false && result.code === 'UNCONFIRMED_RECORDS') error.value = '仍有未确认或受保护的记录。你可以继续检查，也可以跳过并保留未隔离状态。'
     else if (!result?.ok) error.value = '无法更新资料库预检状态，请重试。'
   } catch {
-    error.value = '无法更新资料库预检状态，请重试。'
+    if (request === responseVersion) error.value = '无法更新资料库预检状态，请重试。'
   } finally {
-    busy.value = false
+    if (request === responseVersion) saving.value = false
   }
 }
 
 async function confirm() {
-  const selected = items.value.filter(item => chosen.value.includes(itemKey(item)))
+  if (!confirmOpen.value || busy.value) return
+  const request = responseVersion
+  const selected = eligible.value.filter(item => chosen.value.includes(itemKey(item)))
     .map(({ id, type }) => ({ id, type }))
   if (!selected.length) return
-  busy.value = true
+  saving.value = true
   error.value = ''
+  let message = ''
   try {
     const result = await window.electronAPI?.libraryReviewConfirm?.({
       items: selected, acknowledged: true,
     })
-    if (result?.ok) {
-      chosen.value = []
-      confirmOpen.value = false
-      await load()
-    } else error.value = '这条记录已变化或当前无法确认为普通内容。'
+    if (!result?.ok) message = '这条记录已变化或当前无法确认为普通内容。'
   } catch {
-    error.value = '无法保存确认，请重试。'
+    message = '无法保存确认，请重试。'
   } finally {
-    busy.value = false
+    if (request === responseVersion) {
+      saving.value = false
+      void load()
+      error.value = message
+    }
   }
 }
 
-onMounted(() => { if (props.state === 'active') void load() })
+watch(() => props.state, state => {
+  saving.value = false
+  updatingRules.value = false
+  if (state === 'active') changeView('directory')
+  else clearPage()
+}, { immediate: true })
+onBeforeUnmount(() => { responseVersion++ })
 </script>
 
 <template>
@@ -111,17 +159,29 @@ onMounted(() => { if (props.state === 'active') void load() })
     <template v-if="state === 'active'">
       <div class="library-review__views">
         <AppSegmentedControl :model-value="group" :options="groupOptions" aria-label="分组方式"
-          @update:model-value="group = $event; selectGroup()" />
-        <AppButton v-if="selectedGroup !== undefined" :disabled="busy" @click="selectGroup()">返回分组</AppButton>
+          @update:model-value="changeView" />
+        <AppButton v-if="selectedGroup !== undefined" :disabled="locked" @click="selectGroup()">返回分组</AppButton>
       </div>
       <section class="library-review__list" aria-label="本页旧记录" :aria-busy="busy">
-        <ul v-if="selectedGroup === undefined">
+        <p v-if="loading || updatingRules" role="status">{{ updatingRules ? '正在更新来源规则…' : '正在读取第 ' + page + ' 页…' }}</p>
+        <div v-else-if="loadFailed">
+          <p role="alert">无法读取第 {{ page }} 页，请重试。</p>
+          <AppButton @click="load">重试本页</AppButton>
+        </div>
+        <p v-else-if="!total" role="status">{{ selectedGroup === undefined ? '没有旧记录。' : '此分组没有旧记录。' }}</p>
+        <ul v-else-if="selectedGroup === undefined">
           <li v-for="entry in groups" :key="entry.label">
             <AppButton :disabled="busy" @click="selectGroup(entry.label)">{{ entry.label }}（{{ entry.count }}）</AppButton>
           </li>
         </ul>
         <template v-else>
           <h2>{{ selectedGroup }}</h2>
+          <div class="library-review__views">
+            <span role="status">本页待确认 {{ eligible.length }} 项</span>
+            <AppButton v-if="eligible.length" :disabled="busy || confirmOpen || chosen.length === eligible.length"
+              @click="chosen = eligible.map(itemKey)">全选本页待确认项</AppButton>
+            <AppButton v-if="chosen.length" :disabled="busy || confirmOpen" @click="chosen = []">取消选择</AppButton>
+          </div>
           <ul>
             <li v-for="item in items" :key="itemKey(item)">
               <label v-if="item.classification === 'general' && !item.confirmed">
@@ -137,8 +197,7 @@ onMounted(() => { if (props.state === 'active') void load() })
             </li>
           </ul>
         </template>
-        <p v-if="busy" role="status">正在处理…</p>
-        <p v-else-if="total === 0">此分组没有旧记录。</p>
+        <p v-if="saving" role="status">正在处理…</p>
       </section>
       <div v-if="chosen.length" class="library-review__confirmation">
         <template v-if="confirmOpen">
@@ -153,7 +212,7 @@ onMounted(() => { if (props.state === 'active') void load() })
         <span>第 {{ page }} / {{ pageCount }} 页</span>
         <AppButton :disabled="busy || page === pageCount" @click="movePage(1)">下一页</AppButton>
       </nav>
-      <LibrarySourceRules @changed="selectGroup()" />
+      <LibrarySourceRules :disabled="saving" @updating="ruleUpdate" />
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
     <footer>

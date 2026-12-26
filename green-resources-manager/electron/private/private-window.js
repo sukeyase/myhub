@@ -7,7 +7,8 @@ const { createPrivateSession, clearPrivateSession } = require('./private-session
 
 const CHANNEL = 'private-library:request'
 const TITLE = '资源管理器'
-const DEFAULT_IDLE_TIMEOUT = 5 * 60 * 1000
+const { DEFAULT_MINUTES, validMinutes, readIdleMinutes, saveIdleMinutes } = require('./idle-preferences')
+const DEFAULT_IDLE_TIMEOUT = DEFAULT_MINUTES * 60_000
 const LOCKED = Object.freeze({ ok: false, code: 'PRIVATE_LOCKED' })
 const BUSY = Object.freeze({ ok: false, code: 'PRIVATE_BUSY' })
 const ERRORS = new Set([
@@ -69,7 +70,6 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
   let generation = 0
   let pending = false
   let disposed = false
-  let timeoutMs = DEFAULT_IDLE_TIMEOUT
 
   function lock(reason = 'manual', replaceWindow = false) {
     const context = current
@@ -78,6 +78,7 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
     current = null
     generation += 1
     context.phase = 'revoked'
+    context.idleMinutes = DEFAULT_MINUTES
     safely(() => context.backupAbort?.abort())
     safely(() => context.catalog?.dispose())
     revokeImport(context)
@@ -105,27 +106,33 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
     }
   }
 
+  // Queued IPC may run before an overdue timer after the main thread was busy.
+  function expired(context, now = performance.now()) {
+    if (context !== current) return true
+    if (context.deadline === undefined || now < context.deadline) return false
+    lock('idle')
+    return true
+  }
+
   function isAuthorized(event, context) {
     if (disposed || !context || context !== current || context.generation !== generation) return false
     try {
       const frame = event.senderFrame
-      return event.sender === context.contents && frame === context.contents.mainFrame && frame.url === entryURL
+      return event.sender === context.contents && frame === context.contents.mainFrame && frame.url === entryURL && !expired(context)
     } catch {
       return false
     }
   }
 
   function renewIdle(context) {
+    const now = performance.now()
+    if (expired(context, now)) return false
+    const timeoutMs = context.idleMinutes * 60_000
+    context.deadline = now + timeoutMs
     clearTimeout(context.timer)
     context.timer = setTimeout(() => {
       if (context === current) lock('idle')
     }, timeoutMs)
-  }
-
-  function setIdleTimeoutMs(value) {
-    if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) return false
-    timeoutMs = value
-    if (current) renewIdle(current)
     return true
   }
 
@@ -168,7 +175,7 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
 
   function open(maintenanceNotice) {
     if (disposed || pending || !canEnter()) return false
-    if (current) {
+    if (current && !expired(current)) {
       if (current.ready) current.window.focus()
       return true
     }
@@ -201,18 +208,17 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
           navigateOnDragDrop: false
         }
       })
-      const context = { window, contents: window.webContents, session, generation: ++generation, phase: 'locked', maintenanceNotice }
+      const context = { window, contents: window.webContents, session, generation: ++generation, phase: 'locked', idleMinutes: DEFAULT_MINUTES, maintenanceNotice }
       current = context
       configureWindow(context)
       Promise.resolve(window.loadURL(entryURL)).then(() => {
-        if (context !== current) return
+        if (expired(context)) return
         if (!canEnter()) {
           lock('unavailable')
           return
         }
         context.ready = true
-        renewIdle(context)
-        window.show()
+        if (renewIdle(context)) window.show()
       }).catch(() => {
         if (context === current) lock('load-failed')
       })
@@ -319,7 +325,7 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
         context.phase = 'maintenance'
         context.replaceAfterMaintenance = true
         disarm = maintenance.arm(abort.signal, () => revokeImport(context), () => {
-          if (context !== current || !canEnter()) {
+          if (expired(context) || !canEnter()) {
             if (context === current) lock('unavailable')
             throw Object.assign(new Error('PRIVATE_LOCKED'), { code: 'PRIVATE_LOCKED' })
           }
@@ -370,13 +376,13 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
       lock('unavailable')
       return LOCKED
     }
+    if (expired(context)) return LOCKED
     if (operation === 'lock') {
       lock('manual')
       return LOCKED
     }
     if (operation === 'activity') {
-      renewIdle(context)
-      return { ok: true }
+      return renewIdle(context) ? { ok: true } : LOCKED
     }
     if (operation === 'importCancel' && context.phase === 'unlocked' && context.importContext) {
       try {
@@ -386,6 +392,18 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
       }
     }
     if (pending) return BUSY
+    if (operation === 'setIdleMinutes') {
+      if (context.phase !== 'unlocked') return LOCKED
+      if (extra.length || !validMinutes(payload)) return { ok: false, code: 'PRIVATE_INVALID_INPUT' }
+      try {
+        saveIdleMinutes(store, payload)
+      } catch (error) {
+        return expired(context) ? LOCKED : rejected(error)
+      }
+      if (!isAuthorized(event, context)) return LOCKED
+      context.idleMinutes = payload
+      return renewIdle(context) ? { ok: true } : LOCKED
+    }
     if (operation === 'catalogTools') {
       if (extra.length || context.phase !== 'unlocked' || !createCatalog || !context.libraryId) return LOCKED
       if (!context.catalog && payload?.action !== 'session') return LOCKED
@@ -394,7 +412,7 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
         window: context.window,
         libraryId: context.libraryId,
         assertCurrent() {
-          if (context !== current || context.generation !== generation || context.phase !== 'unlocked' ||
+          if (expired(context) || context.generation !== generation || context.phase !== 'unlocked' ||
               context.window.isDestroyed() || context.contents.mainFrame !== frame) {
             throw Object.assign(new Error(LOCKED.code), { code: LOCKED.code })
           }
@@ -473,7 +491,7 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
             window: context.window,
             signal: context.abort.signal,
             assertCurrent() {
-              if (context !== current || context.generation !== generation || context.abort.signal.aborted
+              if (expired(context) || context.generation !== generation || context.abort.signal.aborted
                 || !['unlocked', 'preparing'].includes(context.phase) || context.window.isDestroyed()) {
                 throw Object.assign(new Error('PRIVATE_LOCKED'), { code: 'PRIVATE_LOCKED' })
               }
@@ -494,7 +512,20 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
         }
         context.libraryId = result.libraryId
         context.phase = 'unlocked'
-        renewIdle(context)
+        let idleReadFailed = false
+        if (store.withDatabase) {
+          try {
+            context.idleMinutes = readIdleMinutes(store)
+          } catch {
+            context.idleMinutes = 1
+            idleReadFailed = true
+          }
+        }
+        if (!isAuthorized(event, context)) return LOCKED
+        if (!renewIdle(context)) return LOCKED
+        if (store.withDatabase) {
+          return { ok: true, idleMinutes: context.idleMinutes, ...(idleReadFailed ? { idleReadFailed } : {}) }
+        }
       }
       if (operation === 'changePassword') {
         lock('password-changed')
@@ -534,8 +565,7 @@ function createPrivateWindowController({ electron, store, htmlPath, preloadPath,
     lock,
     dispose,
     isOpen: () => current !== null,
-    isUnlocked: () => current?.phase === 'unlocked',
-    setIdleTimeoutMs
+    isUnlocked: () => current?.phase === 'unlocked' && !expired(current)
   }
 }
 

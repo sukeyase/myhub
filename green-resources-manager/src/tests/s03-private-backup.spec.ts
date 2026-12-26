@@ -8,9 +8,20 @@ const require = createRequire(import.meta.url)
 const fs = require('node:fs') as typeof import('node:fs')
 const { createPrivateStore } = require('../../electron/private/library-store.js')
 const { createManagedMedia } = require('../../electron/private/managed-media.js')
+const { readIdleMinutes, saveIdleMinutes } = require('../../electron/private/idle-preferences.js')
 const canary = 'PRIVATE_CANARY_7429'
 const password = canary + '-password'
 const consent = { authorized: true }
+
+function expectNoIdleMetadata(value: unknown) {
+  expect(JSON.stringify(value)).not.toMatch(/"[^"]*(?:idle|minutes)[^"]*"\s*:/i)
+}
+
+function expectLegacyIdle(store: ReturnType<typeof createPrivateStore>) {
+  expect(readIdleMinutes(store)).toBe(5)
+  expect(store.withDatabase((db: any) =>
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'private_idle'").get())).toBeUndefined()
+}
 
 function syntheticDevice(name: string) {
   return {
@@ -58,12 +69,16 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('S03 ind
       db.exec('CREATE TABLE probe(value TEXT)')
       db.prepare('INSERT INTO probe VALUES (?)').run(canary)
     })
+    saveIdleMinutes(store, 15)
+    expect(readIdleMinutes(store)).toBe(15)
     const creation = { name: 'archive', scope: 'index', password }
     await expect(store.backup.create(creation)).rejects.toHaveProperty('code', 'PRIVATE_CONFIRMATION_REQUIRED')
     await expect(store.backup.create({ ...creation, ...consent, password: password + 'wrong' }))
       .rejects.toHaveProperty('code', 'PRIVATE_INVALID_CREDENTIALS')
     clock += 250
-    await expect(store.backup.create({ ...creation, ...consent })).resolves.toMatchObject({ scope: 'index' })
+    const created = store.backup.create({ ...creation, ...consent })
+    await expect(created).resolves.toMatchObject({ scope: 'index' })
+    expectNoIdleMetadata(await created)
     expect(() => store.withDatabase(() => {})).toThrow('PRIVATE_LOCKED')
     const archive = join(root, 'archives', 'archive')
     expect(fs.readdirSync(archive).sort()).toEqual(['credentials.json', 'manifest.json', 'private.db'])
@@ -71,14 +86,23 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('S03 ind
       expect(fs.readFileSync(join(archive, name)).includes(canary)).toBe(false)
     }
 
+    expect(fs.readFileSync(join(archive, 'private.db')).includes('private_idle')).toBe(false)
+    for (const name of ['manifest.json', 'credentials.json']) {
+      expectNoIdleMetadata(JSON.parse(fs.readFileSync(join(archive, name), 'utf8')))
+    }
     const destination = join(parent, 'move-destination')
     fs.mkdirSync(join(destination, 'archives'), { recursive: true })
     fs.cpSync(archive, join(destination, 'archives', 'archive'), { recursive: true })
     const otherDevice = owner(destination, 'second')
     const request = { ...consent, name: 'archive', recoveryCode, newPassword: password + '-new' }
-    await expect(otherDevice.backup.preview(request)).resolves.toMatchObject({ scope: 'index', conflict: false })
-    await expect(otherDevice.backup.restore(request)).resolves.toMatchObject({ rollbackAvailable: false })
+    const preview = otherDevice.backup.preview(request)
+    await expect(preview).resolves.toMatchObject({ scope: 'index', conflict: false })
+    expectNoIdleMetadata(await preview)
+    const restored = otherDevice.backup.restore(request)
+    await expect(restored).resolves.toMatchObject({ rollbackAvailable: false })
+    expectNoIdleMetadata(await restored)
     await otherDevice.unlock({ password: request.newPassword })
+    expect(readIdleMinutes(otherDevice)).toBe(15)
     expect(otherDevice.withDatabase((db: any) => db.prepare('SELECT value FROM probe').pluck().get())).toBe(canary)
   }, 20000)
 
@@ -113,6 +137,9 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('S03 ind
     const restore = { ...consent, name: 'archive', password, replace: true, currentPassword: password }
     await store.backup.create({ ...restore, scope: 'index' })
     await store.unlock({ password })
+    expectLegacyIdle(store)
+    saveIdleMinutes(store, 3)
+    expect(readIdleMinutes(store)).toBe(3)
     store.withDatabase((db: any) => db.exec('CREATE TABLE newer(value TEXT)'))
     const rename = fs.renameSync
     let interrupt = false
@@ -125,6 +152,7 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('S03 ind
     await expect(store.backup.restore(restore)).rejects.toHaveProperty('code', 'PRIVATE_STORAGE_ERROR')
     await store.unlock({ password })
     expect(store.withDatabase((db: any) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'newer'").pluck().get())).toBe(1)
+    expect(readIdleMinutes(store)).toBe(3)
     interrupt = true
     await expect(store.backup.restore(restore)).rejects.toHaveProperty('code', 'PRIVATE_RESTORE_INTERRUPTED')
     mock.mockRestore()
@@ -137,13 +165,16 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('S03 ind
     await expect(store.backup.rollback({ ...consent, password })).resolves.toEqual({ rollbackAvailable: false })
     await store.unlock({ password })
     expect(store.withDatabase((db: any) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'newer'").pluck().get())).toBe(1)
+    expect(readIdleMinutes(store)).toBe(3)
 
     await expect(store.backup.restore(restore)).resolves.toEqual({ rollbackAvailable: true })
     await store.unlock({ password })
     expect(store.withDatabase((db: any) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'newer'").pluck().get())).toBeUndefined()
+    expectLegacyIdle(store)
     await store.backup.rollback(restore)
     await store.unlock({ password })
     expect(store.withDatabase((db: any) => db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'newer'").pluck().get())).toBe(1)
+    expect(readIdleMinutes(store)).toBe(3)
     expect(fs.readdirSync(root).filter((name) => name.startsWith('.vault-displaced-'))).toHaveLength(1)
   }, 20000)
 

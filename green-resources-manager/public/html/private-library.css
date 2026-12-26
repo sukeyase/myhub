@@ -147,7 +147,7 @@ output {
 
 #private-import-form button { grid-column: 1 / -1; }
 
-#private-import select, #private-backup select {
+#private-idle, #private-import select, #private-backup select {
   min-height: 2.5rem;
   padding: .4rem;
   border: 1px solid var(--border);

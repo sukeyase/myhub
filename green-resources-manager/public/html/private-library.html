@@ -60,6 +60,16 @@
 
     <section id="unlocked" hidden>
       <h2>私密库已解锁</h2>
+      <label for="private-idle">空闲后自动锁定</label>
+      <select id="private-idle" autocomplete="off" aria-describedby="private-idle-hint">
+        <option value="1">1 分钟</option>
+        <option value="3">3 分钟</option>
+        <option value="5" selected>5 分钟</option>
+        <option value="10">10 分钟</option>
+        <option value="15">15 分钟</option>
+      </select>
+      <button type="button" id="private-idle-save">保存锁定时间</button>
+      <p id="private-idle-hint">仅对当前私密库生效。保存后重新计时。</p>
       <button id="private-catalog-open" type="button" hidden>整理</button>
       <div id="private-import" hidden>
         <h3>导入到当前私密库</h3>

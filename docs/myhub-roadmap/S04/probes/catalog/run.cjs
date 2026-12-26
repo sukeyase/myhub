@@ -7,10 +7,14 @@ function runnerSource() {
   let code = importRunner()
   for (const [anchor, replacement] of [
     ["S03_IMPORT_PROBE: '1'", "S04_CATALOG_PROBE: '1'"],
-    [",\n    ...(backup && { S03_IMPORT_BACKUP: '1' })", ''],
-    ['timeout: backup ? 107_000 : 65_000', 'timeout: 105_000'],
-    ["(args.length !== 1 && !(args.length === 2 && args[1] === '--backup'))", 'args.length !== 1'],
-    ["const backup = args[1] === '--backup'", 'const backup = false'],
+    ["...(backup && { S03_IMPORT_BACKUP: '1' })", "...(idleExpiry && { S04_IDLE_EXPIRY: '1' })"],
+    ['function environment(root, source, phase, backup)', 'function environment(root, source, phase, idleExpiry)'],
+    ['function launch(executable, source, root, phase, backup)', 'function launch(executable, source, root, phase, idleExpiry)'],
+    ['env: environment(root, source, phase, backup)', 'env: environment(root, source, phase, idleExpiry)'],
+    ['timeout: backup ? 107_000 : 65_000', 'timeout: idleExpiry ? 200_000 : 105_000'],
+    ["args[1] === '--backup'))", "args[1] === '--idle-expiry'))"],
+    ["const backup = args[1] === '--backup'", "const backup = false\n  const idleExpiry = args[1] === '--idle-expiry'"],
+    ['phase => launch(executable, source, root, phase, backup)', 'phase => launch(executable, source, root, phase, idleExpiry)'],
   ]) code = extend(code, anchor, replacement)
   return code
 }

@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('privateLibrary', {
   backupPreview: input => invoke('backupPreview', input),
   backupRestore: input => invoke('backupRestore', input),
   backupRollback: input => invoke('backupRollback', input),
+  setIdleMinutes: minutes => invoke('setIdleMinutes', minutes),
   lock: () => invoke('lock'),
   activity: () => invoke('activity')
 })

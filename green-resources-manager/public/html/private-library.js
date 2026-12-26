@@ -9,6 +9,9 @@ const code = document.getElementById('code')
 const heading = document.getElementById('heading')
 let busy = false
 let closing = false
+const idleSelect = document.getElementById('private-idle')
+const idleSave = document.getElementById('private-idle-save')
+let idleMinutes = 5
 let lastActivity = -Infinity
 
 const importPanel = document.getElementById('private-import')
@@ -46,6 +49,7 @@ const maintenanceMessages = {
 
 function setImportPhase(phase) {
   importPhase = phase
+  idleSelect.disabled = idleSave.disabled = busy || phase !== 'idle'
   importConfirm.hidden = phase !== 'ready'
   importCancel.hidden = phase !== 'ready' && phase !== 'preview'
   for (const input of importForm.elements) input.disabled = phase !== 'idle'
@@ -251,7 +255,10 @@ function showView(id, message = '') {
   const title = section?.querySelector('h2') ?? heading
   title.tabIndex = -1
   title.focus()
-  if (id === 'unlocked') backupUnlocked = true
+  if (id === 'unlocked') {
+    backupUnlocked = true
+    idleSelect.value = String(idleMinutes)
+  }
   if (id === 'enable' || id === 'unlock') backupUnlocked = false
   backupOpen.hidden = !['', 'unlock', 'enable', 'unlocked'].includes(id) || !backupState?.available
     || (!backupUnlocked && backupState.conflict && !backupState.rollbackAvailable)
@@ -263,6 +270,7 @@ function setBusy(value) {
   busy = value
   backupOpen.disabled = value || importPhase !== 'idle'
   for (const button of panel.querySelectorAll('section button')) button.disabled = value
+  idleSelect.disabled = idleSave.disabled = value || importPhase !== 'idle'
   const catalogOpen = document.getElementById('private-catalog-open')
   if (catalogOpen) catalogOpen.disabled = value || importPhase !== 'idle'
 }
@@ -440,6 +448,9 @@ function requestForm(form, submit, after) {
 function lock() {
   if (closing) return
   closing = true
+  idleMinutes = 5
+  idleSelect.value = '5'
+  status.textContent = error.textContent = ''
   window.privateCatalogView?.setUnlocked(false)
   clearFields()
   code.textContent = ''
@@ -449,6 +460,32 @@ function lock() {
   panel.hidden = true
   api.lock().catch(() => {})
 }
+
+idleSave.addEventListener('click', async () => {
+  if (closing || busy || importPhase !== 'idle') return
+  const minutes = Number(idleSelect.value)
+  const restoreFocus = document.activeElement === idleSave
+  error.textContent = ''
+  status.textContent = ''
+  setBusy(true)
+  try {
+    const result = await api.setIdleMinutes(minutes)
+    if (closing) return
+    if (!result.ok) throw new Error()
+    idleMinutes = minutes
+    status.textContent = `已保存。空闲 ${minutes} 分钟后自动锁定。`
+  } catch {
+    if (!closing) {
+      idleSelect.value = String(idleMinutes)
+      error.textContent = `未能保存。仍将在空闲 ${idleMinutes} 分钟后自动锁定。`
+    }
+  } finally {
+    if (!closing) {
+      setBusy(false)
+      if (restoreFocus) idleSave.focus()
+    }
+  }
+})
 
 document.getElementById('lock').addEventListener('click', lock)
 document.getElementById('code-saved').addEventListener('click', () => showView('unlock'))
@@ -467,7 +504,11 @@ requestForm(formFor('enable'),
     if (backupState) backupState.conflict = true
     showView('recovery-code')
   })
-requestForm(formFor('unlock'), values => api.unlock(values.password.value), () => showView('unlocked'))
+requestForm(formFor('unlock'), values => api.unlock(values.password.value), result => {
+  idleMinutes = result.idleMinutes ?? 5
+  showView('unlocked')
+  if (result.idleReadFailed) error.textContent = '未能读取锁定时间。为保护隐私，本次将在空闲 1 分钟后锁定。'
+})
 requestForm(formFor('recover'),
   values => api.recover(values.recoveryCode.value, values.newPassword.value),
   () => showView('unlock', '口令已重设。请使用新口令解锁。'))

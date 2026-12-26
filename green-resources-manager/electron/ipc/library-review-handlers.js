@@ -17,8 +17,8 @@ const field = value => value && typeof value === 'object' ? value.value : value
 
 function normalizePath(value) {
   if (typeof value !== 'string') return null
-  if (/^[a-z]:[\\/]|^\\\\/i.test(value)) return path.win32.normalize(value).toLowerCase()
-  if (path.posix.isAbsolute(value)) return path.posix.normalize(value)
+  if (/^[a-z]:[\\/]|^\\\\/i.test(value)) return path.win32.resolve(value).toLowerCase()
+  if (path.posix.isAbsolute(value)) return path.posix.resolve(value)
   return null
 }
 
@@ -65,19 +65,16 @@ function classifyRecord(record, rules, resolve = fs.realpathSync.native) {
   const lexical = normalizePath(rawPath)
   let canonical = null
   try {
-    if (lexical && !lexical.startsWith('\\\\') && !lexical.startsWith('//')) {
+    if (lexical && !lexical.startsWith('\\\\') && !rawPath.startsWith('//')) {
       canonical = normalizePath(resolve(rawPath))
     }
   } catch (_) { /* Offline or unresolved */ }
   const protectedSource = rules.some(rule => {
     const root = normalizePath(rule.path)
     return rule.mode === 'protected' && root &&
-      [lexical, canonical].some(candidate => candidate && under(candidate, root))
+      [lexical, canonical].some(candidate => candidate && (under(candidate, root) || under(root, candidate)))
   })
-  if (protectedSource || (canonical && rules.some(rule => {
-    const root = normalizePath(rule.path)
-    return rule.mode === 'protected' && root && under(root, canonical)
-  }))) return { type: projection.type, id: projection.id, classification: 'protected' }
+  if (protectedSource) return { type: projection.type, id: projection.id, classification: 'protected' }
   if (projection.type === 'website' && typeof rawPath === 'string') {
     try {
       const url = new URL(rawPath)
@@ -86,7 +83,11 @@ function classifyRecord(record, rules, resolve = fs.realpathSync.native) {
       }
     } catch (_) { /* Unparseable or unsupported destination */ }
   }
-  return { ...projection, classification: lexical && canonical === lexical ? 'general' : 'unknown' }
+  if (lexical && canonical === lexical) return { ...projection, classification: 'general' }
+  if (rules.some(rule => rule.mode === 'protected')) {
+    return { type: projection.type, id: projection.id, classification: 'unknown' }
+  }
+  return { ...projection, classification: 'unknown' }
 }
 
 function reviewRecord(type, row, rules, resolve, db) {
@@ -101,17 +102,58 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
   let libraryId
   let generation = 0
   let groupIndex
+  let observer
+  let revision
+  let reviewSubject
   let restoredReviewPending = false
 
   function clearReviewWork() {
     visibleVersions.clear()
     confirmations.clear()
     groupIndex = undefined
+    revision = undefined
+    reviewSubject = undefined
+    process.removeListener('exit', clearReviewWork)
+    observer?.close()
+    observer = undefined
+  }
+
+  // SQLite's data_version is connection-local. Keep a transaction-free observer
+  // only while reviewing a disk database. Each request still verifies the live
+  // library through a fresh connection, including after a profile switch.
+  const mainFile = db => db.pragma('database_list').find(entry => entry.name === 'main').file
+  function reviewRules(db, subject) {
+    const file = mainFile(db)
+    if (observer && mainFile(observer) !== file) clearReviewWork()
+    if (file && !observer) {
+      observer = openDatabase()
+      if (mainFile(observer) !== file) throw new Error('LIBRARY_PROFILE_CHANGED')
+      process.once('exit', clearReviewWork)
+    }
+    const source = observer || db
+    const data = source.pragma('main.data_version', { simple: true })
+    assertOrdinaryTransferClear(db)
+    const current = policy.getLibraryPolicy(db)
+    if (current.libraryId !== libraryId || (!restoredReviewPending && current.reviewState !== 'active')) {
+      throw new Error('LIBRARY_PROFILE_CHANGED')
+    }
+    const changes = db.prepare('SELECT total_changes() AS value').get().value
+    const rules = policy.listSourceRules(db)
+    const next = JSON.stringify([file, data, changes, rules])
+    if (next !== revision || reviewSubject !== subject) {
+      groupIndex = undefined
+      visibleVersions.clear()
+      confirmations.clear()
+      revision = next
+      reviewSubject = subject
+    }
+    return rules
   }
 
   function read(operation, initialize = false) {
-    const db = openDatabase()
+    let db
     try {
+      db = openDatabase()
       if (!initialize && policy.getLibraryPolicy(db).libraryId !== libraryId) {
         access.invalidateLibrary(libraryId)
         generation += 1
@@ -119,7 +161,10 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
         throw new Error('LIBRARY_PROFILE_CHANGED')
       }
       return operation(db)
-    } finally { db.close() }
+    } catch (error) {
+      clearReviewWork()
+      throw error
+    } finally { db?.close() }
   }
 
   function initialize({ restored = false } = {}) {
@@ -152,33 +197,40 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
   const fingerprint = row => createHash('sha256').update(JSON.stringify([row.jsonData, row.timestamp, row.version])).digest('base64')
   let scheduled = false
 
-  function * records(db, type = null) {
+  function * records(db, idsOnly = false) {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
     const present = new Set(tables.map(table => table.name))
     for (const name of RESOURCE_TABLES) {
-      if (present.has(name) && (!type || name === type)) {
-        for (const row of db.prepare('SELECT id, jsonData, timestamp, version FROM "' + name + '" ORDER BY id').iterate()) {
+      if (present.has(name)) {
+        const fields = idsOnly ? 'id' : 'id, jsonData, timestamp, version'
+        for (const row of db.prepare('SELECT ' + fields + ' FROM "' + name + '" ORDER BY id').iterate()) {
           yield [name, row]
         }
       }
     }
   }
 
-  function groupRecords(db, rules) {
+  function groupRecords(db, rules, typeOnly = false) {
     const index = { directory: new Map(), type: new Map(), batch: new Map() }
-    for (const [type, row] of records(db)) {
-      let item = projectRecord(type, row, db)
-      const lexical = normalizePath(item.rawPath)
-      if (lexical && rules.some(rule => rule.mode === 'protected' && normalizePath(rule.path) &&
-          under(lexical, normalizePath(rule.path)))) item = { type }
-      for (const fieldName of groupFields) {
+    const protectedRules = rules.some(rule => rule.mode === 'protected')
+    const fields = typeOnly ? ['type'] : groupFields
+    for (const [type, row] of records(db, typeOnly)) {
+      const projected = typeOnly ? { type } : projectRecord(type, row, db)
+      const item = !typeOnly && protectedRules ? classifyRecord(projected, rules, resolvePath) : projected
+      if (!typeOnly && protectedRules && item.classification !== 'general' && confirmations.size) {
+        confirmations.delete(recordKey(type, row))
+      }
+      const identity = { type, id: row.id }
+      for (const fieldName of fields) {
         const label = item[fieldName] || '未记录'
         const identities = index[fieldName].get(label) || []
-        identities.push({ type, id: row.id })
+        identities.push(identity)
         index[fieldName].set(label, identities)
       }
     }
-    return index
+    const labels = {}
+    for (const name of fields) labels[name] = [...index[name].keys()].sort((a, b) => a.localeCompare(b))
+    return { index, labels, protectedRules, typeOnly }
   }
 
   function getRow(db, type, id) {
@@ -197,7 +249,7 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
     onChanged()
   }
 
-  async function action(_event, next) {
+  async function action(event, next) {
     if (restoredReviewPending) return fail('RESTORE_REVIEW_PENDING')
     if (next === 'schedule' && !locked()) {
       read(db => transition(db, 'active'))
@@ -218,10 +270,13 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
     }
     if (next !== 'completed' || state !== 'active') return fail('INVALID_REVIEW_ACTION')
     const result = read(db => db.transaction(() => {
-      const rules = policy.listSourceRules(db)
+      const rules = reviewRules(db, event.sender)
       for (const [type, row] of records(db)) {
         if (confirmations.get(recordKey(type, row)) !== fingerprint(row) ||
             reviewRecord(type, row, rules, resolvePath, db).classification !== 'general') {
+          confirmations.delete(recordKey(type, row))
+          visibleVersions.delete(recordKey(type, row))
+          groupIndex = undefined
           return fail('UNCONFIRMED_RECORDS')
         }
       }
@@ -238,11 +293,28 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
       return fail('INVALID_REVIEW_PAGE')
     }
     visibleVersions.clear()
-    return read(db => {
-      const rules = policy.listSourceRules(db)
+    return read(db => db.transaction(() => {
+      const rules = reviewRules(db, event.sender)
       const offset = (input.page - 1) * PAGE_SIZE
-      groupIndex ??= groupRecords(db, rules)
-      const groups = groupIndex[input.group]
+      const cached = groupIndex && (!groupIndex.typeOnly || input.group === 'type')
+      if (!cached) groupIndex = groupRecords(db, rules, input.group === 'type')
+      // Check a fresh witness for each displayed label in case a junction
+      // changed without a database write. Never reuse a failed projection.
+      if (cached && groupIndex.protectedRules && input.group !== 'type') {
+        const labels = typeof input.label === 'string' ? [input.label] :
+          groupIndex.labels[input.group].slice(offset, offset + PAGE_SIZE)
+        for (const label of labels) {
+          const first = groupIndex.index[input.group].get(label)?.[0]
+          if (!first) continue
+          const row = getRow(db, first.type, first.id)
+          if (!row || (reviewRecord(first.type, row, rules, resolvePath, db)[input.group] || '未记录') !== label) {
+            confirmations.clear()
+            groupIndex = groupRecords(db, rules)
+            break
+          }
+        }
+      }
+      const groups = groupIndex.index[input.group]
       if (typeof input.label === 'string') {
         const identities = groups.get(input.label) || []
         const items = []
@@ -258,15 +330,21 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
             const version = fingerprint(row)
             const key = recordKey(type, row)
             if (item.classification === 'general') visibleVersions.set(key, version)
+            else confirmations.delete(key)
+            if ((item[input.group] || '未记录') !== input.label) {
+              groupIndex = undefined
+              visibleVersions.clear()
+              return fail('EXPIRED_REVIEW_REQUEST')
+            }
             items.push({ ...item, confirmed: visibleVersions.has(key) && confirmations.get(key) === version })
           }
         } finally { access.revokeContext(context) }
         return { ok: true, total: identities.length, items, groups: [] }
       }
-      const labels = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))
+      const labels = groupIndex.labels[input.group]
       return { ok: true, total: labels.length, items: [], groups: labels.slice(offset, offset + PAGE_SIZE)
         .map(label => ({ label, count: groups.get(label).length })) }
-    })
+    })())
   }
 
   function confirm(event, input) {
@@ -277,7 +355,7 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
       return fail('INVALID_CONFIRMATION')
     }
     return read(db => db.transaction(() => {
-      const rules = policy.listSourceRules(db)
+      const rules = reviewRules(db, event.sender)
       const confirmed = new Map()
       const subject = event.sender
       const context = access.createContext({ libraryId, capabilities: ['review'], expiresAt: Date.now() + 10000, subject })
@@ -288,7 +366,12 @@ function createLibraryReview({ openDatabase, stopOrdinary, onChanged, onRulesCha
           const key = recordKey(type, row)
           const version = fingerprint(row)
           if (visibleVersions.get(key) !== version ||
-              reviewRecord(type, row, rules, resolvePath, db).classification !== 'general') return fail('UNTRUSTED_RECORD')
+              reviewRecord(type, row, rules, resolvePath, db).classification !== 'general') {
+            confirmations.delete(key)
+            visibleVersions.delete(key)
+            groupIndex = undefined
+            return fail('UNTRUSTED_RECORD')
+          }
           const ref = access.createResourceRef(context, { resourceType: type, resourceId: id })
           access.assertAccess(context, ref, 'review', subject)
           confirmed.set(key, version)
