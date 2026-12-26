@@ -74,6 +74,10 @@ function send(response, status, data) {
   return sendBody(response, status, JSON.stringify(data), 'application/json; charset=utf-8')
 }
 
+function tokenFromRequest(request) {
+  return /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '')?.[1]
+}
+
 function hasExactJsonKeys(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const ownKeys = Reflect.ownKeys(value)
@@ -343,7 +347,6 @@ function createLanMobileHost({
     ...(categoryFilterEnabled ? { categoryFilterEnabled: true } : {}),
   }
   let current = null
-  let activeReaderRequests = 0
   const failure = error => ({ ok: false, error })
 
   function publishCoverReference(session, coverReference) {
@@ -595,6 +598,41 @@ function createLanMobileHost({
     return !state.stopping && state.sessions.get(token) === session && session.expiresAt > now()
   }
 
+  function trackTransfer(state, session, response, reader) {
+    const operation = new AbortController()
+    const expiry = setTimeout(() => operation.abort(), Math.max(0, session.expiresAt - now()))
+    expiry.unref()
+    function cleanup() {
+      if (!session.media.delete(operation)) return
+      if (reader) state.activeReaderRequests--
+      clearTimeout(expiry)
+      operation.signal.removeEventListener('abort', onAbort)
+      response.removeListener('finish', cleanup)
+      response.removeListener('close', disconnected)
+    }
+    function disconnected() {
+      cleanup()
+      if (!response.writableFinished) operation.abort()
+    }
+    function finishAbortedResponse() {
+      if (response.destroyed || response.writableFinished) return
+      if (response.headersSent) response.destroy()
+      else if (!state.stopping) send(response, 401, { error: 'UNAUTHORIZED' })
+    }
+    function onAbort() {
+      cleanup()
+      // Let the media transport's own abort listener interrupt the GET first.
+      if (reader) finishAbortedResponse()
+      else queueMicrotask(finishAbortedResponse)
+    }
+    operation.signal.addEventListener('abort', onAbort, { once: true })
+    if (reader) response.once('finish', cleanup)
+    response.once('close', disconnected)
+    session.media.add(operation)
+    if (reader) state.activeReaderRequests++
+    return { signal: operation.signal, cleanup }
+  }
+
   function eligibleAdapters() {
     const adapters = privateInterfaces(getInterfaces)
     if (current && !current.stopping) {
@@ -734,7 +772,7 @@ function createLanMobileHost({
     if (!methods.includes(request.method)) return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
 
     pruneSessions(state)
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '')?.[1]
+    const token = tokenFromRequest(request)
     const session = state.sessions.get(token)
     if (!session || session.address !== address) return send(response, 401, { error: 'UNAUTHORIZED' })
 
@@ -754,39 +792,28 @@ function createLanMobileHost({
       }
       const reference = getResourceReference(session, id)
       if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
-      if (session.media.size >= MAX_MEDIA_STREAMS_PER_DEVICE || activeReaderRequests >= MAX_MEDIA_STREAMS_PER_DEVICE) {
+      // Allow one replacement cohort while cancelled reads settle, but bound work
+      // even if the underlying resource lookup never observes cancellation.
+      if (session.media.size >= MAX_MEDIA_STREAMS_PER_DEVICE ||
+          state.activeReaderRequests >= MAX_MEDIA_STREAMS_PER_DEVICE ||
+          state.pendingReaderTasks >= 2 * MAX_MEDIA_STREAMS_PER_DEVICE) {
         return send(response, 429, { error: 'MEDIA_STREAM_LIMIT' })
       }
-      const operation = new AbortController()
-      const expiry = setTimeout(() => operation.abort(), Math.max(0, session.expiresAt - now()))
-      expiry.unref()
-      const destroyUnfinished = () => {
-        if (response.headersSent && !response.writableFinished) response.destroy()
-      }
-      const cleanup = () => {
-        if (!session.media.delete(operation)) return
-        activeReaderRequests--
-        clearTimeout(expiry)
-        operation.signal.removeEventListener('abort', destroyUnfinished)
-        response.removeListener('finish', cleanup)
-        response.removeListener('close', disconnected)
-      }
-      const disconnected = () => {
-        operation.abort()
-        cleanup()
-      }
-      operation.signal.addEventListener('abort', destroyUnfinished, { once: true })
-      response.once('finish', cleanup)
-      response.once('close', disconnected)
-      session.media.add(operation)
-      activeReaderRequests++
+      const { signal, cleanup } = trackTransfer(state, session, response, true)
+      state.pendingReaderTasks++
       try {
-        if (!await readResource(reference)) return send(response, 404, { error: 'NOT_FOUND' })
+        const resource = await readResource(reference)
+        if (signal.aborted || state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        const admittedReference = getResourceReference(session, id)
+        if (!resource || !admittedReference || !sameReference(admittedReference, reference)) {
+          return send(response, 404, { error: 'NOT_FOUND' })
+        }
         const result = await readLanReader({
           reference, kind, index: page === undefined ? undefined : Number(page),
-          offset: query ? Number(query.slice(7)) : 0, libraryId: session.libraryId, signal: operation.signal,
+          offset: query ? Number(query.slice(7)) : 0, libraryId: session.libraryId, signal,
         })
-        if (state.stopping || response.destroyed) return
+        if (signal.aborted || state.stopping || response.destroyed) return
         if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
         const currentReference = getResourceReference(session, id)
         if (!result || !currentReference || !sameReference(currentReference, reference)) {
@@ -796,6 +823,7 @@ function createLanMobileHost({
         if (result.json) return send(response, 200, result.json)
         return sendBody(response, 200, result.bytes, result.mime)
       } finally {
+        state.pendingReaderTasks--
         if (!response.headersSent || response.writableFinished || response.destroyed) cleanup()
       }
     }
@@ -877,9 +905,10 @@ function createLanMobileHost({
       if (!data || typeof data.action !== 'string') return send(response, 400, { error: 'INVALID_INPUT' })
       if (data.action === 'read') {
         if (!hasExactJsonKeys(data, ['action'])) return send(response, 400, { error: 'INVALID_INPUT' })
-        if (await readMediaKind(reference) !== reference.type) return send(response, 404, { error: 'NOT_FOUND' })
+        const mediaKind = await readMediaKind(reference)
         if (state.stopping || response.destroyed) return
         if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        if (mediaKind !== reference.type) return send(response, 404, { error: 'NOT_FOUND' })
         const snapshot = playbackService.readProgress({
           resourceType: reference.type, resourceId: reference.id, libraryId: session.libraryId,
         })
@@ -888,9 +917,10 @@ function createLanMobileHost({
       }
       if (data.action === 'begin') {
         if (!hasExactJsonKeys(data, ['action'])) return send(response, 400, { error: 'INVALID_INPUT' })
-        if (await readMediaKind(reference) !== reference.type) return send(response, 404, { error: 'NOT_FOUND' })
+        const mediaKind = await readMediaKind(reference)
         if (state.stopping || response.destroyed) return
         if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        if (mediaKind !== reference.type) return send(response, 404, { error: 'NOT_FOUND' })
         const begun = playbackService.begin({
           resourceType: reference.type,
           resourceId: reference.id,
@@ -1021,25 +1051,14 @@ function createLanMobileHost({
         if (session.media.size >= MAX_MEDIA_STREAMS_PER_DEVICE) {
           return send(response, 429, { error: 'MEDIA_STREAM_LIMIT' })
         }
-        const operation = new AbortController()
-        const abort = () => operation.abort()
-        const expiry = setTimeout(abort, Math.max(0, session.expiresAt - now()))
-        expiry.unref()
-        const abortBeforeFinish = () => {
-          if (!response.writableFinished) abort()
-        }
-        response.once('close', abortBeforeFinish)
-        session.media.add(operation)
+        const { signal, cleanup } = trackTransfer(state, session, response, false)
         try {
-          const handled = await serveMedia({ reference, request, response, signal: operation.signal })
-          if (!handled && !response.headersSent && !response.destroyed) {
-            if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
-            return send(response, 404, { error: 'NOT_FOUND' })
-          }
+          const handled = await serveMedia({ reference, request, response, signal })
+          if (signal.aborted || state.stopping || response.headersSent || response.destroyed) return
+          if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+          if (!handled) return send(response, 404, { error: 'NOT_FOUND' })
         } finally {
-          clearTimeout(expiry)
-          response.removeListener('close', abortBeforeFinish)
-          session.media.delete(operation)
+          cleanup()
         }
         return
       }
@@ -1067,6 +1086,8 @@ function createLanMobileHost({
       if (state.stopping || response.destroyed) return
       if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       const readerKind = readerEnabled && readReaderKind ? await readReaderKind(reference) : undefined
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       const readingId = readerKind === 'text' && readReadingId ? await readReadingId(reference, session.libraryId) : undefined
       if (state.stopping || response.destroyed) return
       if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
@@ -1134,7 +1155,7 @@ function createLanMobileHost({
     }
     const state = {
       adapter, sessions: new Map(), failedAttempts: 0, code: null, stopping: false,
-      fingerprint: identity.fingerprint, sockets: new Set(),
+      fingerprint: identity.fingerprint, sockets: new Set(), activeReaderRequests: 0, pendingReaderTasks: 0,
     }
     let server
     try {
@@ -1147,7 +1168,13 @@ function createLanMobileHost({
         connectionsCheckingInterval: 1000,
       }, (request, response) => {
         void handle(state, request, response).catch(() => {
-          if (!response.headersSent) send(response, 503, { error: 'LAN_UNAVAILABLE' })
+          if (state.stopping || response.destroyed || response.headersSent) return
+          const token = tokenFromRequest(request)
+          const session = state.sessions.get(token)
+          if (token && (!session || !sessionIsActive(state, token, session))) {
+            return send(response, 401, { error: 'UNAUTHORIZED' })
+          }
+          return send(response, 503, { error: 'LAN_UNAVAILABLE' })
         })
       })
     } catch {

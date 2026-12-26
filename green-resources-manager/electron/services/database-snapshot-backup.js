@@ -10,7 +10,8 @@ const FORMAT_VERSION = 1
 const SCOPE = 'database-only'
 const DATABASE_FILENAME = 'database.db'
 const MANIFEST_FILENAME = 'manifest.json'
-const TEMP_DATABASE_FILENAME = '.database-snapshot.tmp.db'
+// Keep the SQLite staging path no longer than the published database path on Windows.
+const TEMP_DATABASE_FILENAME = '.staging.db'
 const TEMP_MANIFEST_FILENAME = '.manifest.json.tmp'
 const SQLITE_SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal']
 const MANIFEST_MAX_BYTES = 16 * 1024
