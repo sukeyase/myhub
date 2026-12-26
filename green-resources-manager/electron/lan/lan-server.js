@@ -1134,7 +1134,7 @@ function createLanMobileHost({
     }
     const state = {
       adapter, sessions: new Map(), failedAttempts: 0, code: null, stopping: false,
-      fingerprint: identity.fingerprint,
+      fingerprint: identity.fingerprint, sockets: new Set(),
     }
     let server
     try {
@@ -1157,6 +1157,15 @@ function createLanMobileHost({
     identity.key.fill(0)
     state.server = server
     current = state
+    // Track the underlying TCP socket before the handshake reaches HTTP.
+    server.on('connection', socket => {
+      if (state.stopping) {
+        socket.destroy()
+        return
+      }
+      state.sockets.add(socket)
+      socket.once('close', () => state.sockets.delete(socket))
+    })
     server.maxConnections = 32
     state.opening = new Promise((resolve, reject) => {
       server.once('error', reject)
@@ -1186,12 +1195,15 @@ function createLanMobileHost({
       state.code = null
       for (const token of state.sessions.keys()) revokeSession(state, token)
       state.closing = state.opening.catch(() => {}).then(() => new Promise(resolve => {
-        if (!state.server.listening) {
-          resolve()
-          return
+        const listening = state.server.listening
+        if (listening) {
+          state.server.close(resolve)
+          state.server.closeAllConnections()
         }
-        state.server.close(resolve)
-        state.server.closeAllConnections()
+        for (const socket of state.sockets) {
+          if (!socket.destroyed) socket.destroy()
+        }
+        if (!listening) resolve()
       })).finally(() => {
         if (current === state) current = null
       })

@@ -102,6 +102,11 @@
     "rebind": "重新綁定"
   },
   "batchImport": {
+    "pendingSourceReview": "待審核",
+    "confirmGeneralContent": "確認所選 {count} 項為一般內容",
+    "sourceReviewConfirmed": "已確認所選內容",
+    "skipPendingContent": "略過待審核項目",
+    "pendingGroupSourceReview": "群組中的待審核成員預設不選取。請逐項選取並確認。",
     "chooseImportFolder": "選擇資料夾",
     "chooseImportFiles": "選擇檔案",
     "recommendedMode": "建議",

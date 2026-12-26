@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { createHash, randomUUID } = require('crypto')
 const { resolveTableName } = require('../database/resource-table-map')
+const { captureLibrarySession, isLibrarySessionCurrent } = require('./import-source-token')
 const { canonicalResourceIdentity } = require('../database/resource-identity')
 
 const SCAN_PROOF_TTL = 60 * 60 * 1000
@@ -16,8 +17,10 @@ function isInside(candidate, root) {
   return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))
 }
 
-function scopeKey(databasePath) {
-  return createHash('sha256').update(pathKey(databasePath)).digest('hex')
+function scopeKey(databasePath, librarySession) {
+  const key = createHash('sha256').update(pathKey(databasePath))
+  if (librarySession?.libraryId) key.update('\u0000').update(librarySession.libraryId)
+  return key.digest('hex')
 }
 
 function readStoredResources(databasePath, resources) {
@@ -67,24 +70,27 @@ function createRecentImportSources({ getDatabasePath, getHistoryDirectory, valid
     return []
   }
 
-  function list() {
-    return readScope(scopeKey(getDatabasePath())).map(({ id, absolutePath, lastScannedAt }) => ({
+  function list(librarySession = captureLibrarySession()) {
+    if (!isLibrarySessionCurrent(librarySession)) return []
+    return readScope(scopeKey(getDatabasePath(), librarySession)).map(({ id, absolutePath, lastScannedAt }) => ({
       id,
       label: path.basename(absolutePath) || absolutePath,
       lastScannedAt: Number.isFinite(lastScannedAt) ? lastScannedAt : 0,
     }))
   }
 
-  async function resolve(id, databasePath) {
-    const entry = readScope(scopeKey(databasePath)).find(item => item.id === id)
+  async function resolve(id, databasePath, librarySession = captureLibrarySession()) {
+    if (!isLibrarySessionCurrent(librarySession)) return null
+    const entry = readScope(scopeKey(databasePath, librarySession)).find(item => item.id === id)
     if (!entry) return null
     const checked = await validateSelectedPath(entry.absolutePath)
-    if (!checked.ok || checked.kind !== 'folder' || checked.identity !== entry.identity ||
+    if (!isLibrarySessionCurrent(librarySession) || !checked.ok || checked.kind !== 'folder' || checked.identity !== entry.identity ||
         pathKey(checked.absolutePath) !== pathKey(entry.absolutePath)) return null
     return checked
   }
 
-  function issue(sender, databasePath, selectedRoots, candidates, eligibleAlbumPaths = []) {
+  function issue(sender, databasePath, selectedRoots, candidates, eligibleAlbumPaths = [], librarySession = captureLibrarySession()) {
+    if (!isLibrarySessionCurrent(librarySession)) return undefined
     if (selectedRoots.length === 0 || candidates.length === 0) return undefined
     const now = Date.now()
     let owned = proofs.get(sender)
@@ -98,6 +104,7 @@ function createRecentImportSources({ getDatabasePath, getHistoryDirectory, valid
     const id = randomUUID()
     owned.set(id, {
       databasePath,
+      librarySession,
       scannedAt: now,
       roots: selectedRoots,
       paths: new Set(candidates.map(candidate => pathKey(candidate.absolutePath))),
@@ -110,22 +117,23 @@ function createRecentImportSources({ getDatabasePath, getHistoryDirectory, valid
     return id
   }
 
-  function record(sender, id, resources) {
+  function record(sender, id, resources, verifiedPaths) {
     const owned = proofs.get(sender)
     const entry = owned?.get(id)
-    if (!entry || entry.expires <= Date.now() || entry.databasePath !== getDatabasePath()) return false
+    if (!entry || entry.expires <= Date.now() || entry.databasePath !== getDatabasePath() ||
+        !isLibrarySessionCurrent(entry.librarySession)) return false
     owned.delete(id)
 
     const successes = new Set()
     for (const { path: resourcePath, isManga } of getStoredResources(entry.databasePath, resources)) {
       if (typeof resourcePath !== 'string' || !path.isAbsolute(resourcePath)) continue
       const key = pathKey(resourcePath)
-      if (entry.paths.has(key) || (isManga && entry.albumPaths.has(key))) successes.add(key)
+      if ((!verifiedPaths || verifiedPaths.has(key)) && (entry.paths.has(key) || (isManga && entry.albumPaths.has(key)))) successes.add(key)
     }
-    if (entry.databasePath !== getDatabasePath() || successes.size === 0) return false
+    if (entry.databasePath !== getDatabasePath() || !isLibrarySessionCurrent(entry.librarySession) || successes.size === 0) return false
     const roots = entry.roots.filter(root => [...successes].some(candidate => isInside(candidate, pathKey(root.absolutePath))))
     if (roots.length === 0) return false
-    const scope = scopeKey(entry.databasePath)
+    const scope = scopeKey(entry.databasePath, entry.librarySession)
     const current = readScope(scope)
     const next = roots.map(({ absolutePath, identity }) => ({
       id: current.find(item => pathKey(item.absolutePath) === pathKey(absolutePath) && item.identity === identity)?.id || randomUUID(),
@@ -148,12 +156,43 @@ function createRecentImportSources({ getDatabasePath, getHistoryDirectory, valid
     return true
   }
 
+  async function recordVerified(sender, id, resources, approvePath, policyStillCurrent) {
+    const owned = proofs.get(sender)
+    const entry = owned?.get(id)
+    if (!entry || entry.expires <= Date.now() || entry.databasePath !== getDatabasePath() ||
+        !isLibrarySessionCurrent(entry.librarySession)) return false
+    const approvedRoots = []
+    for (const root of entry.roots) {
+      if (await approvePath(root.absolutePath, true)) approvedRoots.push(root)
+      if (!isLibrarySessionCurrent(entry.librarySession)) return false
+    }
+    if (approvedRoots.length !== entry.roots.length) {
+      owned.delete(id)
+      return false
+    }
+    const verifiedPaths = new Set()
+    for (const { path: resourcePath, isManga } of getStoredResources(entry.databasePath, resources)) {
+      if (typeof resourcePath !== 'string' || !path.isAbsolute(resourcePath)) continue
+      const key = pathKey(resourcePath)
+      if ((entry.paths.has(key) || (isManga && entry.albumPaths.has(key))) && await approvePath(resourcePath, isManga)) {
+        verifiedPaths.add(key)
+      }
+    }
+    if (policyStillCurrent && !await policyStillCurrent()) return false
+    if (owned.get(id) !== entry || !isLibrarySessionCurrent(entry.librarySession)) return false
+    return record(sender, id, resources, verifiedPaths)
+  }
+
   function getPreferredMode() {
+    const librarySession = captureLibrarySession()
+    if (!librarySession) return null
     const file = path.join(getHistoryDirectory(), scopeKey(getDatabasePath()) + '.mode')
     try { return fs.readFileSync(file, 'utf8') || null } catch (_) { return null }
   }
 
   function setPreferredMode(mode) {
+    const librarySession = captureLibrarySession()
+    if (!librarySession) return false
     const directory = getHistoryDirectory()
     const file = path.join(directory, scopeKey(getDatabasePath()) + '.mode')
     fs.mkdirSync(directory, { recursive: true })
@@ -165,7 +204,7 @@ function createRecentImportSources({ getDatabasePath, getHistoryDirectory, valid
     return typeof id === 'string' && proofs.get(sender)?.delete(id) === true
   }
 
-  return { issue, list, record, discard, resolve, getPreferredMode, setPreferredMode }
+  return { issue, list, record, recordVerified, discard, resolve, getPreferredMode, setPreferredMode }
 }
 
 module.exports = { createRecentImportSources }

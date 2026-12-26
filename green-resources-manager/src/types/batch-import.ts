@@ -42,8 +42,12 @@ export interface ImportScanOptions {
   recursive?: boolean
 }
 
+export type ImportContentRating = 'unknown' | 'general'
+
 /** 单个导入候选项 */
 export interface ImportCandidate {
+  /** Main-process source policy verdict. */
+  contentRating?: ImportContentRating
   /** Opaque main-process identity for a candidate in one selected-source operation. */
   candidateId?: string
   /** 规范化绝对路径 */
@@ -88,6 +92,7 @@ export interface MixedPackageCounts {
 export interface MixedPackageCardData {
   packageId: string
   relativePath: string
+  contentRating?: ImportContentRating
   suggestedTitle: string
   suggestedCreator: string
   /** Scanner-proposed Collections center label; older manifests may omit it. */
@@ -101,6 +106,7 @@ export interface MixedPackageCardData {
     name: string
     extension: string
     kind: MixedPackageMediaKind
+    contentRating?: ImportContentRating
   }>
   albumCandidateId?: string
   albumEligible: boolean
@@ -145,6 +151,7 @@ export interface SmartPackageCommitInput {
   operationId: number
   /** Selected opaque candidate IDs; active packages import only their selected ID intersection. */
   selectedCandidateIds: string[]
+  confirmedGeneralCandidateIds?: string[]
   packages: SmartPackageCommitWork[]
   categoryIds: string[]
   commonTags: string[]
@@ -234,6 +241,8 @@ export type ImportSelectedSourcesResult =
   | { success: false; code: string; message: string }
 
 export interface SqliteBatchResourcePageEntry {
+  /** Explicit review of the selected source, separate from resource data. */
+  contentRating?: 'general'
   pageId: string
   resourceType: string
   resource: Record<string, unknown>
@@ -315,6 +324,12 @@ export interface ConfirmDraftGroup {
   groupCandidateId: string
   displayName?: string
   members: ConfirmDraftMember[]
+}
+
+export interface GroupDraftCommitInput {
+  draftSessionToken: string
+  confirmed: ConfirmDraftGroup[]
+  confirmedGeneralCandidateIds?: string[]
 }
 
 /** 分组成败成员明细。 */

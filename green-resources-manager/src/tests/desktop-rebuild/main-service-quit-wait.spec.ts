@@ -389,6 +389,7 @@ function createMainFixture(): MainFixture {
     shell: strictBoundary('electron.shell', { openExternal: blockedNetwork }),
     screen: strictBoundary('electron.screen', {}),
     nativeImage: strictBoundary('electron.nativeImage', blockedNativeImage),
+    session: strictBoundary('electron.session', {}),
     protocol: strictBoundary('electron.protocol', {
       handle: registerProtocolHandler,
       registerBufferProtocol: () => addRegistration('protocol.registerBufferProtocol'),
@@ -500,6 +501,7 @@ function createMainFixture(): MainFixture {
       autoUpdater: strictBoundary('electron-updater.autoUpdater', {}),
     }),
     path: nodePath,
+    'node:url': { fileURLToPath: blockedServiceCall },
     child_process: { spawn: blockedChildProcess, spawnSync: blockedChildProcess },
     fs: blockedFs,
     './tray/system-tray': systemTray,
@@ -519,6 +521,44 @@ function createMainFixture(): MainFixture {
     './lan/lan-discovery': { createLanDiscoveryReader: blockedReaderFactory },
     './database/manga-reading': { createMangaReadingWriter: blockedReaderFactory },
     './ipc/achievement-state-handlers': { registerAchievementStateIpcHandlers: register('registerAchievementStateIpcHandlers') },
+    './ipc/library-review-handlers': {
+      createLibraryReview: () => strictBoundary('libraryReview', {
+        initialize: register('libraryReview.initialize'),
+        locked: () => false,
+        snapshot: () => ({ ok: true, state: 'completed', libraryId: 'fixture-library', generation: 1 }),
+      }),
+      registerLibraryReviewHandlers: register('libraryReview.registerHandlers'),
+    },
+    './database/library-policy-repository': {},
+    './ipc/catalog-handlers': { registerCatalogHandlers: register('registerCatalogHandlers') },
+    './services/catalog-query-connection': { createCatalogQueryConnection: blockedServiceCall },
+    './services/catalog-session': {
+      createCatalogSessionController: () => ({ dispose: register('catalog.dispose') }),
+      createCatalogDialogs: blockedReaderFactory,
+    },
+    './services/catalog-health': { safePath: blockedServiceCall },
+    './private/library-transfer': { assertOrdinaryTransferClear: blockedServiceCall },
+    './services/library-source-policy': {
+      evaluateSourcePath: blockedServiceCall,
+      loadSourceRules: blockedServiceCall,
+      createSourcePathEvaluator: blockedReaderFactory,
+    },
+    './database/resource-identity': { canonicalResourceIdentity: blockedServiceCall },
+    './utils/trusted-webcontents': {
+      getTrustedRole: (contents: unknown) => contents === mainWindowModule.getMainWindow()?.webContents ? 'main' : null,
+    },
+    './private/private-host': {
+      createPrivateHost: () => strictBoundary('privateHost', {
+        initialize: register('privateHost.initialize'),
+        open: blockedServiceCall,
+        lock: register('privateHost.lock'),
+        shutdown: register('privateHost.shutdown'),
+        shouldHoldSmokeWindow: () => false,
+      }),
+    },
+    './private/ordinary-boundary': { hasPrivateBoundary: () => false },
+    './private/ordinary-protocol': { installOrdinaryProtocolGuard: blockedServiceCall },
+    './services/import-source-token': { setLibrarySessionReader: register('importSourceToken.setLibrarySessionReader') },
     './ipc/resource-preview-handlers': { registerResourcePreviewIpcHandlers: register('registerResourcePreviewIpcHandlers') },
     './ipc/facet-handlers': { registerFacetIpcHandlers: register('registerFacetIpcHandlers') },
     './ipc/dossier-handlers': { registerDossierIpcHandlers: register('registerDossierIpcHandlers') },
@@ -566,6 +606,7 @@ function createMainFixture(): MainFixture {
     },
     './services/database-restore-windows-entry': {
       hasSingleInstanceLock: () => true,
+      requiresRestoredLibraryReview: () => false,
       createWindowsRestoreRequests: ({ requestExit }: { requestExit: (intent: { commit: () => unknown }) => unknown }) => {
         capturedWindowsRestoreRequestExit = requestExit
         return {
@@ -686,6 +727,7 @@ function createMainFixture(): MainFixture {
     },
     './utils/validate-sender-frame': { configureSenderValidation: register('senderValidation.configure') },
     './utils/ipc-gate': {
+      setLibraryReviewGate: register('ipc.setLibraryReviewGate'),
       secureHandle: (_ipcMain: unknown, channel: string, handler: Function, options?: { allowedRoles?: string[] }) => {
         if (['app-exit-response', 'app-exit-retry'].includes(channel)) expect(options?.allowedRoles).toEqual(['main'])
         addRegistration('ipc.' + channel)
@@ -732,6 +774,7 @@ function createMainFixture(): MainFixture {
       buildGuardConfig: () => ({ fixture: true }),
     },
     './utils/data-root': {
+      getTempDataRoot: () => null,
       configureDataRoot: (context: unknown) => {
         expect(context).toEqual({ platform: 'win32', isPackaged: false, userData: null })
         addRegistration('dataRoot.configureDataRoot')
@@ -890,6 +933,10 @@ async function expectReadyMain(fixture: MainFixture) {
   expect(fixture.state.readyCallbacksCompleted).toBe(1)
   expect(fixture.state.databaseInitializationCalls).toBe(1)
   expect(fixture.state.registrations['dataRoot.configureDataRoot']).toBe(1)
+  expect(fixture.state.registrations['libraryReview.initialize']).toBe(1)
+  expect(fixture.state.registrations['ipc.setLibraryReviewGate']).toBe(1)
+  expect(fixture.state.registrations['libraryReview.registerHandlers']).toBe(1)
+  expect(fixture.state.registrations['privateHost.initialize']).toBe(1)
   expect(fixture.state.snapshotRegistrationCalls).toBe(1)
   expect(fixture.state.registrations['restoreOutcome.registerHandlers']).toBe(1)
   expect(fixture.state.registrations['backgroundProviderHandlers.registerIpcHandlers']).toBe(1)

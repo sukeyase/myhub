@@ -16,12 +16,56 @@
  */
 
 const crypto = require('crypto')
+const path = require('node:path')
 
 const SOURCE_TOKEN_TTL_MS = 10 * 60 * 1000   // 活跃期
 const SOURCE_GC_TTL_MS = 10 * 60 * 1000      // 终态 tombstone 保留期
 const MAX_SOURCE_TOKENS = 40
 
 let store = new Map()
+
+const legacyLibrarySession = Object.freeze({})
+let librarySessionReader = null
+function setLibrarySessionReader(reader) {
+  librarySessionReader = typeof reader === 'function' ? reader : null
+}
+
+function normalizedDatabasePath(value) {
+  if (typeof value !== 'string' || !path.isAbsolute(value)) return null
+  const normalized = path.normalize(value)
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+function captureLibrarySession() {
+  if (!librarySessionReader) return legacyLibrarySession
+  try {
+    const current = librarySessionReader()
+    if (!current || typeof current.libraryId !== 'string' || !current.libraryId ||
+        !Number.isSafeInteger(current.generation) || current.generation < 0) return null
+    let databasePath
+    if (current.databasePath !== undefined) {
+      databasePath = normalizedDatabasePath(current.databasePath)
+      if (!databasePath) return null
+    }
+    return Object.freeze({ libraryId: current.libraryId, generation: current.generation, databasePath })
+  } catch {
+    return null
+  }
+}
+
+function isLibrarySessionCurrent(expected) {
+  if (expected === undefined) return !librarySessionReader
+  if (!expected) return false
+  const current = captureLibrarySession()
+  if (current === legacyLibrarySession || expected === legacyLibrarySession) return current === expected
+  return Boolean(current && expected.libraryId === current.libraryId &&
+    expected.generation === current.generation && expected.databasePath === current.databasePath)
+}
+
+function matchesLibraryDatabase(librarySession, databasePath) {
+  return isLibrarySessionCurrent(librarySession) &&
+    (!librarySession?.databasePath || librarySession.databasePath === normalizedDatabasePath(databasePath))
+}
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -63,6 +107,10 @@ function assertSourceAlive(tokenId, senderId) {
   const cur = store.get(tokenId)
   if (!cur) return { ok: false, code: 'SOURCE_TOKEN_NOT_FOUND' }
   if (cur.revoked) return { ok: false, code: cur.revokeReason === 'expired' ? 'SOURCE_TOKEN_EXPIRED' : 'SOURCE_TOKEN_REVOKED' }
+  if (!isLibrarySessionCurrent(cur.librarySession)) {
+    revokeSource(tokenId, 'library-session-changed')
+    return { ok: false, code: 'SOURCE_TOKEN_REVOKED' }
+  }
   return { ok: true, source: cur }
 }
 
@@ -93,7 +141,8 @@ function deleteBySender(webContentsId) {
  * @param {string} name
  * @param {string} extension
  */
-function createSourceToken(owner, kind, canonicalPageId, canonicalPageResourceType, policySnapshot, realPath, name, extension) {
+function createSourceToken(owner, kind, canonicalPageId, canonicalPageResourceType, policySnapshot, realPath, name, extension, librarySession = captureLibrarySession()) {
+  if (!isLibrarySessionCurrent(librarySession)) return { ok: false, code: 'SOURCE_TOKEN_REVOKED' }
   evictExpired()
   if (store.size >= MAX_SOURCE_TOKENS) {
     return { ok: false, code: 'SOURCE_TOKEN_CAPACITY_EXCEEDED' }
@@ -113,6 +162,7 @@ function createSourceToken(owner, kind, canonicalPageId, canonicalPageResourceTy
   })
   store.set(id, {
     tokenId: id,
+    librarySession,
     webContentsId: owner ? owner.webContentsId : 0,
     kind,
     canonicalPageId,
@@ -145,5 +195,6 @@ module.exports = {
   createSourceToken, getSourceToken, assertSourceAlive,
   revokeSource, expireSource, deleteBySender, evictExpired,
   setOnSourceExpire, __resetOnSourceExpire,
+  setLibrarySessionReader, captureLibrarySession, isLibrarySessionCurrent, matchesLibraryDatabase,
   __reset, __size,
 }

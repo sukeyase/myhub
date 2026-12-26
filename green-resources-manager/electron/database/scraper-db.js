@@ -241,11 +241,15 @@ async function scraperDbApplyToResource(sourceTable, mainResourceId, jsonData) {
       if (!norm.ok) return { ok: false, message: '主存档资源数据无法安全更新' }
       const committedData = parseRecord(norm.jsonToStore)
       if (!committedData) return { ok: false, message: '主存档资源数据无法安全更新' }
-      db.prepare('UPDATE "' + sourceTable + '" SET jsonData = ? WHERE id = ?').run(norm.jsonToStore, row.id)
-      if (Object.hasOwn(additions, 'tags') && hasTable(db, 'resource_tags')) {
-        syncEntityTagsTx(db, { entityKind: 'resource', resourceType: identity, resourceId: String(row.id), tags: additions.tags })
+      const filledFields = Object.keys(additions).filter(key => !isEmpty(committedData[key]))
+      if (filledFields.length === 0) {
+        return { ok: true, message: '无需更新（可补全字段已锁定）', committedData: current, filledFields }
       }
-      return { ok: true, committedData, filledFields: Object.keys(additions) }
+      db.prepare('UPDATE "' + sourceTable + '" SET jsonData = ? WHERE id = ?').run(norm.jsonToStore, row.id)
+      if (filledFields.includes('tags') && hasTable(db, 'resource_tags')) {
+        syncEntityTagsTx(db, { entityKind: 'resource', resourceType: identity, resourceId: String(row.id), tags: committedData.tags })
+      }
+      return { ok: true, committedData, filledFields }
     }).immediate()
   }))
 }

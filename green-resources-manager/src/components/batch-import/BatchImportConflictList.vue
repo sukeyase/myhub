@@ -59,6 +59,7 @@
         <input type="checkbox" :checked="isSelected(candidate)" :disabled="canSelect && !canSelect(candidate)" @change="emit('toggle', candidate)" class="batch-import__checkbox" />
         <span class="batch-import__candidate-preview" aria-hidden="true">
           <MediaCardCover
+            v-if="candidate.contentRating !== 'unknown'"
             :resource-path="previewPath(candidate)"
             :resource-type="previewType(candidate)"
             :preview-revision="previewRevision"
@@ -73,6 +74,10 @@
               </span>
             </template>
           </MediaCardCover>
+          <span v-else class="batch-import__candidate-format">
+            <AppIcon :name="candidate.kind === 'folder' ? 'folder' : 'file'" decorative size="20" />
+            <span>{{ formatBadge(candidate) }}</span>
+          </span>
         </span>
         <span class="batch-import__candidate-copy">
           <span class="batch-import__candidate-heading">
@@ -85,7 +90,8 @@
               class="batch-import__file-relpath"
               :title="safeRelativeDisplay(candidate.relativePath, candidate.name)"
             >{{ safeRelativeDisplay(candidate.relativePath, candidate.name) }}</span>
-            <span v-if="candidate.isNoiseCandidate" class="batch-import__noise-label">{{ t('common.batchImport.noiseCandidate') }}</span>
+            <span v-if="candidate.contentRating === 'unknown'" class="batch-import__noise-label">{{ t('common.batchImport.pendingSourceReview') }}</span>
+            <span v-else-if="candidate.isNoiseCandidate" class="batch-import__noise-label">{{ t('common.batchImport.noiseCandidate') }}</span>
             <span
               v-else-if="conflictStatuses?.get(candidate.absolutePath) === 'importable' && !candidate.warning"
               class="batch-import__ready-label"
@@ -305,6 +311,7 @@ function shouldPreview(candidate: ImportCandidate): boolean {
   const extension = typeof candidate.extension === 'string' ? candidate.extension.trim().toLowerCase() : ''
   return Boolean(
     props.previewEnabled
+    && candidate.contentRating !== 'unknown'
     && !disguiseModeEnabled.value
     && candidate.kind === 'file'
     && PREVIEWABLE_VISUAL_EXTENSIONS.has(extension)

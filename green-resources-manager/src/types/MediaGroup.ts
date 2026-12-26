@@ -30,6 +30,7 @@ export interface MediaGroupData {
 }
 
 export interface CandidateMemberData {
+  contentRating?: import('./batch-import').ImportContentRating
   candidateId: string
   relativeDisplayPath: string
   extension: string
@@ -43,6 +44,7 @@ export interface CandidateMemberData {
 }
 
 export interface GroupCandidateData {
+  contentRating?: import('./batch-import').ImportContentRating
   groupCandidateId: string
   displayName: string
   members: CandidateMemberData[]

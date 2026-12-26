@@ -8,7 +8,7 @@
  * - confirm 输入: scanError 空 / rootPath 非空 / candidates 非空 / 选择非空且都在本次扫描内。
  * - 导航: await Promise.resolve(navigateTo(pid))，统一 failOperation。
  */
-import { reactive } from 'vue'
+import { effectScope, reactive, watch } from 'vue'
 import {
   executeBatchImport, executeSmartBatchImport, getScanStrategy, normalizePathForComparison,
   canonicalSmartImportIdentity, resolveSmartImportTargetPageId,
@@ -16,11 +16,12 @@ import {
   type BatchImportDependencies, type ResourceClassDescriptor, type SmartBatchImportEntry, type SmartBatchImportRequest,
 } from '../services/BatchImportService'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
-import type { ImportCandidate, BatchImportSummary, BatchImportRequest, GroupDraft, ConfirmDraftGroup, ConfirmDraftRole, GroupCommitResult, ConfirmDraftMember, ImportWarning, MixedPackageManifest, MixedPackagePlan, ImportSelectedSourcesResult, SmartPackageCommitInput, SmartPackageCommitResult } from '../types/batch-import'
+import type { ImportCandidate, GroupDraftCommitInput, BatchImportSummary, BatchImportRequest, GroupDraft, ConfirmDraftGroup, ConfirmDraftRole, GroupCommitResult, ConfirmDraftMember, ImportWarning, MixedPackageManifest, MixedPackagePlan, ImportSelectedSourcesResult, SmartPackageCommitInput, SmartPackageCommitResult } from '../types/batch-import'
 import type { ImportSelectedSourcesInput } from '../types/batch-import'
 import type { GroupCandidateData } from '../types/MediaGroup'
 import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
 import { applyImportedCategoryMemberships } from '../services/category-import-link'
+import { captureLibrarySession, librarySessionKey } from '../services/librarySession'
 
 // ---- types ----
 export type CoordinatorPhase =
@@ -64,6 +65,7 @@ export interface ResourcePageImportContext {
 // ---- operation ----
 interface ActiveOp {
   opId: number; pageId: string; resourceType: string
+  isLibrarySessionCurrent: () => boolean
   context: ResourcePageImportContext | null
   /** v10：操作级不可变目标快照（含 folderTags 数组深拷贝）。confirm 只从该快照读目标归属。 */
   targetContext: { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null
@@ -203,7 +205,7 @@ function fallbackPackageDisplayName(creatorName: string, title: string): string 
 type BaseElectronImportIpc = Pick<
   NonNullable<typeof window.electronAPI>,
   | 'importSelectFolderSource' | 'importScanFolderSource' | 'importSelectFileSource' | 'importBuildFileCandidate'
-  | 'mediaGroupStartDraftScanFromImportSource' | 'mediaGroupCommitDraft' | 'mediaGroupRevokeDraft'
+  | 'mediaGroupStartDraftScanFromImportSource' | 'mediaGroupRevokeDraft'
   | 'importSourceRelease' | 'selectFolder' | 'scanImportCandidates' | 'createStorageBinding' | 'createStorageBindingsBatch'
 >
 type SelectedSourceScanResult =
@@ -215,6 +217,7 @@ type ElectronImportIpc = BaseElectronImportIpc & {
   onImportScanProgress?: (listener: (progress: { operationId: number; discovered: number; countsByType?: Record<string, number> }) => void) => () => void
   importDiscardRecentSourceProof?: (scanProof: string) => Promise<unknown>
   importRecordRecentSources?: (scanProof: string, resources: Array<{ resourceType: string; resourceId: string }>) => Promise<unknown>
+  mediaGroupCommitDraft?: (input: GroupDraftCommitInput) => Promise<GroupCommitResult>
   mediaGroupCommitSmartPackages?: (input: SmartPackageCommitInput) => Promise<SmartPackageCommitResult>
   sqliteGetPageData?: (pageId: string) => Promise<{ ok: boolean; data?: Array<any>; message?: string }>
   sqliteBatchAddResourcesToPages?: (entries: SmartBatchImportEntry[]) => Promise<{ ok: boolean; count?: number; code?: string; message?: string }>
@@ -535,18 +538,21 @@ type WaiterEntry = {
 
 function create() {
   const state = reactive<CoordinatorState>(es())
+  const libraryEffects = effectScope(true)
   let active = false; let cfLocked = false; let importing = false; let opIdC = 0
   let currentOp: ActiveOp | null = null
+  let sourceReview: { candidates: ImportCandidate[]; key: string } | null = null
   let activeGroupDraftScan: { op: ActiveOp; sourceToken: string; promise: Promise<void> } | null = null
   const reg = new Map<string, ResourcePageImportContext>()
   const waiters = new Map<string, WaiterEntry[]>()
   let gN: { toast: (t: string, title: string, msg: string) => void } | null = null
 
   function ownsCurrentOperation(op: ActiveOp): boolean {
-    return active && currentOp === op && state.operationId === op.opId
+    return active && currentOp === op && state.operationId === op.opId && op.isLibrarySessionCurrent()
   }
 
   function clearGroupDraftState() {
+    revokeSourceReview()
     activeGroupDraftScan = null
     state.groupDraft = null
     state.groupingEnabled = false
@@ -579,6 +585,7 @@ function create() {
   }
 
   function refreshMixedPackageCandidates() {
+    revokeSourceReview()
     const manifest = state.mixedPackageManifest
     if (!state.mixedPackagingAvailable || !manifest || (!state.mixedPackagingEnabled && !state.incremental)) {
       state.candidates = state.legacyCandidates.slice()
@@ -744,7 +751,7 @@ function create() {
       state.groupingEnabled
   }
 
-  function nop() { opIdC += 1; state.operationId = opIdC; return opIdC }
+  function nop() { sourceReview = null; opIdC += 1; state.operationId = opIdC; return opIdC }
 
   function cancelW(opId?: number) {
     for (const [, list] of waiters) {
@@ -895,6 +902,7 @@ function create() {
       return { ok: false, addedCount: 0, message: '当前环境不支持分类关联' }
     }
     const policies = await freezeCategoryPolicies(op)
+    if (!ownsCurrentOperation(op)) return null
     const refs: Array<{ resourceType: string; resourceId: string }> = []
     const seenRefs = new Set<string>()
     for (const item of summary.items) {
@@ -911,7 +919,9 @@ function create() {
       refs.push({ resourceType: identity, resourceId: item.resourceId })
     }
     return applyImportedCategoryMemberships({
-      api: input => ipc.categoryMembersApply!(input),
+      api: input => ownsCurrentOperation(op)
+        ? ipc.categoryMembersApply!(input)
+        : Promise.resolve({ ok: false, code: 'LIBRARY_SESSION_EXPIRED' }),
       categoryIds,
       members: refs,
       allowedResourceTypesByCategory: policies,
@@ -940,14 +950,17 @@ function create() {
     if (op.context && pageIds.has(op.context.pageId)) contexts.add(op.context)
     if (contexts.size === 0 && op.context && op.context.onImported) contexts.add(op.context)
     for (const context of contexts) {
+      if (!ownsCurrentOperation(op)) return
       if (!context.onImported) continue
       try { await context.onImported(summary) } catch {
+        if (!ownsCurrentOperation(op)) return
         state.importError = '导入已完成，但页面刷新失败'
         context.notify.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
       }
     }
-    if (op.onImported) {
+    if (op.onImported && ownsCurrentOperation(op)) {
       try { await op.onImported(summary) } catch {
+        if (!ownsCurrentOperation(op)) return
         state.importError = '导入已完成，但页面刷新失败'
         ;(op.context?.notify || gN)?.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
       }
@@ -963,14 +976,17 @@ function create() {
     if (op.context && pageIds.includes(op.context.pageId)) contexts.add(op.context)
     if (contexts.size === 0 && op.context?.onImported) contexts.add(op.context)
     for (const context of contexts) {
+      if (!ownsCurrentOperation(op)) return
       if (!context.onImported) continue
       try { await context.onImported(summary) } catch {
+        if (!ownsCurrentOperation(op)) return
         state.importError = '导入已完成，但页面刷新失败'
         context.notify.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
       }
     }
-    if (op.onImported) {
+    if (op.onImported && ownsCurrentOperation(op)) {
       try { await op.onImported(summary) } catch {
+        if (!ownsCurrentOperation(op)) return
         state.importError = '导入已完成，但页面刷新失败'
         ;(op.context?.notify || gN)?.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
       }
@@ -993,7 +1009,7 @@ function create() {
     const co = makeCO(() => ctx.onCleanup?.())
     // v10：操作开始时复制目标上下文为不可变快照
     const targetContext = snapshotTargetContext(ctx.targetFolderContext)
-    const op: ActiveOp = { opId: o, pageId: ctx.pageId, resourceType: ctx.resourceType, context: ctx, targetContext, cleanupOnce: co }
+    const op: ActiveOp = { opId: o, isLibrarySessionCurrent: captureLibrarySession(), pageId: ctx.pageId, resourceType: ctx.resourceType, context: ctx, targetContext, cleanupOnce: co }
     currentOp = op
     const isOperationCurrent = () => ownsCurrentOperation(op)
     op.categoryPoliciesPromise = readCategoryPolicies(ipc)
@@ -1053,6 +1069,7 @@ function create() {
     const operationId = chooserId || nop()
     const op: ActiveOp = {
       opId: operationId,
+      isLibrarySessionCurrent: captureLibrarySession(),
       pageId: target?.pageId || '',
       resourceType: target?.resourceType || '',
       context,
@@ -1306,7 +1323,7 @@ function create() {
     state.phase = 'navigating-to-target'; state.loading = true
 
     const co = makeCO(null)
-    const op: ActiveOp = { opId: o, pageId: pid, resourceType: rt, context: null, targetContext: null, cleanupOnce: co }
+    const op: ActiveOp = { opId: o, isLibrarySessionCurrent: captureLibrarySession(), pageId: pid, resourceType: rt, context: null, targetContext: null, cleanupOnce: co }
     if (opts.source === 'files') {
       op.smartMode = true
       op.smartOptions = { source: 'files' }
@@ -1394,21 +1411,60 @@ function create() {
     }
   }
 
+  function reviewSelection(selection: ImportCandidate[]) {
+    const selectedPaths = [...new Set(selection.map(candidate => normalizePathForComparison(candidate.absolutePath)))].sort()
+    const selectedPathSet = new Set(selectedPaths)
+    const pendingPaths = new Set(state.candidates
+      .filter(candidate => candidate.contentRating === 'unknown' && selectedPathSet.has(normalizePathForComparison(candidate.absolutePath)))
+      .map(candidate => normalizePathForComparison(candidate.absolutePath)))
+
+    const selectedDraftIds = state.groupingEnabled && state.groupDraft
+      ? new Set(state.draftConfirm.flatMap(group => group.members.map(member => member.candidateId)))
+      : new Set<string>()
+    const draftMembers = state.groupDraft?.groups.flatMap(group => group.members) ?? []
+    const pendingDraftIds = draftMembers
+      .filter(member => member.contentRating === 'unknown' && selectedDraftIds.has(member.candidateId))
+      .map(member => member.candidateId)
+
+    return {
+      pendingPaths,
+      pendingDraftIds,
+      selectedDraftIds,
+      count: pendingPaths.size + pendingDraftIds.length,
+      key: JSON.stringify([
+        state.operationId, state.sourceToken, state.rootPath, state.mixedPackageManifest?.manifestToken,
+        state.candidates.map(candidate => [candidate.absolutePath, candidate.candidateId, candidate.kind, candidate.contentRating]),
+        state.mixedPackagingEnabled ? state.mixedPackagePlans.map(plan => [plan.packageId, plan.enabled, plan.staticMode]) : [],
+        state.groupDraft?.draftSessionToken, state.draftConfirm, selectedPaths,
+      ]),
+    }
+  }
+
+  function revokeSourceReview() { sourceReview = null }
+
+  function confirmGeneralSourceSelection(selection: ImportCandidate[]) {
+    if (!currentOp || !ownsCurrentOperation(currentOp) || state.phase !== 'selecting-candidates' || state.groupingScanPending) return false
+    const review = reviewSelection(selection)
+    if (!review.count) return false
+    sourceReview = { candidates: state.candidates, key: review.key }
+    return true
+  }
+
   /** strict confirm：仅 currentOp.context；输入校验 + 候选身份校验 + 权威候选解析。 */
   async function confirm(
     sc: ImportCandidate[], ct: string[], selectedCategoryIds?: string[],
   ): Promise<BatchImportSummary | null> {
     if (cfLocked) return null
     if (state.groupingEnabled && state.groupingScanPending) return null
-    if (!currentOp) return null
-    const isSmartOperation = currentOp.smartMode === true && state.smartMode
-    if (!currentOp.context && !isSmartOperation) return null
+    if (!currentOp || !ownsCurrentOperation(currentOp)) return null
+    const isSmartRoute = currentOp.smartMode === true && state.smartMode
+    if (!currentOp.context && !isSmartRoute) return null
     if (currentOp.opId !== state.operationId) return null
     if (state.phase !== 'selecting-candidates') return null
     if (importing) return null
     // v7 输入约束
     if (state.scanError) return null
-    if (!state.rootPath && !isSmartOperation) return null
+    if (!state.rootPath && !isSmartRoute) return null
     if (!state.candidates || state.candidates.length === 0) return null
     if (!sc || sc.length === 0) return null
 
@@ -1427,12 +1483,16 @@ function create() {
       const key = normalizePathForComparison(sel.absolutePath)
       const auth = authByPath.get(key)
       if (!auth) return null // 扫描外路径拒绝
+      if (auth.contentRating !== undefined && auth.contentRating !== 'unknown' && auth.contentRating !== 'general') return null
       if (seenPaths.has(key)) continue // 重复选择安全去重
       seenPaths.add(key)
       if (state.incremental && auth.duplicateInDB) continue
       resolved.push(auth) // 使用权威扫描对象，忽略调用者 name/kind/extension/relativePath
     }
     if (resolved.length === 0) return null
+    const review = reviewSelection(sc)
+    if (review.count && (sourceReview?.key !== review.key || sourceReview.candidates !== state.candidates)) return null
+    const isSmartOperation = isSmartRoute || resolved.some(candidate => candidate.contentRating !== undefined)
     const resolvedPaths = new Set(resolved.map(candidate => normalizePathForComparison(candidate.absolutePath)))
     const excludedDuplicates = currentOp.smartOptions?.fromGlobalChooser
       ? [...authByPath].filter(([path, candidate]) => candidate.duplicateInDB && !resolvedPaths.has(path))
@@ -1470,6 +1530,12 @@ function create() {
 
     // 捕获局部 op，后续只清理该 op（避免异步结束时 currentOp 变化）
     const op = currentOp
+    const draftSessionToken = state.groupDraft?.draftSessionToken || ''
+    const confirmedDraft = state.draftConfirm.map(group => ({
+      ...group, members: group.members.map(member => ({ ...member })),
+    }))
+    const groupingEnabled = state.groupingEnabled
+    revokeSourceReview()
     cfLocked = true
     const ctx = op.context
     const o = state.operationId
@@ -1501,7 +1567,7 @@ function create() {
         state.presentationAllowedResourceTypes = op.allowedResourceTypes === undefined
           ? []
           : [...op.allowedResourceTypes]
-        if (state.operationId !== o) return null
+        if (state.operationId !== o || !op.isLibrarySessionCurrent()) return null
         const importMode = op.resourceType ? 'page' : 'auto'
 
         const manifest = state.mixedPackageManifest
@@ -1597,6 +1663,7 @@ function create() {
               sourceToken: state.sourceToken,
               operationId: o,
               selectedCandidateIds: selectedIds,
+              ...(review.pendingPaths.size ? { confirmedGeneralCandidateIds: selectedIds } : {}),
               packages: packagePlans,
               categoryIds: requestedCategories,
               commonTags: effectiveTags,
@@ -1605,7 +1672,7 @@ function create() {
           } catch {
             committed = { ok: false, code: 'DATABASE_ERROR', message: '智能分组导入失败，未保存任何资源' }
           }
-          if (state.operationId !== o) return null
+          if (state.operationId !== o || !op.isLibrarySessionCurrent()) return null
           if (committed.ok === false) {
             state.importError = committed.message || '智能分组导入失败，未保存任何资源'
             const duplicateCount = duplicateCandidates.length + packageDuplicateCandidates.length
@@ -1647,9 +1714,10 @@ function create() {
           .map(candidate => resolveSmartImportTargetPageId(candidate, importMode, op.pageId))
           .filter((pageId): pageId is string => Boolean(pageId)))]
         const existingItemsByPage = await readExistingPageImportItemsByPage(ipc, targetPageIds, ctx)
-        if (state.operationId !== o) return null
+        if (state.operationId !== o || !op.isLibrarySessionCurrent()) return null
         const smartRequest: SmartBatchImportRequest = {
           candidates: resolved,
+          ...(review.pendingPaths.size ? { confirmedGeneralPaths: review.pendingPaths } : {}),
           commonTags: effectiveTags,
           existingItemsByPage,
           mode: importMode,
@@ -1669,7 +1737,9 @@ function create() {
             ? { createStorageBindingsBatch: (filePaths: string[]) => ipc.createStorageBindingsBatch(filePaths) }
             : {}),
           isElectron: true,
-          persistBatchResources: (entries: SmartBatchImportEntry[]) => ipc.sqliteBatchAddResourcesToPages!(entries),
+          persistBatchResources: (entries: SmartBatchImportEntry[]) => ownsCurrentOperation(op)
+            ? ipc.sqliteBatchAddResourcesToPages!(entries)
+            : Promise.resolve({ ok: false, code: 'LIBRARY_SESSION_EXPIRED' }),
           chooseMangaCover: async (absolutePath: string) => {
             const listing = await readImageResourceEntries(ipc, absolutePath)
             return listing ? chooseImageResourceCover(absolutePath, listing) : undefined
@@ -1686,25 +1756,28 @@ function create() {
         }
         result = await executeBatchImport(req, bd(ctx), ctx.saveData)
       }
-      if (state.operationId !== o) return null
+      if (state.operationId !== o || !op.isLibrarySessionCurrent()) return null
 
       // T2 门禁：仅当 T1 确实成功导入至少一个资源（succeeded > 0）时允许尝试 T2。
       // T1 返回全失败摘要（succeeded=0/failed>0）或 T1 真实抛异常（外层 catch）时，mediaGroupCommitDraft 必须为 0 次；
       // 分组选项关闭时无论 T1 结果如何，T2 始终 0 次。用户选择与角色覆盖来自 draftConfirm。
       if (!smartPackageCommitUsed) state.groupCommit = null
-      const draftSessionToken = state.groupDraft?.draftSessionToken || ''
-      const confirmedDraft = state.draftConfirm
-      const groupingOn = !smartPackageCommitUsed && state.groupingEnabled && result.succeeded > 0 && !!draftSessionToken && confirmedDraft.length > 0
+      const groupingOn = !smartPackageCommitUsed && groupingEnabled && result.succeeded > 0 && !!draftSessionToken && confirmedDraft.length > 0
       if (groupingOn) {
         const ipc = getIpc()
         if (ipc && typeof ipc.mediaGroupCommitDraft === 'function') {
           try {
-            const gr = await ipc.mediaGroupCommitDraft({ draftSessionToken, confirmed: confirmedDraft })
+            const gr = await ipc.mediaGroupCommitDraft({
+              draftSessionToken, confirmed: confirmedDraft,
+              ...(review.pendingDraftIds.length ? { confirmedGeneralCandidateIds: [...review.selectedDraftIds] } : {}),
+            })
+            if (!ownsCurrentOperation(op)) return null
             state.groupCommit = gr
             if (!gr.ok) {
               state.importError = '资源分组失败：' + (('message' in gr && gr.message) || '无法完成分组')
             }
           } catch {
+            if (!ownsCurrentOperation(op)) return null
             state.groupCommit = { ok: false, code: 'DATABASE_ERROR', message: '资源分组失败', failures: [] }
             state.importError = '资源分组失败'
           }
@@ -1745,7 +1818,7 @@ function create() {
       }
       if (!smartPackageCommitUsed && result.succeeded > 0 && requestedCategories.length > 0) {
         const linkResult = await applySelectedCategories(op, requestedCategories, result, authByPath)
-        if (state.operationId !== o) return null
+        if (state.operationId !== o || !op.isLibrarySessionCurrent()) return null
         if (linkResult) {
           result.categoryLinkResult = linkResult
           state.categoryLinkResult = linkResult
@@ -1767,6 +1840,7 @@ function create() {
           item.resourceType ??= resolveRCM(op.resourceType)?.resourceTypeValue
         }
       }
+      if (!ownsCurrentOperation(op)) return null
       if (op.scanProof && result.succeeded > 0) {
         const committed = result.items.flatMap(item =>
           item.status === 'success' && item.resourceType && item.resourceId
@@ -1786,11 +1860,13 @@ function create() {
         else if (isSmartOperation) await refreshAffectedContexts(op, result)
         else if (ctx?.onImported) {
           try { await ctx.onImported(result) } catch {
+            if (!ownsCurrentOperation(op)) return null
             state.importError = '导入已完成，但页面刷新失败'
             ctx.notify.toast('warning', '导入完成', '导入已完成，但页面刷新失败')
           }
         }
       }
+      if (!ownsCurrentOperation(op)) return null
       if (result.succeeded > 0) {
         const notify = ctx?.notify || gN
         notify?.toast('success', '导入完成',
@@ -1805,7 +1881,7 @@ function create() {
       // success cleanup（finally 统一执行，这里不重复）
       return result
     } catch {
-      if (state.operationId !== o) return null
+      if (state.operationId !== o || !op.isLibrarySessionCurrent()) return null
       state.importError = '导入过程中发生错误'; state.loading = false; state.phase = 'selecting-candidates'
       ;(ctx?.notify || gN)?.toast('error', '导入失败', '导入过程中发生错误')
       return null
@@ -1813,6 +1889,7 @@ function create() {
       if (state.operationId === o) {
         cfLocked = false; importing = false
         op.cleanupOnce.run() // 成功/失败/onImported 异常均在此 cleanup 恰一次
+        if (!op.isLibrarySessionCurrent()) close()
       }
     }
   }
@@ -1821,6 +1898,7 @@ function create() {
    *  不影响同 sender 其他 draft、不级联同 source 其他 draft。 */
   function close() {
     if (importing) return
+    revokeSourceReview()
     const ipc = getIpc()
     const op = currentOp
     if (op?.scanProof) void ipc?.importDiscardRecentSourceProof?.(op.scanProof).catch(() => {})
@@ -1901,10 +1979,12 @@ function create() {
 
   /** 用户确认后的分组选择与角色覆盖；由 BatchImportDialog/GroupingStep 传回。 */
   function setDraftConfirm(confirm: ConfirmDraftGroup[]) {
+    revokeSourceReview()
     state.draftConfirm = Array.isArray(confirm) ? confirm : []
   }
 
   function __reset() {
+    libraryEffects.stop()
     dispOp(currentOp); cancelW(); reg.clear()
     Object.assign(state, es()); opIdC = 0; gN = null
   }
@@ -1913,22 +1993,36 @@ function create() {
     const op = currentOp
     const summary = state.summary
     const paths = op?.resultCreatorPaths?.get(creatorName)
-    if (!op || !summary || !paths?.size || state.phase !== 'summary' || state.resultCreatorLinking) return
+    if (!op || !ownsCurrentOperation(op) || !summary || !paths?.size || state.phase !== 'summary' || state.resultCreatorLinking) return
     state.resultCreatorLinking = true
     state.resultCreatorStatus = ''
     try {
       const candidateByPath = new Map(state.candidates.map(candidate => [normalizePathForComparison(candidate.absolutePath), candidate]))
       const creatorSummary = { ...summary, items: summary.items.filter(item => paths.has(normalizePathForComparison(item.absolutePath))) }
       const result = await applySelectedCategories(op, [categoryId], creatorSummary, candidateByPath)
-      if (currentOp !== op) return
+      if (!ownsCurrentOperation(op)) return
       state.resultCreatorStatus = result?.ok ? 'success' : 'failed'
       if (result) state.categoryLinkResult = result
     } catch {
-      if (currentOp === op) state.resultCreatorStatus = 'failed'
+      if (ownsCurrentOperation(op)) state.resultCreatorStatus = 'failed'
     } finally {
       if (currentOp === op) state.resultCreatorLinking = false
     }
   }
+
+  libraryEffects.run(() => watch(librarySessionKey, () => {
+    revokeSourceReview()
+    if (importing) {
+      if (state.phase === 'summary') {
+        state.summary = null
+        state.showSummary = false
+        state.phase = 'importing'
+        state.loading = true
+      }
+      return
+    }
+    if (active) close()
+  }, { flush: 'sync' }))
 
   return {
     state, setGlobalNotify: setGN,
@@ -1940,7 +2034,7 @@ function create() {
     openSmartImport,
     openFromGlobal: openFromG,
     onTargetPageSelected: onTPS,
-    confirm, close, releaseSource, retrySmartImport, linkResultCreatorCategory,
+    confirm, close, releaseSource, reviewSelection, confirmGeneralSourceSelection, revokeSourceReview, retrySmartImport, linkResultCreatorCategory,
     setGroupingEnabled, setDraftConfirm,
     setMixedPackagingEnabled, setForceSameKindPackaging,
     setMixedPackageSelection, updateMixedPackagePlan,

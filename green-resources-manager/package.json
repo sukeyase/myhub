@@ -55,6 +55,7 @@
   "dependencies": {
     "adm-zip": "^0.5.16",
     "better-sqlite3": "13.2.0",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
     "electron-updater": "^6.6.2",
     "epubjs": "^0.3.93",
     "pdfjs-dist": "5.4.394",
@@ -89,7 +90,8 @@
     ],
     "asarUnpack": [
       "node_modules/7zip-bin/**/*",
-      "node_modules/better-sqlite3/prebuilds/*.node"
+      "node_modules/better-sqlite3/prebuilds/*.node",
+      "node_modules/better-sqlite3-multiple-ciphers/prebuilds/*.node"
     ],
     "extraFiles": [
       {

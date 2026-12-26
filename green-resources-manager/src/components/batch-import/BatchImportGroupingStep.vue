@@ -124,6 +124,9 @@
 
       <!-- 候选组（来自 coordinator.groupDraft.groups） -->
       <div v-else class="batch-import-grouping__panel">
+        <p v-if="groups.some(group => group.members.some(member => member.contentRating === 'unknown'))" role="status">
+          {{ t('common.batchImport.pendingGroupSourceReview') }}
+        </p>
         <CandidateGroupPanel
           :groups="groups"
           :selected-map="selectedMap"
@@ -230,7 +233,7 @@ function initSelection() {
   const sel: Record<string, boolean> = {}
   for (const g of groups.value) {
     for (const m of g.members) {
-      sel[mgKey(g.groupCandidateId, m.candidateId)] = !m.alreadyGrouped && !m.ambiguous && m.roleConfidence >= 0.5
+      sel[mgKey(g.groupCandidateId, m.candidateId)] = m.contentRating !== 'unknown' && !m.alreadyGrouped && !m.ambiguous && m.roleConfidence >= 0.5
     }
   }
   selectedMap.value = sel

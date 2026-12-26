@@ -71,7 +71,18 @@ function resolveChooserDirectory(preset, createDestination = false) {
  * @param {Function} getMainWindow - 获取主窗口的函数。
  * @param {Object} dialog - Electron 的 dialog 对象。
  */
-function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
+function registerIpcHandlers(ipcMain, getMainWindow, dialog, { loadSourceRules } = {}) {
+  const { createSourcePathEvaluator } = require('../services/library-source-policy')
+  async function selectedImportPolicy(selectedPath, librarySession) {
+    if (!loadSourceRules) return undefined
+    try {
+      const evaluateSource = createSourcePathEvaluator(await loadSourceRules())
+      if (!sourceToken.isLibrarySessionCurrent(librarySession)) return { traversable: false }
+      return await evaluateSource(selectedPath)
+    } catch {
+      return { traversable: false }
+    }
+  }
   const everything = { name: '所有文件', extensions: ['*'] }
   const images = { name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'] }
 
@@ -169,6 +180,8 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
 
   // —— 选择文件夹：主进程对话 + 权威策略配对 + 铸造 folder source token ——
   secureHandle(ipcMain, 'import-select-folder-source', async (event, input) => {
+    const librarySession = sourceToken.captureLibrarySession()
+    if (!librarySession) return importSourceFail('SOURCE_TOKEN_REVOKED', '导入来源已失效')
     if (!isPlainObjectImport(input) || typeof input.pageId !== 'string' || !input.pageId || typeof input.pageResourceType !== 'string' || !input.pageResourceType) {
       return importSourceFail('INVALID_INPUT', '参数不合法')
     }
@@ -178,16 +191,22 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
     try { const e = require('electron'); dialog = e.dialog; mainWindow = getMainWindow ? getMainWindow() : e.BrowserWindow.getAllWindows().find(w => !w.isDestroyed()) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '对话框不可用') }
     const result = await dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openDirectory'] })
     if (result.canceled || !result.filePaths.length) return importSourceFail('CANCELLED', '未选择文件夹')
+    if (!sourceToken.isLibrarySessionCurrent(librarySession)) return importSourceFail('SOURCE_TOKEN_REVOKED', '导入来源已失效')
+    const sourcePolicy = await selectedImportPolicy(result.filePaths[0], librarySession)
+    if (!sourceToken.isLibrarySessionCurrent(librarySession)) return importSourceFail('SOURCE_TOKEN_REVOKED', '导入来源已失效')
+    if (sourcePolicy?.traversable === false) return importSourceFail('SOURCE_REVIEW_REQUIRED', '所选来源需要审核')
     let realPath
     try { realPath = fs.realpathSync(result.filePaths[0]) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '目录不存在') }
     const snap = { policyId: pol.policy.policyId, policyVersion: pol.policyVersion, strategy: pol.policy.strategy, extensionsSnapshot: pol.policy.extensions }
-    const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'folder', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), '')
+    const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'folder', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), '', librarySession)
     if (!tok.ok) return importSourceFail(tok.code, tok.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED' ? '当前打开的导入流程过多，请关闭其他导入流程后重试' : '来源铸造失败')
     return { success: true, sourceToken: tok.sourceToken, displayPath: realPath, kind: 'folder' }
   })
 
   // —— 选择文件：主进程对话 + 策略配对 + 扩展名校验 + 铸造 file source token ——
   secureHandle(ipcMain, 'import-select-file-source', async (event, input) => {
+    const librarySession = sourceToken.captureLibrarySession()
+    if (!librarySession) return importSourceFail('SOURCE_TOKEN_REVOKED', '导入来源已失效')
     if (!isPlainObjectImport(input) || typeof input.pageId !== 'string' || !input.pageId || typeof input.pageResourceType !== 'string' || !input.pageResourceType) {
       return importSourceFail('INVALID_INPUT', '参数不合法')
     }
@@ -200,6 +219,10 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
     const result = await dialog.showOpenDialog(mainWindow, { title: '选择导入文件', properties: ['openFile'], filters })
     if (result.canceled || !result.filePaths.length) return importSourceFail('CANCELLED', '未选择文件')
     const chosen = result.filePaths[0]
+    if (!sourceToken.isLibrarySessionCurrent(librarySession)) return importSourceFail('SOURCE_TOKEN_REVOKED', '导入来源已失效')
+    const sourcePolicy = await selectedImportPolicy(chosen, librarySession)
+    if (!sourceToken.isLibrarySessionCurrent(librarySession)) return importSourceFail('SOURCE_TOKEN_REVOKED', '导入来源已失效')
+    if (sourcePolicy?.traversable === false) return importSourceFail('SOURCE_REVIEW_REQUIRED', '所选来源需要审核')
     let realPath; let stat
     try { realPath = fs.realpathSync(chosen); stat = fs.statSync(realPath) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '文件不存在') }
     if (!stat.isFile()) return importSourceFail('NOT_A_FILE', '所选路径不是文件')
@@ -208,8 +231,9 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
     if (!isAccepted) return importSourceFail('EXTENSION_NOT_ACCEPTED', '该文件类型不被当前页面接受')
     const candidate = importScanner._internal.markLauncherNoise({ absolutePath: realPath, relativePath: path.basename(realPath), kind: 'file', name: path.basename(realPath), extension: ext, suggestedResourceType: null, warning: null }, pol.canonicalPageResourceType)
     const snap = { policyId: pol.policy.policyId, policyVersion: pol.policyVersion, strategy: pol.policy.strategy, extensionsSnapshot: pol.policy.extensions }
-    const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'file', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), ext)
+    const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'file', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), ext, librarySession)
     if (!tok.ok) return importSourceFail(tok.code, tok.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED' ? '当前打开的导入流程过多，请关闭其他导入流程后重试' : '来源铸造失败')
+    if (sourcePolicy) candidate.contentRating = sourcePolicy.contentRating
     return { success: true, sourceToken: tok.sourceToken, displayPath: realPath, name: path.basename(realPath, ext), extension: ext, candidate }
   })
 

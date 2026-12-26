@@ -115,6 +115,7 @@ import { cloneScalarStorageBinding, isSafeImageDataUrl } from './mediaCardSource
 import { markRaw } from 'vue'
 import { coverObjectPosition, resourceCoverTarget, useCoverOverride } from '../../composables/useCoverOverride'
 import AppIcon from '../common/AppIcon.vue'
+import { captureLibrarySession, librarySessionKey } from '../../services/librarySession'
 
 const GIF_HOVER_DELAY_MS = 260
 const MAX_GIF_DATA_URL_LENGTH = Math.ceil(8 * 1024 * 1024 / 3) * 4 + 22
@@ -540,6 +541,7 @@ export default {
     previewIdentity() {
       const binding = cloneScalarStorageBinding(this.storageBinding)
       return JSON.stringify([
+        librarySessionKey(),
         this.coverIdentity,
         this.animatedGifResourceId,
         this.coverKey,
@@ -554,10 +556,11 @@ export default {
     },
     coverRatioCacheKey() {
       if (!this.coverIdentity) return ''
-      if (this.visibleOverride) return JSON.stringify([this.coverIdentity, this.visibleOverride.coverUrl])
+      const scope = librarySessionKey()
+      if (this.visibleOverride) return JSON.stringify([scope, this.coverIdentity, this.visibleOverride.coverUrl])
       return this.coverRatioRevision
-        ? JSON.stringify([this.coverIdentity, this.coverRatioRevision])
-        : JSON.stringify([this.coverIdentity, this.coverKey, this.previewRevision])
+        ? JSON.stringify([scope, this.coverIdentity, this.coverRatioRevision])
+        : JSON.stringify([scope, this.coverIdentity, this.coverKey, this.previewRevision])
     },
     gifHoverEligible() {
       return !this.visibleOverride && this.animateGifOnHover && this.autoPreviewEnabled && !this.manualCover
@@ -618,6 +621,7 @@ export default {
       this.$emit('aspect-ratio-change', ratio)
     },
     async loadGifHover(operation, identity) {
+      const currentLibrary = captureLibrarySession()
       const bridge = typeof window !== 'undefined' ? window.electronAPI : null
       if (typeof bridge?.getResourcePreview !== 'function' || !this.gifHoverEligible) return
       const input = {
@@ -631,7 +635,7 @@ export default {
       try {
         const result = await bridge.getResourcePreview(input)
         const data = result?.data
-        if (operation !== this.gifHoverOperation || identity !== this.coverIdentity || !this.gifHoverEligible) return
+        if (!currentLibrary() || operation !== this.gifHoverOperation || identity !== this.coverIdentity || !this.gifHoverEligible) return
         if (result.success === true && data?.kind === 'animated-gif' && typeof data.gifDataUrl === 'string'
           && data.gifDataUrl.length <= MAX_GIF_DATA_URL_LENGTH
           && /^data:image\/gif;base64,[a-z0-9+/]+={0,2}$/i.test(data.gifDataUrl)) {

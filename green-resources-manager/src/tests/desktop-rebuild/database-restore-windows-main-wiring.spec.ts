@@ -54,6 +54,7 @@ type MainWiringFailures = {
   backgroundProviderRegistration?: Error
   isPackaged?: boolean
   env?: Record<string, string>
+  restored?: boolean
 }
 
 function deferred<T>() {
@@ -107,7 +108,9 @@ function createMainWiringHarness(
       }
       return databaseFactory
     }),
-    markDatabaseInitialized: vi.fn((input: { migrationResult: Record<string, unknown> }) => initialized(input.migrationResult)),
+    requiresRestoredLibraryReview: vi.fn(() => failures.restored === true),
+    markDatabaseInitialized: vi.fn((input: { migrationResult: Record<string, unknown>; persistReview?: () => void }) =>
+      initialized(input.migrationResult)),
     observeMainWindow: vi.fn((window: unknown) => observed(window)),
     markMainHandlersReady: vi.fn(() => {
       handlerStateAtReady = {
@@ -150,13 +153,14 @@ function createMainWiringHarness(
     getVersion: () => '0.0.0-test',
     getPath: () => 'C:\\fixture\\user-data',
   }
-  const webContents = { isDestroyed: () => false, send: vi.fn() }
+  const webContents = { isDestroyed: () => false, send: vi.fn(), on: vi.fn(), once: vi.fn(), prependListener: vi.fn() }
   mainSender = webContents
   const mainWindow = {
     webContents,
     isDestroyed: () => false,
     on: vi.fn(),
     once: vi.fn(),
+    prependListener: vi.fn(),
     isMinimized: () => false,
     restore: vi.fn(),
     focus: vi.fn(),
@@ -192,6 +196,7 @@ function createMainWiringHarness(
   }
   const dataRoot = {
     configureDataRoot: vi.fn(),
+    getTempDataRoot: vi.fn(() => null),
     isPackagedLinux: vi.fn(() => false),
     logIfRedirected: vi.fn(),
     getSaveDataDir: vi.fn(() => 'C:\\fixture\\SaveData'),
@@ -200,6 +205,12 @@ function createMainWiringHarness(
     registerIpcHandlers: vi.fn(() => {
       if (failures.backgroundProviderRegistration) throw failures.backgroundProviderRegistration
     }),
+  }
+  const review = {
+    initialize: vi.fn(),
+    persistRestoredReview: vi.fn(),
+    locked: () => failures.restored === true,
+    snapshot: () => failures.restored ? { state: 'active' } : { libraryId: 'fixture-library', generation: 1 },
   }
   const modules: Record<string, unknown> = {
     'electron': {
@@ -238,7 +249,24 @@ function createMainWiringHarness(
     './utils/data-root': dataRoot,
     './utils/windows-portable': windowsPortableModule,
     './utils/destructive-path-guard': { buildGuardConfig: vi.fn(() => ({})) },
-    './utils/ipc-gate': { secureHandle: (ipc: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => void }, channel: string, handler: (...args: unknown[]) => unknown) => ipc.handle(channel, handler) },
+    './ipc/catalog-handlers': { registerCatalogHandlers: vi.fn() },
+    './services/catalog-query-connection': { createCatalogQueryConnection: vi.fn() },
+    './services/catalog-session': { createCatalogSessionController: () => ({ dispose: vi.fn() }) },
+    './private/private-host': {
+      createPrivateHost: vi.fn(() => ({
+        initialize: vi.fn(),
+        open: vi.fn(() => ({ ok: false, code: 'PRIVATE_UNAVAILABLE' })),
+        lock: vi.fn(),
+        shutdown: vi.fn(),
+        shouldHoldSmokeWindow: () => false,
+      })),
+    },
+    './private/ordinary-boundary': { hasPrivateBoundary: () => false },
+    './ipc/library-review-handlers': {
+      createLibraryReview: vi.fn(() => review),
+      registerLibraryReviewHandlers: vi.fn(),
+    },
+    './utils/ipc-gate': { setLibraryReviewGate: vi.fn(), secureHandle: (ipc: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => void }, channel: string, handler: (...args: unknown[]) => unknown) => ipc.handle(channel, handler) },
     './utils/validate-sender-frame': { configureSenderValidation: vi.fn(), validateSenderFrame: vi.fn(() => true) },
     './database/sqlite': sqlite,
     './database/category-legacy-import': {
@@ -290,6 +318,7 @@ function createMainWiringHarness(
     databaseSnapshotHandlers,
     outcomeHandlers,
     backgroundProviderHandlers,
+    review,
     handlers,
     startup: startup.promise,
     initializationStarted: initializationStarted.promise,
@@ -383,6 +412,38 @@ describe('Windows restore Main-to-snapshot IPC handoff', () => {
 })
 
 describe('Windows Main profile wiring', () => {
+  it('cannot create a window from second-instance while database admission is pending', async () => {
+    const migration = deferred<Record<string, unknown>>()
+    const harness = createMainWiringHarness(migration.promise)
+    await harness.initializationStarted
+    const onSecondInstance = (harness.app.on.mock.calls as unknown as [string, () => void][])
+      .find(([event]) => event === 'second-instance')?.[1]
+    expect(onSecondInstance).toBeDefined()
+    onSecondInstance?.()
+    expect(harness.mainWindowModule.createMainWindow).not.toHaveBeenCalled()
+    expect(harness.mainWindowModule.showAndFocusMainWindow).not.toHaveBeenCalled()
+    migration.resolve(harness.migrationResult)
+    await expect(harness.startup).resolves.toEqual({ ok: true })
+    expect(harness.mainWindowModule.createMainWindow).toHaveBeenCalledOnce()
+    expect(harness.mainWindowModule.showAndFocusMainWindow).toHaveBeenCalledOnce()
+  })
+
+  it('initializes a restored session behind review and gives persistence to the restore owner', async () => {
+    const migration = deferred<Record<string, unknown>>()
+    const harness = createMainWiringHarness(migration.promise, { restored: true })
+    expect(await harness.initializationStarted).toEqual({ dbFactory: harness.databaseFactory })
+    migration.resolve({ ...harness.migrationResult, fromVersion: 8, toVersion: 8 })
+    await expect(harness.startup).resolves.toEqual({ ok: true })
+
+    expect(harness.entry.getMainDatabaseFactory).toHaveBeenCalledOnce()
+    expect(harness.review.initialize).toHaveBeenCalledWith({ restored: true })
+    expect(harness.review.initialize.mock.invocationCallOrder[0])
+      .toBeLessThan(harness.mainWindowModule.createMainWindow.mock.invocationCallOrder[0])
+    expect(harness.review.persistRestoredReview).not.toHaveBeenCalled()
+    const admission = harness.entry.markDatabaseInitialized.mock.calls[0]?.[0]
+    expect(admission?.persistReview).toBe(harness.review.persistRestoredReview)
+  })
+
   it('reuses entry ownership, reports readiness, and leaves ordinary packaged relaunch options unchanged', async () => {
     const migration = deferred<Record<string, unknown>>()
     const harness = createMainWiringHarness(migration.promise, { isPackaged: true })

@@ -1419,11 +1419,63 @@ function batchImportR8ResolveInput(node, expectedPath) {
     batchImportR8StringLiteral(node.arguments[1], expectedPath)
 }
 
+function batchImportR8SameSyntax(actual, expected) {
+  if (!actual || !expected || actual.kind !== expected.kind) return false
+  if (ts.isIdentifier(actual) || ts.isStringLiteral(actual)) return actual.text === expected.text
+  const nodes = (value) => value.getChildren().filter(child => child.kind !== ts.SyntaxKind.SemicolonToken)
+  const actualChildren = nodes(actual)
+  const expectedChildren = nodes(expected)
+  return actualChildren.length === expectedChildren.length &&
+    actualChildren.every((child, index) => batchImportR8SameSyntax(child, expectedChildren[index]))
+}
+
+function batchImportR8MatchReviewPrelude(sourceFile, initApp) {
+  const expected = ts.createSourceFile('review-prelude.ts', `
+    import { createApp } from 'vue'
+    import './main.scss'
+    import { createPinia } from 'pinia'
+    import FunUI from './fun-ui'
+    import i18n from './locales'
+    import { readLibraryReview } from './composables/useLibraryReview'
+    import { applyLibrarySession } from './services/librarySession'
+
+    async function initApp() {
+      const stopSession = window.electronAPI?.onLibrarySessionChanged?.(applyLibrarySession)
+      if (stopSession) window.addEventListener('pagehide', stopSession, { once: true })
+      const reviewState = await readLibraryReview()
+      if (reviewState !== 'completed' && reviewState !== 'skipped') {
+        const { default: LibraryReviewStartup } = await import('./components/library-review/LibraryReviewStartup.vue')
+        createApp(LibraryReviewStartup, { state: reviewState }).use(FunUI).use(i18n).mount('#app')
+        return
+      }
+      const [{ default: App }, { createAppRouter }] = await Promise.all([
+        import('./App.vue'),
+        import('./router'),
+      ])
+      const app = createApp(App, { libraryReviewSkipped: reviewState === 'skipped' })
+    }
+  `, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const imports = sourceFile.statements.filter(ts.isImportDeclaration)
+  const expectedImports = expected.statements.filter(ts.isImportDeclaration)
+  if (sourceFile.statements.length !== imports.length + 2 ||
+      imports.length !== expectedImports.length ||
+      !imports.every((statement, index) => batchImportR8SameSyntax(statement, expectedImports[index]))) return null
+
+  const expectedBody = expected.statements.find(ts.isFunctionDeclaration).body.statements
+  const expectedPrelude = expectedBody.slice(0, -1)
+  const actualPrelude = initApp.body.statements.slice(0, expectedPrelude.length)
+  if (actualPrelude.length !== expectedPrelude.length ||
+      !actualPrelude.every((statement, index) => batchImportR8SameSyntax(statement, expectedPrelude[index]))) return null
+  return { appStatement: expectedBody[expectedPrelude.length], preludeLength: actualPrelude.length }
+}
+
 function assertBatchImportR8MainSourceContract(sourceFile) {
   const importsGood = batchImportR8HasNamedImport(sourceFile, 'vue', 'createApp', 'createApp') &&
     batchImportR8HasDefaultImport(sourceFile, './App.vue', 'App') &&
     batchImportR8HasNamedImport(sourceFile, './router', 'createAppRouter', 'createAppRouter')
-  if (!importsGood) throw new Error('R8 main entry imports must bind Vue createApp, App, and createAppRouter')
+  if (!batchImportR8HasNamedImport(sourceFile, 'vue', 'createApp', 'createApp')) {
+    throw new Error('R8 main entry imports must bind Vue createApp, App, and createAppRouter')
+  }
 
   const initFunctions = sourceFile.statements.filter((statement) => ts.isFunctionDeclaration(statement) && statement.name && statement.name.text === 'initApp')
   const initCalls = sourceFile.statements.filter((statement) => ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression) &&
@@ -1435,6 +1487,9 @@ function assertBatchImportR8MainSourceContract(sourceFile) {
     throw new Error('R8 main entry must expose one invoked async initApp path')
   }
 
+  const reviewPrelude = importsGood ? null : batchImportR8MatchReviewPrelude(sourceFile, initApp)
+  if (!importsGood && !reviewPrelude) throw new Error('R8 main entry imports must bind Vue createApp, App, and createAppRouter')
+
   const statements = initApp.body.statements
   const routerVariables = batchImportR8DirectVariable(sourceFile, initApp, 'router')
   const appVariables = batchImportR8DirectVariable(sourceFile, initApp, 'app')
@@ -1443,7 +1498,9 @@ function assertBatchImportR8MainSourceContract(sourceFile) {
   const appInitializer = appVariables.length === 1 ? appVariables[0].declaration.initializer : null
   const routerCreated = !!routerCall && ts.isCallExpression(routerCall) && ts.isIdentifier(routerCall.expression) &&
     routerCall.expression.text === 'createAppRouter' && routerCall.arguments.length === 0
-  const appCreated = !!appInitializer && ts.isCallExpression(appInitializer) && ts.isIdentifier(appInitializer.expression) &&
+  const appCreated = reviewPrelude
+    ? appVariables.length === 1 && batchImportR8SameSyntax(appVariables[0].statement, reviewPrelude.appStatement)
+    : !!appInitializer && ts.isCallExpression(appInitializer) && ts.isIdentifier(appInitializer.expression) &&
     appInitializer.expression.text === 'createApp' && appInitializer.arguments.length === 1 &&
     ts.isIdentifier(appInitializer.arguments[0]) && appInitializer.arguments[0].text === 'App'
   const useRouterStatements = []
@@ -1470,9 +1527,11 @@ function assertBatchImportR8MainSourceContract(sourceFile) {
   })
   const routerIndex = routerVariables.length === 1 ? statements.indexOf(routerVariables[0].statement) : -1
   const appIndex = appVariables.length === 1 ? statements.indexOf(appVariables[0].statement) : -1
-  const controlFreeSequence = statements.every((statement) => ts.isVariableStatement(statement) || ts.isExpressionStatement(statement))
+  const preludeLength = reviewPrelude?.preludeLength || 0
+  const controlFreeSequence = statements.slice(preludeLength).every((statement) =>
+    ts.isVariableStatement(statement) || ts.isExpressionStatement(statement))
   if (!routerCreated || !appCreated || useRouterStatements.length !== 1 || readyStatements.length !== 1 || mountStatements.length !== 1 ||
-      routerIndex < 0 || appIndex <= routerIndex || useRouterStatements[0] <= appIndex || readyStatements[0] <= useRouterStatements[0] ||
+      routerIndex < preludeLength || appIndex <= routerIndex || useRouterStatements[0] <= appIndex || readyStatements[0] <= useRouterStatements[0] ||
       mountStatements[0] <= readyStatements[0] || !controlFreeSequence) {
     throw new Error('R8 main entry must await router readiness before mounting the imported App')
   }

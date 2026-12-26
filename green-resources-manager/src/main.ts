@@ -1,14 +1,26 @@
 import { createApp } from 'vue'
-import App from './App.vue'
 import './main.scss'
-import { createAppRouter } from './router'
 import { createPinia } from 'pinia'
 import FunUI from './fun-ui'
 import i18n from './locales'
+import { readLibraryReview } from './composables/useLibraryReview'
+import { applyLibrarySession } from './services/librarySession'
 
 async function initApp() {
+  const stopSession = window.electronAPI?.onLibrarySessionChanged?.(applyLibrarySession)
+  if (stopSession) window.addEventListener('pagehide', stopSession, { once: true })
+  const reviewState = await readLibraryReview()
+  if (reviewState !== 'completed' && reviewState !== 'skipped') {
+    const { default: LibraryReviewStartup } = await import('./components/library-review/LibraryReviewStartup.vue')
+    createApp(LibraryReviewStartup, { state: reviewState }).use(FunUI).use(i18n).mount('#app')
+    return
+  }
+  const [{ default: App }, { createAppRouter }] = await Promise.all([
+    import('./App.vue'),
+    import('./router'),
+  ])
   const router = await createAppRouter()
-  const app = createApp(App)
+  const app = createApp(App, { libraryReviewSkipped: reviewState === 'skipped' })
   
   app.use(createPinia())
   app.use(router)

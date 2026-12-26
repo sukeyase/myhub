@@ -262,6 +262,9 @@ function loadPrivateModules(electronDouble: ElectronDouble): {
   let load: (filename: string) => unknown
   const requireFor = (parentFilename: string): ((request: string) => unknown) => {
     return (request: string): unknown => {
+      if (parentFilename === SOURCE_PATHS.ipcGate && request === '../private/ordinary-boundary') {
+        return Object.freeze({ ordinaryIpcPathCheck: () => null })
+      }
       if (request === 'path' || request === 'node:path') return nodePath
       if (request === 'fs' || request === 'node:fs') return blockedFilesystem
       if (request === 'os' || request === 'node:os') return blockedOs

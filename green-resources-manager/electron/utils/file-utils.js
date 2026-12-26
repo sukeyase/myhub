@@ -161,7 +161,8 @@ async function readJsonFile(filePath) {
   }
 }
 
-async function persistUniqueCover(coversDirectory, resourceId, extension, persist) {
+async function persistUniqueCover(coversDirectory, resourceId, extension, persist, assertWriteAuthorized) {
+  assertWriteAuthorized?.()
   await fs.promises.mkdir(coversDirectory, { recursive: true })
   const timestamp = Date.now()
 
@@ -171,6 +172,7 @@ async function persistUniqueCover(coversDirectory, resourceId, extension, persis
     const coverPath = path.join(coversDirectory, filename)
 
     try {
+      assertWriteAuthorized?.()
       await persist(coverPath)
       return coverPath
     } catch (error) {
@@ -423,7 +425,7 @@ async function searchMatchingFiles(rootDir, extensions) {
  * @param {string} resourceId - 资源 ID
  * @returns {Promise<Object>} { success: boolean, coverPath?: string, error?: string }
  */
-async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId) {
+async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId, assertWriteAuthorized) {
   try {
     if (!sourceImagePath || !saveDataDir || !resourceType || !resourceId) {
       throw new Error('缺少必要参数')
@@ -442,7 +444,8 @@ async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, res
       coversDirectory,
       resourceId,
       extension,
-      (coverPath) => fs.promises.copyFile(sourceImagePath, coverPath, fs.constants.COPYFILE_EXCL)
+      (coverPath) => fs.promises.copyFile(sourceImagePath, coverPath, fs.constants.COPYFILE_EXCL),
+      assertWriteAuthorized,
     )
 
     try {
@@ -465,7 +468,7 @@ async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, res
  * @param {string} resourceId - 资源 ID
  * @returns {Promise<Object>} { success: boolean, coverPath?: string, error?: string }
  */
-async function saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId) {
+async function saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId, assertWriteAuthorized) {
   try {
     if (!dataUrl || !saveDataDir || !resourceType || !resourceId) {
       throw new Error('缺少必要参数')
@@ -484,7 +487,8 @@ async function saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resource
       coversDirectory,
       resourceId,
       extension,
-      (coverPath) => fs.promises.writeFile(coverPath, buffer, { flag: 'wx' })
+      (coverPath) => fs.promises.writeFile(coverPath, buffer, { flag: 'wx' }),
+      assertWriteAuthorized,
     )
 
     try {

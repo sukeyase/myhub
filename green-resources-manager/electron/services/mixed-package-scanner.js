@@ -9,6 +9,7 @@
 'use strict'
 
 const crypto = require('crypto')
+const fs = require('node:fs')
 const path = require('path')
 const sourceTokens = require('./import-source-token')
 const { CLASS_IMPORT_POLICY } = require('./import-policy')
@@ -266,6 +267,9 @@ function buildPackageDrafts({ rootPath, candidates, completeDirectoryRoots = [] 
       albumEligible,
       albumPath,
       members,
+      ...(members.some(member => member.candidate.contentRating !== undefined)
+        ? { contentRating: members.every(member => member.candidate.contentRating === 'general') ? 'general' : 'unknown' }
+        : {}),
     })
   }
   drafts.sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true, sensitivity: 'base' }))
@@ -275,6 +279,20 @@ function buildPackageDrafts({ rootPath, candidates, completeDirectoryRoots = [] 
 function expireManifests(now = Date.now()) {
   for (const [token, manifest] of manifests) {
     if (manifest.expiresAt <= now || manifest.consumed || manifest.revoked) manifests.delete(token)
+  }
+}
+
+function sourceIdentity(stat) {
+  return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, birthtimeMs: stat.birthtimeMs }
+}
+
+function captureSourceIdentity(sourcePath) {
+  try {
+    const stat = fs.lstatSync(sourcePath)
+    if (stat.isSymbolicLink()) return null
+    return sourceIdentity(stat)
+  } catch (_) {
+    return null
   }
 }
 
@@ -292,7 +310,10 @@ function createMixedPackageManifest({ ownerId, sourceToken, operationId, rootPat
     const key = normalizePathForComparison(candidate.absolutePath)
     if (!key || candidateByPath.has(key)) continue
     const candidateId = crypto.randomUUID()
-    const record = { candidateId, candidate: { ...candidate }, normalizedPath: key }
+    const record = {
+      candidateId, candidate: { ...candidate }, normalizedPath: key,
+      sourceIdentity: captureSourceIdentity(candidate.absolutePath),
+    }
     candidateByPath.set(key, record)
     uniqueCandidates.push(record)
   }
@@ -320,6 +341,7 @@ function createMixedPackageManifest({ ownerId, sourceToken, operationId, rootPat
         name: record.candidate.name,
         extension: extensionOf(record.candidate),
         kind: member.kind,
+        ...(record.candidate.contentRating ? { contentRating: record.candidate.contentRating } : {}),
       })
     }
     const albumCandidateId = draft.albumEligible ? crypto.randomUUID() : undefined
@@ -337,6 +359,7 @@ function createMixedPackageManifest({ ownerId, sourceToken, operationId, rootPat
       albumCandidateId,
       autoEligible: draft.autoEligible,
       sameKindEligible: draft.sameKindEligible,
+      ...(draft.contentRating ? { contentRating: draft.contentRating } : {}),
     }
     packageRecords.push(packageRecord)
     publicPackages.push({
@@ -353,13 +376,17 @@ function createMixedPackageManifest({ ownerId, sourceToken, operationId, rootPat
       albumEligible: draft.albumEligible,
       autoEligible: draft.autoEligible,
       sameKindEligible: draft.sameKindEligible,
+      ...(draft.contentRating ? { contentRating: draft.contentRating } : {}),
       defaultStaticMode: draft.albumEligible && draft.counts.still >= 2 ? 'album' : 'singles',
     })
   }
 
+  const librarySession = sourceAuth.source.librarySession
+  if (!sourceTokens.isLibrarySessionCurrent(librarySession)) return null
   const manifestToken = crypto.randomUUID()
   const record = {
     manifestToken,
+    librarySession,
     ownerId,
     sourceToken,
     operationId,
@@ -405,6 +432,7 @@ function inspectMixedPackageManifest(manifestToken, ownerId, sourceToken, operat
   if (operationId !== manifest.operationId) return { ok: false, code: 'OPERATION_MISMATCH' }
   const sourceAuth = sourceTokens.assertSourceAlive(sourceToken, ownerId)
   if (!sourceAuth.ok) return { ok: false, code: sourceAuth.code }
+  if (!sourceTokens.isLibrarySessionCurrent(manifest.librarySession)) return { ok: false, code: 'SOURCE_TOKEN_REVOKED' }
   return { ok: true, manifest }
 }
 
@@ -450,6 +478,7 @@ function __reset() { manifests = new Map() }
 function __size() { expireManifests(); return manifests.size }
 
 module.exports = {
+  sourceIdentity,
   MANIFEST_TTL_MS,
   SMART_AUTO_POLICY_ID,
   STILL_EXTENSIONS,

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="a">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; worker-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>离线迁移维护</title>
+  <link rel="stylesheet" href="./private-transfer.css">
+  <script src="./private-transfer.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>离线迁移维护</h1>
+      <button id="close" type="button">锁定并关闭</button>
+    </header>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p id="error" role="alert"></p>
+    <section id="setup" aria-labelledby="setup-title" hidden>
+      <h2 id="setup-title">迁移设置</h2>
+      <p>迁移对象由维护主程序预先选定。此窗口将在开启五分钟后锁定。</p>
+      <form id="selection" autocomplete="off">
+        <fieldset id="settings">
+          <label>方向
+            <select name="direction" required>
+              <option value="">请选择</option>
+              <option value="to-private" hidden disabled>普通库转入私密库</option>
+              <option value="to-ordinary" hidden disabled>私密库转回普通库</option>
+            </select>
+          </label>
+          <label>分级
+            <select name="classification" required disabled>
+              <option value="">请选择</option>
+              <option value="general">普通</option>
+              <option value="adult">成人</option>
+              <option value="unknown">未确定</option>
+            </select>
+          </label>
+          <label>目标库
+            <select name="target" required disabled>
+              <option value="">请选择</option>
+              <option value="private">私密库</option>
+              <option value="ordinary">原普通库</option>
+            </select>
+          </label>
+          <label>目标可见性
+            <select name="visibility" required disabled>
+              <option value="">请选择</option>
+              <option value="private">私密库解锁后可见</option>
+              <option value="ordinary">普通库可见</option>
+            </select>
+          </label>
+          <button type="submit">运行预检</button>
+        </fieldset>
+      </form>
+    </section>
+    <section id="preflight" aria-labelledby="preflight-title" hidden>
+      <h2 id="preflight-title" tabindex="-1">预检结果</h2>
+      <p id="decision"></p>
+      <dl id="affected"></dl>
+      <ul class="risks">
+        <li>历史快照保留此前的资料，原有备份仍可能包含资源信息。</li>
+        <li>原文件将留在原位置，可被具备文件访问权限的程序读取。</li>
+      </ul>
+      <form id="confirmation" autocomplete="off" hidden>
+        <fieldset>
+          <legend>确认迁移</legend>
+          <p id="summary"></p>
+          <label class="check"><input name="historicalBackupsAcknowledged" type="checkbox" required> 我了解历史快照仍可能包含资源信息。</label>
+          <label class="check"><input name="originalFileAcknowledged" type="checkbox" required> 我了解原文件仍留在原位置。</label>
+          <div class="actions"><button class="primary" type="submit">确认并开始迁移</button></div>
+        </fieldset>
+      </form>
+      <button id="cancel" type="button">取消预检</button>
+    </section>
+    <section id="recovery" aria-labelledby="recovery-title" hidden>
+      <h2 id="recovery-title">恢复迁移</h2>
+      <p id="recovery-summary"></p>
+      <form id="recovery-form" autocomplete="off">
+        <fieldset>
+          <label class="check"><input name="confirmed" type="checkbox" required> 我确认让迁移服务核对并恢复此前已确认的操作。</label>
+          <button id="recover" class="primary" type="submit">恢复未完成迁移</button>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

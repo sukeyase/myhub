@@ -24,6 +24,7 @@ const {
 const { legacyPageIdToPageTableName } = require('./category-ids')
 const coverCache = require('../utils/folder-cover-cache')
 const { syncEntityTagsTx, deleteEntityTagsTx } = require('./tag-index-repository')
+const { deleteOrdinaryCatalogRows } = require('./catalog-relations')
 
 function tagIndexTableExists(db) {
   return !!db.prepare(
@@ -2809,15 +2810,19 @@ function _deleteFolderPurgeTx(db, folderId, pageId) {
   // a. Delete resource rows (grouped by table)
   const byTable = new Map()
   for (const ri of resourceItems) {
-    if (!byTable.has(ri.table)) byTable.set(ri.table, [])
-    byTable.get(ri.table).push(ri.resourceId)
+    if (!byTable.has(ri.table)) byTable.set(ri.table, new Map())
+    byTable.get(ri.table).set(ri.resourceId, ri.canonicalResourceType)
   }
-  for (const [tn, ids] of byTable) {
-    const uniqueIds = [...new Set(ids)]
-    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
-      const chunk = uniqueIds.slice(i, i + chunkSize)
+  for (const [tn, identities] of byTable) {
+    const ids = [...identities.keys()]
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize)
       const placeholders = chunk.map(() => '?').join(',')
-      db.prepare(`DELETE FROM "${tn}" WHERE id IN (${placeholders})`).run(...chunk)
+      const deletedIds = db.prepare(`DELETE FROM "${tn}" WHERE id IN (${placeholders}) RETURNING id`).pluck().all(...chunk)
+      for (const id of deletedIds) {
+        const type = identities.get(id)
+        if (identityToTableName(type) === tn) deleteOrdinaryCatalogRows(db, type, id)
+      }
     }
   }
 

@@ -15,6 +15,7 @@ const {
   normalizeDriveLetter,
 } = require('./storage-resolver')
 const { resolveLocalResourcePath } = require('./local-resource-path')
+const { hasPrivateBoundary, isPrivatePathAsync } = require('../private/ordinary-boundary')
 
 const MAX_CONCURRENT_PREVIEWS = 3
 const MAX_PENDING_PREVIEWS = 96
@@ -143,6 +144,7 @@ function createResourcePreviewService(dependencies = {}) {
   const sidecarSelector = dependencies.findPreviewSidecar || findPreviewSidecar
   const resolvePath = dependencies.resolveResourcePath || createStoragePathResolver()
   const authorizeAnimatedGif = dependencies.authorizeAnimatedGif
+  const sourceAccess = dependencies.sourceAccess
   const hasCustomSaveDataDirectory = typeof dependencies.getSaveDataDirectory === 'function'
   const getSaveDataDirectory = hasCustomSaveDataDirectory
     ? dependencies.getSaveDataDirectory
@@ -164,6 +166,15 @@ function createResourcePreviewService(dependencies = {}) {
   const memoryResults = new Map()
   const queue = []
   let active = 0
+
+  async function verifySource(access, source) {
+    if (hasPrivateBoundary() && await isPrivatePathAsync(source, { includeAncestors: true })) return false
+    return !sourceAccess || Boolean(access?.isCurrent() && await access.allows(source) && access.isCurrent())
+  }
+
+  function sourceDenied() {
+    return failure('RESOURCE_NOT_AVAILABLE', '资源当前不可用')
+  }
 
   function normalizePathForIdentity(filePath) {
     let normalized = pathApi.normalize(pathApi.resolve(filePath))
@@ -223,7 +234,7 @@ function createResourcePreviewService(dependencies = {}) {
   }
 
   async function sidecarSourceSignature(sidecarPath) {
-    if (!sidecarPath) return ''
+    if (!sidecarPath || (hasPrivateBoundary() && await isPrivatePathAsync(sidecarPath))) return ''
     try {
       const stat = await readStat(sidecarPath)
       return JSON.stringify({
@@ -335,6 +346,7 @@ function createResourcePreviewService(dependencies = {}) {
     if (typeof cachePath !== 'string' || typeof cacheRoot !== 'string' ||
         !/^[a-f0-9]{64}\.jpg$/i.test(pathApi.basename(cachePath)) ||
         !isWithinDirectory(cacheRoot, cachePath)) return null
+    if (hasPrivateBoundary() && await isPrivatePathAsync(cachePath)) return null
 
     let before
     try {
@@ -479,7 +491,7 @@ function createResourcePreviewService(dependencies = {}) {
       bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9
   }
 
-  async function createContentImage(filePath, resourceType, isDirectory, sidecarPath) {
+  async function createContentImage(filePath, resourceType, isDirectory, sidecarPath, access) {
     let candidate = null
     try {
       candidate = await contentReader({ filePath, resourceType, isDirectory, sidecarPath })
@@ -504,6 +516,7 @@ function createResourcePreviewService(dependencies = {}) {
     }
 
     if (candidate && typeof candidate.imagePath === 'string' && candidate.imagePath.trim() &&
+        await verifySource(access, candidate.imagePath) &&
         nativeImage && typeof nativeImage.createFromPath === 'function') {
       try {
         const image = nativeImage.createFromPath(candidate.imagePath)
@@ -643,6 +656,7 @@ function createResourcePreviewService(dependencies = {}) {
 
   async function ensureSourceUnchanged(filePath, resourceType, isDirectory, expectedVersion, expectedSidecarPath, expectedSidecarSignature) {
     try {
+      if (hasPrivateBoundary() && await isPrivatePathAsync(filePath, { includeAncestors: isDirectory })) return false
       const stat = await readStat(filePath)
       if (JSON.stringify(statVersion(stat)) !== JSON.stringify(expectedVersion)) return false
       const currentSidecarPath = await selectSidecar(filePath, resourceType, isDirectory)
@@ -657,7 +671,8 @@ function createResourcePreviewService(dependencies = {}) {
   }
 
   async function writeAtomicThumbnail(cacheRoot, cachePath, thumbnailBytes) {
-    if (!isJpegBuffer(thumbnailBytes)) return null
+    if (!isJpegBuffer(thumbnailBytes) || (hasPrivateBoundary() &&
+        (await isPrivatePathAsync(cacheRoot) || await isPrivatePathAsync(cachePath)))) return null
     try {
       await fsApi.promises.mkdir(cacheRoot, { recursive: true })
       const tempPath = pathApi.join(cacheRoot, '.' + pathApi.basename(cachePath) + '.' + crypto.randomUUID() + '.tmp')
@@ -693,9 +708,13 @@ function createResourcePreviewService(dependencies = {}) {
 
   async function renderPreview(prepared) {
     const { resolvedPath, resourceType, isDirectory, sidecarPath, version, sidecarSignature } = prepared
-    const contentImage = await createContentImage(resolvedPath, resourceType, isDirectory, sidecarPath)
-    const image = contentImage || await createShellThumbnail(resolvedPath, isDirectory)
+    if (!await verifySource(prepared.access, resolvedPath) ||
+        (sidecarPath && !await verifySource(prepared.access, sidecarPath))) return sourceDenied()
+    const contentImage = await createContentImage(resolvedPath, resourceType, isDirectory, sidecarPath, prepared.access)
+    const restrictDirectoryShell = isDirectory && (hasPrivateBoundary() || prepared.access?.restrictDirectoryShell)
+    const image = contentImage || (restrictDirectoryShell ? null : await createShellThumbnail(resolvedPath, isDirectory))
     const thumbnail = image ? resizeJpeg(image) : null
+    if (!await verifySource(prepared.access, resolvedPath)) return sourceDenied()
 
     if (thumbnail) {
       const persisted = await writeAtomicThumbnail(prepared.cacheRoot, prepared.cachePath, thumbnail.bytes)
@@ -750,7 +769,8 @@ function createResourcePreviewService(dependencies = {}) {
     return renderPreview(prepared)
   }
 
-  async function prepareDescriptor(input, cacheRoots) {
+  async function prepareDescriptor(input, cacheRoots, access) {
+    if (hasPrivateBoundary() && await isPrivatePathAsync(input.resourcePath, { includeAncestors: true })) return sourceDenied()
     let resolution
     try {
       resolution = await resolvePath(input.storageBinding, input.resourcePath)
@@ -763,6 +783,8 @@ function createResourcePreviewService(dependencies = {}) {
     }
 
     const resolvedPath = resolution.resolvedPath
+    if ((resolvedPath !== input.resourcePath && !await verifySource(access, input.resourcePath)) ||
+        !await verifySource(access, resolvedPath)) return sourceDenied()
     let stat
     try {
       stat = await readStat(resolvedPath)
@@ -776,6 +798,7 @@ function createResourcePreviewService(dependencies = {}) {
     const isDirectory = stat.isDirectory()
     const version = statVersion(stat)
     const sidecarPath = await selectSidecar(resolvedPath, input.resourceType, isDirectory)
+    if (sidecarPath && !await verifySource(access, sidecarPath)) return sourceDenied()
     const sidecarSignature = await sidecarSourceSignature(sidecarPath)
     const cacheIdentity = makeCacheIdentity({
       cacheRoot: cacheRoots.cacheRoot,
@@ -809,22 +832,26 @@ function createResourcePreviewService(dependencies = {}) {
       legacyCacheRoot: cacheRoots.legacyCacheRoot,
       cachePath: cacheIdentity.cachePath,
       cacheCandidates,
-      key: cacheIdentity.identity,
+      key: JSON.stringify([access?.key, cacheIdentity.identity]),
+      access,
     }
 
     return { success: true, prepared }
   }
 
-  async function loadAnimatedGif(input) {
+  async function loadAnimatedGif(input, access) {
     const unavailable = () => failure('RESOURCE_NOT_AVAILABLE', '动图当前不可用')
     if (typeof authorizeAnimatedGif !== 'function' || !/^single-?image$/i.test(input.resourceType?.trim() || '')) return unavailable()
     let handle
     try {
       const authorized = await authorizeAnimatedGif(input.resourceId, input.resourcePath)
-      if (!authorized || typeof authorized.isCurrent !== 'function') return unavailable()
+      if (!authorized || typeof authorized.isCurrent !== 'function' ||
+          (hasPrivateBoundary() && await isPrivatePathAsync(authorized.resourcePath))) return unavailable()
       const resolution = await resolvePath(authorized.storageBinding, authorized.resourcePath)
       const file = resolution?.resolvedPath
       if (resolution?.success !== true || resolution.status !== 'AVAILABLE' || typeof file !== 'string' || !/\.gif$/i.test(file)) return unavailable()
+      if ((file !== authorized.resourcePath && !await verifySource(access, authorized.resourcePath)) ||
+          !await verifySource(access, file)) return unavailable()
       const before = await readLstat(file)
       if (!before.isFile() || before.isSymbolicLink?.() || before.size < 14 || before.size > MAX_ANIMATED_GIF_BYTES) return unavailable()
       handle = await fsApi.promises.open(file, 'r')
@@ -847,9 +874,9 @@ function createResourcePreviewService(dependencies = {}) {
     }
   }
 
-  async function preparePreview(input, cacheRoots) {
-    if (input.animatedGif) return loadAnimatedGif(input)
-    const descriptor = await prepareDescriptor(input, cacheRoots)
+  async function preparePreview(input, cacheRoots, access) {
+    if (input.animatedGif) return loadAnimatedGif(input, access)
+    const descriptor = await prepareDescriptor(input, cacheRoots, access)
     if (!descriptor.success) return descriptor
     const prepared = descriptor.prepared
     const existing = preparedInFlight.get(prepared.key)
@@ -907,6 +934,7 @@ function createResourcePreviewService(dependencies = {}) {
           : null
       if (typeof candidate !== 'string' || !candidate.trim()) throw new Error('Invalid cache root')
       cacheRoot = pathApi.resolve(candidate)
+      if (hasPrivateBoundary() && await isPrivatePathAsync(cacheRoot, { includeAncestors: true })) return null
     } catch {
       return null
     }
@@ -918,7 +946,10 @@ function createResourcePreviewService(dependencies = {}) {
         : useDefaultLegacyCacheRoot && saveDataDirectory
           ? pathApi.join(saveDataDirectory, 'Thumbnails', 'auto')
           : null
-      if (typeof legacyPath === 'string' && legacyPath.trim()) legacyCacheRoot = pathApi.resolve(legacyPath)
+      if (typeof legacyPath === 'string' && legacyPath.trim()) {
+        const legacy = pathApi.resolve(legacyPath)
+        if (!hasPrivateBoundary() || !await isPrivatePathAsync(legacy, { includeAncestors: true })) legacyCacheRoot = legacy
+      }
     } catch {
       legacyCacheRoot = null
     }
@@ -933,17 +964,23 @@ function createResourcePreviewService(dependencies = {}) {
 
     let requestInput
     let requestKey
+    let access
     try {
       requestInput = cloneRequestInput(input)
-      requestKey = makeRequestFlightKey(cacheRoots.cacheRoot, requestInput)
+      access = await sourceAccess?.()
+      if (sourceAccess && !access?.isCurrent()) return sourceDenied()
+      requestKey = JSON.stringify([access?.key, makeRequestFlightKey(cacheRoots.cacheRoot, requestInput)])
     } catch {
-      return failure('INVALID_ARGUMENT', '预览参数无效')
+      return sourceAccess ? sourceDenied() : failure('INVALID_ARGUMENT', '预览参数无效')
     }
 
     const existing = requestInFlight.get(requestKey)
     if (existing) return existing
 
-    const scheduled = Promise.resolve().then(() => schedule(() => preparePreview(requestInput, cacheRoots)))
+    const scheduled = Promise.resolve().then(() => schedule(async () => {
+      const result = await preparePreview(requestInput, cacheRoots, access)
+      return !sourceAccess || access.isCurrent() ? result : sourceDenied()
+    }))
     requestInFlight.set(requestKey, scheduled)
     try {
       return await scheduled
@@ -959,9 +996,12 @@ function createResourcePreviewService(dependencies = {}) {
 
     let requestInput
     let requestKey
+    let access
     try {
       requestInput = cloneRequestInput(input)
-      requestKey = makeRequestFlightKey(cacheRoots.cacheRoot, requestInput)
+      access = await sourceAccess?.()
+      if (sourceAccess && !access?.isCurrent()) return null
+      requestKey = JSON.stringify([access?.key, makeRequestFlightKey(cacheRoots.cacheRoot, requestInput)])
     } catch {
       return null
     }
@@ -969,10 +1009,10 @@ function createResourcePreviewService(dependencies = {}) {
     const existing = cacheLookupInFlight.get(requestKey)
     if (existing) return existing
     const lookup = Promise.resolve().then(() => schedule(async () => {
-      const descriptor = await prepareDescriptor(requestInput, cacheRoots)
+      const descriptor = await prepareDescriptor(requestInput, cacheRoots, access)
       if (!descriptor.success) return null
       const cached = await findCachedThumbnail(descriptor.prepared)
-      if (!cached || cached.changed) return null
+      if (!cached || cached.changed || (sourceAccess && !access.isCurrent())) return null
       return { path: cached.cachePath, version: cached.inspected.version }
     }))
     cacheLookupInFlight.set(requestKey, lookup)

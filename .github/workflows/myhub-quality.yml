@@ -1,0 +1,148 @@
+name: Myhub quality
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: node scripts/roadmap/s00-ci.cjs self-test
+        working-directory: green-resources-manager
+      - run: node scripts/roadmap/s00-ci.cjs source
+        working-directory: green-resources-manager
+
+  desktop:
+    name: ${{ matrix.layer }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - layer: types
+            runner: ubuntu-24.04
+          - layer: build
+            runner: ubuntu-24.04
+          - layer: portable
+            runner: ubuntu-24.04
+          - layer: windows-native
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: green-resources-manager
+    env:
+      MYHUB_CI_ISOLATED_CHECKOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: node scripts/roadmap/s00-ci.cjs install
+      - run: node scripts/roadmap/s00-ci.cjs ${{ matrix.layer }}
+
+  android-native:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      MYHUB_CI_ISOLATED_CHECKOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: node scripts/roadmap/s00-ci.cjs android-native
+        working-directory: green-resources-manager
+
+  android-apk:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      MYHUB_CI_ISOLATED_CHECKOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: node scripts/roadmap/s00-ci.cjs android-apk
+        working-directory: green-resources-manager
+
+  windows-artifacts:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: green-resources-manager
+    env:
+      MYHUB_CI_ISOLATED_CHECKOUT: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: node scripts/roadmap/s00-ci.cjs install
+      # Electron 45 installs its platform binary on demand, outside npm ci.
+      - run: node ./node_modules/electron/install.js
+      - run: npm run build:game-process-tracker
+      - run: npm run build
+      - name: Create local unpacked Windows package
+        shell: pwsh
+        run: |
+          if ($env:CSC_LINK -or $env:WIN_CSC_LINK) { throw 'The Windows artifact job requires an unsigned runner' }
+          node --require ./scripts/electron-builder-nsis-compat.cjs ./node_modules/electron-builder/cli.js --win --dir --publish never --config.npmRebuild=false --config.electronDist=node_modules/electron/dist
+      - run: node scripts/roadmap/s00-ci.cjs windows-artifacts
+
+  artifacts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: green-resources-manager
+    env:
+      MYHUB_CI_ISOLATED_CHECKOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: node scripts/roadmap/s00-ci.cjs install
+      - run: node scripts/roadmap/s00-ci.cjs artifacts
+
+  prerequisites:
+    name: Conditional evidence and offline-only layers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: |
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          | Layer | Status for this workflow |
+          | --- | --- |
+          | Historical (6 specs) | NOT RUN. Requires original sibling tools and results. |
+          | Artifacts (7 specs) | Separate job. BLOCKED without the original project-file recovery archive. Builds fresh renderer output before the existing checks. |
+          | Windows artifacts | Separate job. BLOCKED without a prepared, local win-unpacked package. No package is downloaded, installed or uploaded. |
+          | Android APK | Separate job. BLOCKED without the Android SDK, JDK, PowerShell 7 and repository inputs. Temporary APK and debug key are cleaned locally. |
+          | LAN interface (3 specs) | NOT RUN. Requires an offline VirtualBox host-only adapter and synthetic fixture checkout. Loopback tests remain in portable. |
+          | Full benchmark | NOT RUN. Local manual S00 CI benchmark with locked dependencies and an isolated checkout. |
+          EOF

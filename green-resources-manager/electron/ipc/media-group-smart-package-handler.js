@@ -2,13 +2,16 @@
 
 const fs = require('fs')
 const path = require('path')
+const { isDeepStrictEqual } = require('node:util')
+const { prepareLibraryDirectoryProofs } = require('../services/library-write-policy')
 const mixedPackageScanner = require('../services/mixed-package-scanner')
+const { matchesLibraryDatabase } = require('../services/import-source-token')
 const { secureHandle } = require('../utils/ipc-gate')
 const { canonicalResourceIdentity } = require('../database/resource-identity')
 
 const INPUT_KEYS = new Set([
   'manifestToken', 'sourceToken', 'operationId', 'selectedCandidateIds',
-  'packages', 'categoryIds', 'commonTags', 'allowedResourceTypes',
+  'packages', 'categoryIds', 'commonTags', 'allowedResourceTypes', 'confirmedGeneralCandidateIds',
 ])
 const PACKAGE_KEYS = new Set(['packageId', 'title', 'creatorName', 'displayName', 'staticMode', 'creatorCategoryName'])
 const CLASS_IDENTITIES = Object.freeze({
@@ -47,6 +50,9 @@ function validateInput(input) {
     if (typeof id !== 'string' || !id || id.length > 128 || selected.has(id)) return false
     selected.add(id)
   }
+  const confirmed = input.confirmedGeneralCandidateIds
+  if (confirmed !== undefined && (!Array.isArray(confirmed) || new Set(confirmed).size !== confirmed.length ||
+      confirmed.length > selected.size || !confirmed.every(id => selected.has(id)))) return false
   const packageIds = new Set()
   for (const plan of input.packages) {
     if (!strictRecord(plan, PACKAGE_KEYS, ['packageId', 'title', 'creatorName', 'staticMode']) ||
@@ -126,6 +132,10 @@ function checkCandidate(manifest, candidateId, cache, expectedKind, sourceRootCa
   if (!resolved) {
     resolved = authorizePath(manifest, candidate.absolutePath, candidate.kind, false, sourceRootCache)
     if (!resolved.ok) return resolved
+    if (Object.hasOwn(record, 'sourceIdentity') &&
+        !isDeepStrictEqual(record.sourceIdentity, mixedPackageScanner.sourceIdentity(resolved.stats))) {
+      return { ok: false, code: 'FILE_CHANGED' }
+    }
     if (mixedPackageScanner.normalizePathForComparison(candidate.absolutePath) !== record.normalizedPath) {
       return { ok: false, code: 'FILE_CHANGED' }
     }
@@ -411,8 +421,10 @@ function revalidateProjection(manifest, projection) {
   const sourceRootCache = new Map()
   for (const [candidateId, prior] of projection.resolved) {
     const checked = checkCandidate(manifest, candidateId, new Map(), undefined, sourceRootCache)
-    if (!checked.ok || checked.path !== prior.realPath || checked.stats.size !== prior.stats.size ||
-        checked.stats.mtimeMs !== prior.stats.mtimeMs) return checked.ok ? 'FILE_CHANGED' : checked.code
+    if (!checked.ok || checked.path !== prior.realPath ||
+        !isDeepStrictEqual(mixedPackageScanner.sourceIdentity(checked.stats), mixedPackageScanner.sourceIdentity(prior.stats))) {
+      return checked.ok ? 'FILE_CHANGED' : checked.code
+    }
   }
   const resolvedPathSet = new Set([...projection.resolved.values()].map(item => item.realPath))
   for (const resourcePath of projection.distinctPaths) {
@@ -450,6 +462,12 @@ function revalidateProjection(manifest, projection) {
   return null
 }
 
+function publicWriteError(error, fail, mapPublicError) {
+  return ['SOURCE_PROTECTED', 'SOURCE_REVIEW_REQUIRED', 'SOURCE_DIRECTORY_LIMIT', 'SOURCE_TOKEN_REVOKED'].includes(error?.bizCode)
+    ? fail(error.bizCode)
+    : mapPublicError(error)
+}
+
 function registerSmartPackageCommitHandler(ipcMain, dependencies) {
   const { validateSenderFrame, openDb, getStorageBindingService, fail, mapPublicError, publishSmartImportCommitted } = dependencies
   secureHandle(ipcMain, 'media-group-commit-smart-packages', async (event, input) => {
@@ -475,22 +493,53 @@ function registerSmartPackageCommitHandler(ipcMain, dependencies) {
       resource.storageBinding = bindings.get(resource.resourcePath) || null
     }
 
-    // Recheck sender/source/op and scanner-authorized file identity after async
-    // binding discovery, immediately before entering the synchronous T1 write.
-    const current = mixedScanner.inspectMixedPackageManifest(
-      input.manifestToken, senderId, input.sourceToken, input.operationId,
-    )
-    if (!current.ok || current.manifest !== inspected.manifest) return fail(inspectFailureCode(current.code))
-    const pathFailure = revalidateProjection(inspected.manifest, projected)
-    if (pathFailure) return fail(pathFailure)
+    const validateLatestProjection = () => {
+      const current = mixedScanner.inspectMixedPackageManifest(
+        input.manifestToken, senderId, input.sourceToken, input.operationId,
+      )
+      if (!current.ok || current.manifest !== inspected.manifest) return inspectFailureCode(current.code)
+      return revalidateProjection(inspected.manifest, projected)
+    }
+    const initialPathFailure = validateLatestProjection()
+    if (initialPathFailure) return fail(initialPathFailure)
 
     let db
+    let directoryProofs
+    try {
+      db = openDb()
+      if (!matchesLibraryDatabase(inspected.manifest.librarySession, db.name)) {
+        throw Object.assign(new Error('SOURCE_TOKEN_REVOKED'), { bizCode: 'SOURCE_TOKEN_REVOKED' })
+      }
+      const confirmed = new Set(input.confirmedGeneralCandidateIds || [])
+      directoryProofs = await prepareLibraryDirectoryProofs(db, projected.transactionInput.resources.map(candidate => ({
+        candidate, confirmedGeneral: candidate.candidateIds.length > 0 && candidate.candidateIds.every(id => confirmed.has(id)),
+      })))
+    } catch (error) {
+      try { if (db?.open) db.close() } catch (_) {}
+      return publicWriteError(error, fail, mapPublicError)
+    }
+
+    // Recheck sender/source/op and scanner-authorized file identity after async
+    // binding discovery, immediately before entering the synchronous T1 write.
+    const pathFailure = validateLatestProjection()
+    if (pathFailure) {
+      try { if (db?.open) db.close() } catch (_) {}
+      return fail(pathFailure)
+    }
+
     let committed = false
     let data = null
     let writeFailure = null
     try {
-      db = openDb()
-      const apply = db.transaction(() => dependencies.repo.applySmartPackageImportTx(db, projected.transactionInput))
+      const apply = db.transaction(() => {
+        if (!matchesLibraryDatabase(inspected.manifest.librarySession, db.name)) {
+          throw Object.assign(new Error('SOURCE_TOKEN_REVOKED'), { bizCode: 'SOURCE_TOKEN_REVOKED' })
+        }
+        return dependencies.repo.applySmartPackageImportTx(db, projected.transactionInput, {
+          confirmedGeneralCandidateIds: input.confirmedGeneralCandidateIds || [],
+          directoryProofs,
+        })
+      })
       data = apply.immediate()
       committed = true
     } catch (error) {
@@ -498,7 +547,7 @@ function registerSmartPackageCommitHandler(ipcMain, dependencies) {
     } finally {
       try { if (db && db.open) db.close() } catch (error) { if (!committed) writeFailure = writeFailure || error }
     }
-    if (!committed) return mapPublicError(writeFailure)
+    if (!committed) return publicWriteError(writeFailure, fail, mapPublicError)
 
     // These are in-memory operations and intentionally follow a successful T1
     // commit. Failure to refresh a view must never turn a committed import into

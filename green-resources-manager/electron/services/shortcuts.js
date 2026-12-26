@@ -48,9 +48,10 @@ async function triggerSafetyKey(getMainWindow, getGameProcess, url) {
   windowEvent(() => window, main => main.webContents.send('safety-key-triggered'))
 }
 
-function updateSafetyKey(enabled, url, shortcut, getMainWindow, getGameProcess) {
+function updateSafetyKey(enabled, url, shortcut, getMainWindow, getGameProcess, lockPrivateLibrary) {
   const key = enabled ? (shortcut?.trim() || 'Escape').replace(/(^|\+)\s*Esc\s*$/i, '$1Escape') : null
   const result = replaceShortcut('safety', key, () => {
+    lockPrivateLibrary?.('safety-key')
     void triggerSafetyKey(getMainWindow, getGameProcess, url).catch(error => {
       console.error('执行安全键操作失败:', error)
     })
@@ -72,7 +73,7 @@ function unregisterAllShortcuts() {
   for (const role of registrations.keys()) replaceShortcut(role, null)
 }
 
-function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocusMainWindow) {
+function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocusMainWindow, lockPrivateLibrary) {
   secureHandle(ipcMain, 'update-global-shortcut', async (_event, shortcut) => {
     return replaceShortcut('screenshot', shortcut, () => {
       windowEvent(getMainWindow, window => window.webContents.send('global-screenshot-trigger'))
@@ -80,7 +81,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocu
   })
   secureHandle(ipcMain, 'check-global-shortcut-available', async (_event, key) => checkShortcutAvailable(key))
   secureHandle(ipcMain, 'set-safety-key', async (_event, enabled, url, shortcut) => {
-    return updateSafetyKey(enabled, url, shortcut, getMainWindow, getGameProcess)
+    return updateSafetyKey(enabled, url, shortcut, getMainWindow, getGameProcess, lockPrivateLibrary)
   })
   secureHandle(ipcMain, 'update-show-window-shortcut', async (_event, shortcut) => {
     return updateShowWindowShortcut(shortcut, getMainWindow, showAndFocusMainWindow)
@@ -88,4 +89,3 @@ function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocu
 }
 
 module.exports = { registerIpcHandlers, unregisterAllShortcuts, updateShowWindowShortcut }
-

@@ -31,6 +31,17 @@ function attachDevelopmentThumbnailUrl(result, developmentThumbnailProtocol) {
 function registerResourcePreviewIpcHandlers(ipcMain, dependencies = {}) {
   const service = dependencies.service || createResourcePreviewService(dependencies)
   const developmentThumbnailProtocol = dependencies.developmentThumbnailProtocol || null
+  if (typeof dependencies.authorizeNewResourceSource === 'function') {
+    secureHandle(ipcMain, 'authorize-new-resource-source', async (event, input) => {
+      try {
+        return await dependencies.authorizeNewResourceSource(input, event.sender)
+          ? { ok: true }
+          : { ok: false, code: 'SOURCE_REVIEW_REQUIRED' }
+      } catch {
+        return { ok: false, code: 'SOURCE_REVIEW_REQUIRED' }
+      }
+    })
+  }
   secureHandle(
     ipcMain,
     RESOURCE_PREVIEW_CHANNEL,

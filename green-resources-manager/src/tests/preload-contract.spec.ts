@@ -48,6 +48,17 @@ describe('preload contract', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
+  it('exposes only the two parameterless private entry requests', () => {
+    const { invoke, getApi } = mockElectron()
+    loadPreload('../../electron/preload')
+    const api = getApi()
+    expect(Object.keys(api).filter(name => name.startsWith('privateLibrary')).sort())
+      .toEqual(['privateLibraryLock', 'privateLibraryOpen'])
+    api.privateLibraryOpen('PRIVATE_CANARY_7429')
+    api.privateLibraryLock('PRIVATE_CANARY_7429')
+    expect(invoke.mock.calls).toEqual([['private-library:open'], ['private-library:lock']])
+  })
+
   it('electron/preload exposes and invokes all storage APIs', () => {
     const { invoke, getApi } = mockElectron()
     loadPreload('../../electron/preload')

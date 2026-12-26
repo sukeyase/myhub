@@ -54,7 +54,7 @@ const fs = require('fs')
 if (process.env.GRM_VITE_PID_FILE) fs.writeFileSync(process.env.GRM_VITE_PID_FILE, String(process.pid))
 const port = Number(process.env.GRM_FAKE_PORT || 5173)
 const server = http.createServer((req, res) => { res.writeHead(200); res.end('fake vite') })
-server.listen(port, '0.0.0.0', () => { if (process.env.GRM_VITE_READY_FILE) fs.writeFileSync(process.env.GRM_VITE_READY_FILE, '1') })
+server.listen(port, '127.0.0.1', () => { if (process.env.GRM_VITE_READY_FILE) fs.writeFileSync(process.env.GRM_VITE_READY_FILE, '1') })
 setInterval(() => {}, 60000)
 `
 

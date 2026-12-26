@@ -58,6 +58,7 @@ const {
   generateCustomCategoryId,
   legacyPageIdToPageTableName,
 } = require('./category-ids')
+const { assertOrdinaryLibraryIdentity, assertOrdinaryLibraryWrite } = require('./library-policy-repository')
 const {
   canonicalResourceIdentity,
   identityToTableName,
@@ -91,6 +92,7 @@ const PUBLIC_ERROR_CODES = new Set([
   'CATEGORY_PARENT_DEPTH_EXCEEDED',
   'DATABASE_BUSY',
   'DATABASE_ERROR',
+  'LIBRARY_POLICY_DENIED',
 ])
 
 const PUBLIC_MESSAGES = {
@@ -112,6 +114,7 @@ const PUBLIC_MESSAGES = {
   CATEGORY_PARENT_DEPTH_EXCEEDED: '超出最大分类层级（最多三级）',
   DATABASE_BUSY: '数据库忙，请稍后重试',
   DATABASE_ERROR: '分类操作失败，请稍后重试',
+  LIBRARY_POLICY_DENIED: '资源不属于当前普通库。',
 }
 
 /** listMembers 分页参数 */
@@ -153,6 +156,7 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/
  * @param {string} code
  * @returns {{ ok: false, code: string, message: string }}
  */
+
 function fail(code) {
   const c = PUBLIC_ERROR_CODES.has(code) ? code : 'DATABASE_ERROR'
   return { ok: false, code: c, message: PUBLIC_MESSAGES[c] }
@@ -542,6 +546,7 @@ function createCategory(input) {
     db = acquireDb()
     let created = null
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input)
       const now = new Date().toISOString()
       const maxOrderRow = db.prepare('SELECT COALESCE(MAX(sortOrder), 0) AS m FROM categories').get()
       const sortOrder = (maxOrderRow ? maxOrderRow.m : 0) + 1
@@ -682,6 +687,7 @@ function updateCategory(input) {
     db = acquireDb()
     let updated = null
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input)
       // ---- 同一 IMMEDIATE 写事务、同一权威快照 ----
       // 步骤 1：SELECT 当前分类行
       const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId)
@@ -803,6 +809,7 @@ function reorderCategories(input) {
     db = acquireDb()
     let result = null
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input)
       const existing = db.prepare('SELECT id, version FROM categories').all()
       // 全集校验：orderedIds 与现有 id 集合必须完全一致
       if (existing.length !== orderedIds.length) throw bizError('INVALID_INPUT')
@@ -845,6 +852,7 @@ function resetSystemCategory(input) {
     db = acquireDb()
     let updated = null
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input)
       const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId)
       if (!row) throw bizError('CATEGORY_NOT_FOUND')
       if (row.kind !== 'system' || !seed) throw bizError('SYSTEM_ONLY_OPERATION')
@@ -902,6 +910,7 @@ function deleteCategory(input) {
     let removedPending = 0
     let promotedChildren = 0
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input)
       const hasParentColumn = hasParentColumnTx(db)
       const row = hasParentColumn
         ? db.prepare('SELECT id, kind, version, parentId FROM categories WHERE id = ?').get(categoryId)
@@ -977,6 +986,7 @@ function assertMemberResolvable(db, rawType, resourceId) {
   const realIdentity = canonicalResourceIdentity(realTypeRaw)
   if (!realIdentity || realIdentity !== identity) throw bizError('RESOURCE_TYPE_MISMATCH')
 
+  assertOrdinaryLibraryWrite(db, obj)
   return { identity }
 }
 
@@ -1053,6 +1063,7 @@ function linkSmartImportMembersTx(db, input) {
       !Array.isArray(members) || members.length === 0 || members.length > 5000) {
     throw bizError('INVALID_INPUT')
   }
+  assertOrdinaryLibraryIdentity(db, input, ...members)
   const targets = []
   const seen = new Set()
   const explicitTargets = new Set()
@@ -1143,6 +1154,7 @@ function addMembers(input) {
     let addedCount = 0
     let duplicateCount = 0
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input, ...members)
       const catRow = db.prepare(
         'SELECT id, kind, allowedResourceTypes FROM categories WHERE id = ?'
       ).get(categoryId)
@@ -1191,6 +1203,7 @@ function removeMembers(input) {
     let removedCount = 0
     let missingCount = 0
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input, ...members)
       requireCustomCategory(db, categoryId)
       const del = db.prepare(
         'DELETE FROM category_members WHERE categoryId = ? AND resourceType = ? AND resourceId = ?'
@@ -1498,6 +1511,7 @@ function applyMembers(input) {
     const totals = { addedCount: 0, duplicateCount: 0, removedCount: 0, missingCount: 0 }
     const byCategory = {}
     const run = db.transaction(() => {
+      assertOrdinaryLibraryIdentity(db, input, ...members)
       // (a) 全部目标分类：存在 + kind='custom'；add 目标额外严格解析允许集（fail-closed）
       const allowedByCategory = new Map()
       for (const catId of addIds) {

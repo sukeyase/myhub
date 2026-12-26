@@ -301,6 +301,9 @@ function createHandlerFixture() {
       URL,
       __dirname: nodePath.dirname(absolutePath),
       require(request: string) {
+        if (key === normalizedWindowsPath(ipcGatePath) && request === '../private/ordinary-boundary') {
+          return Object.freeze({ ordinaryIpcPathCheck: () => null })
+        }
         if (request === 'fs') return fsBoundary
         if (request === 'crypto') return { randomUUID: () => 'owned-archive-job' }
         if (request === 'child_process') return childProcessBoundary

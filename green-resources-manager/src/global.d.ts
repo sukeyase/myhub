@@ -188,7 +188,7 @@ declare global {
   }
 
   interface Window {
-    electronAPI?: import('./types/coverStudio').CoverStudioAPI & {
+    electronAPI?: import('./types/coverStudio').CoverStudioAPI & import('./composables/useLibraryReview').LibraryReviewBridge & {
       // 应用信息
       getAppVersion: () => Promise<string>
       getSystemInfo: () => Promise<any>

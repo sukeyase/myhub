@@ -102,6 +102,11 @@
     "rebind": "重新绑定"
   },
   "batchImport": {
+    "pendingSourceReview": "待审核",
+    "confirmGeneralContent": "确认所选 {count} 项为普通内容",
+    "sourceReviewConfirmed": "已确认所选内容",
+    "skipPendingContent": "跳过待审核项",
+    "pendingGroupSourceReview": "分组中的待审核成员默认不选中。请逐项选择并确认。",
     "chooseImportFolder": "选择文件夹",
     "chooseImportFiles": "选择文件",
     "recommendedMode": "推荐",

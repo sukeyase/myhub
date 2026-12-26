@@ -84,7 +84,7 @@ function startMainWindowContent(window, isDev, indexPath) {
  * @param {Function} displayBalloon - 显示托盘通知的函数
  * @returns {BrowserWindow} 主窗口实例
  */
-function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displayBalloon) {
+function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displayBalloon, shouldHoldPrivateSmokeWindow) {
   // 如果窗口已存在，直接返回
   if (mainWindow && !mainWindow.isDestroyed()) {
     return mainWindow
@@ -190,7 +190,7 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
       // Round 21A：冒烟测试 —— 页面加载成功后延迟正常退出，验证完整退出链路。
       // 仅普通 GRM_SMOKE_TEST=1 生效；明确 owned 长验收模式由现有 root
       // ownership resolver 放行后保持打开，正常启动不受影响。
-      if (smokeHooks.isSmokeTest() && !smokeHooks.shouldHoldOpenForAcceptance()) {
+      if (smokeHooks.isSmokeTest() && !smokeHooks.shouldHoldOpenForAcceptance() && !shouldHoldPrivateSmokeWindow?.()) {
         setTimeout(() => {
           const { app: electronApp } = require('electron')
           if (electronApp) electronApp.quit()

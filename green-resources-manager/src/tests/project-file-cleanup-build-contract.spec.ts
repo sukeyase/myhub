@@ -66,7 +66,7 @@ function parseSource(path: string, source: string, kind: ts.ScriptKind): ts.Sour
   return parsed
 }
 
-function containsCall(source: ts.SourceFile, predicate: (call: ts.CallExpression) => boolean): boolean {
+function containsCall(source: ts.Node, predicate: (call: ts.CallExpression) => boolean): boolean {
   let found = false
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && predicate(node)) found = true
@@ -163,6 +163,7 @@ describe('project file cleanup build contract', () => {
     expect(funUi).not.toContain("app.component('fun-business-card', FunBusinessCard)")
 
     expect(build.asarUnpack).toContain('node_modules/7zip-bin/**/*')
+    expect(build.asarUnpack).toContain('node_modules/better-sqlite3-multiple-ciphers/prebuilds/*.node')
     expect(build.win.icon).toBe('public/app-icon.ico')
     expect(build.mac.icon).toBe('public/app-icon.png')
 
@@ -211,13 +212,56 @@ describe('project file cleanup build contract', () => {
       .filter(ts.isImportDeclaration)
       .map(statement => ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : '')
 
-    expect(rendererImports).toContain('./App.vue')
-    expect(containsCall(renderer, call =>
+    const ordinaryModules = ['./App.vue', './router']
+    expect(rendererImports.filter(specifier => ordinaryModules.includes(specifier))).toEqual([])
+    const init = renderer.statements.find(statement =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === 'initApp',
+    )
+    if (!init || !ts.isFunctionDeclaration(init) || !init.body) throw new Error('Renderer initialization is missing')
+    const steps = [...init.body.statements]
+    const gate = steps.find(statement =>
+      ts.isIfStatement(statement) &&
+      statement.expression.getText(renderer) === "reviewState !== 'completed' && reviewState !== 'skipped'",
+    )
+    if (!gate || !ts.isIfStatement(gate) || !ts.isBlock(gate.thenStatement)) {
+      throw new Error('Renderer must check the completed or skipped review state')
+    }
+    const gateIndex = steps.indexOf(gate)
+    const reviewSteps = gate.thenStatement.statements
+    expect(reviewSteps[reviewSteps.length - 1]?.kind).toBe(ts.SyntaxKind.ReturnStatement)
+    const reviewState = steps.slice(0, gateIndex).filter(ts.isVariableStatement)
+      .flatMap(statement => [...statement.declarationList.declarations])
+      .find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'reviewState')
+    const reviewLookup = reviewState?.initializer
+    if (!reviewLookup || !ts.isAwaitExpression(reviewLookup) || !ts.isCallExpression(reviewLookup.expression)) {
+      throw new Error('Renderer must await the library review state before the admission check')
+    }
+    expect(reviewLookup.expression.expression.getText(renderer)).toBe('readLibraryReview')
+
+    const isImportOf = (call: ts.CallExpression, specifier: string) =>
+      call.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      call.arguments.length === 1 && ts.isStringLiteral(call.arguments[0]) && call.arguments[0].text === specifier
+    for (const specifier of ordinaryModules) {
+      const isModuleImport = (call: ts.CallExpression) => isImportOf(call, specifier)
+      expect(renderer.statements.some(statement => statement !== init && containsCall(statement, isModuleImport))).toBe(false)
+      expect(steps.slice(0, gateIndex + 1).some(statement => containsCall(statement, isModuleImport))).toBe(false)
+      expect(steps.slice(gateIndex + 1).some(statement => containsCall(statement, isModuleImport))).toBe(true)
+    }
+    const ordinaryStartup = (predicate: (call: ts.CallExpression) => boolean) =>
+      steps.slice(gateIndex + 1).some(statement => containsCall(statement, predicate))
+    expect(ordinaryStartup(call =>
       ts.isIdentifier(call.expression) && call.expression.text === 'createApp' &&
       call.arguments[0] && ts.isIdentifier(call.arguments[0]) && call.arguments[0].text === 'App',
     )).toBe(true)
-    expect(containsCall(renderer, call =>
-      ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'mount' &&
+    expect(ordinaryStartup(call =>
+      ts.isIdentifier(call.expression) && call.expression.text === 'createAppRouter',
+    )).toBe(true)
+    expect(ordinaryStartup(call =>
+      ts.isPropertyAccessExpression(call.expression) && call.expression.getText(renderer) === 'app.use' &&
+      call.arguments[0]?.getText(renderer) === 'router',
+    )).toBe(true)
+    expect(ordinaryStartup(call =>
+      ts.isPropertyAccessExpression(call.expression) && call.expression.getText(renderer) === 'app.mount' &&
       call.arguments[0] && ts.isStringLiteral(call.arguments[0]) && call.arguments[0].text === '#app',
     )).toBe(true)
 
@@ -407,6 +451,7 @@ describe('project file cleanup build contract', () => {
 
     expect(manifest.dependencies).toEqual(expect.objectContaining({
       'better-sqlite3': expect.any(String),
+      'better-sqlite3-multiple-ciphers': expect.any(String),
       epubjs: expect.any(String),
       'pdfjs-dist': expect.any(String),
       vue: expect.any(String),

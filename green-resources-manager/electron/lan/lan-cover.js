@@ -17,6 +17,7 @@ const {
 } = require('../utils/folder-cover-cache')
 const { readCoverOverride, readCoverAsset } = require('../database/cover-override-repository')
 const { resolveLocalResourcePath } = require('../services/local-resource-path')
+const { hasPrivateBoundary, isPrivatePathAsync } = require('../private/ordinary-boundary')
 
 const MAX_THUMBNAIL_EDGE = 320
 const MAX_THUMBNAIL_BYTES = 512 * 1024
@@ -146,9 +147,10 @@ async function readRasterFile(file, coverRoot) {
   }
   let handle
   try {
-    if (!(await fs.lstat(file)).isFile()) return null
+    if ((hasPrivateBoundary() && await isPrivatePathAsync(file)) || !(await fs.lstat(file)).isFile()) return null
     const resolved = await fs.realpath(file)
-    if (!isLocalAbsolutePath(resolved)) return null
+    if (!isLocalAbsolutePath(resolved) ||
+        (resolved !== file && hasPrivateBoundary() && await isPrivatePathAsync(resolved))) return null
     if (coverRoot && !isSavedCover(resolved, await fs.realpath(coverRoot))) return null
     handle = await fs.open(resolved, 'r')
     const info = await handle.stat()
@@ -248,8 +250,8 @@ function createLanCoverReader({
     try { return resolveDatabasePath() === databasePath } catch { return false }
   }
 
-  function readCurrentDisguiseMode(databasePath) {
-    if (!databaseIsCurrent(databasePath)) return null
+  async function readCurrentDisguiseMode(databasePath) {
+    if (!databaseIsCurrent(databasePath) || (hasPrivateBoundary() && await isPrivatePathAsync(databasePath))) return null
     let database
     try {
       database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
@@ -288,13 +290,13 @@ function createLanCoverReader({
         !databaseIsCurrent(databasePath)) return null
 
     const preview = thumbnail(await readRasterFile(cached.path))
-    if (!preview || !databaseIsCurrent(databasePath) || readCurrentDisguiseMode(databasePath) !== false) return null
+    if (!preview || !databaseIsCurrent(databasePath) || (await readCurrentDisguiseMode(databasePath)) !== false) return null
     return preview
   }
 
-  function withCurrentGroupOverride(reference, read) {
+  async function withCurrentGroupOverride(reference, read) {
     const { id, pageId, databasePath, groupVersion, coverVersion, coverFileName } = reference
-    if (!databaseIsCurrent(databasePath)) return null
+    if (!databaseIsCurrent(databasePath) || (hasPrivateBoundary() && await isPrivatePathAsync(databasePath))) return null
     let database
     try {
       database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
@@ -315,24 +317,24 @@ function createLanCoverReader({
   }
 
   async function readGroupOverride(reference) {
-    const result = withCurrentGroupOverride(reference, (database, filename) => ({
+    const result = await withCurrentGroupOverride(reference, (database, filename) => ({
       bytes: readCoverAsset(database, filename),
     }))
     if (!result) return null
     let preview = result.bytes && thumbnail({ bytes: result.bytes, extension: '.jpg' })
     for (const candidate of reference.candidates ?? []) {
       if (preview) break
-      if (!withCurrentGroupOverride(reference, () => true)) return null
+      if (!await withCurrentGroupOverride(reference, () => true)) return null
       preview = await readLanCover(candidate)
     }
-    return preview && withCurrentGroupOverride(reference, () => true) ? preview : null
+    return preview && await withCurrentGroupOverride(reference, () => true) ? preview : null
   }
 
   async function readLanCover(reference) {
     if (reference.kind === 'group-cover-override') return readGroupOverride(reference)
     const { id, type, databasePath } = reference
     const currentPath = resolveDatabasePath()
-    if (databasePath !== currentPath) return null
+    if (databasePath !== currentPath || (hasPrivateBoundary() && await isPrivatePathAsync(databasePath))) return null
     const table = identityToTableName(type)
     if (!table || typeof id !== 'string') return null
     const database = new Database(currentPath, { readonly: true, fileMustExist: true, timeout: 200 })
@@ -349,6 +351,9 @@ function createLanCoverReader({
       database.close()
     }
     if (!record || canonicalResourceIdentity(record.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table]) !== type) return null
+    const resourcePath = fieldValue(record.resourcePath)
+    if (hasPrivateBoundary() && (isLocalAbsolutePath(resourcePath) || /^file:/i.test(resourcePath || '')) &&
+        await isPrivatePathAsync(resourcePath)) return null
     const cacheResourceType = record.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table]
     const manualCover = hasExplicitCoverValue(record, type)
     const root = path.dirname(currentPath)
@@ -359,7 +364,7 @@ function createLanCoverReader({
     if (disguiseMode !== false || !databaseIsCurrent(currentPath)) return null
     if (type === 'singleImage') {
       const preview = await readOriginalImage(record)
-      if (readCurrentDisguiseMode(currentPath) !== false) return null
+      if ((await readCurrentDisguiseMode(currentPath)) !== false) return null
       if (preview) return preview
     }
     return readCachedPreview(record, cacheResourceType, currentPath)

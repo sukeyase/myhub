@@ -12,6 +12,8 @@
 const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
+const { assertOrdinaryLibraryWrite } = require('./library-policy-repository')
+const { createLibraryWritePolicy } = require('../services/library-write-policy')
 
 const { readCoverOverride } = require('./cover-override-repository')
 const { RESOURCE_TABLES } = require('./resource-table-map')
@@ -76,9 +78,14 @@ const PUBLIC_ERROR_CODES = new Set([
   'CUSTOM_ONLY_OPERATION',   'RESOURCE_TYPE_NOT_ALLOWED',
   'VERSION_CONFLICT',        'CANNOT_SPLIT_SINGLE_MEMBER',
   'DATABASE_BUSY',           'DATABASE_ERROR',
+  'LIBRARY_POLICY_DENIED', 'SOURCE_PROTECTED', 'SOURCE_REVIEW_REQUIRED', 'FILE_CHANGED',
 ])
 
 const PUBLIC_MESSAGES = {
+  SOURCE_PROTECTED: '来源受保护，不能写入普通库。',
+  SOURCE_REVIEW_REQUIRED: '来源需要审核，不能写入普通库。',
+  FILE_CHANGED: '来源已变化，请重新扫描。',
+  LIBRARY_POLICY_DENIED: '资源不符合普通库写入规则。',
   INVALID_INPUT: '缺少必填参数或参数不合法',
   INVALID_RESOURCE_TYPE: '不支持的资源类型',
   INVALID_ROLE: '无效的成员角色',
@@ -278,6 +285,7 @@ function resolveAuthoritativeMemberTx(db, requestedResourceType, resourceId) {
 
   if (actualIdentity !== requestedIdentity) throw bizError('RESOURCE_TYPE_MISMATCH')
 
+  assertOrdinaryLibraryWrite(db, jsonData)
   return { resourceType: actualIdentity, resourceId, tableName, jsonData }
 }
 
@@ -342,7 +350,9 @@ function appendCanonicalMemberExistsClause(identities, groupAlias = 'media_group
 // createGroupTx
 // ============================================================================
 
-function createGroupTx(db, { pageId, members, displayName }) {
+function createGroupTx(db, input) {
+  const { pageId, members, displayName } = input
+  assertOrdinaryLibraryWrite(db, input)
   const pagePolicy = resolveGroupPagePolicyTx(db, pageId)
   if (!Array.isArray(members) || members.length < 2 || members.length > 200) throw bizError('INVALID_INPUT')
 
@@ -355,6 +365,7 @@ function createGroupTx(db, { pageId, members, displayName }) {
     const role = normalizeRole(m.role)
     if (!role) throw bizError('INVALID_ROLE')
 
+    assertOrdinaryLibraryWrite(db, m)
     const auth = resolveAuthoritativeMemberTx(db, m.resourceType, m.resourceId)
     if (role === 'main') {
       assertManualMainFitsPageTx(pagePolicy, auth.resourceType)
@@ -815,7 +826,9 @@ function listPageUngroupedResourcesTx(db, pageId, { limit = 24, offset = 0 } = {
 // addMemberTx
 // ============================================================================
 
-function addMemberTx(db, { groupId, resourceType, resourceId, role, sortOrder, expectedVersion }) {
+function addMemberTx(db, input) {
+  const { groupId, resourceType, resourceId, role, sortOrder, expectedVersion } = input
+  assertOrdinaryLibraryWrite(db, input)
   if (!groupId) throw bizError('INVALID_INPUT')
   const normRole = normalizeRole(role)
   if (!normRole) throw bizError('INVALID_ROLE')
@@ -823,6 +836,10 @@ function addMemberTx(db, { groupId, resourceType, resourceId, role, sortOrder, e
   optimisticGuardTx(db, groupId, expectedVersion)
 
   if (normRole === 'main') throw bizError('INVALID_ROLE')
+
+  for (const member of db.prepare('SELECT resourceType, resourceId FROM media_group_members WHERE groupId = ?').all(groupId)) {
+    resolveAuthoritativeMemberTx(db, member.resourceType, member.resourceId)
+  }
 
   const auth = resolveAuthoritativeMemberTx(db, resourceType, resourceId)
   checkRoleCompatibility(normRole, auth.resourceType, MANUAL_ROLE_IDENTITY_COMPAT)
@@ -1246,7 +1263,9 @@ function repairGroupAfterResourceDeletionTx(db, canonicalIdentity, resourceId) {
 // applyPreparedImportTx (fully secured)
 // ============================================================================
 
-function applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId) {
+function applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId, { confirmedGeneralPayloadIndices = [] } = {}) {
+  const confirmedIndices = new Set(confirmedGeneralPayloadIndices)
+  const checkWrite = createLibraryWritePolicy(db)
   // 0. Category policy
   resolvePreparedImportPagePolicyTx(db, pageId)
 
@@ -1263,6 +1282,7 @@ function applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId) {
   // Per-group validation + build usedPayloadIndices
   const usedPayloadIndices = new Set()
   for (const group of preparedGroups) {
+    assertOrdinaryLibraryWrite(db, group)
     if (!group.memberPayloadIndices || !Array.isArray(group.memberPayloadIndices) || group.memberPayloadIndices.length < 2) {
       throw bizError('INVALID_INPUT')
     }
@@ -1293,6 +1313,7 @@ function applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId) {
   for (let i = 0; i < preparedPayloads.length; i++) {
     const payload = preparedPayloads[i]
     const role = payload.role || 'gallery'
+    assertOrdinaryLibraryWrite(db, payload, payload.existingReference)
 
     let auth
 
@@ -1307,6 +1328,7 @@ function applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId) {
         throw bizError('INVALID_INPUT')
       }
       auth = resolveAuthoritativeMemberTx(db, ref.resourceType, ref.resourceId)
+      checkWrite?.(auth.jsonData, { identity: auth.resourceType, confirmedGeneral: confirmedIndices.has(i) })
       // tableName consistency: if payload carries tableName, must equal auth.tableName
       if (payload.tableName !== undefined && payload.tableName !== auth.tableName) {
         throw bizError('INVALID_INPUT')
@@ -1351,7 +1373,9 @@ function applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId) {
   // 1. Create resource rows for new members only
   for (const em of effectiveMembers) {
     if (em.isNew) {
-      sqlite.createResourceRowTx(db, em.payload)
+      sqlite.createResourceRowTx(db, em.payload, {
+        checkWrite, confirmedGeneral: confirmedIndices.has(em.payloadIndex),
+      })
     }
   }
 
@@ -1453,6 +1477,7 @@ const SMART_PACKAGE_RESOURCE_KEYS = new Set([
   'resourceType', 'name', 'resourcePath', 'storageBinding', 'tags',
   'author', 'artist', 'developer', 'developers', 'publisher', 'genre', 'category',
   'series', 'pagesCount', 'coverPath', 'candidateIds',
+  'contentRating', 'libraryId', 'policy', 'libraryPolicy',
 ])
 const SMART_PACKAGE_GROUP_KEYS = new Set([
   'title', 'creatorName', 'displayName', 'resourceIndices', 'mainIndex', 'coverIndex', 'coverPath', 'creatorCategoryName',
@@ -1513,10 +1538,10 @@ function validateSmartStorageBinding(binding, identity) {
   return { ...binding }
 }
 
-function normalizeSmartPackageResource(raw) {
-  if (!isPlainDataRecord(raw) || Reflect.ownKeys(raw).some(key => typeof key !== 'string' || !SMART_PACKAGE_RESOURCE_KEYS.has(key))) {
-    throw bizError('INVALID_INPUT')
-  }
+function normalizeSmartPackageResource(db, raw) {
+  if (!isPlainDataRecord(raw)) throw bizError('INVALID_INPUT')
+  const policy = assertOrdinaryLibraryWrite(db, raw)
+  if (Object.keys(raw).some(key => !SMART_PACKAGE_RESOURCE_KEYS.has(key))) throw bizError('INVALID_INPUT')
   const identity = canonicalResourceIdentity(raw.resourceType)
   if (!identity || identity !== raw.resourceType || !Object.prototype.hasOwnProperty.call(SMART_PACKAGE_PAGE_BY_IDENTITY, identity) ||
       !identityToTableName(identity)) {
@@ -1593,6 +1618,7 @@ function normalizeSmartPackageResource(raw) {
   }
   return {
     identity,
+    policy,
     pageId: SMART_PACKAGE_PAGE_BY_IDENTITY[identity],
     name,
     resourcePath,
@@ -1760,6 +1786,8 @@ function makeSmartPackageResource(db, payload, creatorName, title, resourceId, r
     }
   }
   if (!resource) throw bizError('INVALID_RESOURCE_TYPE')
+  if (payload.policy.contentRating) resource.contentRating = payload.policy.contentRating
+  if (payload.policy.libraryId) resource.libraryId = payload.policy.libraryId
   return { id, identity: payload.identity, pageId: payload.pageId, resource, tableName: identityToTableName(payload.identity) }
 }
 
@@ -1794,7 +1822,11 @@ function uniqueSmartMemberIdTx(db, exists = db.prepare('SELECT 1 FROM media_grou
 }
 
 /** Apply mixed typed resources and groups within one caller-owned transaction. */
-function applySmartPackageImportTx(db, input) {
+function applySmartPackageImportTx(db, input, { confirmedGeneralCandidateIds = [], directoryProofs } = {}) {
+  const confirmedCandidates = new Set(confirmedGeneralCandidateIds)
+  const confirmedGeneral = resource => resource.candidateIds.length > 0 &&
+    resource.candidateIds.every(id => confirmedCandidates.has(id))
+  const checkWrite = createLibraryWritePolicy(db)
   const categoryRepository = require('./category-repository')
   const allowedTopKeys = new Set(['resources', 'groups', 'categoryIds', 'allowedResourceTypes'])
   if (!isPlainDataRecord(input) || Reflect.ownKeys(input).some(key => typeof key !== 'string' || !allowedTopKeys.has(key))) {
@@ -1811,7 +1843,7 @@ function applySmartPackageImportTx(db, input) {
     throw bizError('INVALID_INPUT')
   }
 
-  const normalizedResources = input.resources.map(normalizeSmartPackageResource)
+  const normalizedResources = input.resources.map(resource => normalizeSmartPackageResource(db, resource))
   const allowedResourceTypes = new Set()
   for (const rawType of rawAllowedResourceTypes) {
     const identity = canonicalResourceIdentity(rawType)
@@ -1852,6 +1884,9 @@ function applySmartPackageImportTx(db, input) {
         throw bizError('RESOURCE_TYPE_MISMATCH')
       }
       const actual = resolveAuthoritativeMemberTx(db, resource.identity, match.resourceId)
+      checkWrite?.(actual.jsonData, {
+        identity: actual.resourceType, confirmedGeneral: confirmedGeneral(resource), directoryProofs,
+      })
       if (actual.jsonData.id !== match.resourceId ||
           normalizePathForComparison(actual.jsonData.resourcePath || actual.jsonData.filePath || '') !== normalizedPath) {
         throw bizError('RESOURCE_TYPE_MISMATCH')
@@ -2026,7 +2061,12 @@ function applySmartPackageImportTx(db, input) {
   }))
 
   if (groupPlans.length > 0) ensureMediaGroupCreatorColumnTx(db)
-  if (resourceEntries.length > 0) sqlite.batchAddResourcesToPagesTx(db, resourceEntries)
+  if (resourceEntries.length > 0) {
+    const confirmedGeneralResourceIds = new Set(createdResources
+      .filter(resource => !resource.reused && !resource.skipped && confirmedGeneral(resource))
+      .map(resource => resource.resourceId))
+    sqlite.batchAddResourcesToPagesTx(db, resourceEntries, { confirmedGeneralResourceIds, directoryProofs, checkWrite })
+  }
   for (const resource of createdResources) {
     if (resource.reused && !resource.skipped) ensureSmartResourcePageIndexTx(db, resource.pageId, resource.resourceType, resource.resourceId)
   }
@@ -2276,7 +2316,7 @@ function resolveExistingResourcesFresh(immutableMembers, db) {
  * @param {Array<object>} preparedVerif
  * @param {string} pageId
  */
-function commitPreparedDraftImportAndGroupsTx(db, preparedPayloads, preparedGroups, preparedVerif, pageId) {
+function commitPreparedDraftImportAndGroupsTx(db, preparedPayloads, preparedGroups, preparedVerif, pageId, options) {
   if (Array.isArray(preparedVerif)) {
     for (let i = 0; i < preparedPayloads.length; i++) {
       const p = preparedPayloads[i]
@@ -2294,7 +2334,7 @@ function commitPreparedDraftImportAndGroupsTx(db, preparedPayloads, preparedGrou
       }
     }
   }
-  return applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId)
+  return applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId, options)
 }
 
 // Exports

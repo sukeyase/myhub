@@ -303,6 +303,26 @@
         >
           {{ cancelLabel }}
         </AppButton>
+        <template v-if="inCandidateFlow && pendingReviewCount">
+          <span v-if="reviewConfirmed" role="status">{{ t('common.batchImport.sourceReviewConfirmed') }}</span>
+          <AppButton
+            v-else
+            data-action="confirm-general-content"
+            variant="soft"
+            :disabled="blocking || groupScanBlocking || !isCoordDriven"
+            @click="confirmReviewedSelection"
+          >
+            {{ t('common.batchImport.confirmGeneralContent', { count: pendingReviewCount }) }}
+          </AppButton>
+          <AppButton
+            data-action="skip-pending-content"
+            variant="soft"
+            :disabled="blocking || groupScanBlocking"
+            @click="skipPendingSelection"
+          >
+            {{ t('common.batchImport.skipPendingContent') }}
+          </AppButton>
+        </template>
         <AppButton
           v-if="showPrimaryButton"
           class="batch-import__button batch-import__button--confirm" variant="solid" type="primary"
@@ -871,6 +891,7 @@ const suggestions = computed(() => {
   const names = { creator: new Set<string>(), character: new Set<string>(), tag: new Set<string>() }
   if (props.streamlined && showCandidatesView.value) {
     for (const candidate of shownCandidates.value) {
+      if (candidate.contentRating === 'unknown') continue
       const relative = candidate.relativePath
       if (/^(?:[a-z]:|[/\\])/iu.test(relative) || /[\u0000-\u001f\u007f]/u.test(relative)) continue
       const segments = relative.split(/[/\\]+/).filter(segment => segment && segment !== '.')
@@ -889,7 +910,7 @@ const suggestions = computed(() => {
       }
     }
     for (const pkg of coordinator.state.mixedPackageManifest?.packages || []) {
-      addSuggestion(names.creator, pkg.suggestedCreator)
+      if (pkg.contentRating !== 'unknown') addSuggestion(names.creator, pkg.suggestedCreator)
     }
   }
   return { creator: [...names.creator], character: [...names.character], tag: [...names.tag] }
@@ -901,8 +922,42 @@ function addSuggestion(values: Set<string>, raw: string) {
     values.add(value)
   }
 }
+const reviewConfirmed = ref(false)
+const selectionForCommit = () => props.streamlined ? streamlinedSelection.value : getSelectedCandidates()
+const pendingReviewCount = computed(() => {
+  const selection = selectionForCommit()
+  return isCoordDriven.value
+    ? coordinator.reviewSelection(selection).count
+    : selection.filter(candidate => candidate.contentRating === 'unknown').length
+})
+
+function invalidateSourceReview() {
+  reviewConfirmed.value = false
+  coordinator.revokeSourceReview()
+}
+
+watch([
+  selectedSet, listCandidates, () => coordinator.state.operationId, () => coordinator.state.sourceToken,
+  () => coordinator.state.draftConfirm, () => coordinator.state.groupDraft,
+  () => JSON.stringify(coordinator.state.mixedPackagePlans.map(plan => [plan.packageId, plan.enabled, plan.staticMode])),
+  () => coordinator.state.mixedPackagingEnabled, selectedCategoryIds,
+], invalidateSourceReview, { flush: 'sync' })
+
+function confirmReviewedSelection() {
+  if (blocking.value || groupScanBlocking.value || !internalVisible.value || !isCoordDriven.value) return
+  reviewConfirmed.value = coordinator.confirmGeneralSourceSelection(selectionForCommit())
+}
+
+function skipPendingSelection() {
+  const pending = new Set(listCandidates.value.filter(candidate => candidate.contentRating === 'unknown').map(candidate => candidate.absolutePath))
+  selectedSet.value = new Set([...selectedSet.value].filter(candidatePath => !pending.has(candidatePath)))
+  if (coordinator.reviewSelection([]).pendingDraftIds.length) coordinator.setGroupingEnabled(false)
+  invalidateSourceReview()
+}
+
 const primaryDisabled = computed(() => {
   if (blocking.value || groupScanBlocking.value) return true
+  if ((props.streamlined && showCandidatesView.value || showConfirmView.value) && pendingReviewCount.value && !reviewConfirmed.value) return true
   if (props.streamlined && showCandidatesView.value) return streamlinedSelection.value.length === 0
   if (showCandidatesView.value || showConfirmView.value) return selectedCount.value === 0
   return false
@@ -918,6 +973,7 @@ function localizedReason(reason: string): string {
   if (!reason) return t('common.batchImport.reasonUnknown')
   if (reason === 'duplicateInDB') return t('common.batchImport.reasonDuplicateInDB')
   if (reason === 'duplicateInBatch') return t('common.batchImport.reasonDuplicateInBatch')
+  if (reason === 'sourceReviewRequired') return t('common.batchImport.pendingSourceReview')
   if (reason === 'typeMismatch') return t('common.batchImport.reasonTypeMismatch')
   if (reason.startsWith('createResourceFailed:')) {
     console.warn('[BatchImportDialog] createResourceFailed:', reason)
@@ -947,11 +1003,12 @@ function toggleCandidate(candidate: ImportCandidate) {
 }
 
 function toggleSelectAll() {
-  const selectable = listCandidates.value.filter(canSelectCandidate)
-  if (selectedSet.value.size === selectable.length && selectable.length > 0) {
-    selectedSet.value = new Set()
+  const selectable = listCandidates.value.filter(candidate => canSelectCandidate(candidate) && candidate.contentRating !== 'unknown')
+  const independentlySelected = getSelectedCandidates().filter(candidate => candidate.contentRating === 'unknown').map(candidate => candidate.absolutePath)
+  if (selectable.length > 0 && selectable.every(candidate => selectedSet.value.has(candidate.absolutePath))) {
+    selectedSet.value = new Set(independentlySelected)
   } else {
-    selectedSet.value = new Set(selectable.map((c) => c.absolutePath))
+    selectedSet.value = new Set([...independentlySelected, ...selectable.map(candidate => candidate.absolutePath)])
   }
 }
 
@@ -1019,6 +1076,7 @@ function handleBack() {
 
 function handleCancel() {
   if (closeBlocked.value) return
+  invalidateSourceReview()
   localStepFocusEpoch += 1
   internalVisible.value = false
   emit('close')
@@ -1031,7 +1089,9 @@ function handleConfirm() {
   if (localStep.value !== 'confirm' && !(props.streamlined && showCandidatesView.value)) return
   const selected = props.streamlined ? streamlinedSelection.value : getSelectedCandidates()
   if (selected.length === 0) return
+  if (pendingReviewCount.value && !reviewConfirmed.value) return
   emit('confirm', selected, [...commonTags.value], [...selectedCategoryIds.value])
+  reviewConfirmed.value = false
   focusDialogContainer()
 }
 
@@ -1088,7 +1148,9 @@ function handleCandidateKeydown(event: KeyboardEvent) {
   if (nearestDialog && nearestDialog !== dialogContainer.value) return
   if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
     event.preventDefault()
-    selectedSet.value = new Set(listCandidates.value.filter(canSelectCandidate).map((c) => c.absolutePath))
+    const independentlySelected = getSelectedCandidates().filter(candidate => candidate.contentRating === 'unknown')
+    const selectable = listCandidates.value.filter(candidate => canSelectCandidate(candidate) && candidate.contentRating !== 'unknown')
+    selectedSet.value = new Set([...independentlySelected, ...selectable].map(candidate => candidate.absolutePath))
   }
 }
 
@@ -1120,7 +1182,7 @@ function resetDialogState() {
 
 function isDefaultCandidateSelected(candidate: ImportCandidate, duplicatePaths: Set<string>): boolean {
   const extended = candidate as ImportCandidate & { isNoiseCandidate?: boolean; duplicateInDB?: boolean }
-  if (extended.isNoiseCandidate || extended.duplicateInDB) return false
+  if (candidate.contentRating === 'unknown' || extended.isNoiseCandidate || extended.duplicateInDB) return false
   if (props.streamlined) return canSelectCandidate(candidate)
   if (coordinator.state.smartMode) return true // Smart scan annotates cross-table duplicates.
   return !duplicatePaths.has(candidate.absolutePath)
@@ -1156,6 +1218,7 @@ watch(
     } else {
       localStepFocusEpoch += 1
       internalVisible.value = false
+      invalidateSourceReview()
       document.removeEventListener('keydown', handleKeydown)
     }
   },
@@ -1185,6 +1248,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  invalidateSourceReview()
   localStepFocusEpoch += 1
   document.removeEventListener('keydown', handleKeydown)
 })

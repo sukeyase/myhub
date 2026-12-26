@@ -7,6 +7,17 @@
   "defaultApis": {
     "nativeFilePath": ["getPathForFile", "webUtils.getPathForFile", 1],
     "invokes": [
+      ["authorizeNewResourceSource", "authorize-new-resource-source", 1],
+      ["catalogTools", "catalog:tools", 1],
+      ["privateLibraryOpen", "private-library:open", 0],
+      ["privateLibraryLock", "private-library:lock", 0],
+      ["libraryReviewStatus", "library-review:status", 0],
+      ["libraryReviewAction", "library-review:action", 1],
+      ["libraryReviewList", "library-review:list", 1],
+      ["libraryReviewConfirm", "library-review:confirm", 1],
+      ["libraryReviewRules", "library-review:rules", 0],
+      ["libraryReviewChooseRule", "library-review:choose-rule", 1],
+      ["libraryReviewRemoveRule", "library-review:remove-rule", 1],
       ["coverStudioGetOverride", "coverStudio:getOverride", 1],
       ["coverStudioGetOverridesBatch", "coverStudio:getOverridesBatch", 1],
       ["coverStudioSaveFromFile", "coverStudio:saveFromFile", 2],
@@ -307,6 +318,7 @@
       ["renewLanMobileCode", "lan-mobile:renew-code", 0]
     ],
     "events": [
+      ["onLibrarySessionChanged", "library-session-changed", 1, "payload", "remove-listener"],
       ["onImportScanProgress", "import-scan-progress", 1, "payload", "remove-listener"],
       ["onDatabaseRestoreOutcomeReady", "database-restore-outcome-ready", 1, "no-args", "remove-listener"],
       ["onMediaCoverUpdated", "media:cover-updated", 1, "payload", "remove-listener"],

@@ -25,6 +25,7 @@
  * ============================================================================
  */
 
+const { evaluateDirectoryTree } = require('./library-source-policy')
 const fs = require('fs')
 const path = require('path')
 const { CLASS_IMPORT_POLICY, resolvePageImportPolicy } = require('./import-policy')
@@ -352,14 +353,46 @@ function buildCandidate(absolutePath, rootDir, name, kind, extension) {
  * @param {boolean} shouldRecurse - 是否递归进入子目录
  * @returns {Promise<void>}
  */
+function reviewSource(control, candidatePath) {
+  return control?.evaluateSource?.(candidatePath)
+}
+
+async function omitSource(control, candidatePath) {
+  return (await reviewSource(control, candidatePath))?.traversable === false
+}
+
+async function rateCandidate(candidate, control) {
+  if (!control?.evaluateSource || candidate.contentRating) return true
+  const policy = candidate.kind === 'folder'
+    ? await evaluateDirectoryTree(candidate.absolutePath, control.evaluateSource, control.checkpoint).catch(() => null)
+    : await reviewSource(control, candidate.absolutePath)
+  control.check()
+  if (!policy?.traversable) return false
+  candidate.contentRating = policy.contentRating
+  return true
+}
+
+function approvedScanControl(control, evaluateSource) {
+  if (!evaluateSource) return control
+  return {
+    evaluateSource,
+    check: () => control?.check(),
+    checkpoint: () => control?.checkpoint?.(),
+    // Emit discoveries only once candidates have passed source checks.
+  }
+}
+
 async function scanDirectoryLevel(dirPath, rootDir, extensions, candidates, warnings, visited, shouldRecurse, control) {
   control?.check()
+  if (control?.evaluateSource && await omitSource(control, dirPath)) return
   const entries = await safeReadDir(dirPath, rootDir, warnings)
   const hasFolder = hasFolderMarker(extensions)
 
   for (const entry of entries) {
     if (control?.checkpoint) await control.checkpoint()
     const entryPath = path.join(dirPath, entry.name)
+    const sourcePolicy = control?.evaluateSource ? await reviewSource(control, entryPath) : undefined
+    if (sourcePolicy?.traversable === false) continue
 
     // === 第 1 步：符号链接检查（所有类型最先执行） ===
     if (await isSymlink(entry, dirPath)) {
@@ -376,7 +409,7 @@ async function scanDirectoryLevel(dirPath, rootDir, extensions, candidates, warn
     if (entry.isDirectory()) {
       if (hasFolder) {
         candidates.push(buildCandidate(entryPath, rootDir, entry.name, 'folder', ''))
-        control?.discover(candidates[candidates.length - 1])
+        control?.discover?.(candidates[candidates.length - 1])
       }
 
       if (shouldRecurse) {
@@ -398,8 +431,10 @@ async function scanDirectoryLevel(dirPath, rootDir, extensions, candidates, warn
     if (entry.isFile()) {
       const ext = getExtension(entry.name, false)
       if (matchesExtension(ext, false, extensions)) {
-        candidates.push(buildCandidate(entryPath, rootDir, entry.name, 'file', ext))
-        control?.discover(candidates[candidates.length - 1])
+        const candidate = buildCandidate(entryPath, rootDir, entry.name, 'file', ext)
+        if (sourcePolicy) candidate.contentRating = sourcePolicy.contentRating
+        candidates.push(candidate)
+        control?.discover?.(candidate)
       }
     }
     // FIFO、socket 等忽略
@@ -441,12 +476,14 @@ async function scanLauncherCandidates(dirPath, rootDir, extensions, candidates, 
  * =========================================================================
  */
 
-async function scanImportCandidates(options, trustedResourceTypeHint, control) {
+async function scanImportCandidates(options, trustedResourceTypeHint, progress, evaluateSource) {
+  const control = approvedScanControl(progress, evaluateSource)
   const validation = validateScanOptions(options)
   if (!validation.ok) {
     return { success: false, code: validation.code, message: validation.message }
   }
 
+  if (control?.evaluateSource && await omitSource(control, options.rootDir)) return { success: false, code: 'SOURCE_REVIEW_REQUIRED', message: '所选来源需要审核' }
   const rootResult = await normalizeAndValidateRoot(options.rootDir)
   if (!rootResult.ok) {
     return { success: false, code: rootResult.code, message: rootResult.message }
@@ -470,13 +507,13 @@ async function scanImportCandidates(options, trustedResourceTypeHint, control) {
       const mediaExtensions = hintedType === 'Anime' ? VIDEO_EXTENSIONS : AUDIO_EXTENSIONS
       if (await hasDirectMediaFile(rootDir, mediaExtensions, control)) {
         candidates.push(buildCandidate(rootDir, rootDir, path.basename(rootDir), 'folder', ''))
-        control?.discover(candidates[candidates.length - 1])
+        control?.discover?.(candidates[candidates.length - 1])
       }
       await scanTypedMediaFolders(rootDir, rootDir, hintedType, candidates, warnings, control)
     } else {
       if ((hintedType === 'Manga' || hintedType === 'Image') && await hasDirectMediaFile(rootDir, IMAGE_EXTENSIONS, control)) {
         candidates.push(buildCandidate(rootDir, rootDir, path.basename(rootDir), 'folder', ''))
-        control?.discover(candidates[candidates.length - 1])
+        control?.discover?.(candidates[candidates.length - 1])
       }
       switch (options.strategy) {
         case 'all-files':
@@ -509,6 +546,12 @@ async function scanImportCandidates(options, trustedResourceTypeHint, control) {
     }
   }
 
+  if (evaluateSource) {
+    for (let index = candidates.length - 1; index >= 0; index--) {
+      if (!await rateCandidate(candidates[index], control)) candidates.splice(index, 1)
+      else progress?.discover(candidates[index])
+    }
+  }
   candidates.sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { numeric: true }))
 
   return {
@@ -520,9 +563,11 @@ async function scanImportCandidates(options, trustedResourceTypeHint, control) {
 
 async function hasDirectMediaFile(directory, extensions, control) {
   control?.check()
+  if (control?.evaluateSource && await omitSource(control, directory)) return false
   const entries = await safeReadDir(directory, directory, [])
   for (const entry of entries) {
     if (control?.checkpoint) await control.checkpoint()
+    if (control?.evaluateSource && await omitSource(control, path.join(directory, entry.name))) continue
     if (!entry.isFile() || await isSymlink(entry, directory)) continue
     if (extensions.has(path.extname(entry.name).toLowerCase())) return true
   }
@@ -542,10 +587,11 @@ async function removeImageShellFolders(candidates, control) {
 async function scanTypedMediaFolders(rootDir, scanRoot, resourceType, candidates, warnings, control) {
   control?.check()
   const extensions = resourceType === 'Anime' ? VIDEO_EXTENSIONS : AUDIO_EXTENSIONS
-  const rootEntries = await safeReadDir(rootDir, scanRoot, warnings)
+  const rootEntries = control?.evaluateSource && await omitSource(control, rootDir) ? [] : await safeReadDir(rootDir, scanRoot, warnings)
   for (const first of rootEntries) {
     if (control?.checkpoint) await control.checkpoint()
     const firstPath = path.join(rootDir, first.name)
+    if (control?.evaluateSource && await omitSource(control, firstPath)) continue
     if (await isSymlink(first, rootDir)) {
       warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(firstPath, scanRoot)) })
       continue
@@ -555,13 +601,14 @@ async function scanTypedMediaFolders(rootDir, scanRoot, resourceType, candidates
     if (!firstReal) continue
     if (await hasDirectMediaFile(firstPath, extensions, control)) {
       candidates.push(buildCandidate(firstPath, scanRoot, first.name, 'folder', ''))
-      control?.discover(candidates[candidates.length - 1])
+      control?.discover?.(candidates[candidates.length - 1])
       continue
     }
     const secondEntries = await safeReadDir(firstPath, scanRoot, warnings)
     for (const second of secondEntries) {
       if (control?.checkpoint) await control.checkpoint()
       const secondPath = path.join(firstPath, second.name)
+      if (control?.evaluateSource && await omitSource(control, secondPath)) continue
       if (await isSymlink(second, firstPath)) {
         warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(secondPath, scanRoot)) })
         continue
@@ -571,7 +618,7 @@ async function scanTypedMediaFolders(rootDir, scanRoot, resourceType, candidates
       if (!secondReal || secondReal === firstReal) continue
       if (await hasDirectMediaFile(secondPath, extensions, control)) {
         candidates.push(buildCandidate(secondPath, scanRoot, second.name, 'folder', ''))
-        control?.discover(candidates[candidates.length - 1])
+        control?.discover?.(candidates[candidates.length - 1])
       }
     }
   }
@@ -630,10 +677,11 @@ function isDirectFileChild(folderPath, filePath) {
 async function scanAutoMediaFolders(rootDir, scanRoot, warnings, control) {
   control?.check()
   const found = []
-  const rootEntries = await safeReadDir(rootDir, scanRoot, warnings)
+  const rootEntries = control?.evaluateSource && await omitSource(control, rootDir) ? [] : await safeReadDir(rootDir, scanRoot, warnings)
   for (const first of rootEntries) {
     if (control?.checkpoint) await control.checkpoint()
     const firstPath = path.join(rootDir, first.name)
+    if (control?.evaluateSource && await omitSource(control, firstPath)) continue
     if (await isSymlink(first, rootDir)) {
       warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(firstPath, scanRoot)) })
       continue
@@ -653,6 +701,7 @@ async function scanAutoMediaFolders(rootDir, scanRoot, warnings, control) {
     for (const second of secondEntries) {
       if (control?.checkpoint) await control.checkpoint()
       const secondPath = path.join(firstPath, second.name)
+      if (control?.evaluateSource && await omitSource(control, secondPath)) continue
       if (await isSymlink(second, firstPath)) {
         warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(secondPath, scanRoot)) })
         continue
@@ -674,11 +723,13 @@ async function scanAutoMediaFolders(rootDir, scanRoot, warnings, control) {
 
 async function isClearImagePack(directory, control) {
   control?.check()
+  if (control?.evaluateSource && await omitSource(control, directory)) return false
   let entries
   try { entries = await fs.promises.readdir(directory, { withFileTypes: true }) } catch { return false }
   let imageCount = 0
   for (const entry of entries) {
     if (control?.checkpoint) await control.checkpoint()
+    if (control?.evaluateSource && await omitSource(control, path.join(directory, entry.name))) continue
     if (entry.isSymbolicLink()) continue
     if (entry.isDirectory()) continue
     if (!entry.isFile()) continue
@@ -694,10 +745,11 @@ async function scanAutoImageFolders(rootDir, scanRoot, warnings, control) {
   if (await isClearImagePack(rootDir, control)) {
     found.push({ absolutePath: rootDir, name: path.basename(rootDir), className: 'Manga' })
   }
-  const rootEntries = await safeReadDir(rootDir, scanRoot, warnings)
+  const rootEntries = control?.evaluateSource && await omitSource(control, rootDir) ? [] : await safeReadDir(rootDir, scanRoot, warnings)
   for (const first of rootEntries) {
     if (control?.checkpoint) await control.checkpoint()
     const firstPath = path.join(rootDir, first.name)
+    if (control?.evaluateSource && await omitSource(control, firstPath)) continue
     if (await isSymlink(first, rootDir)) {
       warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(firstPath, scanRoot)) })
       continue
@@ -708,6 +760,7 @@ async function scanAutoImageFolders(rootDir, scanRoot, warnings, control) {
     for (const second of secondEntries) {
       if (control?.checkpoint) await control.checkpoint()
       const secondPath = path.join(firstPath, second.name)
+      if (control?.evaluateSource && await omitSource(control, secondPath)) continue
       if (await isSymlink(second, firstPath)) {
         warnings.push({ code: 'SYMLINK_SKIPPED', message: '已跳过符号链接', path: sanitizeWarningPath(computeRelative(secondPath, scanRoot)) })
         continue
@@ -775,10 +828,13 @@ async function scanSelectedSources(input, options = {}) {
   }
   if (input.source === 'folder' && input.paths.length !== 1) return { success: false, code: 'INVALID_INPUT', message: '文件夹来源只能包含一个路径' }
 
-  const control = options.control
+  const progress = options.control
+  const evaluateSource = options.evaluateSource
+  const control = approvedScanControl(progress, evaluateSource)
   const selected = []
   for (const rawPath of input.paths) {
     control?.check()
+    if (control?.evaluateSource && await omitSource(control, rawPath)) continue
     const checked = await validateSelectedPath(rawPath)
     if (!checked.ok) return checked
     if (input.source === 'files' && checked.kind !== 'file') return { success: false, code: 'NOT_A_FILE', message: '文件来源包含非文件路径' }
@@ -789,6 +845,7 @@ async function scanSelectedSources(input, options = {}) {
     selected.push(checked)
   }
 
+  if (selected.length === 0) return { success: false, code: 'SOURCE_REVIEW_REQUIRED', message: '所选来源需要审核' }
   const rootsForCommon = selected.map(item => item.kind === 'folder' ? item.absolutePath : path.dirname(item.absolutePath))
   const rootPath = input.source === 'folder' ? selected[0].absolutePath : commonDirectory(rootsForCommon)
   const explicitlySelectedFilePaths = new Set(selected
@@ -797,7 +854,8 @@ async function scanSelectedSources(input, options = {}) {
   const candidates = []
   const warnings = []
   const seen = new Set()
-  const add = candidate => {
+  const add = async candidate => {
+    if (!await rateCandidate(candidate, control)) return
     const key = process.platform === 'win32' ? candidate.absolutePath.toLowerCase() : candidate.absolutePath
     if (seen.has(key)) return
     seen.add(key)
@@ -806,7 +864,7 @@ async function scanSelectedSources(input, options = {}) {
       candidate.relativePath = path.basename(candidate.absolutePath)
     }
     candidates.push(candidate)
-    control?.discover(candidate)
+    progress?.discover(candidate)
   }
 
   for (const item of selected) {
@@ -823,9 +881,9 @@ async function scanSelectedSources(input, options = {}) {
           }
           return { success: false, code: 'EXTENSION_NOT_ACCEPTED', message: '该文件类型不被当前页面接受' }
         }
-        add(markLauncherNoise(buildCandidate(item.absolutePath, rootPath, path.basename(item.absolutePath), 'file', extension), input.resourceType))
+        await add(markLauncherNoise(buildCandidate(item.absolutePath, rootPath, path.basename(item.absolutePath), 'file', extension), input.resourceType))
       } else {
-        add(buildAutoCandidate(item.absolutePath, rootPath, path.basename(item.absolutePath), 'file', extension, getAutoResourceType(extension)))
+        await add(buildAutoCandidate(item.absolutePath, rootPath, path.basename(item.absolutePath), 'file', extension, getAutoResourceType(extension)))
       }
       continue
     }
@@ -833,24 +891,26 @@ async function scanSelectedSources(input, options = {}) {
     const scanExtensions = input.mode === 'page' ? pagePolicy.extensions : AUTO_EXTENSIONS
     const strategy = input.mode === 'page' ? pagePolicy.strategy : 'all-files'
     const hint = input.mode === 'page' ? input.resourceType : undefined
-    const scan = await scanImportCandidates({ rootDir: item.absolutePath, strategy, extensions: scanExtensions, recursive: true }, hint, control)
+    const scan = await scanImportCandidates({ rootDir: item.absolutePath, strategy, extensions: scanExtensions, recursive: true }, hint, evaluateSource ? undefined : progress, evaluateSource)
     if (!scan.success) return scan
     warnings.push(...scan.warnings)
     for (const candidate of scan.candidates) {
       if (input.mode === 'auto') {
-        add(buildAutoCandidate(candidate.absolutePath, rootPath, candidate.name, candidate.kind, candidate.extension, getAutoResourceType(candidate.extension)))
+        const classified = buildAutoCandidate(candidate.absolutePath, rootPath, candidate.name, candidate.kind, candidate.extension, getAutoResourceType(candidate.extension))
+        if (candidate.contentRating) classified.contentRating = candidate.contentRating
+        await add(classified)
       } else {
-        add(candidate)
+        await add(candidate)
       }
     }
     if (input.mode === 'auto') {
       const folders = await scanAutoMediaFolders(item.absolutePath, item.absolutePath, warnings, control)
       for (const folder of folders) {
-        add(buildAutoCandidate(folder.absolutePath, rootPath, folder.name, 'folder', '', folder.className))
+        await add(buildAutoCandidate(folder.absolutePath, rootPath, folder.name, 'folder', '', folder.className))
       }
       const imageFolders = await scanAutoImageFolders(item.absolutePath, item.absolutePath, warnings, control)
       for (const folder of imageFolders) {
-        add(buildAutoCandidate(folder.absolutePath, rootPath, folder.name, 'folder', '', folder.className))
+        await add(buildAutoCandidate(folder.absolutePath, rootPath, folder.name, 'folder', '', folder.className))
       }
     }
   }
@@ -859,10 +919,19 @@ async function scanSelectedSources(input, options = {}) {
   // folder suppression. Smart-package mode consumes this snapshot; ordinary
   // imports continue using the filtered candidate list below.
   control?.check()
+  const approvedRoots = []
+  for (const item of selected) {
+    if (item.kind !== 'folder') continue
+    const approval = evaluateSource ? await evaluateDirectoryTree(item.absolutePath, evaluateSource, control?.checkpoint).catch(() => null) : null
+    control?.check()
+    if (!evaluateSource || approval?.traversable) {
+      approvedRoots.push(approval ? { ...item, contentRating: approval.contentRating } : item)
+    }
+  }
   const mixedPackageScanInput = options.includeMixedPackageScan === true
     ? {
         candidates: candidates.slice(),
-        completeDirectoryRoots: selected.filter(item => item.kind === 'folder').map(item => item.absolutePath),
+        completeDirectoryRoots: approvedRoots.map(item => item.absolutePath),
         authorizedSources: selected.map(item => ({ kind: item.kind, absolutePath: item.absolutePath })),
       }
     : null
@@ -893,7 +962,7 @@ async function scanSelectedSources(input, options = {}) {
     // Private main-only handoff requested by import-scanner-handlers. The IPC
     // handler strips this field before returning data to the renderer.
     ...(mixedPackageScanInput ? { mixedPackageScanInput } : {}),
-    ...(options.includeSelectedRoots ? { selectedRoots: selected.filter(item => item.kind === 'folder') } : {}),
+    ...(options.includeSelectedRoots ? { selectedRoots: approvedRoots } : {}),
   }
 }
 
@@ -903,7 +972,7 @@ async function scanSelectedSources(input, options = {}) {
  * =========================================================================
  */
 
-async function searchMatchingFiles(rootDir, extensions) {
+async function searchMatchingFiles(rootDir, extensions, evaluateSource) {
   try {
     if (!Array.isArray(extensions) || extensions.some(value => typeof value !== 'string')) {
       throw new TypeError('文件扩展名必须为字符串数组')
@@ -914,11 +983,13 @@ async function searchMatchingFiles(rootDir, extensions) {
     // Dirents avoid stat calls for ordinary files. Follow links for this legacy
     // ABI, while the canonical directory set below cuts junction/symlink loops.
     async function list(directory) {
+      if ((await evaluateSource?.(directory))?.traversable === false) return { files: [], directories: [] }
       const entries = await fs.promises.readdir(directory, { withFileTypes: true })
       const files = []
       const directories = []
       for (const entry of entries) {
         const absolute = path.join(directory, entry.name)
+        if ((await evaluateSource?.(absolute))?.traversable === false) continue
         let kind = entry
         if (entry.isSymbolicLink()) {
           try { kind = await fs.promises.stat(absolute) } catch { continue }
@@ -929,6 +1000,7 @@ async function searchMatchingFiles(rootDir, extensions) {
       return { files, directories }
     }
 
+    if ((await evaluateSource?.(rootDir))?.traversable === false) return { success: false, error: '所选来源需要审核' }
     let canonicalRoot
     try { canonicalRoot = await fs.promises.realpath(rootDir) } catch (error) {
       if (error.code === 'ENOENT') return { success: false, error: '目录不存在' }
@@ -964,7 +1036,7 @@ async function searchMatchingFiles(rootDir, extensions) {
     }
     return { success: true, files: matches.map(file => path.relative(rootDir, file)) }
   } catch (error) {
-    return { success: false, error: error.message }
+    return { success: false, error: evaluateSource ? '扫描处理失败' : error.message }
   }
 }
 

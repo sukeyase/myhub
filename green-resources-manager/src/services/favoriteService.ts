@@ -16,6 +16,7 @@ import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import notify from '../utils/NotificationService.ts'
 import i18n from '../locales'
 import { isFavoritableResourceType, canonicalTypeOf } from '../utils/favoriteStatus'
+import { captureLibrarySession, librarySessionKey } from './librarySession'
 
 export interface FavoriteChangedPayload {
   resourceType: string
@@ -102,7 +103,8 @@ export function toggleFavorite(resource: any): Promise<FavoriteToggleOutcome> {
     return Promise.reject(rejectionError('UNSUPPORTED_RESOURCE_TYPE'))
   }
 
-  const key = `${canonicalTypeOf(resource)}::${resourceId}`
+  const key = JSON.stringify([librarySessionKey(), canonicalTypeOf(resource), resourceId])
+  const currentLibrary = captureLibrarySession()
 
   let entry = queues.get(key)
   if (!entry) {
@@ -117,6 +119,7 @@ export function toggleFavorite(resource: any): Promise<FavoriteToggleOutcome> {
   const op = entry.chain
     .catch(() => { /* 前序失败不阻断后继 */ })
     .then(async () => {
+      if (!currentLibrary()) throw rejectionError('LIBRARY_SESSION_EXPIRED')
       const api = (window as any).electronAPI
       if (!api || typeof api.favoriteSet !== 'function') {
         throw rejectionError('API_NOT_AVAILABLE')
@@ -126,6 +129,7 @@ export function toggleFavorite(resource: any): Promise<FavoriteToggleOutcome> {
         resourceId,
         isFavorite: target,
       })
+      if (!currentLibrary()) throw rejectionError('LIBRARY_SESSION_EXPIRED')
       if (!result || result.ok !== true) {
         throw rejectionError((result && result.code) || 'DATABASE_ERROR')
       }
@@ -150,7 +154,7 @@ export function toggleFavorite(resource: any): Promise<FavoriteToggleOutcome> {
     },
     (err) => {
       finalize()
-      toastFailure(err && err.code ? err.code : 'DATABASE_ERROR')
+      if (currentLibrary()) toastFailure(err && err.code ? err.code : 'DATABASE_ERROR')
       throw err
     }
   )

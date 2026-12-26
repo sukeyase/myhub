@@ -2,6 +2,22 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Expose secure APIs to renderer process
 const electronApi = {
+  authorizeNewResourceSource: (input) => ipcRenderer.invoke('authorize-new-resource-source', input),
+  onLibrarySessionChanged: (callback) => {
+    const listener = (_event, session) => callback(session)
+    ipcRenderer.on('library-session-changed', listener)
+    return () => ipcRenderer.removeListener('library-session-changed', listener)
+  },
+  catalogTools: input => ipcRenderer.invoke('catalog:tools', input),
+  privateLibraryOpen: () => ipcRenderer.invoke('private-library:open'),
+  privateLibraryLock: () => ipcRenderer.invoke('private-library:lock'),
+  libraryReviewStatus: () => ipcRenderer.invoke('library-review:status'),
+  libraryReviewAction: (state) => ipcRenderer.invoke('library-review:action', state),
+  libraryReviewList: (input) => ipcRenderer.invoke('library-review:list', input),
+  libraryReviewConfirm: (input) => ipcRenderer.invoke('library-review:confirm', input),
+  libraryReviewRules: () => ipcRenderer.invoke('library-review:rules'),
+  libraryReviewChooseRule: (mode) => ipcRenderer.invoke('library-review:choose-rule', mode),
+  libraryReviewRemoveRule: (id) => ipcRenderer.invoke('library-review:remove-rule', id),
   coverStudioGetOverride: target => ipcRenderer.invoke('coverStudio:getOverride', target),
   coverStudioGetOverridesBatch: targets => ipcRenderer.invoke('coverStudio:getOverridesBatch', targets),
   coverStudioSaveFromFile: (target, focal) => ipcRenderer.invoke('coverStudio:saveFromFile', target, focal),

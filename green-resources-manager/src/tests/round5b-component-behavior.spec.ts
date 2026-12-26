@@ -51,8 +51,8 @@ const fake = vi.hoisted(() => {
   return { manager, handlers, unsubscribes, emit, state: { theme: 'a' } }
 })
 
-vi.mock('../composables/useAppearance', () => ({
-  __esModule: true,
+vi.mock('../composables/useAppearance', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../composables/useAppearance')>(),
   default: fake.manager,
   useAppearance: () => fake.manager,
 }))

@@ -22,7 +22,11 @@ const {
   CONTAINER_IDENTITIES,
   TABLE_LEGACY_DEFAULT_TYPE,
 } = require('./resource-identity')
+const { assertOrdinaryLibraryWrite, ensureLibraryPolicySchema } = require('./library-policy-repository')
+const { createLibraryWritePolicy, prepareLibraryDirectoryProofs } = require('../services/library-write-policy')
 const { syncEntityTagsTx, deleteEntityTagsTx } = require('./tag-index-repository')
+const { preserveLockedFields } = require('./field-locks')
+const { deleteOrdinaryCatalogRows } = require('./catalog-relations')
 
 // System page indexes accept only the resource identities assigned to that
 // page. Custom categories use categoryMembersApply after the resource write.
@@ -48,6 +52,10 @@ function tagIndexTableExists(db) {
 
 // Phase 12: 普通保存的结构化业务错误文案（不透传驱动 err.message）
 const SAVE_BIZ_MESSAGES = {
+  SOURCE_DIRECTORY_LIMIT: '该目录包含的项目过多，请分批导入或选择子目录。',
+  SOURCE_PROTECTED: '来源受保护，不能写入普通库。',
+  SOURCE_REVIEW_REQUIRED: '来源需要审核，不能写入普通库。',
+  LIBRARY_POLICY_DENIED: '资源不符合普通库写入规则。',
   RESOURCE_PATH_REBIND_REQUIRED: '资源已绑定到存储设备。请复制未保存的内容后关闭编辑，再使用「重新绑定」更改资源路径。',
   RESOURCE_FIELDS_CONFLICT: '资源信息已在其他窗口更改，请复制草稿内容后关闭并重新打开编辑。',
   RESOURCE_NAME_CONFLICT: '资源名称已在其他窗口更改，请保存草稿内容后关闭并重新打开编辑。',
@@ -393,7 +401,7 @@ function sameEditValue(current, baseline) {
     baseline === null || (Array.isArray(baseline) && baseline.length === 0))
 }
 
-function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity, expectedName) {
+function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity, expectedName, { entry, checkWrite, confirmedGeneral, directoryProofs } = {}) {
   const fieldGuard = validResourceEditGuard(expectedName) ? expectedName : null
   if (expectedName !== undefined && typeof expectedName !== 'string' && !fieldGuard) {
     return { ok: false, code: 'INVALID_INPUT' }
@@ -412,6 +420,8 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
   } else {
     inner = JSON.parse(JSON.stringify(resource))
   }
+
+  const declaredPolicy = assertOrdinaryLibraryWrite(db, entry, resource, inner)
 
   // 2. 载荷身份判定与目标表校验（audio/audioFolder 共表，必须以身份而非表名区分）
   let payloadIdentity
@@ -437,6 +447,7 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
 
   let committedPatch
   let existingVersion
+  let current
   // 3. 在写锁内读取既有行，继承/规范化 isFavorite
   const existing = db.prepare(`SELECT jsonData, version FROM "${tableName}" WHERE id = ?`).get(resource.id)
   if (!existing) {
@@ -448,7 +459,6 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
     inner.isFavorite = fav
     if (EXECUTABLE_SESSION_TABLES.has(tableName)) delete inner.executableSessionV1
   } else {
-    let current
     try {
       current = JSON.parse(existing.jsonData)
     } catch (_) {
@@ -456,6 +466,9 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
       return { ok: false, code: 'EXISTING_ROW_CORRUPTED' }
     }
     // 只从数据库继承当前收藏状态（true/1 → true，其余 → false）；容器行历史值被动保留
+    const previousPolicy = assertOrdinaryLibraryWrite(db, current)
+    declaredPolicy.contentRating ??= previousPolicy.contentRating
+    declaredPolicy.libraryId ??= previousPolicy.libraryId
     existingVersion = existing.version
     if (expectedName !== undefined) {
       const currentIdentity = canonicalResourceIdentity(current.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[tableName])
@@ -483,6 +496,13 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
         inner = merged
       }
     }
+    const storedType = isPlainRecord(current.resourceType) ? current.resourceType.value : current.resourceType
+    const lockIdentity = canonicalResourceIdentity(
+      storedType === '' ? TABLE_LEGACY_DEFAULT_TYPE[tableName] : storedType ?? TABLE_LEGACY_DEFAULT_TYPE[tableName]
+    )
+    if (lockIdentity && preserveLockedFields(db, lockIdentity, resource.id, current, inner) &&
+        lockIdentity !== payloadIdentity) return { ok: false, code: 'RESOURCE_FIELDS_CONFLICT' }
+    if (fieldGuard && isDeepStrictEqual(inner, current)) return { ok: true, persisted: current, unchanged: true }
     inner.isFavorite = current.isFavorite === true || current.isFavorite === 1
     const nameChanged = typeof inner.name === 'string' && inner.name !== current.name
     const authorChanged = payloadIdentity === 'novel' &&
@@ -521,6 +541,10 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
       }
     }
   }
+
+  const verifiedRating = checkWrite?.(inner, { current, identity: payloadIdentity, confirmedGeneral, directoryProofs })
+  if (declaredPolicy.contentRating || verifiedRating) inner.contentRating = verifiedRating ?? declaredPolicy.contentRating
+  if (declaredPolicy.libraryId) inner.libraryId = declaredPolicy.libraryId
 
   // 4. 重新序列化；外层 timestamp/version 保持既有三元语义
   return {
@@ -795,12 +819,14 @@ function prepareJsonRowUpsert(db, table) {
 }
 
 // Use one writer per IMMEDIATE transaction so row data and its tag index commit together.
-function createResourceWriter(db, expectedName) {
+function createResourceWriter(db, expectedName, { checkWrite = createLibraryWritePolicy(db), directoryProofs } = {}) {
   const statements = new Map()
   const maintainTags = tagIndexTableExists(db)
 
-  return (table, identity, resource) => {
-    const payload = normalizeResourcePayloadForSave(db, table, resource, identity, expectedName)
+  return (table, identity, resource, { entry, confirmedGeneral } = {}) => {
+    const payload = normalizeResourcePayloadForSave(db, table, resource, identity, expectedName, {
+      entry, checkWrite, confirmedGeneral, directoryProofs,
+    })
     if (!payload.ok) throw bizError(payload.code)
     if (payload.unchanged) return payload
 
@@ -813,18 +839,27 @@ function createResourceWriter(db, expectedName) {
 
     if (maintainTags) {
       const stored = JSON.parse(payload.jsonToStore)
+      const tags = Array.isArray(stored?.tags) ? stored.tags : stored?.tags?.value
       syncEntityTagsTx(db, {
         entityKind: 'resource',
         resourceType: identity,
         resourceId: resource.id,
-        tags: Array.isArray(stored?.tags) ? stored.tags : [],
+        tags: Array.isArray(tags) ? tags : [],
       })
     }
     return payload
   }
 }
 
-async function saveResourceToTable(resourceType, resource, onTagsCommitted, onResourceNameCommitted, expectedName) {
+function readExistingForProofs(db, table, id) {
+  const row = db.prepare(`SELECT jsonData FROM "${table}" WHERE id = ?`).get(id)
+  if (!row) return undefined
+  try { return JSON.parse(row.jsonData) } catch (_) { return undefined }
+}
+
+async function saveResourceToTable(
+  resourceType, resource, onTagsCommitted, onResourceNameCommitted, expectedName, { confirmedGeneral = false } = {},
+) {
   if (expectedName !== undefined && typeof expectedName !== 'string' && !validResourceEditGuard(expectedName)) {
     return { ok: false, code: 'INVALID_INPUT', message: SAVE_BIZ_MESSAGES.INVALID_INPUT }
   }
@@ -855,8 +890,13 @@ async function saveResourceToTable(resourceType, resource, onTagsCommitted, onRe
     }
 
     ensureResourceTablesExist(db)
+    const directoryProofs = await prepareLibraryDirectoryProofs(db, [{
+      candidate: resource, current: readExistingForProofs(db, table, resource.id), confirmedGeneral,
+    }])
     const { committedPatch, persisted, unchanged } = db.transaction(() =>
-      createResourceWriter(db, expectedName)(table, identity, resource)).immediate()
+      createResourceWriter(db, expectedName, { directoryProofs })(table, identity, resource, {
+        confirmedGeneral: confirmedGeneral && !db.prepare(`SELECT 1 FROM "${table}" WHERE id = ?`).get(resource.id),
+      })).immediate()
     if (!unchanged) notifyResourceTagsCommitted(onTagsCommitted)
     if (committedPatch) {
       try { onResourceNameCommitted?.(committedPatch) } catch (_) { /* Commit has already succeeded. */ }
@@ -898,13 +938,16 @@ async function addResourceToPage(pageId, resourceType, resourceIdOrCandidate, on
     try {
       const Database = require('better-sqlite3')
       db = new Database(getDatabasePath())
+      const directoryProofs = await prepareLibraryDirectoryProofs(db, [{
+        candidate: resourceIdOrCandidate, confirmedGeneral: true,
+      }])
       db.transaction(() => {
         ensureResourceTablesExist(db)
         const existing = db.prepare(`SELECT 1 FROM "${resourceTable}" WHERE id = ?`).get(resourceId)
         if (existing) throw bizError('RESOURCE_ID_CONFLICT')
 
-        const writeResource = createResourceWriter(db)
-        writeResource(resourceTable, identity, resourceIdOrCandidate)
+        const writeResource = createResourceWriter(db, undefined, { directoryProofs })
+        writeResource(resourceTable, identity, resourceIdOrCandidate, { confirmedGeneral: true })
 
         const page = `"${pageTable}"`
         db.exec(`CREATE TABLE IF NOT EXISTS ${page} (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)`)
@@ -929,6 +972,18 @@ async function addResourceToPage(pageId, resourceType, resourceIdOrCandidate, on
   }
 
   return runSqliteWrite(db => {
+    const existingTable = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(resourceTable)
+    const row = existingTable && db.prepare(`SELECT jsonData FROM "${resourceTable}" WHERE id = ?`).get(resourceId)
+    if (row) {
+      let payload
+      try { payload = JSON.parse(row.jsonData) }
+      catch (_) { return mapSaveError(bizError('EXISTING_ROW_CORRUPTED')) }
+      try {
+        assertOrdinaryLibraryWrite(db, payload)
+        createLibraryWritePolicy(db)?.(payload, { identity })
+      }
+      catch (error) { return mapSaveError(error) }
+    }
     const page = `"${pageTable}"`
     db.exec(`CREATE TABLE IF NOT EXISTS ${page} (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)`)
     const links = db.prepare(`SELECT resourceType FROM ${page} WHERE resourceId = ?`).all(resourceId)
@@ -965,8 +1020,14 @@ async function savePageResources(pageId, resources, onTagsCommitted) {
     db = new Database(getDatabasePath())
     ensureResourceTablesExist(db)
 
+    const directoryProofs = await prepareLibraryDirectoryProofs(db, resources.flatMap(resource => {
+      if (!resource?.id) return []
+      const sourceType = resource.resourceType || resource.resource_type || pageResourceTypes[pageId] || pageId
+      const table = identityToTableName(canonicalResourceIdentity(sourceType))
+      return table ? [{ candidate: resource, current: readExistingForProofs(db, table, resource.id) }] : []
+    }))
     const count = db.transaction(() => {
-      const writeResource = createResourceWriter(db)
+      const writeResource = createResourceWriter(db, undefined, { directoryProofs })
       const pageEntries = []
 
       for (const resource of resources) {
@@ -1018,6 +1079,9 @@ async function batchAddResourcesToPages(entries, onTagsCommitted) {
     return { ok: false, code: 'INVALID_INPUT', message: '资源列表无效' }
   }
 
+  const { captureLibrarySession, matchesLibraryDatabase } = require('../services/import-source-token')
+  const librarySession = captureLibrarySession()
+  if (!librarySession) return { ok: false, code: 'LIBRARY_SESSION_EXPIRED', message: '资料库已切换，请重新扫描后导入。' }
   const prepared = []
   const seen = new Set()
   for (const entry of entries) {
@@ -1039,17 +1103,27 @@ async function batchAddResourcesToPages(entries, onTagsCommitted) {
     const key = `${resourceTable}\u0000${id}`
     if (seen.has(key)) return { ok: false, code: 'INVALID_INPUT', message: '资源列表包含重复 ID' }
     seen.add(key)
-    prepared.push({ pageTable, identity, resourceTable, resource: entry.resource, id })
+    prepared.push({ pageTable, identity, resourceTable, resource: entry.resource, id, entry })
   }
 
   let db
   try {
     const Database = require('better-sqlite3')
-    db = new Database(getDatabasePath())
+    const databasePath = getDatabasePath()
+    if (!matchesLibraryDatabase(librarySession, databasePath)) throw bizError('LIBRARY_SESSION_EXPIRED')
+    db = new Database(databasePath)
     ensureResourceTablesExist(db)
 
+    const directoryProofs = await prepareLibraryDirectoryProofs(db, prepared.map(item => ({
+      candidate: item.resource, confirmedGeneral: item.entry.contentRating === 'general',
+    })))
     const count = db.transaction(() => {
-      const writeResource = createResourceWriter(db)
+      if (!matchesLibraryDatabase(librarySession, db.name)) throw bizError('LIBRARY_SESSION_EXPIRED')
+      if (librarySession.libraryId &&
+          require('./library-policy-repository').getLibraryPolicy(db).libraryId !== librarySession.libraryId) {
+        throw bizError('LIBRARY_SESSION_EXPIRED')
+      }
+      const writeResource = createResourceWriter(db, undefined, { directoryProofs })
       const pageStatements = new Map()
       const resourceExistsStatements = new Map()
       const pageLinksStatements = new Map()
@@ -1082,7 +1156,9 @@ async function batchAddResourcesToPages(entries, onTagsCommitted) {
           throw bizError('RESOURCE_ID_CONFLICT')
         }
 
-        writeResource(item.resourceTable, item.identity, item.resource)
+        writeResource(item.resourceTable, item.identity, item.resource, {
+          entry: item.entry, confirmedGeneral: item.entry.contentRating === 'general',
+        })
         pageStatements.get(item.pageTable).run(item.identity, item.id)
       }
       return prepared.length
@@ -1091,6 +1167,9 @@ async function batchAddResourcesToPages(entries, onTagsCommitted) {
     notifyResourceTagsCommitted(onTagsCommitted)
     return { ok: true, count }
   } catch (error) {
+    if (error?.bizCode === 'LIBRARY_SESSION_EXPIRED') {
+      return { ok: false, code: error.bizCode, message: '资料库已切换，请重新扫描后导入。' }
+    }
     return mapSaveError(error)
   } finally {
     try { if (db?.open) db.close() } catch { /* committed writes remain committed */ }
@@ -1102,7 +1181,9 @@ async function batchAddResourcesToPages(entries, onTagsCommitted) {
  * It shares the same write, tag-index, page-index and conflict checks as the
  * standalone batch endpoint without opening a second connection or transaction.
  */
-function batchAddResourcesToPagesTx(db, entries) {
+function batchAddResourcesToPagesTx(db, entries, {
+  confirmedGeneralResourceIds = new Set(), directoryProofs, checkWrite,
+} = {}) {
   if (!Array.isArray(entries) || entries.length === 0 || entries.length > 5000) {
     throw bizError('INVALID_INPUT')
   }
@@ -1125,11 +1206,11 @@ function batchAddResourcesToPagesTx(db, entries) {
     const key = resourceTable + '\u0000' + id
     if (seen.has(key)) throw bizError('INVALID_INPUT')
     seen.add(key)
-    prepared.push({ pageTable, identity, resourceTable, resource: entry.resource, id })
+    prepared.push({ pageTable, identity, resourceTable, resource: entry.resource, id, entry })
   }
 
   ensureResourceTablesExist(db)
-  const writeResource = createResourceWriter(db)
+  const writeResource = createResourceWriter(db, undefined, { checkWrite, directoryProofs })
   const pageStatements = new Map()
   const resourceExistsStatements = new Map()
   const pageLinksStatements = new Map()
@@ -1158,7 +1239,9 @@ function batchAddResourcesToPagesTx(db, entries) {
     if (existingLinks.some(link => canonicalResourceIdentity(link.resourceType) === item.identity)) {
       throw bizError('RESOURCE_ID_CONFLICT')
     }
-    writeResource(item.resourceTable, item.identity, item.resource)
+    writeResource(item.resourceTable, item.identity, item.resource, {
+      entry: item.entry, confirmedGeneral: confirmedGeneralResourceIds.has(item.id),
+    })
     pageStatements.get(item.pageTable).run(item.identity, item.id)
   }
   return prepared.length
@@ -1201,7 +1284,7 @@ function enumerateTrustedPageTableNames(db) {
  * storageBinding 必须是 { version:1, stableId, identitySource, identityReliable,
  *   relativePath, entryKind, originalDriveLetter, volumeLabelHint, createdAt, updatedAt }。
  */
-function createResourceRowTx(db, payload) {
+function createResourceRowTx(db, payload, { checkWrite = createLibraryWritePolicy(db), confirmedGeneral = false } = {}) {
   const { tableName, resourceType, resourceId, name, resourcePath, storageBinding, tags } = payload
   if (!tableName || !RESOURCE_TABLE_SET.has(tableName)) throw bizError('INVALID_INPUT')
 
@@ -1258,7 +1341,9 @@ function createResourceRowTx(db, payload) {
     }
   }
 
-  const norm = normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity)
+  const norm = normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity, undefined, {
+    entry: payload, checkWrite, confirmedGeneral,
+  })
   if (!norm.ok) throw bizError(norm.code)
 
   db.prepare(
@@ -1317,51 +1402,7 @@ async function deleteResourceFromTable(inputType, resourceId, onTagsCommitted) {
   catch (err) { return { ok: false, code: 'DATABASE_ERROR', message: '删除失败，请稍后重试' } }
 
   try {
-    const apply = db.transaction(() => {
-      // (a) Read real canonicalIdentity from the row
-      const row = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(resourceId)
-      if (!row) throw bizError('RESOURCE_NOT_FOUND')
-
-      let jsonData
-      try { jsonData = JSON.parse(row.jsonData) }
-      catch (_) { throw bizError('DATABASE_ERROR') }
-
-      // Resolve canonical identity:
-      // - If resourceType is truly missing (undefined/null/empty string): use table legacy default
-      // - If resourceType exists but is unknown/invalid: reject
-      const rawResourceType = jsonData.resourceType
-      let canonicalIdentity
-      if (rawResourceType === undefined || rawResourceType === null || rawResourceType === '') {
-        // Old data truly missing resourceType → fallback
-        canonicalIdentity = canonicalResourceIdentity(TABLE_LEGACY_DEFAULT_TYPE[tableName])
-      } else {
-        // resourceType field is present — must be valid
-        canonicalIdentity = canonicalResourceIdentity(rawResourceType)
-        if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
-      }
-      if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
-      if (identityToTableName(canonicalIdentity) !== tableName) throw bizError('RESOURCE_TYPE_MISMATCH')
-
-      // (b) Delete the resource row
-      db.prepare(`DELETE FROM "${tableName}" WHERE id = ?`).run(resourceId)
-
-      // (c) Delete page indices — trusted enumeration
-      const ptNames = enumerateTrustedPageTableNames(db)
-      for (const pt of ptNames) {
-        db.prepare(`DELETE FROM "${pt}" WHERE resourceType = ? AND resourceId = ?`)
-          .run(canonicalIdentity, resourceId)
-      }
-
-      // (d) Phase 17: 清除 Tag 索引
-      if (tagIndexTableExists(db)) {
-        deleteEntityTagsTx(db, { entityKind: 'resource', resourceType: canonicalIdentity, resourceId })
-      }
-
-      // (e) Repair media groups in same transaction
-      const mgRepo = require('./media-group-repository')
-      mgRepo.repairGroupAfterResourceDeletionTx(db, canonicalIdentity, resourceId)
-    })
-    apply.immediate()
+    db.transaction(() => deleteResourceFromTableTx(db, inputType, resourceId)).immediate()
     notifyResourceTagsCommitted(onTagsCommitted)
 
     return { ok: true }
@@ -1403,7 +1444,8 @@ function deleteResourceFromTableTx(db, inputType, resourceId) {
   if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
   if (identityToTableName(canonicalIdentity) !== tableName) throw bizError('RESOURCE_TYPE_MISMATCH')
 
-  db.prepare(`DELETE FROM "${tableName}" WHERE id = ?`).run(resourceId)
+  const deletion = db.prepare(`DELETE FROM "${tableName}" WHERE id = ?`).run(resourceId)
+  if (deletion.changes) deleteOrdinaryCatalogRows(db, canonicalIdentity, resourceId)
 
   const ptNames = enumerateTrustedPageTableNames(db)
   for (const pt of ptNames) {
@@ -1608,6 +1650,7 @@ async function initializeDatabase(options = {}) {
     })
     if (result.ok && db.pragma('user_version', { simple: true }) >= 8) {
       require('./facet-index-repository').upgradeExistingFacetSchema(db)
+      ensureLibraryPolicySchema(db)
     }
     return result
   } catch (err) {

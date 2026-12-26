@@ -1,6 +1,7 @@
 'use strict'
 
 const { randomUUID } = require('node:crypto')
+const { ordinaryLibraryIdentityAllowed } = require('./library-policy-repository')
 const { canonicalResourceIdentity } = require('./resource-identity')
 const { RESOURCE_TABLES } = require('./resource-table-map')
 const { canonicalizeTag } = require('../utils/tag-normalization')
@@ -19,6 +20,7 @@ const parse = JSON.parse
 const good = fields => ({ success: true, ...fields })
 const fail = error => ({ success: false, error })
 const invalid = fail('INVALID_INPUT')
+const policyDenied = fail('LIBRARY_POLICY_DENIED')
 const missing = fail('NOT_FOUND')
 const canonical = value => canonicalizeTag(value)?.tagCanonical
 const resourceType = value => value === 'mediaGroup' ? value : canonicalResourceIdentity(value)
@@ -279,6 +281,9 @@ function write(db, id, input, creating) {
   if (!creating && !nonempty(id, 256)) return invalid
   if (creating && (!change.kind || !change.title)) return invalid
   return db.transaction(() => {
+    if (!ordinaryLibraryIdentityAllowed(db, ...(input.entities || []), input.avatarSource, input.bannerSource)) {
+      return policyDenied
+    }
     ready(db)
     const old = creating ? null : byId(db, id)
     if (!creating && !old) return missing
@@ -340,6 +345,7 @@ function attach(db, id, input) {
   try { links = normalizeList(input, 200, entity) } catch { return invalid }
   if (!nonempty(id, 256) || !links.length) return invalid
   return db.transaction(() => {
+    if (!ordinaryLibraryIdentityAllowed(db, ...input)) return policyDenied
     ready(db)
     if (!byId(db, id) || selectedDescriptors(db, links.map(linkIdentity)).length !== links.length) return missing
     storeLinks(db, id, links)

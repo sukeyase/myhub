@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const AdmZip = require('adm-zip')
+const { hasPrivateBoundary, isPrivatePathAsync } = require('../private/ordinary-boundary')
 
 const MAX_CACHED_BYTES = 48 * 1024 * 1024
 const MAX_ARCHIVES = 2
@@ -22,6 +23,7 @@ function archiveIdentity(stat) {
 }
 
 async function openArchive(archivePath) {
+  if (hasPrivateBoundary() && await isPrivatePathAsync(archivePath)) throw new Error('RESOURCE_NOT_AVAILABLE')
   const stat = await fs.stat(archivePath, { bigint: true })
   const identity = archiveIdentity(stat)
   const cached = cachedArchives.get(archivePath)
@@ -164,6 +166,7 @@ async function readStandardZipDirectory(file, fileSize, maxDirectoryBytes = MAX_
 }
 
 async function withStandardZipDirectory(archivePath, readDirectory, maxDirectoryBytes = MAX_CENTRAL_DIRECTORY_BYTES, includeEntries = false) {
+  if (hasPrivateBoundary() && await isPrivatePathAsync(archivePath)) throw new Error('RESOURCE_NOT_AVAILABLE')
   const initialStat = await fs.stat(archivePath, { bigint: true })
   const identity = archiveIdentity(initialStat)
   const file = await fs.open(archivePath, 'r')
@@ -256,6 +259,7 @@ async function readFirstArchiveEntryBufferBounded(archivePath, selectEntryName, 
   }, MAX_PREVIEW_CENTRAL_DIRECTORY_BYTES, true)
   if (fastResult !== null) return fastResult
 
+  if (hasPrivateBoundary() && await isPrivatePathAsync(archivePath)) throw new Error('RESOURCE_NOT_AVAILABLE')
   const stat = await fs.stat(archivePath)
   if (!Number.isSafeInteger(stat.size) || stat.size > maxFallbackArchiveBytes) return null
   const archive = await openArchive(archivePath)

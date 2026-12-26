@@ -180,6 +180,7 @@
       </div>
 
       <template #notifications>
+        <p v-if="libraryReviewSkipped" class="grm-review-skipped" role="status">旧库预检已跳过，旧内容尚未隔离。</p>
         <div
           :ref="setNotificationTarget"
           class="grm-desktop-frame__notification-target"
@@ -329,6 +330,9 @@ function isWorkspaceStartPageSurfaceStatus(value: unknown): value is WorkspaceSt
 
 export default {
   name: 'App',
+  props: {
+    libraryReviewSkipped: { type: Boolean, default: false },
+  },
   components: {
     ApplicationExitGuard,
     GlobalAudioPlayer,

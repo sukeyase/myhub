@@ -1,6 +1,7 @@
 'use strict'
 
 const { RESOURCE_TABLES } = require('./resource-table-map')
+const { ordinaryLibraryIdentityAllowed } = require('./library-policy-repository')
 const { IDENTITY_ALIAS_MAP, LEAF_IDENTITIES, canonicalResourceIdentity, identityToTableName } = require('./resource-identity')
 const { canonicalizeTag } = require('../utils/tag-normalization')
 
@@ -546,6 +547,7 @@ function listSummaryTx(db, input) {
   return { ok: true, items: [...groups.values()], total }
 }
 
+
 function reclassify(db, input) {
   if (input?.targetDimension !== undefined && input.dimension !== 'tag') return BAD_INPUT
   const term = readFacet(input?.targetDimension === undefined ? input : {
@@ -553,6 +555,7 @@ function reclassify(db, input) {
   })
   if (!term) return BAD_INPUT
   return db.transaction(() => {
+    if (!ordinaryLibraryIdentityAllowed(db, { ...input, scope: undefined })) return { ok: false, code: 'LIBRARY_POLICY_DENIED' }
     const ensured = ensureFacetSchema(db)
     if (!ensured.ok) return ensured
     const tag = db.prepare("SELECT 1 FROM resource_facets WHERE kind='tag' AND value=? LIMIT 1").get(term.value)
@@ -575,6 +578,7 @@ function pin(db, input) {
   const term = readFacet(input)
   if (!term || typeof input.pinned !== 'boolean') return BAD_INPUT
   return db.transaction(() => {
+    if (!ordinaryLibraryIdentityAllowed(db, { ...input, scope: undefined })) return { ok: false, code: 'LIBRARY_POLICY_DENIED' }
     const ensured = ensureFacetSchema(db)
     if (!ensured.ok) return ensured
     db.prepare("INSERT INTO resource_facet_meta (scope,kind,value,data,dimension,facetCanonical,pinned,updatedAt) " +

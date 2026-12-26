@@ -314,6 +314,7 @@ function createWindowsRestoreEntry(dependencies = {}) {
     waitForRendererReady: dependencies.waitForRendererReady || ((webContents, timeoutMs) =>
       require('./database-restore-startup').waitForRendererReady(webContents, timeoutMs)),
     Database: dependencies.Database || null,
+    assertTransferClear: dependencies.assertTransferClear || (() => {}),
     showFailureNotice: dependencies.showFailureNotice || defaultFailureNotice,
   }
 
@@ -322,6 +323,7 @@ function createWindowsRestoreEntry(dependencies = {}) {
     app: null,
     lockHeld: false,
     focusPending: false,
+    mainHandlersReady: false,
     loadMainCalled: false,
     mainLoadCompleted: false,
     normalPlan: null,
@@ -882,6 +884,10 @@ function createWindowsRestoreEntry(dependencies = {}) {
     }
     if (writeNewResult) writeResult(restoreBoot)
     else if (!restoreBoot.result) verifyExistingResult(restoreBoot)
+    // The installed database has already passed restore verification, and the
+    // renderer is behind the review gate. Record the gate before exposing an ACK
+    // that can retire the active restore marker.
+    restoreBoot.persistReview?.()
     if (isOriginalPreservedTuple(restoreBoot.admission.record)) {
       restoreBoot.readyForOutcome = false
       restoreBoot.outcome = null
@@ -1049,6 +1055,7 @@ function createWindowsRestoreEntry(dependencies = {}) {
       const finalTargetStat = statPathIfPresent(services.fs, strictTarget)
       if (finalTargetStat === null) fail('RESTORE_TARGET_MISSING')
       assertOrdinaryFile(services.fs, services.path, strictTarget, platform)
+      services.assertTransferClear(strictTarget)
 
       let database
       try { database = new (getDatabaseConstructor())(strictTarget, { fileMustExist: true }) } catch (_) {
@@ -1107,7 +1114,12 @@ function createWindowsRestoreEntry(dependencies = {}) {
     return state.normalPlan.databaseFactory
   }
 
-  function markDatabaseInitialized({ migrationResult } = {}) {
+  function requiresRestoredLibraryReview() {
+    const record = state.restoreBoot?.admission?.record
+    return record?.phase === 'committed' && record.outcome === 'restored'
+  }
+
+  function markDatabaseInitialized({ migrationResult, persistReview } = {}) {
     if (!state.restoreBoot || !state.restoreBoot.admission) return true
     const restoreBoot = state.restoreBoot
     if (restoreBoot.bootValid !== true || restoreBoot.factoryCalls !== 1 ||
@@ -1119,16 +1131,21 @@ function createWindowsRestoreEntry(dependencies = {}) {
       return false
     }
     restoreBoot.migrationResult = migrationResult
+    if (requiresRestoredLibraryReview()) restoreBoot.persistReview = persistReview
     restoreBoot.databaseReady = true
     maybeResolveReady(restoreBoot)
     return true
   }
 
   function markMainHandlersReady() {
-    if (!state.restoreBoot || !state.restoreBoot.admission) return true
-    if (!state.restoreBoot.bootValid) return false
-    state.restoreBoot.handlersReady = true
-    maybeResolveReady(state.restoreBoot)
+    const restoreBoot = state.restoreBoot
+    if (restoreBoot?.admission && !restoreBoot.bootValid) return false
+    state.mainHandlersReady = true
+    if (state.focusPending && focusMainWindow(state.mainWindow)) state.focusPending = false
+    if (restoreBoot?.admission) {
+      restoreBoot.handlersReady = true
+      maybeResolveReady(restoreBoot)
+    }
     return true
   }
 
@@ -1163,7 +1180,7 @@ function createWindowsRestoreEntry(dependencies = {}) {
   function observeMainWindow(window) {
     if (!window || !window.webContents) return false
     state.mainWindow = window
-    if (state.focusPending) {
+    if (state.mainHandlersReady && state.focusPending) {
       focusMainWindow(window)
       state.focusPending = false
     }
@@ -1407,12 +1424,13 @@ function createWindowsRestoreEntry(dependencies = {}) {
     try {
       app.on('second-instance', () => {
         const window = state.mainWindow
-        if (!window || !focusMainWindow(window)) state.focusPending = true
+        if (!state.mainHandlersReady || !window || !focusMainWindow(window)) state.focusPending = true
       })
     } catch (_) { fail('WINDOWS_APP_LOCK_UNAVAILABLE') }
     const loadMain = options && options.loadMain
     if (typeof loadMain !== 'function') fail('WINDOWS_MAIN_LOADER_REQUIRED')
     const location = resolveLocation()
+    if (location.databaseState === 'present') services.assertTransferClear(location.targetDatabasePath)
     const active = readActive(location, null)
     if (!active) {
       if (request.mode === 'restore-request') fail('RESTORE_REQUEST_MISMATCH')
@@ -1597,6 +1615,7 @@ function createWindowsRestoreEntry(dependencies = {}) {
     }
     if (location.databaseState !== 'present') fail('RESTORE_TARGET_MISSING')
     const seal = verifySeal(owner, paths, expected)
+    services.assertTransferClear(services.path.join(paths.snapshotDirectory, 'database.db'))
     restoreBoot.seal = seal
     const requestRead = readOwnedFile(owner, paths.requestPath)
     const requestText = requestRead.bytes.toString('utf8')
@@ -1933,6 +1952,7 @@ function createWindowsRestoreEntry(dependencies = {}) {
     hasSingleInstanceLock,
     createWindowsRestoreRequests,
     getMainDatabaseFactory,
+    requiresRestoredLibraryReview,
     observeMainWindow,
     markDatabaseInitialized,
     failMainStartup,
@@ -1941,7 +1961,17 @@ function createWindowsRestoreEntry(dependencies = {}) {
   })
 }
 
-const productionEntry = createWindowsRestoreEntry()
+const productionEntry = createWindowsRestoreEntry({
+  assertTransferClear(databasePath) {
+    const Database = require('better-sqlite3')
+    const db = new Database(databasePath, { readonly: true, fileMustExist: true })
+    try {
+      require('../private/library-transfer').assertOrdinaryTransferClear(db)
+    } finally {
+      db.close()
+    }
+  },
+})
 
 module.exports = {
   createWindowsRestoreEntry,
@@ -1949,6 +1979,7 @@ module.exports = {
   hasSingleInstanceLock: productionEntry.hasSingleInstanceLock,
   createWindowsRestoreRequests: productionEntry.createWindowsRestoreRequests,
   getMainDatabaseFactory: productionEntry.getMainDatabaseFactory,
+  requiresRestoredLibraryReview: productionEntry.requiresRestoredLibraryReview,
   observeMainWindow: productionEntry.observeMainWindow,
   markDatabaseInitialized: productionEntry.markDatabaseInitialized,
   failMainStartup: productionEntry.failMainStartup,

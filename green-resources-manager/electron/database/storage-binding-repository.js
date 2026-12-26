@@ -10,7 +10,9 @@
 
 const path = require('path')
 const { resolveTableName } = require('./resource-table-map')
-const { canonicalResourceIdentity, identityToTableName } = require('./resource-identity')
+const { assertOrdinaryLibraryWrite, getLibraryPolicy } = require('./library-policy-repository')
+const { createLibraryWritePolicy, prepareLibraryDirectoryProofs, isLibraryWritePolicyEnabled } = require('../services/library-write-policy')
+const { canonicalResourceIdentity, identityToTableName, TABLE_LEGACY_DEFAULT_TYPE } = require('./resource-identity')
 
 /**
  * 字段级比较两个 StorageBinding 对象。
@@ -30,7 +32,64 @@ function bindingFieldsEqual(a, b) {
  * @param {object} options
  * @param {() => { db: import('better-sqlite3').Database, release: () => void }} options.acquireDb
  */
+function readReference(db, reference) {
+  const identity = canonicalResourceIdentity(reference?.resourceType)
+  const table = identityToTableName(identity)
+  if (!table || typeof reference.resourceId !== 'string' || !reference.resourceId.trim()) {
+    throw { code: 'INVALID_RESOURCE_TYPE', message: '无效的资源身份' }
+  }
+  const row = db.prepare(`SELECT jsonData FROM "${table}" WHERE id = ?`).get(reference.resourceId)
+  if (!row) throw { code: 'RESOURCE_NOT_FOUND', message: '资源不存在' }
+  let resource
+  try { resource = JSON.parse(row.jsonData) } catch (_) { throw { code: 'STORAGE_BINDING_INVALID', message: '资源数据无效' } }
+  if (canonicalResourceIdentity(resource?.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[table]) !== identity) {
+    throw { code: 'INVALID_RESOURCE_TYPE', message: '资源类型与目标记录不符' }
+  }
+  assertOrdinaryLibraryWrite(db, reference, resource)
+  const sourcePath = [resource.resourcePath, resource.filePath, resource.executablePath]
+    .map(value => typeof value === 'string' ? value : value?.value)
+    .find(value => typeof value === 'string' && value.trim())
+  return { identity, sourcePath, table }
+}
+
+function safeFailure(error) {
+  if (error.bizCode === 'SOURCE_DIRECTORY_LIMIT') return { ok: false, code: error.bizCode, message: '该目录包含的项目过多，请分批处理或选择子目录。' }
+  if (error.bizCode) return { ok: false, code: error.bizCode, message: '来源不符合普通库写入规则' }
+  if (error.code) return { ok: false, code: error.code, message: error.message || '' }
+  return { ok: false, code: 'STORAGE_DATABASE_FAILED', message: '数据库操作失败' }
+}
+
 function createStorageBindingRepository({ acquireDb }) {
+  const preparedSources = new WeakMap()
+
+  async function prepareResourceStorageBinding(reference, proposedPath, bindingDeclaration) {
+    let lease
+    try {
+      lease = acquireDb()
+      const { db } = lease
+      assertOrdinaryLibraryWrite(db, reference, bindingDeclaration)
+      if (!isLibraryWritePolicyEnabled(db)) return { ok: true }
+      const resource = readReference(db, reference)
+      const targetPath = proposedPath ?? resource.sourcePath
+      if (resource.identity === 'website' || typeof targetPath !== 'string' || !path.isAbsolute(targetPath)) {
+        return { ok: false, code: 'STORAGE_NOT_AVAILABLE', message: '无法验证目标文件位置' }
+      }
+      const { libraryId } = getLibraryPolicy(db)
+      const resourceId = reference.resourceId
+      const candidate = { resourcePath: targetPath }
+      const directoryProofs = await prepareLibraryDirectoryProofs(db, [{ candidate, confirmedGeneral: true }])
+      const authorization = {}
+      preparedSources.set(authorization, {
+        ...resource, targetPath, directoryProofs, libraryId, databaseName: db.name,
+        resourceId,
+      })
+      return { ok: true, authorization, targetPath }
+    } catch (error) {
+      return safeFailure(error)
+    } finally {
+      try { lease?.release() } catch (_) {}
+    }
+  }
 
   /**
    * 在事务内原子更新 storageBinding。
@@ -43,7 +102,7 @@ function createStorageBindingRepository({ acquireDb }) {
    * @param {object|null} newBinding - 新 binding 对象（null 表示清除）
    * @returns {{ ok: true, binding: object|null } | { ok: false, code: string, message: string }}
    */
-  function updateResourceStorageBinding(reference, expectedOldBinding, newBinding) {
+  function updateResourceStorageBinding(reference, expectedOldBinding, newBinding, authorization) {
     let lease
     try {
       lease = acquireDb()
@@ -55,10 +114,29 @@ function createStorageBindingRepository({ acquireDb }) {
       }
 
       const tx = db.transaction(() => {
+        assertOrdinaryLibraryWrite(db, reference, newBinding)
+        const requiresSource = isLibraryWritePolicyEnabled(db)
+        if (requiresSource) {
+          const resource = readReference(db, reference)
+          const prepared = preparedSources.get(authorization)
+          if (!prepared || prepared.databaseName !== db.name ||
+              prepared.libraryId !== getLibraryPolicy(db).libraryId ||
+              prepared.resourceId !== reference.resourceId || prepared.identity !== resource.identity) {
+            throw { code: 'STORAGE_BINDING_CONFLICT', message: '资源或资料库已变化' }
+          }
+          preparedSources.delete(authorization)
+          if (prepared.sourcePath !== resource.sourcePath) {
+            throw { code: 'STORAGE_BINDING_CONFLICT', message: '资源路径已变化' }
+          }
+          const checkWrite = createLibraryWritePolicy(db)
+          checkWrite({ resourcePath: prepared.targetPath, storageBinding: newBinding }, {
+            identity: resource.identity, confirmedGeneral: true, directoryProofs: prepared.directoryProofs,
+          })
+        }
         // 1. 读取
         const row = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(reference.resourceId)
         if (!row) {
-          throw { code: 'RESOURCE_NOT_FOUND', message: `资源不存在: ${reference.resourceId}` }
+          throw { code: 'RESOURCE_NOT_FOUND', message: '资源不存在' }
         }
 
         let json
@@ -67,6 +145,8 @@ function createStorageBindingRepository({ acquireDb }) {
         } catch (e) {
           throw { code: 'STORAGE_BINDING_INVALID', message: 'jsonData 解析失败' }
         }
+
+        assertOrdinaryLibraryWrite(db, json)
 
         // 2. 并发校验
         if (expectedOldBinding !== undefined) {
@@ -101,12 +181,9 @@ function createStorageBindingRepository({ acquireDb }) {
         return { ok: true, binding: newBinding }
       })
 
-      return tx()
+      return tx.immediate()
     } catch (e) {
-      if (e.code) {
-        return { ok: false, code: e.code, message: e.message || '' }
-      }
-      return { ok: false, code: 'STORAGE_DATABASE_FAILED', message: '数据库操作失败' }
+      return safeFailure(e)
     } finally {
       if (lease) {
         try { lease.release() } catch (_) { /* 关闭失败不隐藏原始错误 */ }
@@ -114,7 +191,7 @@ function createStorageBindingRepository({ acquireDb }) {
     }
   }
 
-  return { updateResourceStorageBinding, bindingFieldsEqual }
+  return { prepareResourceStorageBinding, updateResourceStorageBinding, bindingFieldsEqual }
 }
 
 /**
@@ -129,6 +206,10 @@ function createStorageBindingRepository({ acquireDb }) {
  * @param {object} binding - pre-computed StorageBinding (from createStorageBinding) — not mutated
  */
 function writeStorageBindingToResourceTx(db, reference, binding) {
+  assertOrdinaryLibraryWrite(db, reference)
+  if (isLibraryWritePolicyEnabled(db)) {
+    throw { code: 'SOURCE_REVIEW_REQUIRED', message: '来源尚未验证' }
+  }
   // 1. Deep copy binding to avoid mutating caller's object
   if (!binding || typeof binding !== 'object') {
     throw { code: 'INVALID_INPUT', message: '无效的 StorageBinding' }
@@ -170,11 +251,11 @@ function writeStorageBindingToResourceTx(db, reference, binding) {
 
   // 4. Resolve table
   const tableName = resolveTableName(reference.resourceType)
-  if (!tableName) throw { code: 'INVALID_RESOURCE_TYPE', message: `无效的资源类型: ${reference.resourceType}` }
+  if (!tableName) throw { code: 'INVALID_RESOURCE_TYPE', message: '无效的资源类型' }
 
   // 5. Read resource row and verify authoritative identity
   const row = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(reference.resourceId)
-  if (!row) throw { code: 'RESOURCE_NOT_FOUND', message: `资源不存在: ${reference.resourceId}` }
+  if (!row) throw { code: 'RESOURCE_NOT_FOUND', message: '资源不存在' }
 
   let json
   try { json = JSON.parse(row.jsonData) }

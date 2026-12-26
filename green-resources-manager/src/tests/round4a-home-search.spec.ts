@@ -388,16 +388,23 @@ describe('Home type menu layer', () => {
       style.textContent = compiled.code
       document.head.append(style)
 
+      const surfacePaint = () => {
+        // Happy DOM caches ancestor :has() matches across descendant mutations.
+        // Reapply the existing class value to invalidate that cache without changing the selector.
+        surface.setAttribute('class', surface.getAttribute('class')!)
+        return getComputedStyle(surface)
+      }
       const trigger = w.get('[data-chip-id="overflow"]')
-      expect(getComputedStyle(surface).zIndex).not.toBe('1')
+      expect(surfacePaint().zIndex).not.toBe('1')
       await trigger.trigger('click')
       expect(w.find('[data-testid="home-type-chips-overflow-menu"]').exists()).toBe(true)
-      expect(getComputedStyle(surface).position).toBe('relative')
-      expect(getComputedStyle(surface).zIndex).toBe('1')
+      const openPaint = surfacePaint()
+      expect(openPaint.position).toBe('relative')
+      expect(openPaint.zIndex).toBe('1')
       expect(getComputedStyle(recent).zIndex).not.toBe('1')
       await trigger.trigger('keydown.esc')
       expect(w.find('[data-testid="home-type-chips-overflow-menu"]').exists()).toBe(false)
-      expect(getComputedStyle(surface).zIndex).not.toBe('1')
+      expect(surfacePaint().zIndex).not.toBe('1')
     } finally {
       style.remove()
       w.unmount()

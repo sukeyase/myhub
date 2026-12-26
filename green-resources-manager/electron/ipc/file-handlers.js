@@ -43,13 +43,45 @@ const { normalizePath } = require('../utils/path-utils')
 /** CBZ/ZIP 漫画包扩展名 */
 const CBZ_ARCHIVE_EXT = ['.cbz', '.zip']
 
+function isCoverSegment(value) {
+  return typeof value === 'string' && value.length > 0 && value !== '.' && value !== '..' &&
+    !/[/\\:<>"|?*\u0000-\u001f]/.test(value) && !/[. ]$/.test(value)
+}
+
+function existingCoverDirectory(root, target) {
+  let deepest = root
+  for (const directory of [root, path.dirname(target), target]) {
+    let stat
+    try {
+      stat = fs.lstatSync(directory)
+    } catch (error) {
+      if (directory === root || error.code !== 'ENOENT') throw error
+      continue
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(directory, fs.realpathSync(directory)) !== '') {
+      throw new Error('COVER_DESTINATION_UNAVAILABLE')
+    }
+    deepest = directory
+  }
+  return deepest
+}
+
+function coverSourceIdentity(sourcePath) {
+  if (!path.isAbsolute(sourcePath)) throw new Error('COVER_SOURCE_UNAVAILABLE')
+  const stat = fs.lstatSync(sourcePath, { bigint: true })
+  if (!stat.isFile() || stat.isSymbolicLink() || path.relative(sourcePath, fs.realpathSync(sourcePath)) !== '') {
+    throw new Error('COVER_SOURCE_UNAVAILABLE')
+  }
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
+}
+
 /**
  * 注册与文件操作相关的 IPC 处理器。
  * @param {Object} ipcMain - Electron 的 ipcMain 对象。
  * @param {Object} fileUtils - file-utils 模块。
  * @param {Object} pathUtils - path-utils 模块（可选，用于某些路径操作）。
  */
-function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
+function registerIpcHandlers(ipcMain, fileUtils, pathUtils, { loadSourceRules } = {}) {
   // JSON 文件操作
   secureHandle(ipcMain, 'write-json-file', async (event, filePath, data) => {
     return await fileUtils.writeJsonFile(filePath, data)
@@ -85,7 +117,15 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   secureHandle(ipcMain, 'search-matching-files', async (event, rootDir, extensions) => {
-    return await fileUtils.searchMatchingFiles(rootDir, extensions)
+    if (!loadSourceRules) return await fileUtils.searchMatchingFiles(rootDir, extensions)
+    try {
+      const { createSourcePathEvaluator } = require('../services/library-source-policy')
+      const { searchMatchingFiles } = require('../services/import-scanner')
+      const { resolveAppDataPath } = require('../utils/data-root')
+      return await searchMatchingFiles(path.resolve(resolveAppDataPath(rootDir)), extensions, createSourcePathEvaluator(await loadSourceRules()))
+    } catch {
+      return { success: false, error: '扫描处理失败' }
+    }
   })
 
   secureHandle(ipcMain, 'get-file-stats', async (event, filePath) => {
@@ -207,14 +247,57 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
     }
   })
 
+  async function guardedCoverWrite(sourceImagePath, saveDataDir, resourceType, resourceId, writeCover) {
+    const denied = { success: false, error: '封面来源或保存目录不可用' }
+    try {
+      const sourceTokens = require('../services/import-source-token')
+      const { createSourcePathEvaluator, evaluateSourcePath } = require('../services/library-source-policy')
+      const { resolveAppDataPath } = require('../utils/data-root')
+      const librarySession = sourceTokens.captureLibrarySession()
+      if (!librarySession || typeof saveDataDir !== 'string' || !saveDataDir.trim() ||
+          !isCoverSegment(resourceType) || !isCoverSegment(resourceId)) return denied
+      const root = path.resolve(resolveAppDataPath(saveDataDir))
+      if (!sourceTokens.matchesLibraryDatabase(librarySession, path.join(root, 'database.db'))) return denied
+      const destination = path.join(root, resourceType, 'covers')
+      const rules = await loadSourceRules()
+      if (!sourceTokens.isLibrarySessionCurrent(librarySession)) return denied
+      const destinationPolicy = evaluateSourcePath(destination, rules)
+      if (!destinationPolicy.traversable || !destinationPolicy.allowsAggregate) return denied
+      const evaluate = createSourcePathEvaluator(rules)
+      const directory = existingCoverDirectory(root, destination)
+      if (!(await evaluate(directory)).traversable || !sourceTokens.isLibrarySessionCurrent(librarySession)) return denied
+      let sourceIdentity
+      if (sourceImagePath !== null) {
+        if (!(await evaluate(sourceImagePath)).traversable || !sourceTokens.isLibrarySessionCurrent(librarySession)) return denied
+        sourceIdentity = coverSourceIdentity(sourceImagePath)
+      }
+      const authorizeWrite = () => {
+        if (!sourceTokens.isLibrarySessionCurrent(librarySession)) throw new Error('COVER_SESSION_EXPIRED')
+        existingCoverDirectory(root, destination)
+        if (sourceImagePath !== null && sourceIdentity !== coverSourceIdentity(sourceImagePath)) {
+          throw new Error('COVER_SOURCE_CHANGED')
+        }
+      }
+      const result = await writeCover(root, authorizeWrite)
+      return result?.success && sourceTokens.isLibrarySessionCurrent(librarySession) ? result : denied
+    } catch {
+      return denied
+    }
+  }
+
   // 保存封面到文件夹
   secureHandle(ipcMain, 'save-cover-to-folder', async (event, sourceImagePath, saveDataDir, resourceType, resourceId) => {
-    return await fileUtils.saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId)
+    if (!loadSourceRules) return fileUtils.saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId)
+    if (typeof sourceImagePath !== 'string' || !path.isAbsolute(sourceImagePath)) return { success: false, error: '封面来源不可用' }
+    return guardedCoverWrite(sourceImagePath, saveDataDir, resourceType, resourceId, (root, authorizeWrite) =>
+      fileUtils.saveCoverToFolder(sourceImagePath, root, resourceType, resourceId, authorizeWrite))
   })
 
   // 从 DataURL 保存封面到文件夹
   secureHandle(ipcMain, 'save-cover-from-dataurl', async (event, dataUrl, saveDataDir, resourceType, resourceId) => {
-    return await fileUtils.saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId)
+    if (!loadSourceRules) return fileUtils.saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId)
+    return guardedCoverWrite(null, saveDataDir, resourceType, resourceId, (root, authorizeWrite) =>
+      fileUtils.saveCoverFromDataUrl(dataUrl, root, resourceType, resourceId, authorizeWrite))
   })
 
   // 获取封面的完整路径（用于显示）

@@ -3,16 +3,17 @@ import { onRendererEvent } from '../services/rendererEventBus'
 import type { CoverStudioOverride, CoverStudioTarget } from '../types/coverStudio'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { normalizeResourceType } from '../utils/resourceReference'
+import { captureLibrarySession, librarySessionKey } from '../services/librarySession'
 
 export type CoverTarget = CoverStudioTarget
 export type CoverOverride = CoverStudioOverride
 
 function keyOf(target: CoverTarget): string {
-  return JSON.stringify([target.targetKind, target.targetType, target.targetId])
+  return JSON.stringify([librarySessionKey(), target.targetKind, target.targetType, target.targetId])
 }
 
 function createEntry(target: CoverTarget) {
-  return { target, override: shallowRef<CoverOverride | null>(null), consumers: 0, ticket: 0, state: 'idle' as 'idle' | 'pending' | 'ready' }
+  return { target, key: keyOf(target), override: shallowRef<CoverOverride | null>(null), consumers: 0, ticket: 0, state: 'idle' as 'idle' | 'pending' | 'ready' }
 }
 
 type Entry = ReturnType<typeof createEntry>
@@ -81,6 +82,7 @@ async function flush(): Promise<void> {
   queued.clear()
   const batchSize = 256
   const bridge = window.electronAPI
+  const currentLibrary = captureLibrarySession()
   await Promise.allSettled(Array.from({ length: Math.ceil(entries.length / batchSize) }, async (_, index) => {
     const batch = entries.slice(index * batchSize, (index + 1) * batchSize)
     let result: (CoverOverride | null)[] | undefined
@@ -90,7 +92,7 @@ async function flush(): Promise<void> {
         if (response?.ok) result = response.entries
       }
     } finally {
-      if (disguise.value || isDisguiseModeEnabled()) return
+      if (!currentLibrary() || disguise.value || isDisguiseModeEnabled()) return
       batch.forEach(({ entry, ticket }, offset) => {
         if (entry.ticket !== ticket || !entry.consumers) return
         entry.state = result ? 'ready' : 'idle'
@@ -103,7 +105,7 @@ async function flush(): Promise<void> {
 function release(entry: Entry): void {
   if (--entry.consumers) return
   queued.delete(entry)
-  active.delete(keyOf(entry.target))
+  active.delete(entry.key)
 }
 
 export function useCoverOverride(target: MaybeRefOrGetter<CoverTarget | null | undefined>) {

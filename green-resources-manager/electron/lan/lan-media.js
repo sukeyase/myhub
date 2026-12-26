@@ -8,6 +8,7 @@ const {
   TABLE_LEGACY_DEFAULT_TYPE,
 } = require('../database/resource-identity')
 const { resolveLocalResourcePath } = require('../services/local-resource-path')
+const { isPrivatePathAsync } = require('../private/ordinary-boundary')
 
 const MAX_PATH_LENGTH = 4096
 const SIGNATURE_LENGTH = 16
@@ -108,14 +109,16 @@ function createLanMedia({ Database, resolveDatabasePath, resolveMediaPath = crea
     let handle
     let media
     try {
+      if (await isPrivatePathAsync(reference.databasePath)) return null
       const record = readRecord(reference)
       const originalPath = fieldValue(record?.resourcePath)
-      if (!isLocalPath(originalPath)) return null
+      if (!isLocalPath(originalPath) || await isPrivatePathAsync(originalPath)) return null
       const binding = fieldValue(record?.storageBinding) ?? null
       if (binding !== null && (binding.version !== 1 || !binding.stableId)) return null
       const resolved = await resolveMediaPath(binding, originalPath)
       const file = resolved?.resolvedPath
       if (!resolved?.success || resolved.status !== 'AVAILABLE' || !isLocalPath(file) || signal?.aborted) return null
+      if (await isPrivatePathAsync(file)) return null
       const format = mediaTypes.get(path.extname(file).toLowerCase())
       if (!format) return null
 

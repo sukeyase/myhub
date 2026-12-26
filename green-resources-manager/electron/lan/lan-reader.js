@@ -10,6 +10,7 @@ const { identityToTableName } = require('../database/resource-identity')
 const { readDisguiseMode } = require('./lan-cover')
 const { detectImageFormat } = require('../utils/folder-cover-cache')
 const { readZipAlbum } = require('../utils/archive-protocol')
+const { hasPrivateBoundary, isPrivatePathAsync } = require('../private/ordinary-boundary')
 const { readWindowAsync } = require('../services/text-chunk-reader')
 const { detectBom, detectEncoding, scanEncodedUnits } = require('../services/text-encoding')
 
@@ -32,7 +33,8 @@ const extension = name => path.extname(name).toLowerCase()
 const fingerprint = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
 
 async function checkedStat(file) {
-  if (!isLocalPath(file)) return null
+  if (!isLocalPath(file) ||
+      (hasPrivateBoundary() && await isPrivatePathAsync(file, { includeAncestors: true }))) return null
   const stat = await fs.lstat(file, { bigint: true })
   return !stat.isSymbolicLink() &&
     comparablePath(await fs.realpath(file)) === comparablePath(file) ? stat : null
@@ -266,8 +268,10 @@ function createLanReader({ Database, resolveDatabasePath, resolveMediaPath = cre
   }
 
   async function resolve(reference, signal) {
+    if (hasPrivateBoundary() && await isPrivatePathAsync(reference.databasePath)) return null
     const source = readSource(reference)
-    if (!source || signal?.aborted) return null
+    if (!source || signal?.aborted ||
+        (hasPrivateBoundary() && await isPrivatePathAsync(source.storedPath))) return null
     const resolved = await resolveMediaPath(source.binding, source.storedPath)
     if (!resolved?.success || resolved.status !== 'AVAILABLE' || signal?.aborted) return null
     const file = resolved.resolvedPath
@@ -276,7 +280,8 @@ function createLanReader({ Database, resolveDatabasePath, resolveMediaPath = cre
   }
 
   async function stillCurrent(reference, opened, signal) {
-    if (signal?.aborted) return false
+    if (signal?.aborted || (hasPrivateBoundary() &&
+        (await isPrivatePathAsync(reference.databasePath) || await isPrivatePathAsync(opened.source.storedPath)))) return false
     const stat = await checkedStat(opened.file)
     return stat && fingerprint(stat) === fingerprint(opened.stat) &&
       !signal?.aborted && JSON.stringify(readSource(reference)) === JSON.stringify(opened.source)

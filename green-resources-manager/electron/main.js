@@ -1,6 +1,8 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, protocol, nativeImage } = require('electron')
+const electron = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, shell, protocol, nativeImage, session } = electron
 const { autoUpdater } = require('electron-updater')
 const path = require('path')
+const { fileURLToPath } = require('node:url')
 
 // 引入系统托盘模块
 const systemTray = require('./tray/system-tray')
@@ -34,6 +36,11 @@ const round23NativeWindowWitnessHandlers = require('./ipc/round23-native-window-
 const storageHandlers = require('./ipc/storage-handlers')
 const storageBindingHandlers = require('./ipc/storage-binding-handlers')
 const importScannerHandlers = require('./ipc/import-scanner-handlers')
+const { createLibraryReview, registerLibraryReviewHandlers } = require('./ipc/library-review-handlers')
+const libraryPolicy = require('./database/library-policy-repository')
+const { loadSourceRules, createSourcePathEvaluator, evaluateSourcePath } = require('./services/library-source-policy')
+const { canonicalResourceIdentity } = require('./database/resource-identity')
+const { getTrustedRole } = require('./utils/trusted-webcontents')
 const resourceFolderHandlers = require('./ipc/resource-folder-handlers')
 const favoritesHandlers = require('./ipc/favorites-handlers')
 const { publishResourceNameChanged } = require('./ipc/resource-name-commit-events')
@@ -45,7 +52,16 @@ const { registerFacetIpcHandlers } = require('./ipc/facet-handlers')
 const { registerDossierIpcHandlers } = require('./ipc/dossier-handlers')
 const categoryLegacyImport = require('./database/category-legacy-import')
 const { configureSenderValidation } = require('./utils/validate-sender-frame')
-const { secureHandle } = require('./utils/ipc-gate')
+const { secureHandle, setLibraryReviewGate } = require('./utils/ipc-gate')
+const { registerCatalogHandlers } = require('./ipc/catalog-handlers')
+const { createCatalogSessionController, createCatalogDialogs } = require('./services/catalog-session')
+const { createCatalogQueryConnection } = require('./services/catalog-query-connection')
+const { safePath: safeCatalogPath } = require('./services/catalog-health')
+const { assertOrdinaryTransferClear } = require('./private/library-transfer')
+const { createPrivateHost } = require('./private/private-host')
+const { hasPrivateBoundary } = require('./private/ordinary-boundary')
+const { installOrdinaryProtocolGuard } = require('./private/ordinary-protocol')
+const { getTempDataRoot } = require('./utils/data-root')
 const { createCategoriesChangedBroadcaster } = require('./ipc/category-change-events')
 const { createAppearanceSettingsCommitHandler, createAppearanceSettingsPatchCommitHandler } = require('./ipc/appearance-commit-events')
 const themePackageHandlers = require('./ipc/theme-package-handlers')
@@ -108,8 +124,104 @@ const resourcePreviewService = createResourcePreviewService({
   nativeImage,
   getSaveDataDirectory: () => sqlite.getSaveDataDirectory(),
   authorizeAnimatedGif: createResourceGifAuthorizer(lanCatalogStorage),
+  sourceAccess: previewSourceAccess,
 })
 const resolveDesktopMediaPath = createMediaPathResolver()
+let sourcePolicyEntry
+async function previewSourceAccess() {
+  const snapshot = libraryReview.snapshot()
+  if (!snapshot.libraryId) return null
+  const key = JSON.stringify([snapshot.libraryId, snapshot.generation])
+  if (sourcePolicyEntry?.key !== key) {
+    sourcePolicyEntry = { key, evaluator: loadSourceRules().then(rules => ({
+      evaluate: createSourcePathEvaluator(rules),
+      restrictDirectoryShell: rules.some(rule => rule.mode === 'protected'),
+    })) }
+  }
+  const entry = sourcePolicyEntry
+  const evaluator = await entry.evaluator.catch(() => null)
+  if (!evaluator) {
+    if (sourcePolicyEntry === entry) sourcePolicyEntry = undefined
+    return null
+  }
+  return {
+    key,
+    restrictDirectoryShell: evaluator.restrictDirectoryShell,
+    isCurrent: () => {
+      const current = libraryReview.snapshot()
+      return current.libraryId === snapshot.libraryId && current.generation === snapshot.generation
+    },
+    allows: async source => {
+      const decision = await evaluator.evaluate(source)
+      return decision.traversable && decision.allowsAggregate
+    },
+  }
+}
+
+let folderAddAdmissions = new WeakMap()
+const folderAddOwners = new WeakSet()
+const fieldValueForAdmission = value => value && typeof value === 'object' ? value.value : value
+
+function folderAddAdmissionKey(type, id, source, binding) {
+  const parts = binding && typeof binding === 'object' && !Array.isArray(binding)
+    ? Object.entries(binding).sort(([left], [right]) => left.localeCompare(right))
+    : []
+  return JSON.stringify([canonicalResourceIdentity(type), id, source?.trim() || '', parts])
+}
+
+async function authorizeNewResourceSource(input, sender) {
+  const isFolder = getTrustedRole(sender) === 'folder'
+  const request = {}
+  if (isFolder) folderAddAdmissions.set(sender, request)
+  if (!input || typeof input.resourcePath !== 'string' || input.resourcePath.length > 32768 ||
+      (input.coverPath != null && (typeof input.coverPath !== 'string' || input.coverPath.length > 32768))) return false
+  const access = await previewSourceAccess()
+  if (!access?.isCurrent()) return false
+  const source = input.resourcePath.trim()
+  if (source) {
+    if (/^https?:\/\//i.test(source)) {
+      if (String(input.resourceType).toLowerCase() !== 'website') return false
+      const parsed = new URL(source)
+      if (parsed.username || parsed.password || !parsed.hostname) return false
+    } else {
+      const resolution = await resolveDesktopMediaPath(input.storageBinding, source)
+      if (!resolution?.success || resolution.status !== 'AVAILABLE' ||
+          (resolution.resolvedPath !== source && !await access.allows(source)) ||
+          !await access.allows(resolution.resolvedPath)) return false
+    }
+  }
+  const coverSource = input.coverPath?.trim()
+  if (coverSource && !/^https?:\/\//i.test(coverSource)) {
+    const coverPath = /^file:/i.test(coverSource) ? fileURLToPath(coverSource) : coverSource
+    if (!await access.allows(coverPath)) return false
+  }
+  if (!access.isCurrent() || (isFolder && folderAddAdmissions.get(sender) !== request)) return false
+  if (isFolder && getTrustedRole(sender) === 'folder' && typeof input.resourceId === 'string' &&
+      input.resourceId.trim() && input.resourceId.length <= 255 && canonicalResourceIdentity(input.resourceType)) {
+    folderAddAdmissions.set(sender, {
+      key: folderAddAdmissionKey(input.resourceType, input.resourceId, source, input.storageBinding),
+      isCurrent: access.isCurrent,
+      expiresAt: Date.now() + 3 * 60 * 1000,
+    })
+    if (!folderAddOwners.has(sender)) {
+      folderAddOwners.add(sender)
+      sender.once('destroyed', () => folderAddAdmissions.delete(sender))
+    }
+  }
+  return true
+}
+
+function consumeFolderAddAdmission(event, type, resource) {
+  if (getTrustedRole(event.sender) !== 'folder' || !resource) return false
+  const id = fieldValueForAdmission(resource.id)
+  const source = fieldValueForAdmission(resource.resourcePath)
+  if (typeof id !== 'string' || (source != null && typeof source !== 'string')) return false
+  const key = folderAddAdmissionKey(type, id, source, resource.storageBinding)
+  const entry = folderAddAdmissions.get(event.sender)
+  if (entry?.key !== key) return false
+  folderAddAdmissions.delete(event.sender)
+  return Boolean(entry.isCurrent() && entry.expiresAt > Date.now())
+}
 function publishCoverOverrideChange(target, pageId) {
   const { getTrustedRole } = require('./utils/trusted-webcontents')
   for (const window of BrowserWindow.getAllWindows()) {
@@ -156,16 +268,247 @@ const lanMobile = createLanMobileHost({
   playbackService: mediaPlayback,
 })
 let lanMobileSuspended = false
+function initializeLegacyCategoryRegistry() {
+  // ========== 第 0.5 步：遗留分类数据幂等导入 + pending 补齐（第13阶段） ==========
+  // 全部只读扫描旧来源；重启不重复导入、删除不复活、失败下次启动自动重试。
+  // 日志脱敏：只输出计数与受控错误码，绝不输出路径、SQL、异常原文或用户输入。
+  try {
+    const importResult = categoryLegacyImport.importLegacySources()
+    if (importResult.ok) {
+      const r = importResult.report
+      console.log(
+        `[Main] 分类遗留导入: units imported=${r.units.imported} partial=${r.units.partial}` +
+        ` skipped=${r.units.skipped} failed=${r.units.failed} tombstoned=${r.units.tombstoned};` +
+        ` members added=${r.members.added} pending=${r.members.pending}`
+      )
+    } else {
+      console.error('[Main] category-legacy-import failed:', importResult.code)
+    }
+    const reconcileResult = categoryLegacyImport.reconcilePendingMembers()
+    if (reconcileResult.ok) {
+      const rr = reconcileResult.report
+      if (rr.completed > 0 || rr.purged > 0) {
+        console.log(`[Main] 分类 pending 补齐: completed=${rr.completed} stillPending=${rr.stillPending} purged=${rr.purged}`)
+      }
+    }
+  } catch (e) {
+    // 导入属尽力而为：失败不阻断应用启动，下次启动自动重试（固定文案，不输出异常原文）
+    console.error('[Main] category-legacy-import unexpected failure (will retry on next launch)')
+  }
+}
+
+function isLocalCatalogPath(source) {
+  return typeof source === 'string' && !/^[\\/]{2}/.test(source)
+}
+
+function createCatalogSourceAccess(rules, assertCurrent) {
+  const localRules = rules.every(rule => isLocalCatalogPath(rule.path))
+  const evaluate = createSourcePathEvaluator(rules)
+  const general = source => localRules && isLocalCatalogPath(source) && safeCatalogPath(source, 'public') &&
+    evaluateSourcePath(source, rules).disposition === 'general'
+
+  async function allows(source, { purpose }) {
+    if (!general(source)) return false
+    assertCurrent()
+    const decision = await evaluate(source)
+    assertCurrent()
+    if (decision.disposition === 'general') return purpose === 'monitor' || decision.allowsAggregate
+    // For a missing item, verify the nearest ancestor before reporting unavailable storage.
+    // Existing paths with an unverified identity must still be denied.
+    const fs = require('node:fs/promises')
+    let candidate = source
+    while (true) {
+      try {
+        await fs.lstat(candidate)
+        assertCurrent()
+        if (candidate === source) return false
+        const parent = await evaluate(candidate)
+        assertCurrent()
+        return parent.disposition === 'general' && (purpose === 'monitor' || parent.allowsAggregate)
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) return false
+        const parent = path.dirname(candidate)
+        if (parent === candidate) return false
+        candidate = parent
+      }
+    }
+  }
+  return { general, allows }
+}
+
+let catalogSettingsTransitions = 0
+let catalogExitPending = false
+const publicCatalog = createCatalogSessionController({
+  resolve(frame) {
+    const window = mainWindowModule.getMainWindow()
+    const { libraryId, generation } = libraryReview.snapshot()
+    const databasePath = lanCatalogStorage.resolveDatabasePath()
+    function assertWindowCurrent() {
+      const current = libraryReview.snapshot()
+      if (!window || window !== mainWindowModule.getMainWindow() || window.isDestroyed() ||
+          window.webContents.isDestroyed() || window.webContents.mainFrame !== frame ||
+          getTrustedRole(window.webContents) !== 'main' || mainWindowModule.getRendererRecovery?.(window)?.isUnavailable() ||
+          catalogSettingsTransitions || catalogExitPending || applicationExit.isQuitting() || libraryReview.locked() ||
+          !libraryId || libraryId !== current.libraryId || generation !== current.generation) throw new Error('CATALOG_UNAVAILABLE')
+    }
+    function assertPathCurrent() {
+      if (!databasePath || databasePath !== lanCatalogStorage.resolveDatabasePath()) throw new Error('CATALOG_UNAVAILABLE')
+    }
+    function validateDatabase(db) {
+      assertOrdinaryTransferClear(db)
+      const policy = libraryPolicy.getLibraryPolicy(db)
+      const settings = db.prepare('SELECT jsonData FROM settings WHERE id = ?').get('main')
+      const parsed = settings ? JSON.parse(settings.jsonData) : {}
+      if (policy.libraryId !== libraryId || !['completed', 'skipped'].includes(policy.reviewState) ||
+          !parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+          (parsed.disguiseMode !== undefined && parsed.disguiseMode !== false)) throw new Error('CATALOG_UNAVAILABLE')
+    }
+    assertWindowCurrent()
+    const { assertQueryDatabaseCurrent, withQueryDatabase, disposeQueryDatabase } =
+      createCatalogQueryConnection({
+        Database: lanCatalogStorage.Database,
+        databasePath,
+        assertCurrent: assertWindowCurrent,
+        assertPathCurrent,
+        validateDatabase,
+      })
+    function assertCurrent() {
+      assertWindowCurrent()
+      assertPathCurrent()
+      assertQueryDatabaseCurrent()
+    }
+
+    function withDatabase(readOrWrite) {
+      assertCurrent()
+      const db = new lanCatalogStorage.Database(databasePath, { fileMustExist: true, timeout: 200 })
+      try {
+        assertCurrent()
+        validateDatabase(db)
+        return readOrWrite(db)
+      } finally {
+        db.close()
+      }
+    }
+    const sourceAccess = createCatalogSourceAccess(withDatabase(libraryPolicy.listSourceRules), assertCurrent)
+    return {
+      scope: 'public', libraryId, assertCurrent, withDatabase, withQueryDatabase, disposeQueryDatabase,
+      assertQueryCurrent: assertWindowCurrent,
+      monitor: {
+        ...createCatalogDialogs(dialog, window),
+        evaluateSource: sourceAccess.allows,
+        async resolveBoundSource({ source, binding }) {
+          if (!binding?.stableId || binding.version !== 1 || !sourceAccess.general(source)) return null
+          assertCurrent()
+          const result = await resolveDesktopMediaPath(binding, source)
+          assertCurrent()
+          if (!result?.success) return null
+          if (result.status === 'DRIVE_NOT_CONNECTED') return { status: 'offline' }
+          if (result.status === 'AVAILABLE' && isLocalCatalogPath(result.resolvedPath)) {
+            return { status: 'available', path: result.resolvedPath }
+          }
+          return null
+        },
+      },
+    }
+  },
+  onTagsCommitted: notifyResourceTagsCommitted,
+})
+
+const privateHost = createPrivateHost({
+  electron,
+  getOrdinaryDataRoot: getTempDataRoot,
+  readOrdinaryState(databasePath) {
+    const main = mainWindowModule.getMainWindow()
+    if (!main || main.isDestroyed() || main.webContents.isDestroyed() || main.webContents.isCrashed() ||
+        mainWindowModule.getRendererRecovery?.(main)?.isUnavailable() || applicationExit.isQuitting() ||
+        catalogSettingsTransitions || catalogExitPending || libraryReview.locked() || path.relative(databasePath, lanCatalogStorage.resolveDatabasePath())) return null
+    const { libraryId, generation } = libraryReview.snapshot()
+    if (!libraryId) return null
+    const db = new lanCatalogStorage.Database(databasePath, { readonly: true, fileMustExist: true })
+    try {
+      const current = libraryPolicy.getLibraryPolicy(db)
+      if (current.libraryId !== libraryId || !['completed', 'skipped'].includes(current.reviewState)) return null
+      const row = db.prepare('SELECT jsonData FROM settings WHERE id = ?').get('main')
+      const settings = row ? JSON.parse(row.jsonData) : {}
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null
+      return {
+        library: JSON.stringify([libraryId, generation]),
+        disguise: settings.disguiseMode === undefined ? false : settings.disguiseMode,
+        theme: settings.appearance?.themeId,
+      }
+    } finally {
+      db.close()
+    }
+  },
+})
+
+function revokeCatalogAndPrivate(reason) {
+  publicCatalog.dispose()
+  privateHost.lock(reason)
+}
+
+function guardCatalogSettings(handler) {
+  return async (...args) => {
+    let changed = false
+    try {
+      const guarded = handler(sqlite, () => BrowserWindow.getAllWindows(), reason => {
+        if (!changed) catalogSettingsTransitions++
+        changed = true
+        revokeCatalogAndPrivate(reason)
+      })
+      return await guarded(...args)
+    } finally {
+      if (changed) catalogSettingsTransitions--
+    }
+  }
+}
+
+const libraryReview = createLibraryReview({
+  openDatabase: () => new lanCatalogStorage.Database(lanCatalogStorage.resolveDatabasePath(), { fileMustExist: true }),
+  stopOrdinary: () => {
+    revokeCatalogAndPrivate('review')
+    return lanMobile.stop()
+  },
+  onChanged: () => {
+    revokeCatalogAndPrivate('library-changed')
+    setLibraryReviewGate(libraryReview.locked)
+    if (!libraryReview.locked()) initializeLegacyCategoryRegistry()
+  },
+  onRulesChanged: () => {
+    revokeCatalogAndPrivate('library-changed')
+    folderAddAdmissions = new WeakMap()
+    setLibraryReviewGate(libraryReview.locked)
+    const { libraryId, generation } = libraryReview.snapshot()
+    if (!libraryId) return
+    const { getTrustedRole } = require('./utils/trusted-webcontents')
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && ['main', 'folder'].includes(getTrustedRole(window.webContents))) {
+        window.webContents.send('library-session-changed', { libraryId, generation })
+      }
+    }
+  },
+  pickDirectory: owner => dialog.showOpenDialog(owner, { properties: ['openDirectory'] }),
+  windowForSender: sender => {
+    const window = mainWindowModule.getMainWindow()
+    return window && !window.isDestroyed() && window.webContents === sender ? window : null
+  },
+  policy: libraryPolicy,
+})
 
 let databaseSnapshotControl = null
 const { createApplicationExitCoordinator } = require('./services/application-exit')
 const applicationExit = createApplicationExitCoordinator({
   getWindow: () => mainWindowModule.getMainWindow(),
   isRendererUnavailable: window => mainWindowModule.getRendererRecovery?.(window)?.isUnavailable(),
-  promptUnavailable: (window, kind) => mainWindowModule.getRendererRecovery?.(window)?.ask(kind),
+  promptUnavailable: (window, kind) => {
+    catalogExitPending = false
+    return mainWindowModule.getRendererRecovery?.(window)?.ask(kind)
+  },
   stopServices: async (attemptContext) => {
     if (!attemptContext || typeof attemptContext.attemptId !== 'string' ||
         !['quit', 'restore'].includes(attemptContext.kind)) return { ok: false }
+    catalogExitPending = true
+    revokeCatalogAndPrivate(attemptContext.kind)
     const gate = await gameProcess.beginApplicationExit(attemptContext.attemptId, attemptContext.kind)
     if (!gate || gate.ok !== true) {
       return attemptContext.kind === 'restore' && gate?.code === 'EXIT_GAME_SESSION_BUSY'
@@ -191,6 +534,7 @@ const applicationExit = createApplicationExitCoordinator({
     return { ok: true }
   },
   onExitAborted: (attemptId, code) => {
+    catalogExitPending = false
     lanMobileSuspended = false
     return gameProcess.abortApplicationExit(attemptId, code)
   },
@@ -233,9 +577,15 @@ const windowsRestoreEntry = process.platform === 'win32'
   ? require('./services/database-restore-windows-entry')
   : null
 const { createSyntheticRestoreRequests } = require('./services/database-restore-ui-request')
+function requestCatalogSafeRestore(intent) {
+  revokeCatalogAndPrivate('restore')
+  const result = applicationExit.requestRestore(intent)
+  if (result?.ok) catalogExitPending = true
+  return result
+}
 const syntheticRestoreRequests = windowsRestoreEntry ? null : createSyntheticRestoreRequests({
   getContext: () => ownedRestoreStartup.getOwnedStartupContext(),
-  requestExit: intent => applicationExit.requestRestore(intent),
+  requestExit: requestCatalogSafeRestore,
   relaunch: options => app.relaunch(options),
 })
 const windowsPortableContext = windowsRestoreEntry
@@ -248,7 +598,7 @@ const windowsPortableContext = windowsRestoreEntry
 const windowsRestoreRequests = windowsRestoreEntry
   ? windowsRestoreEntry.createWindowsRestoreRequests({
       getMainWindow: () => mainWindowModule.getMainWindow(),
-      requestExit: intent => applicationExit.requestRestore(intent),
+      requestExit: requestCatalogSafeRestore,
       relaunch: options => app.relaunch(windowsPortableContext
         ? { ...options, execPath: windowsPortableContext.executablePath }
         : options),
@@ -257,6 +607,10 @@ const windowsRestoreRequests = windowsRestoreEntry
   : null
 const restoreRequests = windowsRestoreEntry ? windowsRestoreRequests : syntheticRestoreRequests
 mainWindowModule.setApplicationExitCoordinator(applicationExit)
+app.on('before-quit', () => {
+  catalogExitPending = true
+  revokeCatalogAndPrivate('quit')
+})
 app.on('before-quit', applicationExit.beforeQuit)
 secureHandle(ipcMain, 'app-exit-ready', event => {
   const window = mainWindowModule.getMainWindow()
@@ -305,9 +659,21 @@ function createWindow() {
     isDev,
     () => minimizeToTrayEnabled,
     () => systemTray.getTray(),
-    (options) => systemTray.displayBalloon(options)
+    (options) => systemTray.displayBalloon(options),
+    privateHost.shouldHoldSmokeWindow
   )
-  if (window !== existing) window.once('closed', () => { void lanMobile.stop().catch(() => {}) })
+  if (window !== existing) {
+    window.prependListener('close', () => revokeCatalogAndPrivate('main-close'))
+    window.once('closed', () => {
+      revokeCatalogAndPrivate('main-destroyed')
+      void lanMobile.stop().catch(() => {})
+    })
+    window.webContents.prependListener('render-process-gone', () => revokeCatalogAndPrivate('main-renderer-gone'))
+    window.webContents.once('destroyed', () => revokeCatalogAndPrivate('main-renderer-destroyed'))
+    window.webContents.on('did-start-navigation', details => {
+      if (details.isMainFrame && !details.isSameDocument) revokeCatalogAndPrivate('main-navigation')
+    })
+  }
   return window
 }
 
@@ -315,6 +681,9 @@ function failWindowsMainStartup(code) {
   if (!windowsRestoreEntry) return
   try { windowsRestoreEntry.failMainStartup(code) } catch (_) {}
 }
+
+let mainStartupReady = false
+let startupFocusPending = false
 
 // 单实例锁：确保应用只能运行一个实例
 const gotTheLock = windowsRestoreEntry
@@ -336,6 +705,10 @@ if (!gotTheLock) {
   })
   // 监听第二个实例启动的事件
   app.on('second-instance', (event, commandLine, workingDirectory) => {
+    if (!mainStartupReady) {
+      startupFocusPending = true
+      return
+    }
     // 当用户尝试启动第二个实例时，将焦点移到已运行的应用窗口
     console.log('检测到第二个实例启动，将焦点移到已运行的窗口')
     
@@ -385,6 +758,15 @@ if (!gotTheLock) {
       }
       migrationResult = await sqlite.initializeDatabase({ dbFactory })
     } else {
+      const databasePath = sqlite.getDatabasePath()
+      if (fs.existsSync(databasePath)) {
+        const db = new lanCatalogStorage.Database(databasePath, { readonly: true, fileMustExist: true })
+        try {
+          require('./private/library-transfer').assertOrdinaryTransferClear(db)
+        } finally {
+          db.close()
+        }
+      }
       migrationResult = await sqlite.initializeDatabase()
     }
     if (!migrationResult.ok) {
@@ -411,9 +793,18 @@ if (!gotTheLock) {
       return
     }
 
+    const restoredReview = windowsRestoreEntry?.requiresRestoredLibraryReview?.() === true
+    if (restoredReview) libraryReview.initialize({ restored: true })
+    else libraryReview.initialize()
     if (windowsRestoreEntry) {
-      windowsRestoreEntry.markDatabaseInitialized({ migrationResult })
+      const initialized = windowsRestoreEntry.markDatabaseInitialized(restoredReview
+        ? { migrationResult, persistReview: libraryReview.persistRestoredReview }
+        : { migrationResult })
+      if (initialized === false) throw new Error('DATABASE_ADMISSION_REQUIRED')
     }
+
+    privateHost.initialize()
+    if (hasPrivateBoundary()) installOrdinaryProtocolGuard(session.defaultSession)
 
     if (migrationResult.appliedMigrations.length > 0) {
       console.log(`[Main] 数据库已迁移: v${migrationResult.fromVersion} → v${migrationResult.toVersion}`)
@@ -422,44 +813,48 @@ if (!gotTheLock) {
       }
     }
     smokeHooks.emit('db-ready', { fromVersion: migrationResult.fromVersion, toVersion: migrationResult.toVersion })
+    require('./services/import-source-token').setLibrarySessionReader?.(() => {
+      const { libraryId, generation } = libraryReview.snapshot()
+      const databasePath = libraryId && lanCatalogStorage.resolveDatabasePath()
+      return databasePath ? { libraryId, generation, databasePath: path.normalize(databasePath) } : null
+    })
+    setLibraryReviewGate(libraryReview.locked)
+    configureSenderValidation({
+      isDev,
+      indexPath: path.join(app.getAppPath(), 'dist', 'index.html'),
+      pagesRoot: app.getAppPath(),
+    })
+    registerLibraryReviewHandlers(ipcMain, libraryReview)
+    registerCatalogHandlers(ipcMain, { getMainWindow: mainWindowModule.getMainWindow, catalog: publicCatalog })
 
-    // ========== 第 0.5 步：遗留分类数据幂等导入 + pending 补齐（第13阶段） ==========
-    // 全部只读扫描旧来源；重启不重复导入、删除不复活、失败下次启动自动重试。
-    // 日志脱敏：只输出计数与受控错误码，绝不输出路径、SQL、异常原文或用户输入。
-    try {
-      const importResult = categoryLegacyImport.importLegacySources()
-      if (importResult.ok) {
-        const r = importResult.report
-        console.log(
-          `[Main] 分类遗留导入: units imported=${r.units.imported} partial=${r.units.partial}` +
-          ` skipped=${r.units.skipped} failed=${r.units.failed} tombstoned=${r.units.tombstoned};` +
-          ` members added=${r.members.added} pending=${r.members.pending}`
-        )
-      } else {
-        console.error('[Main] category-legacy-import failed:', importResult.code)
-      }
-      const reconcileResult = categoryLegacyImport.reconcilePendingMembers()
-      if (reconcileResult.ok) {
-        const rr = reconcileResult.report
-        if (rr.completed > 0 || rr.purged > 0) {
-          console.log(`[Main] 分类 pending 补齐: completed=${rr.completed} stillPending=${rr.stillPending} purged=${rr.purged}`)
-        }
-      }
-    } catch (e) {
-      // 导入属尽力而为：失败不阻断应用启动，下次启动自动重试（固定文案，不输出异常原文）
-      console.error('[Main] category-legacy-import unexpected failure (will retry on next launch)')
-    }
+    const privateUnavailable = { ok: false, code: 'PRIVATE_UNAVAILABLE' }
+    const isCurrentMain = event => mainWindowModule.getMainWindow()?.webContents === event.sender &&
+      event.senderFrame === event.sender.mainFrame
+    secureHandle(ipcMain, 'private-library:open', (event, ...args) => {
+      if (args.length || !isCurrentMain(event)) return privateUnavailable
+      return privateHost.open()
+    }, { allowedRoles: ['main'], deny: () => privateUnavailable })
+    secureHandle(ipcMain, 'private-library:lock', (event, ...args) => {
+      if (args.length || !isCurrentMain(event)) return privateUnavailable
+      privateHost.lock('manual')
+      return { ok: true }
+    }, { allowedRoles: ['main'], deny: () => privateUnavailable })
+
+    if (!libraryReview.locked()) initializeLegacyCategoryRegistry()
 
     // 注册 archive 协议，用于 CBZ 漫画包内图片（archive:///path/to/file.cbz#entryName）
     const { readArchiveEntryBuffer } = require('./utils/archive-protocol')
     protocol.registerBufferProtocol('archive', (request, callback) => {
+      if (libraryReview.locked()) return callback(Buffer.alloc(0))
       void readArchiveEntryBuffer(request.url).then(callback, error => {
         console.error('读取漫画页失败:', error.message)
         callback(Buffer.alloc(0))
       })
     })
 
-    protocol.handle('custom-cover', request => customCovers.protocolResponse(request))
+    protocol.handle('custom-cover', request => libraryReview.locked()
+      ? new Response(null, { status: 403 })
+      : customCovers.protocolResponse(request))
     require('./ipc/cover-studio-handlers').registerCoverStudioHandlers(ipcMain, {
       service: customCovers,
       dialog,
@@ -546,10 +941,10 @@ if (!gotTheLock) {
     screenshot.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow(), app)
     
     // 注册对话框相关的 IPC 处理器
-    dialogHandlers.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow(), dialog)
+    dialogHandlers.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow(), dialog, { loadSourceRules })
     
     // 注册文件操作相关的 IPC 处理器
-    fileHandlers.registerIpcHandlers(ipcMain, fileUtils, pathUtils)
+    fileHandlers.registerIpcHandlers(ipcMain, fileUtils, pathUtils, { loadSourceRules })
     achievementStateHandlers.registerAchievementStateIpcHandlers(ipcMain, fileUtils)
     
     // 注册路径/URL 相关的 IPC 处理器
@@ -583,6 +978,7 @@ if (!gotTheLock) {
     mediaHandlers.registerIpcHandlers(ipcMain, shell, pathUtils)
     resourcePreviewHandlers.registerResourcePreviewIpcHandlers(ipcMain, {
       service: resourcePreviewService,
+      authorizeNewResourceSource,
       developmentThumbnailProtocol: developmentPreviewProtocolRegistered ? developmentPreviewProtocol : null,
     })
     resourceTrashHandlers.registerResourceTrashIpcHandlers(ipcMain, { shell })
@@ -600,7 +996,7 @@ if (!gotTheLock) {
     storageBindingHandlers.registerIpcHandlers(ipcMain)
 
     // 注册导入扫描器 IPC 处理器（第6阶段）
-    importScannerHandlers.registerIpcHandlers(ipcMain)
+    importScannerHandlers.registerIpcHandlers(ipcMain, { loadSourceRules })
 
     // 配置文件夹窗口管理器（第11阶段）
     folderWindowModule.configure({
@@ -641,14 +1037,6 @@ if (!gotTheLock) {
     // 注册文件夹窗口 IPC 处理器（第11阶段）
     folderWindowModule.registerIpcHandlers(ipcMain)
 
-    // 注册收藏 IPC 处理器（第12阶段）
-    // Round 5B-Fix 2：pagesRoot 指向应用根，允许应用自有辅助页面（video-player/pet/blank-tab）
-    configureSenderValidation({
-      isDev,
-      indexPath: path.join(app.getAppPath(), 'dist', 'index.html'),
-      pagesRoot: app.getAppPath(),
-    })
-
     // Round 5B-Fix 2：配置破坏性路径守卫（应用真实 SaveData / 应用根 / 临时目录）
     // Round 5B-Fix 3：dataDirectory 取 sqlite 单一事实来源（默认 + 自定义存档 + 临时数据根
     // 覆盖），并记录临时数据根日志；临时目录只信任 %TEMP%\GreenResourcesManager 子目录。
@@ -668,7 +1056,7 @@ if (!gotTheLock) {
     })
 
     backgroundProviderHandlers.registerIpcHandlers(ipcMain)
-    registerLanMobileIpcHandlers(ipcMain, lanMobile, () => !lanMobileSuspended)
+    registerLanMobileIpcHandlers(ipcMain, lanMobile, () => !lanMobileSuspended && !libraryReview.locked())
 
     // 注册统一分类注册表 IPC 处理器（第13阶段）
     categoryHandlers.registerCategoryIpcHandlers(ipcMain)
@@ -676,7 +1064,7 @@ if (!gotTheLock) {
     // 注册媒体组 IPC 处理器（第16阶段）
     mediaGroupHandlers.registerMediaGroupIpcHandlers(ipcMain, {
       onWebContentsDestroyed: (fn) => { destroyedCleanupFns.push(fn) },
-    })
+    }, { loadSourceRules })
 
     // 注册全局搜索 IPC 处理器（第17阶段 Round 3 接线）
     searchHandlers.registerSearchIpcHandlers(ipcMain)
@@ -717,7 +1105,8 @@ if (!gotTheLock) {
     
     // 保存资源到数据库
     secureHandle(ipcMain, 'sqlite-save-resource', (event, resourceType, resource, expectedName) =>
-      sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted, publishResourceNameChanged, expectedName))
+      sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted, publishResourceNameChanged, expectedName,
+        { confirmedGeneral: consumeFolderAddAdmission(event, resourceType, resource) }))
     
     // 添加资源到页面索引
     secureHandle(ipcMain, 'sqlite-add-resource-to-page', (event, pageId, resourceType, resourceIdOrCandidate) => sqlite.addResourceToPage(pageId, resourceType, resourceIdOrCandidate, notifyResourceTagsCommitted))
@@ -735,10 +1124,10 @@ if (!gotTheLock) {
     secureHandle(ipcMain, 'sqlite-get-settings', () => sqlite.getSettingsFromSqlite())
     
     // 保存设置数据到 SQLite
-    secureHandle(ipcMain, 'sqlite-save-settings', createAppearanceSettingsCommitHandler(sqlite, () => BrowserWindow.getAllWindows()))
+    secureHandle(ipcMain, 'sqlite-save-settings', guardCatalogSettings(createAppearanceSettingsCommitHandler))
 
     // 原子合并设置字段，避免多个窗口以旧全量快照互相覆盖
-    secureHandle(ipcMain, 'sqlite-patch-settings', createAppearanceSettingsPatchCommitHandler(sqlite, () => BrowserWindow.getAllWindows()))
+    secureHandle(ipcMain, 'sqlite-patch-settings', guardCatalogSettings(createAppearanceSettingsPatchCommitHandler))
     
     // 从 SQLite 读取用户数据
     secureHandle(ipcMain, 'sqlite-get-user', () => sqlite.getUserFromSqlite())
@@ -807,7 +1196,8 @@ if (!gotTheLock) {
       ipcMain,
       () => mainWindowModule.getMainWindow(),
       () => gameProcess,
-      () => mainWindowModule.showAndFocusMainWindow()
+      () => mainWindowModule.showAndFocusMainWindow(),
+      revokeCatalogAndPrivate
     )
 
     // 从 SQLite 读取设置，根据 showWindowShortcutEnabled 决定是否注册 F2 快捷键
@@ -879,18 +1269,22 @@ if (!gotTheLock) {
         mainWindowModule.showAndFocusMainWindow()
       }
     })
-    if (windowsRestoreEntry) windowsRestoreEntry.markMainHandlersReady()
+    if (windowsRestoreEntry?.markMainHandlersReady() === false) throw new Error('DATABASE_ADMISSION_REQUIRED')
+    mainStartupReady = true
+    if (startupFocusPending) {
+      startupFocusPending = false
+      mainWindowModule.showAndFocusMainWindow()
+    }
   })
 
-  if (windowsRestoreEntry) {
-    mainStartup.catch(() => {
-      failWindowsMainStartup('MAIN_STARTUP_FAILED')
-      console.error('[Main] Windows profile startup failed')
-      const mainWindow = mainWindowModule.getMainWindow()
-      if (mainWindow && !mainWindow.isDestroyed()) app.quit()
-      else app.exit(78)
-    })
-  }
+  mainStartup.catch(() => {
+    mainStartupReady = false
+    failWindowsMainStartup('MAIN_STARTUP_FAILED')
+    console.error('[Main] Profile startup failed')
+    const mainWindow = mainWindowModule.getMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) app.quit()
+    else app.exit(78)
+  })
 }
 
 // 当所有窗口都被关闭时退出应用
@@ -928,6 +1322,8 @@ app.on('web-contents-created', (event, contents) => {
 
 // 应用退出时注销快捷键和销毁托盘
 app.on('will-quit', () => {
+  publicCatalog.dispose()
+  privateHost.shutdown()
   void lanMobile.stop().catch(() => {})
   void gameProcess.releaseChildProcessTrackers()
   // 清理文件夹窗口（第11阶段）

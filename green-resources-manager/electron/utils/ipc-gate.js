@@ -32,7 +32,46 @@ const { isTrustedSenderObject, getTrustedRole } = require('./trusted-webcontents
 const { validateSenderFrame } = require('./validate-sender-frame')
 const { createRound23IpcDenialObserver } = require('./round23-ipc-denial-observer')
 
+const { ordinaryIpcPathCheck } = require('../private/ordinary-boundary')
+
+const recursivePathChannels = new Set([
+  'backup-save-data-directory', 'compress-file', 'extract-archive', 'delete-directory', 'rename-folder',
+  'open-external', 'open-folder', 'open-file-folder', 'open-resource-with', 'open-folder-window',
+  'get-folder-size', 'list-files', 'search-matching-files', 'list-image-files',
+  'import-scan-folder-source', 'media-group-commit-smart-packages',
+])
+const firstPathChannels = [
+  'backup-save-data-directory', 'delete-directory', 'open-external', 'open-folder', 'open-file-folder',
+  'get-folder-size', 'list-files', 'search-matching-files', 'list-image-files',
+  'write-json-file', 'read-json-file', 'delete-file', 'ensure-directory', 'write-file',
+  'save-thumbnail', 'get-file-stats', 'read-text-file', 'check-file-exists', 'check-files-exist',
+  'list-image-files-in-archive', 'get-file-url', 'read-file-as-data-url', 'read-pdf-file-bytes',
+  'get-file-icon', 'take-screenshot', 'get-storage-info-for-path', 'create-storage-binding',
+  'create-storage-bindings-batch', 'select-image-file', 'select-screenshot-image', 'test-archive-password',
+  'scraper-db-read-external', 'import-register-native-drop', 'get-disk-type-by-path', 'terminate-game',
+]
+const pathArguments = new Map([
+  ...firstPathChannels.map(channel => [channel, [0]]),
+  ['compress-file', [0, 1]], ['extract-archive', [0, 1]], ['rename-folder', [0, 1]],
+  ['save-cover-to-folder', [0, 1]], ['save-cover-from-dataurl', [1]], ['get-cover-full-path', [0, 1]],
+  ['resolve-resource-path', [1]], ['select-file-with-extensions', [1]], ['rebind-storage', [1]],
+  ['scraper-db-import', [1]], ['scraper-db-search', [2]], ['launch-game-with-locale', [0, 1]],
+])
+
 let round23DenialObserver = null
+let libraryReviewLocked = null
+let libraryReviewGeneration = 0
+const reviewChannels = new Set([
+  'library-review:status', 'library-review:action', 'library-review:list', 'library-review:confirm',
+  'library-review:rules', 'library-review:choose-rule', 'library-review:remove-rule',
+  'app-exit-ready', 'app-exit-response', 'app-exit-cancel', 'app-exit-retry',
+  'minimize-window', 'maximize-window', 'close-window',
+])
+
+function setLibraryReviewGate(isLocked) {
+  libraryReviewLocked = isLocked
+  libraryReviewGeneration += 1
+}
 
 /** 稳定公开错误码 */
 const UNAUTHORIZED_CODE = 'UNAUTHORIZED'
@@ -233,16 +272,46 @@ function secureHandle(ipcMain, channel, handler, opts = {}) {
       if (typeof opts.deny === 'function') return opts.deny(channel, event)
       return denied(channel, '未授权的调用来源')
     }
-    let result
-    try {
-      result = handler(event, ...args)
-    } catch (error) {
-      return handleError(error)
+    const reviewChannel = reviewChannels.has(channel)
+    const admissionGeneration = libraryReviewGeneration
+    const rejectReview = () => typeof opts.deny === 'function'
+      ? opts.deny(channel, event)
+      : denied(channel, '当前正在进行旧库预检')
+    if (!reviewChannel && libraryReviewLocked?.()) return rejectReview()
+    const rejectPrivate = () => typeof opts.deny === 'function'
+      ? opts.deny(channel, event)
+      : denied(channel, '该位置无法访问')
+    const invoke = () => {
+      let result
+      try {
+        result = handler(event, ...args)
+      } catch (error) {
+        return handleError(error)
+      }
+      if (result && typeof result.then === 'function') {
+        return result.then(
+          value => canDeliver() ? value : rejectReview(),
+          error => canDeliver() ? handleError(error) : rejectReview(),
+        )
+      }
+      return result
     }
-    if (result && typeof result.then === 'function') {
-      return result.catch((error) => handleError(error))
-    }
-    return result
+    const canDeliver = () => reviewChannel || (
+      libraryReviewGeneration === admissionGeneration && !libraryReviewLocked?.()
+    )
+    const check = ordinaryIpcPathCheck(args, {
+      includeAncestors: recursivePathChannels.has(channel),
+      revealParent: channel === 'open-file-folder',
+      pathArguments: pathArguments.get(channel),
+      archiveTree: channel === 'compress-file',
+      firstBarePath: channel === 'open-video-window' || channel === 'launch-game',
+    })
+    if (check === null) return invoke()
+    if (check === true) return rejectPrivate()
+    return check.then(blocked => {
+      if (blocked || !isAuthorizedSender(event) || !isRoleAllowed(event, opts.allowedRoles)) return rejectPrivate()
+      return canDeliver() ? invoke() : rejectReview()
+    }, rejectPrivate)
   })
 }
 
@@ -266,5 +335,6 @@ module.exports = {
   shouldPreserveRejection,
   handleError,
   secureHandle,
+  setLibraryReviewGate,
   setRound23IpcDenialObserver,
 }

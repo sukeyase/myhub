@@ -1005,7 +1005,9 @@ describe('R8 runner control contract', () => {
         expected: 'R8 index entry must include one body #app mount and one executable /src/main.ts module',
       },
       {
-        sourceTexts: { [mainPath]: replaceSourceExactlyOnce(main, "from './router'", "from './other-router'") },
+        sourceTexts: { [mainPath]: main.includes("from './router'")
+          ? replaceSourceExactlyOnce(main, "from './router'", "from './other-router'")
+          : replaceSourceExactlyOnce(main, "import('./router')", "import('./other-router')") },
         expected: 'R8 main entry imports must bind Vue createApp, App, and createAppRouter',
       },
       {

@@ -1,6 +1,7 @@
 'use strict'
 
 const { createHash } = require('node:crypto')
+const { assertOrdinaryLibraryIdentity } = require('./library-policy-repository')
 const { RESOURCE_TYPE_TO_TABLE } = require('./resource-table-map')
 const { canonicalResourceIdentity } = require('./resource-identity')
 
@@ -132,7 +133,9 @@ function readCoverAsset(db, name) {
   return Buffer.isBuffer(asset) && asset[0] === 255 && asset[1] === 216 && hashName(asset) === name ? asset : null
 }
 
+
 function writeCoverOverride(db, row, bytes) {
+  assertOrdinaryLibraryIdentity(db, row, { libraryId: row.targetLibraryId }, { libraryId: row.sourceLibraryId })
   if (bytes) {
     db.prepare(`
       INSERT INTO resource_cover_assets (coverFileName,jpeg) VALUES (?,?)
@@ -151,6 +154,7 @@ function writeCoverOverride(db, row, bytes) {
 }
 
 function deleteCoverOverride(db, target) {
+  assertOrdinaryLibraryIdentity(db, target)
   if (hasTable(db, tableFor(target))) db.prepare('DELETE FROM ' + tableFor(target) + KEY).run(target)
 }
 

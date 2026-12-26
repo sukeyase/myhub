@@ -165,6 +165,8 @@ function createPrivateGuardGraph(): PrivateGuardGraph {
         if (request === './trusted-webcontents') return load('trusted')
         if (request === './validate-sender-frame') return load('validation')
         if (request === './round23-ipc-denial-observer') return load('observer')
+        // This harness starts without a registered private-library root.
+        if (request === '../private/ordinary-boundary') return Object.freeze({ ordinaryIpcPathCheck: () => null })
       } else if (id === 'observer') {
         if (request === 'fs') return readOnlyFsBoundary
         if (request === 'path') return path

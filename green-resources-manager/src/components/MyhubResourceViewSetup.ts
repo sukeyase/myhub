@@ -1,4 +1,7 @@
+import CatalogWorkspace from './catalog/CatalogWorkspace.vue'
+import { hasCatalogTools, type CatalogRef } from '../services/catalogClient'
 import AppSegmentedControl from './common/AppSegmentedControl.vue'
+import { authorizeNewResourceSource, captureLibrarySession } from '../services/librarySession'
 import ResourceViewOptions from './resource-library/ResourceViewOptions.vue'
 import { defaultResourceViewMode, useResourceViewPreference, type ResourceViewMode } from '../composables/useResourceViewPreference'
 import { useResourceCardFavorite } from '../composables/useResourceCardFavorite'
@@ -407,6 +410,7 @@ const resourceViewComponents = {
     ResourceLibraryContextContent,
     ResourceLibraryCollection,
     ResourceViewOptions,
+    CatalogWorkspace,
     AppSegmentedControl,
     ResourceLibraryFolderTree,
     TypeCapsuleBar,
@@ -3677,6 +3681,85 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       if (selected instanceof BaseResources && matchesCommittedResource(selected, payload)) update(selected)
       pushFilterData()
     }
+
+    const catalogOpen = ref(false)
+    const catalogDisguised = ref(isDisguiseModeEnabled())
+    const catalogSupported = hasCatalogTools()
+    const canOpenCatalog = computed(() => catalogSupported && !isFolderWindow.value && !catalogDisguised.value)
+    function syncCatalogDisguise() {
+      catalogDisguised.value = isDisguiseModeEnabled()
+    }
+    if (catalogSupported) {
+      onMounted(() => {
+        window.addEventListener('disguise-mode-changed', syncCatalogDisguise)
+        window.addEventListener('storage', syncCatalogDisguise)
+      })
+      onBeforeUnmount(() => {
+        window.removeEventListener('disguise-mode-changed', syncCatalogDisguise)
+        window.removeEventListener('storage', syncCatalogDisguise)
+      })
+      watch(() => [pageConfig.value?.id, isFolderWindow.value], () => { catalogOpen.value = false }, { flush: 'sync' })
+    }
+    function openCatalog() {
+      if (canOpenCatalog.value && !isDisguiseModeEnabled() && !pageWrites.isPreparing() &&
+          !resourcePage.showEditDialog.value && !resourcePage.showAddDialog.value) {
+        catalogOpen.value = true
+      }
+    }
+
+    // Re-read committed tags through the current page owner and patch only the affected field.
+    async function refreshCatalogTags(refs: CatalogRef[]) {
+      const pageId = pageConfig.value?.id
+      const currentLibrary = captureLibrarySession()
+      const scope = captureBatchSaveScope()
+      const identity = (raw: any) => {
+        const type = BaseResources.extractPrimitiveValue(raw?.resourceType)
+        const id = BaseResources.extractPrimitiveValue(raw?.id)
+        return JSON.stringify([typeof type === 'string' ? normalizeMediaResourceIdentity(type) : null, String(id ?? '')])
+      }
+      const wanted = new Set(refs.map(identityRef => JSON.stringify([identityRef.resourceType, identityRef.resourceId])))
+      const rootItems = scope.items.filter(item => wanted.has(identity(item)))
+      const caches = [...folderTree.childrenCache.value.values()].flatMap(cache => cache.resources)
+      if (!pageId || !isBatchSaveScopeCurrent(scope) ||
+          (!rootItems.length && !caches.some(item => wanted.has(identity(item))))) return
+      const refresh = window.electronAPI?.sqliteGetPageData
+      if (!refresh) throw new Error('CATALOG_PAGE_UNAVAILABLE')
+      const result = await refresh(pageId)
+      if (!currentLibrary() || pageConfig.value?.id !== pageId || isDisguiseModeEnabled() ||
+          !isBatchSaveScopeCurrent(scope)) return
+      if (!result?.ok || !Array.isArray(result.data)) throw new Error('CATALOG_PAGE_UNAVAILABLE')
+      const byIdentity = new Map<string, string[]>()
+      for (const row of result.data) {
+        const key = identity(row)
+        const tags = BaseResources.extractPrimitiveValue(row?.tags)
+        if (wanted.has(key) && Array.isArray(tags) && tags.every(tag => typeof tag === 'string')) byIdentity.set(key, tags)
+      }
+      const patchInstance = (item: BaseResources) => {
+        const tags = byIdentity.get(identity(item))
+        if (tags) item.tags.value = [...tags]
+      }
+      for (const item of scope.items) if (item instanceof BaseResources) patchInstance(item)
+      for (const { resources } of folderTree.childrenCache.value.values()) {
+        for (const row of resources) {
+          if (!row || typeof row !== 'object') continue
+          const tags = byIdentity.get(identity(row))
+          if (!tags) continue
+          if (row instanceof BaseResources) patchInstance(row)
+          else {
+            const instance = folderTreeResourceInstances.get(row)
+            if (instance) patchInstance(instance)
+            Reflect.set(row, 'tags', [...tags])
+          }
+        }
+      }
+      const detail = detailPanel.selectedItem.value
+      if (detail instanceof BaseResources) patchInstance(detail)
+      collection.patchPending(JSON.stringify(['catalog-tags', ...byIdentity.keys()]), hydrated => {
+        for (const item of hydrated) patchInstance(item)
+      })
+      if (byIdentity.size) pushFilterData()
+    }
+
     const handleFavoriteBroadcast = (payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => {
       if (!payload || typeof payload.isFavorite !== 'boolean') return
       collection.patchPending(JSON.stringify(['favorite', payload.resourceType, payload.resourceId]), hydrated => {
@@ -4904,12 +4987,27 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
                 throw new Error('新增资源身份无效')
               }
 
+              const currentLibrary = captureLibrarySession()
+              const sourceCandidate = newItem.getSaveData()
+              const coverSource = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath']
+                .map(field => BaseResources.extractPrimitiveValue(newItem[field]))
+                .find(value => typeof value === 'string' && value.trim())
+              const sourceAllowed = await authorizeNewResourceSource({
+                resourceId,
+                resourcePath: String(sourceCandidate.resourcePath ?? ''),
+                resourceType: rawType,
+                coverPath: typeof coverSource === 'string' && !/^data:/i.test(coverSource) ? coverSource : undefined,
+                storageBinding: sourceCandidate.storageBinding ?? undefined,
+              })
+              if (!sourceAllowed) throw new Error('来源受保护或当前无法核实，未生成封面或保存资源')
+              if (!currentLibrary() || !isBatchSaveScopeCurrent(currentScope)) return null
+
               const coverPatch = await coverManager.processCoverForResource(
                 newItem,
                 resourceType.value,
                 resourceId,
               )
-              if (!isBatchSaveScopeCurrent(currentScope)) return null
+              if (!currentLibrary() || !isBatchSaveScopeCurrent(currentScope)) return null
               if (coverPatch) newItem = buildResourceModelCandidate(newItem, coverPatch)
 
               const cardConfig = newItem.constructor?.cardDisplayConfig ||
@@ -4922,10 +5020,10 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
                   isElectronEnvironment.value,
                   resourceType.value === 'Game',
                 )
-                if (!isBatchSaveScopeCurrent(currentScope)) return null
+                if (!currentLibrary() || !isBatchSaveScopeCurrent(currentScope)) return null
               }
 
-              if (!isBatchSaveScopeCurrent(currentScope)) return null
+              if (!currentLibrary() || !isBatchSaveScopeCurrent(currentScope)) return null
               if (isFolderWindow.value) {
                 await scopedSaver.saveDirtyResources([newItem])
               } else {
@@ -7672,6 +7770,11 @@ function setupResourceView(props: MyhubResourceViewSetupProps, { emit }: SetupCo
       // 不含模式切换入口），改用本组件产出的 toolbarConfig（含网格/列表/媒体组切换入口）。
       toolbarConfig,
       scopeActions,
+      catalogOpen,
+      catalogSupported,
+      canOpenCatalog,
+      openCatalog,
+      refreshCatalogTags,
       // Phase 11: unified detail entry with activity recording
       showDetail: showDetailAndRecordActivity,
       // Phase 19 Round 2: 详情推荐 + 文件夹推荐

@@ -19,6 +19,7 @@
  * ============================================================================
  */
 
+const { assertSourceAlive, captureLibrarySession, isLibrarySessionCurrent } = require('./import-source-token')
 const crypto = require('crypto')
 
 const DRAFT_SESSION_TTL_MS = 15 * 60 * 1000   // session 活跃期
@@ -72,13 +73,18 @@ function evictExpired() {
  * 创建 DraftSession（容量检查 + 创建，同一同步段，无 await）。
  * 失败（容量/非法输入）返回错误码，绝不删除任何现存记录。
  */
-function createDraftSession(owner, parentSourceTokenId, pageId, pageResourceType, policySnapshot, rootRealPath, internalGroups) {
+function createDraftSession(owner, parentSourceTokenId, pageId, pageResourceType, policySnapshot, rootRealPath, internalGroups, contentRating) {
   evictExpired()
   if (store.size >= MAX_SESSIONS) {
     return { ok: false, code: 'DRAFT_SESSION_CAPACITY_EXCEEDED' }
   }
   if (!policySnapshot || typeof policySnapshot.policyId !== 'string') {
     return { ok: false, code: 'INVALID_POLICY' }
+  }
+  const librarySession = captureLibrarySession()
+  if (!librarySession) return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
+  if (librarySession.libraryId && !assertSourceAlive(parentSourceTokenId, owner?.webContentsId).ok) {
+    return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
   }
   const token = crypto.randomUUID()
   const now = Date.now()
@@ -92,6 +98,7 @@ function createDraftSession(owner, parentSourceTokenId, pageId, pageResourceType
   })
   store.set(token, {
     draftSessionToken: token,
+    librarySession,
     webContentsId: owner ? owner.webContentsId : 0,
     parentSourceTokenId,
     canonicalPageId: pageId,
@@ -99,6 +106,7 @@ function createDraftSession(owner, parentSourceTokenId, pageId, pageResourceType
     policySnapshot: snap,
     rootRealPath,
     internalGroups: Array.isArray(internalGroups) ? internalGroups : [],
+    ...(contentRating === 'general' || contentRating === 'unknown' ? { contentRating } : {}),
     createdAt: now,
     expiresAt: now + DRAFT_SESSION_TTL_MS,
     state: STATES.ACTIVE,
@@ -121,6 +129,10 @@ function inspectActiveSession(token, senderId) {
   const s = store.get(token)
   if (!s) return { ok: false, code: 'DRAFT_SESSION_NOT_FOUND' }
   if (s.webContentsId !== senderId) return { ok: false, code: 'DRAFT_SESSION_NOT_FOUND' }
+  if (!isLibrarySessionCurrent(s.librarySession)) {
+    revokeDraftSession(token, senderId)
+    return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
+  }
   if ((s.state === STATES.ACTIVE || s.state === STATES.COMMITTING) && Date.now() > s.expiresAt) {
     expireSession(s)
   }
@@ -133,6 +145,10 @@ function beginCommit(token, senderId, expectedRevision) {
   const s = store.get(token)
   if (!s) return { ok: false, code: 'DRAFT_SESSION_NOT_FOUND' }
   if (s.webContentsId !== senderId) return { ok: false, code: 'DRAFT_SESSION_NOT_FOUND' }
+  if (!isLibrarySessionCurrent(s.librarySession)) {
+    revokeDraftSession(token, senderId)
+    return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
+  }
   if ((s.state === STATES.ACTIVE || s.state === STATES.COMMITTING) && Date.now() > s.expiresAt) {
     expireSession(s)
   }
@@ -156,6 +172,10 @@ function assertCommitStillAuthorized(token, commitAttemptId, senderId, sourceSto
   if (s.commitAttemptId !== commitAttemptId) return { ok: false, code: 'DRAFT_SESSION_ATTEMPT_STALE' }
 
   if (s.webContentsId !== senderId) return { ok: false, code: 'DRAFT_SESSION_NOT_FOUND' }
+  if (!isLibrarySessionCurrent(s.librarySession)) {
+    revokeDraftSession(token, senderId)
+    return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
+  }
 
   if (Date.now() > s.expiresAt) {
     expireSession(s)
@@ -165,7 +185,7 @@ function assertCommitStillAuthorized(token, commitAttemptId, senderId, sourceSto
   // 父 source 复核
   const pt = sourceStore && sourceStore.getSourceToken ? sourceStore.getSourceToken(s.parentSourceTokenId) : { ok: false, code: 'SOURCE_TOKEN_NOT_FOUND' }
   const parent = pt.ok ? pt.source : null
-  if (!parent || parent.revoked) return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
+  if (!parent || parent.revoked || !isLibrarySessionCurrent(parent.librarySession)) return { ok: false, code: 'DRAFT_SESSION_REVOKED' }
   if (Date.now() > parent.expiresAt) {
     if (sourceStore && typeof sourceStore.expireSource === 'function') {
       sourceStore.expireSource(s.parentSourceTokenId)

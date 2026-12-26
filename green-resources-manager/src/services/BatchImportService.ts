@@ -75,6 +75,7 @@ export interface BatchImportDependencies {
 }
 
 export interface SmartBatchImportEntry {
+  contentRating?: 'general'
   pageId: string
   resourceType: string
   resource: Record<string, unknown>
@@ -82,6 +83,7 @@ export interface SmartBatchImportEntry {
 
 export interface SmartBatchImportRequest {
   candidates: ImportCandidate[]
+  confirmedGeneralPaths?: ReadonlySet<string>
   commonTags: string[]
   existingItemsByPage: Map<string, ExistingResourcePathLike[]>
   /** In page mode the target page decides type. Auto mode uses the trusted scanner classification. */
@@ -201,6 +203,11 @@ export async function executeSmartBatchImport(
 
   for (const candidate of request.candidates) {
     const normPath = normalizePathForComparison(candidate.absolutePath)
+    const explicitlyReviewed = candidate.contentRating === 'unknown' && request.confirmedGeneralPaths?.has(normPath)
+    if (candidate.contentRating !== undefined && candidate.contentRating !== 'general' && !explicitlyReviewed) {
+      items.push({ absolutePath: candidate.absolutePath, status: 'skipped', reason: 'sourceReviewRequired' })
+      continue
+    }
     const targetPageId = resolveSmartImportTargetPageId(candidate, request.mode, request.pageId)
     if (targetPageId && existingPathSetsByPage.get(targetPageId)?.has(normPath)) {
       items.push({ absolutePath: candidate.absolutePath, status: 'duplicate', reason: 'duplicateInDB' })
@@ -259,6 +266,7 @@ export async function executeSmartBatchImport(
       pageId: targetPageId,
       resourceType: descriptor.resourceTypeValue,
       resource: {},
+      ...(explicitlyReviewed ? { contentRating: 'general' as const } : {}),
     })
   }
 
@@ -272,6 +280,7 @@ export async function executeSmartBatchImport(
         const index = mangaJobs[next++]
         const resource = resources[index]
         const candidate = resourceCandidates[index]
+        if (candidate.contentRating === 'unknown') continue
         try {
           const cover = await deps.chooseMangaCover(candidate.absolutePath)
           if (cover) setModelField(resource, 'coverPath', cover)
@@ -624,6 +633,10 @@ export async function executeBatchImport(
 
   for (const requestCandidate of request.candidates) {
     const candidate: ImportCandidate = requestCandidate
+    if (candidate.contentRating !== undefined && candidate.contentRating !== 'general') {
+      items.push({ absolutePath: candidate.absolutePath, status: 'skipped', reason: 'sourceReviewRequired' })
+      continue
+    }
     const normPath = normalizePathForComparison(candidate.absolutePath)
 
     // 3a. 数据库重复检测

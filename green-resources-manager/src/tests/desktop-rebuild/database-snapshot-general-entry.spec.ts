@@ -219,6 +219,8 @@ describe('database snapshot GeneralSettings entry', () => {
 
   it('consumes all three no-argument APIs from the Electron preload through real GeneralSettings clicks', async () => {
     const responses = {
+      'library-review:status': { ok: true, state: 'skipped', scheduled: false },
+      'library-review:rules': { ok: true, rules: [] },
       'backgroundProvider:getStatus': {
         ok: true,
         provider: 'wallpaper-engine',
@@ -245,10 +247,14 @@ describe('database snapshot GeneralSettings entry', () => {
 
     installElectronApi(runtime.api)
     const { wrapper, cleanup } = mountGeneralSettings()
-    await nextTick()
-    expect(runtime.invoke).toHaveBeenCalledTimes(1)
-    expect(runtime.invoke).toHaveBeenNthCalledWith(1, 'backgroundProvider:getStatus')
-    expect(runtime.invoke.mock.calls.some(([channel]) => channel.startsWith('database-snapshot-'))).toBe(false)
+    await flushPromises()
+    const mountCalls = [
+      ['library-review:rules'],
+      ['library-review:status'],
+      ['backgroundProvider:getStatus'],
+    ]
+    expect(runtime.invoke.mock.calls).toEqual(mountCalls)
+    expect(wrapper.text()).toContain('旧库审核已跳过')
 
     await wrapper.get('[data-testid="database-snapshot-create"]').trigger('click')
     await flushPromises()
@@ -269,7 +275,7 @@ describe('database snapshot GeneralSettings entry', () => {
     cleanup()
 
     expect(runtime.invoke.mock.calls.map((call) => Array.from(call))).toEqual([
-      ['backgroundProvider:getStatus'],
+      ...mountCalls,
       ['database-snapshot-create'],
       ['database-snapshot-open-last'],
       ['database-snapshot-inspect'],

@@ -234,12 +234,22 @@ describe('Search taxonomy filter rail presentation', () => {
       expect(decoration).toMatch(/pointer-events:\s*none\s*;/)
     }
     expect(filterStyles + facetStyles).not.toMatch(/(?:#[\da-f]{3,8}\b|\b(?:rgba?|hsla?)\s*\()/i)
-    for (const theme of ['a', 'b', 'd']) {
-      const marker = `[data-theme="${theme}"] {`
-      const themeStart = abdThemeStyles.lastIndexOf(marker)
-      const themeEnd = themeStart < 0 ? -1 : abdThemeStyles.indexOf('}', themeStart)
-      const themeBlock = themeStart < 0 || themeEnd < 0 ? '' : abdThemeStyles.slice(themeStart, themeEnd)
-      expect(themeBlock).toMatch(/--color-primary-soft\s*:/)
+    const themeStyle = document.createElement('style')
+    themeStyle.textContent = abdThemeStyles
+    document.head.append(themeStyle)
+    try {
+      const sheet = themeStyle.sheet
+      expect(sheet).not.toBeNull()
+      for (const theme of ['a', 'b', 'd']) {
+        const selector = `[data-theme="${theme}"]`
+        const accents = Array.from(sheet!.cssRules)
+          .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText === selector)
+          .map((rule) => rule.style.getPropertyValue('--color-primary-soft').trim())
+          .filter(Boolean)
+        expect(accents[accents.length - 1], selector).toBeTruthy()
+      }
+    } finally {
+      themeStyle.remove()
     }
     expect(pageStyles).toMatch(/\.search-reading-surface\s*\{[^}]*max-width:\s*1440px/)
     expect(pageStyles).toMatch(/\.search-content\s*\{[^}]*padding-inline:\s*var\(--page-gutter-x\)/)

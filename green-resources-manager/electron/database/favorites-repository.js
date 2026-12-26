@@ -13,6 +13,7 @@
  */
 
 const { RESOURCE_TABLES } = require('./resource-table-map')
+const { assertOrdinaryLibraryWrite } = require('./library-policy-repository')
 const {
   canonicalResourceIdentity,
   identityToTableName,
@@ -40,11 +41,14 @@ const PUBLIC_ERROR_CODES = new Set([
   'RESOURCE_TYPE_MISMATCH',
   'RESOURCE_NOT_FOUND',
   'UNAUTHORIZED',
+  'LIBRARY_POLICY_DENIED',
   'DATABASE_BUSY',
   'DATABASE_ERROR',
 ])
 
+
 const PUBLIC_MESSAGES = {
+  LIBRARY_POLICY_DENIED: '资源不属于当前普通库。',
   INVALID_INPUT: '缺少必填参数或参数类型错误',
   INVALID_RESOURCE_TYPE: '不支持的资源类型',
   UNSUPPORTED_RESOURCE_TYPE: '该类型不支持收藏',
@@ -328,6 +332,7 @@ function setFavorite(input, { openDatabase = acquireDb } = {}) {
 
     let outcome = null
     const run = db.transaction(() => {
+      assertOrdinaryLibraryWrite(db, input)
       // 步骤 5: SELECT 既有行（写锁内）
       const row = db
         .prepare(`SELECT id, jsonData, timestamp, version FROM "${table}" WHERE id = ?`)
@@ -365,6 +370,8 @@ function setFavorite(input, { openDatabase = acquireDb } = {}) {
         return
       }
 
+      assertOrdinaryLibraryWrite(db, obj)
+
       // 步骤 10: 只改 isFavorite，参数化 UPDATE；version 不在 SET 中逐字保持
       obj.isFavorite = isFavorite
       db.prepare(`UPDATE "${table}" SET jsonData = ?, timestamp = ? WHERE id = ?`)
@@ -379,6 +386,7 @@ function setFavorite(input, { openDatabase = acquireDb } = {}) {
 
     return outcome || fail('DATABASE_ERROR')
   } catch (err) {
+    if (err?.bizCode === 'LIBRARY_POLICY_DENIED') return fail(err.bizCode)
     console.error('[Favorites] setFavorite 失败:', err && err.message)
     if (err && err.code === 'SQLITE_BUSY') return fail('DATABASE_BUSY')
     return fail('DATABASE_ERROR')

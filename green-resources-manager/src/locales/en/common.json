@@ -102,6 +102,11 @@
     "rebind": "Rebind"
   },
   "batchImport": {
+    "pendingSourceReview": "Pending review",
+    "confirmGeneralContent": "Confirm {count} selected items as general content",
+    "sourceReviewConfirmed": "Selected content confirmed",
+    "skipPendingContent": "Skip pending items",
+    "pendingGroupSourceReview": "Group members pending review start unselected. Select and confirm them individually.",
     "chooseImportFolder": "Choose folder",
     "chooseImportFiles": "Choose files",
     "recommendedMode": "Recommended",

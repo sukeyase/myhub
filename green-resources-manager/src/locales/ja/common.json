@@ -102,6 +102,11 @@
     "rebind": "再バインド"
   },
   "batchImport": {
+    "pendingSourceReview": "要確認",
+    "confirmGeneralContent": "選択した {count} 件を一般向けコンテンツとして確認",
+    "sourceReviewConfirmed": "選択したコンテンツを確認済み",
+    "skipPendingContent": "要確認の項目をスキップ",
+    "pendingGroupSourceReview": "要確認のグループメンバーは未選択です。個別に選択して確認してください。",
     "chooseImportFolder": "フォルダーを選択",
     "chooseImportFiles": "ファイルを選択",
     "recommendedMode": "おすすめ",

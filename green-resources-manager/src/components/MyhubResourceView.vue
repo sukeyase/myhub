@@ -86,7 +86,7 @@
                 @filter-exclude="dispatchFilterExclude"
                 @filter-clear="dispatchFilterClear"
               />
-              <div v-if="scopeActions.length" class="grv-scope-actions">
+              <div v-if="scopeActions.length || canOpenCatalog" class="grv-scope-actions">
                 <AppButton
                   v-for="item in scopeActions"
                   :key="item.action"
@@ -98,6 +98,10 @@
                 >
                   <AppIcon v-if="item.icon" :name="item.icon" decorative size="14" />
                   {{ item.label }}
+                </AppButton>
+                <AppButton v-if="canOpenCatalog" data-testid="catalog-open" type="secondary" size="sm"
+                  variant="soft" icon="clipboard" aria-haspopup="dialog" :aria-expanded="catalogOpen" @click="openCatalog">
+                  整理
                 </AppButton>
               </div>
             </div>
@@ -843,6 +847,8 @@
     @cancel="cancelDelete"
     @confirm="handleDeleteConfirm"
   />
+
+  <CatalogWorkspace v-if="catalogSupported" v-model:open="catalogOpen" :after-tags-commit="refreshCatalogTags" />
 
   <!-- Phase 16: HTML-based group context menu (i18n) -->
   <div v-if="showGroupContextMenu" ref="groupContextMenuElement" class="group-context-menu" :style="{ position: 'fixed', left: groupContextMenuPos.x + 'px', top: groupContextMenuPos.y + 'px', zIndex: 9999, background: 'var(--bg-popover)', color: 'var(--text-primary)', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,.15)', padding: '6px 0', minWidth: '180px', maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', overscrollBehavior: 'contain', boxSizing: 'border-box' }" @click.stop @mouseleave="closeGroupContextMenu">

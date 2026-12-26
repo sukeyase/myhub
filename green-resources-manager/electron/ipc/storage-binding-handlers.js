@@ -19,8 +19,7 @@ const {
   getStorageInfoForPathFresh: defaultGetPathInfoFresh,
   normalizeDriveLetter,
 } = require('../services/storage-resolver')
-const { createStorageBindingRepository } = require('../database/storage-binding-repository')
-const { resolveTableName } = require('../database/resource-table-map')
+const { createStorageBindingRepository, bindingFieldsEqual } = require('../database/storage-binding-repository')
 const path = require('path')
 const { getDatabasePath } = require('../database/sqlite')
 
@@ -39,6 +38,11 @@ const PUBLIC_ERROR_CODES = new Set([
   'STORAGE_BINDING_CONFLICT',
   'STORAGE_NOT_AVAILABLE',
   'STORAGE_DATABASE_FAILED',
+  'LIBRARY_POLICY_DENIED',
+  'SOURCE_PROTECTED',
+  'SOURCE_REVIEW_REQUIRED',
+  'SOURCE_DIRECTORY_LIMIT',
+  'FILE_CHANGED',
   'RESOURCE_NOT_FOUND',
   'UNC_NOT_SUPPORTED',
   'NOT_ABSOLUTE_PATH',
@@ -46,8 +50,8 @@ const PUBLIC_ERROR_CODES = new Set([
 ])
 
 function safeError(code, fallbackMessage = '操作失败') {
-  const c = PUBLIC_ERROR_CODES.has(code) ? code : 'STORAGE_DATABASE_FAILED'
-  return { success: false, error: { code: c, message: fallbackMessage } }
+  if (!PUBLIC_ERROR_CODES.has(code)) return { success: false, error: { code: 'STORAGE_DATABASE_FAILED', message: '数据库操作失败' } }
+  return { success: false, error: { code, message: fallbackMessage } }
 }
 
 /**
@@ -127,6 +131,21 @@ function registerIpcHandlers(ipcMain, deps = {}) {
     }
   })
 
+  async function bindingMatchesMountedSource(binding, sourcePath) {
+    const resolved = await bindingService.resolveResourcePath(binding, sourcePath, false, {
+      useFreshSnapshot: true, recommendBinding: false,
+    })
+    return resolved.success && resolved.status === 'AVAILABLE' &&
+      typeof resolved.resolvedPath === 'string' &&
+      path.win32.resolve(resolved.resolvedPath).toLowerCase() === path.win32.resolve(sourcePath).toLowerCase()
+  }
+
+  function repositoryError(result) {
+    if (result.code === 'INVALID_RESOURCE_TYPE') return safeError(result.code, '资源类型无效')
+    if (result.code === 'RESOURCE_NOT_FOUND') return safeError(result.code, '资源不存在')
+    return safeError(result.code, result.message || '数据库操作失败')
+  }
+
   // ---- rebind-storage ----
   secureHandle(ipcMain, 'rebind-storage', async (_event, reference, newPath, expectedOldBinding) => {
     try {
@@ -138,18 +157,23 @@ function registerIpcHandlers(ipcMain, deps = {}) {
         return { success: false, error: { code: 'INVALID_ARGUMENT', message: 'newPath 必须是非空字符串' } }
       }
 
+      const repository = getRepo()
+      const preparation = await repository.prepareResourceStorageBinding(reference, newPath, expectedOldBinding)
+      if (!preparation.ok) return repositoryError(preparation)
+
       // expectedOldBinding from dialog snapshot, used only for optimistic concurrency
       const result = await bindingService.createRebinding(reference, newPath)
       if (!result.success) return result
 
-      const repoResult = getRepo().updateResourceStorageBinding(
-        reference,
-        expectedOldBinding ?? null,
-        result.data.binding
+      if (preparation.authorization && !await bindingMatchesMountedSource(result.data.binding, preparation.targetPath)) {
+        return safeError('STORAGE_NOT_AVAILABLE', '目标设备或位置已经变化')
+      }
+      const repoResult = repository.updateResourceStorageBinding(
+        reference, expectedOldBinding ?? null, result.data.binding, preparation.authorization,
       )
 
       if (!repoResult.ok) {
-        return { success: false, error: { code: repoResult.code || 'STORAGE_DATABASE_FAILED', message: repoResult.message || '数据库操作失败' } }
+        return repositoryError(repoResult)
       }
       return { success: true, data: { binding: repoResult.binding } }
     } catch {
@@ -167,9 +191,22 @@ function registerIpcHandlers(ipcMain, deps = {}) {
       if (!binding || typeof binding !== 'object' || !binding.stableId) {
         return { success: false, error: { code: 'INVALID_ARGUMENT', message: 'binding 不完整' } }
       }
-      const result = getRepo().updateResourceStorageBinding(reference, null, binding)
+      const repository = getRepo()
+      const preparation = await repository.prepareResourceStorageBinding(reference, undefined, binding)
+      if (!preparation.ok) return repositoryError(preparation)
+      let verifiedBinding = binding
+      if (preparation.authorization) {
+        const fresh = await bindingService.createRebinding(reference, preparation.targetPath)
+        if (!fresh.success) return fresh
+        verifiedBinding = fresh.data.binding
+        if (!bindingFieldsEqual(binding, verifiedBinding) ||
+            !await bindingMatchesMountedSource(verifiedBinding, preparation.targetPath)) {
+          return safeError('STORAGE_NOT_AVAILABLE', '目标设备或位置已经变化')
+        }
+      }
+      const result = repository.updateResourceStorageBinding(reference, null, verifiedBinding, preparation.authorization)
       if (!result.ok) {
-        return { success: false, error: { code: result.code || 'STORAGE_DATABASE_FAILED', message: result.message || '数据库操作失败' } }
+        return repositoryError(result)
       }
       return { success: true, data: { binding: result.binding } }
     } catch {

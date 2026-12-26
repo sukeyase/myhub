@@ -1,0 +1,25 @@
+{
+  "name": "myhub-s02-driver-probe",
+  "version": "1.0.0",
+  "description": "Isolated synthetic native driver probe",
+  "author": "myhub",
+  "private": true,
+  "main": "probe.cjs",
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "better-sqlite3-multiple-ciphers": "13.2.0"
+  },
+  "build": {
+    "appId": "io.github.sukeyase.myhub.synthetic.driver",
+    "productName": "MyHubDriverProbe",
+    "electronVersion": "45.3.3",
+    "npmRebuild": false,
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/better-sqlite3/prebuilds/win32-x64.node",
+      "node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-x64.node"
+    ],
+    "files": ["probe.cjs", "package.json"],
+    "win": { "signAndEditExecutable": false }
+  }
+}

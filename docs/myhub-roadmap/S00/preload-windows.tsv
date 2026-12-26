@@ -1,0 +1,3 @@
+main/folder	electron/utils/resolve-preload-path.js:22, electron/utils/resolve-preload-path.js:23, electron/window/folder-window.js:190, electron/window/folder-window.js:255, electron/window/folder-window.js:30, electron/window/main-window.js:113, electron/window/main-window.js:68, electron/window/main-window.js:70, electron/window/main-window.js:99, index.html:12
+video	electron/window/video-window.js:359, electron/window/video-window.js:419
+pet	electron/window/pet-window.js:188, electron/window/pet-window.js:261, electron/window/pet-window.js:262, pet.html:10

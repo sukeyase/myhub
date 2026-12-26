@@ -2,6 +2,7 @@
   <div class="grm-desktop-general-settings">
     <div class="grm-desktop-general-settings__surface">
       <div class="grm-desktop-general-settings__rows">
+      <LibraryReviewSettings v-if="!isGeneralExitActionsBlocked" />
       <SettingSelect
         :disabled="isGeneralExitActionsBlocked"
         :inert="isGeneralExitActionsBlocked"
@@ -277,6 +278,7 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
+import LibraryReviewSettings from '../library-review/LibraryReviewSettings.vue'
 import { setLanguage, getCurrentLanguage, availableLanguages } from '../../locales'
 import saveManager from '../../utils/SaveManager'
 import { readSaveDataPickerReply } from '../../utils/settingsPickerReply'
@@ -581,6 +583,7 @@ async function runGeneralSettingsExitCommit(
 export default {
   name: 'GeneralSettings',
   components: {
+    LibraryReviewSettings,
     SettingToggle,
     SettingSelect,
     CharacterThemePicker,
@@ -1136,11 +1139,14 @@ export default {
     },
 
     async onDisguiseModeChange(requestedValue: boolean) {
+      const api: (typeof window.electronAPI & { privateLibraryLock?: () => Promise<unknown> }) = window.electronAPI
+      const lock = requestedValue ? api?.privateLibraryLock?.().catch(() => undefined) : undefined
       const settle = this.beginGeneralSettingsWork()
       if (!settle) return
 
       let operationSucceeded = false
       try {
+        if (lock) await lock
         if (!this.isGeneralSettingsAlive()) return
         this.updateSetting('disguiseMode', requestedValue)
 
@@ -1969,4 +1975,3 @@ export default {
   }
 }
 </style>
-
